@@ -811,7 +811,7 @@ def test_single_wait_above_supported_range_is_rejected(tmp_path):
         load_settings(write_config(tmp_path, payload))
 
 
-def test_all_return_actions_use_extended_close_area():
+def test_login_return_close_area_also_covers_the_announcement():
     project_root = Path(__file__).parents[1]
     settings = load_settings(project_root / "config.example.json")
 
@@ -828,11 +828,10 @@ def test_all_return_actions_use_extended_close_area():
         if action["type"] == "return_to_main"
     )
 
-    assert login_return["close_target"] == prayer_return["close_target"]
-    for action in (login_return, recruit_return):
+    for action, expected_left in ((login_return, 1520), (prayer_return, 1650), (recruit_return, 1650)):
         assert (
             action["close_target"]["left"],
             action["close_target"]["top"],
             action["close_target"]["right"],
             action["close_target"]["bottom"],
-        ) == (1650, 0, 1920, 300)
+        ) == (expected_left, 0, 1920, 300)

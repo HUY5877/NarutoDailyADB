@@ -128,7 +128,7 @@
         "close_target": {
           "name": "通用关闭按钮",
           "template": "assets/promo_close.png",
-          "left": 1650,
+          "left": 1520,
           "top": 0,
           "right": 1920,
           "bottom": 300,
