@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
 from naruto_daily.squad_assault import handle_squad_assault
@@ -26,7 +28,7 @@ def test_real_frames_repeat_matches_until_limit_without_clicking_paid_option(
     if with_dialog:
         names += ["squad_assault_quadruple_dialog"] * 2
     names += ["squad_assault_battle_auto_on", "squad_assault_ready_unchecked",
-              "squad_assault_battle_auto_on", limit_fixture]
+              "squad_assault_battle_auto_on", limit_fixture, limit_fixture]
     frames = iter((name, (FIXTURES / (name + ".png")).read_bytes()) for name in names)
     taps, waits = [], []
 
@@ -58,9 +60,7 @@ def test_real_frames_repeat_matches_until_limit_without_clicking_paid_option(
     assert len(taps) == 2 + int(initially_checked) + int(with_dialog)
 
 
-def test_obscured_ready_title_does_not_allow_a_second_match_before_departure():
-    import cv2
-    import numpy as np
+def test_obscured_and_unchanged_ready_pages_end_without_a_second_match():
     from naruto_daily.common.visual import find_template_in_png
 
     config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
@@ -80,24 +80,59 @@ def test_obscured_ready_title_does_not_allow_a_second_match_before_departure():
         else:
             assert center is not None and score > .99
 
-    frames = iter([ready, obscured, ready,
-                   (FIXTURES / "squad_assault_battle_auto_on.png").read_bytes(),
-                   (FIXTURES / "squad_assault_limit.png").read_bytes()])
+    frames = [ready, obscured, ready]
     taps = []
 
     class Replay:
         number = 0
 
         def screenshot(self):
+            assert self.number < len(frames), "two unproductive rounds should end the run"
+            frame = frames[self.number]
             self.number += 1
-            return next(frames)
+            return frame
 
         def tap(self, x, y):
             taps.append((self.number, x, y))
 
-    result = handle_squad_assault(Replay(), action, asset_root=ROOT, sleep=lambda _: None)
+    device = Replay()
+    result = handle_squad_assault(device, action, asset_root=ROOT, sleep=lambda _: None)
     assert result.matches == 1 and result.continues == 0
+    assert device.number == 3
     assert len(taps) == 1 and taps[0][0] == 1
+
+
+@pytest.mark.parametrize("keep_controls", [False, True], ids=["exhausted-page", "exhausted-count-with-controls"])
+def test_already_exhausted_reward_count_ends_after_two_observations_without_clicking(keep_controls):
+    config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+    action = next(a for a in config["tasks"]["squad_assault"]
+                  if a["type"] == "handle_squad_assault")
+    frame = (FIXTURES / "squad_assault_limit_unannotated.png").read_bytes()
+    if keep_controls:
+        # Replay the real 0/2 digits with an otherwise actionable ready page.
+        ready_data = (FIXTURES / "squad_assault_ready_unchecked.png").read_bytes()
+        ready = cv2.imdecode(np.frombuffer(ready_data, np.uint8), cv2.IMREAD_COLOR)
+        exhausted = cv2.imdecode(np.frombuffer(frame, np.uint8), cv2.IMREAD_COLOR)
+        ready[930:980, 1080:1180] = exhausted[930:980, 1080:1180]
+        frame = cv2.imencode(".png", ready)[1].tobytes()
+    taps = []
+
+    class Replay:
+        screenshots = 0
+
+        def screenshot(self):
+            self.screenshots += 1
+            assert self.screenshots <= 2, "the exhausted page should end the run after two observations"
+            return frame
+
+        def tap(self, x, y):
+            taps.append((x, y))
+
+    device = Replay()
+    result = handle_squad_assault(device, action, asset_root=ROOT, sleep=lambda _: None)
+    assert result.matches == 0 and result.continues == 0
+    assert device.screenshots == 2
+    assert taps == []
 
 
 @pytest.mark.parametrize('auto_on_before_click', [False, True])
@@ -109,7 +144,8 @@ def test_user_battle_frames_recheck_auto_state_before_click_then_return_to_limit
     names = ['squad_assault_ready_unchecked', 'squad_assault_battle_auto_off']
     if not auto_on_before_click:
         names.append('squad_assault_battle_auto_off')
-    names += ['squad_assault_battle_auto_on', 'squad_assault_limit_unannotated']
+    names += ['squad_assault_battle_auto_on', 'squad_assault_limit_unannotated',
+              'squad_assault_limit_unannotated']
     frames = iter(names)
     taps = []
 
@@ -137,7 +173,7 @@ def test_user_battle_frames_recheck_auto_state_before_click_then_return_to_limit
     model = Model()
     summary = handle_squad_assault(device, action, asset_root=ROOT, sleep=lambda _: None, model=model)
     assert summary.matches == 1 and summary.continues == 0
-    assert device.screenshots == (4 if auto_on_before_click else 5)
+    assert device.screenshots == len(names)
     assert len(model.calls) == 1
     assert model.calls[0][0] == (FIXTURES / 'squad_assault_battle_auto_off.png').read_bytes()
     assert model.calls[0][1] == SQUAD_AUTO_BATTLE
@@ -163,6 +199,7 @@ def test_real_home_frame_never_receives_auto_click_before_or_after_model(
     names = ['squad_assault_ready_unchecked', observation]
     if confirmation is not None:
         names.append(confirmation)
+        names.append('squad_assault_limit_unannotated')
     names.append('squad_assault_limit_unannotated')
     frames = iter(names)
     taps = []
