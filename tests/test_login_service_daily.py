@@ -97,7 +97,7 @@ def test_scan_settings_need_no_saved_account_environment(tmp_path, monkeypatch):
     path = config_file(tmp_path)
     settings = load_settings(path)
     assert [action["type"] for action in settings.tasks["login"]] == [
-        "required_template_tap", "wait", "popup_cleanup", "handle_login_return", "return_to_main",
+        "required_template_tap", "popup_cleanup", "wait", "popup_cleanup", "handle_login_return", "return_to_main",
     ]
     assert settings.tasks['login'][0]['template'] == 'assets/start_game_button.png'
 
@@ -444,9 +444,72 @@ def login_frame(value=0):
     return cv2.imencode('.png', np.full((1080, 1920, 3), value, np.uint8))[1].tobytes()
 
 
+def announcement_cleanup(payload):
+    return next(action for action in payload['tasks']['login'] if action['type'] == 'popup_cleanup'
+                and any(Path(target['template']).name == 'announcement_close.png'
+                        for target in action['targets']))
+
+
+@pytest.mark.parametrize('marker_frames', [(1, 2), (), (1,)], ids=[
+    'same-frame-confirmation', 'button-without-marker', 'marker-disappears-on-recheck',
+])
+def test_other_device_confirmation_requires_popup_text_on_fresh_frame(tmp_path, monkeypatch, marker_frames):
+    start_frame, first_popup_frame, fresh_popup_frame, loaded_frame = (login_frame(i) for i in range(4))
+    popup_frames = iter([first_popup_frame, fresh_popup_frame])
+    marker_probes = []
+    button_probes = []
+    events = []
+
+    def match(png, path, roi, threshold):
+        if path.name == 'start_game_button.png' and png == start_frame:
+            return (900, 900), 1.0
+        if path.name in {'login_other_device_marker.png', 'login_other_device_confirm.png'}:
+            assert events and events[0] == ('tap', 900, 900)
+            assert ('wait', 15) not in events
+            frame_number = 1 if png == first_popup_frame else 2
+            assert png in (first_popup_frame, fresh_popup_frame)
+            if path.name == 'login_other_device_marker.png':
+                marker_probes.append(frame_number)
+                return ((820, 520), 1.0) if frame_number in marker_frames else (None, 0.0)
+            button_probes.append(frame_number)
+            return ((960, 650) if frame_number == 1 else (980, 660)), 1.0
+        if path.name == 'main_reward_label.png' and png == loaded_frame:
+            return (1800, 500), 1.0
+        return None, 0.0
+
+    def screenshot():
+        if not events:
+            return start_frame
+        if ('wait', 15) in events:
+            return loaded_frame
+        return next(popup_frames, fresh_popup_frame)
+
+    def tap(x, y):
+        events.append(('tap', x, y))
+
+    def sleep(seconds):
+        if seconds == 15:
+            events.append(('wait', seconds))
+        clock.sleep(seconds)
+
+    session, clock, _ = session_for(tmp_path, matcher=match)
+    monkeypatch.setattr(session.client, 'screenshot', screenshot)
+    monkeypatch.setattr(session.client, 'tap', tap)
+    monkeypatch.setattr(session, '_sleep_impl', sleep)
+    session.wait_for_login(clock() + 60)
+
+    assert session._logged_in
+    assert list(dict.fromkeys(marker_probes)) == [1, 2]
+    assert button_probes == list(marker_frames)
+    expected_events = [('tap', 900, 900)]
+    if marker_frames == (1, 2):
+        expected_events.append(('tap', 980, 660))
+    assert events == [*expected_events, ('wait', 15)]
+
+
 def test_authorization_dismisses_only_configured_announcement_before_reading_new_frame(tmp_path, monkeypatch):
     def change(payload):
-        target = next(target for target in payload['tasks']['login'][2]['targets']
+        target = next(target for target in announcement_cleanup(payload)['targets']
                       if Path(target['template']).name == 'announcement_close.png')
         target.update(template='custom/announcement_close.png',
                       left=1400, top=40, right=1710, bottom=250, threshold=.93)
@@ -541,7 +604,7 @@ def test_unconfigured_announcement_keeps_original_authorization_wait_deadline(tm
     matches = []
 
     def change(payload):
-        cleanup = payload['tasks']['login'][2]
+        cleanup = announcement_cleanup(payload)
         cleanup['targets'] = [
             target for target in cleanup['targets'] if Path(target['template']).name != 'announcement_close.png'
         ]
@@ -595,9 +658,9 @@ def test_finish_login_dismisses_announcement_before_start_click_using_fresh_cent
 
     def change(payload):
         payload['tasks']['login'][0].update(pre_click_wait_seconds=2, post_click_wait_seconds=0)
-        payload['tasks']['login'][1]['seconds'] = 0
-        payload['tasks']['login'][2].update(rounds=1, wait_seconds=0,
-                                         pre_click_wait_seconds=0, post_click_wait_seconds=0)
+        next(action for action in payload['tasks']['login'] if action['type'] == 'wait')['seconds'] = 0
+        announcement_cleanup(payload).update(rounds=1, wait_seconds=0,
+                                             pre_click_wait_seconds=0, post_click_wait_seconds=0)
 
     def match(png, path, roi, threshold):
         if path.name == 'announcement_close.png':

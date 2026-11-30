@@ -38,7 +38,7 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 扫码服务还需配置 OSS、雷电控制台路径和实例池，见[扫码服务说明](naruto_daily/login_service/README.md)。服务按分配到的实例覆盖任务配置中的 ADB 路径和 `serial`。
 
-登录统一使用扫码授权。`tasks.login` 点击“开始游戏”并等待加载，清理登录弹窗后检查“我回来了”。如果出现回归礼包，领取礼物并选择第一个忍者，确认绿色勾出现后再点“确定选择”。随后返回主界面。直接执行 `python -m naruto_daily run login --config config.example.json` 或 `run all` 前，需要先完成扫码并停留在“开始游戏”页面。独立刷秘境仍支持 `python -m naruto_daily run secret_realm_farm --qr-login --config config.example.json`，由命令行展示二维码并接续任务。
+登录统一使用扫码授权。`tasks.login` 点击“开始游戏”后检查“当前账号已在其他设备登录”提示，出现时点“确定”，然后等待 15 秒加载。清理登录弹窗后检查“我回来了”。如果出现回归礼包，领取礼物并选择第一个忍者，确认绿色勾出现后再点“确定选择”。随后返回主界面。直接执行 `python -m naruto_daily run login --config config.example.json` 或 `run all` 前，需要先完成扫码并停留在“开始游戏”页面。独立刷秘境仍支持 `python -m naruto_daily run secret_realm_farm --qr-login --config config.example.json`，由命令行展示二维码并接续任务。
 
 如果仍使用旧版 `config.local.json` 或其他自定义任务配置，请将 `tasks.login` 替换为当前示例中的登录收尾动作。顶层 `tap`、`swipe`、`back`、`optional_template_tap`、`authorize_account` 和 `finish_login_authorization` 已移除，旧配置会明确报错；秘境内部的滑动参数继续支持。ADB 路径、设备编号和其他自定义任务设置按需保留。
 
