@@ -446,7 +446,8 @@ def login_frame(value=0):
 
 def test_authorization_dismisses_only_configured_announcement_before_reading_new_frame(tmp_path, monkeypatch):
     def change(payload):
-        target = payload['tasks']['login'][2]['targets'][0]
+        target = next(target for target in payload['tasks']['login'][2]['targets']
+                      if Path(target['template']).name == 'announcement_close.png')
         target.update(template='custom/announcement_close.png',
                       left=1400, top=40, right=1710, bottom=250, threshold=.93)
 
@@ -539,6 +540,12 @@ def test_dismissing_announcement_without_start_marker_never_confirms_authorizati
 def test_unconfigured_announcement_keeps_original_authorization_wait_deadline(tmp_path, monkeypatch):
     matches = []
 
+    def change(payload):
+        cleanup = payload['tasks']['login'][2]
+        cleanup['targets'] = [
+            target for target in cleanup['targets'] if Path(target['template']).name != 'announcement_close.png'
+        ]
+
     def match(png, path, roi, threshold):
         assert path.name == 'start_game_button.png', '未配置公告目标时不能新增公告模板依赖'
         matches.append(path.name)
@@ -546,7 +553,7 @@ def test_unconfigured_announcement_keeps_original_authorization_wait_deadline(tm
 
     session, clock, calls = session_for(
         tmp_path,
-        change=lambda payload: payload['tasks']['login'][2]['targets'].pop(0),
+        change=change,
         matcher=match,
     )
     monkeypatch.setattr(session.client, 'screenshot', lambda: login_frame())
@@ -632,6 +639,39 @@ def test_finish_login_dismisses_announcement_before_start_click_using_fresh_cent
     ]
     assert session._deadline == deadline
     assert current_execution() is None
+
+
+def test_login_closes_friend_ranking_before_the_other_popups(tmp_path, monkeypatch):
+    steps = [
+        ('start_game_button.png', (960, 900)),
+        ('login_friend_rank_confirm.png', (1178, 981)),
+        ('announcement_close.png', (1580, 130)),
+        ('claim_button.png', (955, 900)),
+        ('main_reward_label.png', (1800, 500)),
+    ]
+    taps = []
+
+    def match(png, path, roi, threshold):
+        template, point = steps[len(taps)]
+        if path.name == template:
+            return point, 1.0
+        if len(taps) == 1 and path.name == 'login_friend_rank_marker.png':
+            return (820, 695), 1.0
+        if len(taps) == 1 and path.name == 'announcement_close.png':
+            return (1580, 130), 1.0
+        return None, 0.0
+
+    def tap(x, y):
+        assert (x, y) == steps[len(taps)][1]
+        taps.append((x, y))
+
+    session, clock, _ = session_for(tmp_path, matcher=match)
+    monkeypatch.setattr(session.client, 'screenshot', login_frame)
+    monkeypatch.setattr(session.client, 'tap', tap)
+    session.wait_for_login(clock() + 60)
+
+    assert session._logged_in
+    assert taps == [point for _, point in steps[:-1]]
 
 
 @pytest.mark.parametrize('method', ['wait_for_authorization', 'finish_login'])

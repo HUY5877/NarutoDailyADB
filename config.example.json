@@ -34,6 +34,24 @@
         "post_click_wait_seconds": 1,
         "targets": [
           {
+            "name": "好友排名确定",
+            "template": "assets/login_friend_rank_confirm.png",
+            "left": 995,
+            "top": 910,
+            "right": 1355,
+            "bottom": 1060,
+            "threshold": 0.85,
+            "marker": {
+              "name": "好友排名标记",
+              "template": "assets/login_friend_rank_marker.png",
+              "left": 430,
+              "top": 600,
+              "right": 1190,
+              "bottom": 785,
+              "threshold": 0.85
+            }
+          },
+          {
             "name": "公告关闭按钮",
             "template": "assets/announcement_close.png",
             "left": 1450,

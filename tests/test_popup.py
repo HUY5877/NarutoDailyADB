@@ -92,6 +92,27 @@ def test_action_runner_dispatches_popup_cleanup():
     assert client.taps == [(958, 908)]
 
 
+@pytest.mark.parametrize("marker_remains", [True, False])
+def test_guarded_popup_confirms_marker_and_button_on_the_latest_frame(marker_remains):
+    client = ScreenshotClient()
+    button = popup_action()["targets"][0]
+    button["marker"] = dict(button, name="好友排名标记", template="rank.png")
+    action = dict(popup_action(), targets=[button], rounds=1)
+    marker_frames = []
+
+    def matcher(png, path, roi, threshold):
+        if path.name == "rank.png":
+            marker_frames.append(png)
+            return ((960, 700), 1.0) if marker_remains or len(marker_frames) == 1 else (None, 0.0)
+        assert marker_frames and png == marker_frames[-1]
+        return (1178, 981), 1.0
+
+    cleanup_popups(client, action, template_matcher=matcher, sleep=lambda _: None)
+
+    assert client.taps == ([(1178, 981)] if marker_remains else [])
+    assert len(set(marker_frames)) >= 2
+
+
 def test_return_to_main_rejects_unknown_page_after_closing_nested_pages(caplog):
     client = ScreenshotClient()
     results = iter([

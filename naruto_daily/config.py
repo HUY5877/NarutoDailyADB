@@ -408,7 +408,12 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         if not isinstance(targets, list) or not 1 <= len(targets) <= 5:
             raise ConfigError(f"{context} 的 targets 必须包含 1 到 5 个目标")
         for index, target in enumerate(targets):
-            _validate_template_target(target, width, height, f"{context}.targets[{index}]", require_name=True)
+            target_context = f"{context}.targets[{index}]"
+            if isinstance(target, dict) and "marker" in target:
+                target = dict(target)
+                _validate_template_target(target.pop("marker"), width, height,
+                                          f"{target_context}.marker", require_name=True)
+            _validate_template_target(target, width, height, target_context, require_name=True)
         _validate_click_waits(action, context)
         return
     elif action_type == "return_to_main":
