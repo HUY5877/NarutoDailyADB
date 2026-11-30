@@ -8,17 +8,13 @@ from typing import Callable
 
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import check_execution, current_execution, stage_timeout
-from naruto_daily.common.reward_cards import (
-    DAILY_TASK_TAB_CENTER,
-    daily_tasks_status,
-    reward_card_displacement,
-    reward_card_swipe_starts,
-)
+from naruto_daily.common.reward_cards import reward_card_displacement, reward_card_swipe_starts
 from naruto_daily.common.visual import VisualError, find_template_in_png
 
 
 LOGGER = logging.getLogger("naruto_daily")
 # 1920×1080 奖励页统一参数，所有任务的常规查找和卡片补齐共用。
+DAILY_TASK_TAB_CENTER = (152, 294)
 REWARD_CARD_SWIPE_DISTANCE = 450
 REWARD_CARD_SWIPE_DURATION_MS = 600
 REWARD_CARD_WAIT_SECONDS = 2
@@ -269,27 +265,27 @@ def navigate_to_card(
 
 
 def _confirm_reward_page(images, deadline):
-    """选中每日任务并确认卡片已加载后再继续。"""
+    """确认每日任务卡片已加载，未识别时补点一次每日任务。"""
     deadline = min(deadline, images.elapsed + 10)
     tapped_daily_tab = False
     while images.elapsed < deadline:
         # This bounded postcondition must not inherit check()'s observation
         # retries, which intentionally use the entire daily execution budget.
         check_execution()
-        daily_selected, cards_ready = daily_tasks_status(images.client.screenshot())
+        cards_ready = bool(reward_card_swipe_starts(images.client.screenshot()))
         check_execution()
         if images.elapsed >= deadline:
             break
         if cards_ready:
-            LOGGER.info('已确认每日任务页签已选中且卡片已加载，继续执行')
+            LOGGER.info('已确认奖励任务页卡片布局，继续执行')
             return
-        if not daily_selected and not tapped_daily_tab:
-            LOGGER.info('未识别到每日任务页签选中，补点一次每日任务')
+        if not tapped_daily_tab:
+            LOGGER.info('未识别到每日任务卡片，补点一次每日任务')
             images.client.tap(*DAILY_TASK_TAB_CENTER)
             tapped_daily_tab = True
         remaining = deadline - images.elapsed
         if remaining > 0:
-            LOGGER.info('尚未确认每日任务页签和卡片布局，继续截图观察（剩余 %.2f 秒）', remaining)
+            LOGGER.info('尚未确认奖励任务页卡片布局，继续截图观察（剩余 %.2f 秒）', remaining)
             images.sleep(min(1, remaining))
     raise VisualError('点击奖励入口后未确认奖励任务页，停止后续卡片查找和点击')
 
