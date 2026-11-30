@@ -1,12 +1,14 @@
-"""Recognize the 1920 by 1080 reward page and verify card movement."""
+"""Locate safe reward-card drag points and verify actual horizontal movement.
+
+The supported reward page is the existing 1920 by 1080 layout. Only its
+card bodies are inspected; the sidebar, account HUD and animated boxes are
+excluded. Uncertain pages or motion produce no actionable result.
+"""
 
 from __future__ import annotations
 
 import cv2
 import numpy as np
-
-
-DAILY_TASK_TAB_CENTER = (152, 294)
 
 
 def _frame(png: bytes) -> np.ndarray | None:
@@ -53,28 +55,9 @@ def reward_card_swipe_starts(png: bytes) -> list[tuple[int, int]]:
     frame = _frame(png)
     if frame is None:
         return []
-    return _swipe_starts(frame)
-
-
-def _swipe_starts(frame: np.ndarray) -> list[tuple[int, int]]:
     centers = [((left + right - 1) // 2, 550) for left, right in _card_ranges(frame)]
     return sorted((point for point in centers if point[0] - 450 >= 300),
                   key=lambda point: (abs(point[0] - 1450), -point[0]))
-
-
-def daily_tasks_status(png: bytes) -> tuple[bool, bool]:
-    """Return whether Daily Tasks is selected and its cards are ready."""
-    frame = _frame(png)
-    if frame is None:
-        return False, False
-    # Look for the two long gold edges above and below the Daily Tasks label.
-    y = DAILY_TASK_TAB_CENTER[1]
-    sidebar = cv2.cvtColor(frame[y - 60:y + 59, 55:250], cv2.COLOR_BGR2HSV)
-    gold = cv2.inRange(sidebar, (16, 130, 190), (40, 255, 255))
-    coverage = np.count_nonzero(gold, axis=1) / gold.shape[1]
-    if min(coverage[:20].max(), coverage[-16:].max()) < .8:
-        return False, False
-    return True, bool(_swipe_starts(frame))
 
 
 def _patch_displacements(before: np.ndarray, after: np.ndarray,

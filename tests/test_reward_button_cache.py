@@ -15,7 +15,7 @@ from naruto_daily.runner import ActionRunner
 
 
 POINT = (1845, 537)
-DAILY_TASKS_FRAME = Path(__file__).parent / 'fixtures/abundance_card.png'
+REWARD_CARDS_FRAME = Path(__file__).parent / 'fixtures/reward_cards_stuck.png'
 
 
 def png(width=1920, height=1080):
@@ -69,15 +69,15 @@ def test_independent_recognizer_reuses_reward_without_more_model_or_template_cal
 
 def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeypatch):
     calls = fake_recognizer(monkeypatch)
-    frame, destinations = DAILY_TASKS_FRAME.read_bytes(), []
+    frame, destinations = REWARD_CARDS_FRAME.read_bytes(), []
     client = device(frame)
-    recognize_destination = navigation.daily_tasks_status
+    recognize_destination = navigation.reward_card_swipe_starts
 
     def record_destination(image):
         destinations.append(len(client.taps))
         return recognize_destination(image)
 
-    monkeypatch.setattr(navigation, 'daily_tasks_status', record_destination)
+    monkeypatch.setattr(navigation, 'reward_card_swipe_starts', record_destination)
     result = ActionRunner(client, sleep=lambda _: None).run([action(), action()])
     assert result.action_count == 2
     assert client.taps == [POINT, POINT]
@@ -88,7 +88,7 @@ def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeyp
 @pytest.mark.parametrize('first_run_fails', [False, True])
 def test_same_client_starts_with_empty_cache_on_next_task(monkeypatch, first_run_fails):
     calls = fake_recognizer(monkeypatch)
-    client = device(DAILY_TASKS_FRAME.read_bytes())
+    client = device(REWARD_CARDS_FRAME.read_bytes())
     runner = ActionRunner(client, sleep=lambda _: None)
     if first_run_fails:
         with pytest.raises(ValueError, match='不支持'):
