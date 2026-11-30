@@ -1320,8 +1320,11 @@
           "threshold": 0.9
         },
         "match_button": {
-          "name": "小队突袭开始匹配",
+          "name": "小队突袭开始匹配或扫荡按钮",
           "template": "assets/squad_assault_match.png",
+          "alternate_templates": [
+            "assets/squad_assault_sweep.png"
+          ],
           "left": 1550,
           "top": 740,
           "right": 1920,
