@@ -88,7 +88,7 @@ def test_example_squad_route_uses_reward_card_skip_and_returns_before_secret_rea
     assert 'multimodal' not in route[3]
     assert route[3]['poll_seconds'] == 5
     for key in ('ready_marker', 'match_button', 'quadruple_checked', 'quadruple_unchecked',
-                'continue_button', 'limit_marker', 'dialog_marker'):
+                'continue_button', 'dialog_marker', 'reward_one', 'reward_two', 'reward_suffix'):
         assert (root / route[3][key]['template']).is_file()
     assert (root / route[2]['template']).is_file()
     for builder in (build_all, lambda value: build_task(value, 'login')):
