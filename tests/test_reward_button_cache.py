@@ -71,13 +71,13 @@ def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeyp
     calls = fake_recognizer(monkeypatch)
     frame, destinations = DAILY_TASKS_FRAME.read_bytes(), []
     client = device(frame)
-    recognize_destination = navigation.reward_page_state
+    recognize_destination = navigation.daily_tasks_status
 
     def record_destination(image):
         destinations.append(len(client.taps))
         return recognize_destination(image)
 
-    monkeypatch.setattr(navigation, 'reward_page_state', record_destination)
+    monkeypatch.setattr(navigation, 'daily_tasks_status', record_destination)
     result = ActionRunner(client, sleep=lambda _: None).run([action(), action()])
     assert result.action_count == 2
     assert client.taps == [POINT, POINT]

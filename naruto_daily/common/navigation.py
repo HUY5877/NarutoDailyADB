@@ -10,9 +10,9 @@ from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import check_execution, current_execution, stage_timeout
 from naruto_daily.common.reward_cards import (
     DAILY_TASK_TAB_CENTER,
+    daily_tasks_status,
     reward_card_displacement,
     reward_card_swipe_starts,
-    reward_page_state,
 )
 from naruto_daily.common.visual import VisualError, find_template_in_png
 
@@ -271,22 +271,22 @@ def navigate_to_card(
 def _confirm_reward_page(images, deadline):
     """选中每日任务并确认卡片已加载后再继续。"""
     deadline = min(deadline, images.elapsed + 10)
-    switched_tab = False
+    tapped_daily_tab = False
     while images.elapsed < deadline:
         # This bounded postcondition must not inherit check()'s observation
         # retries, which intentionally use the entire daily execution budget.
         check_execution()
-        state = reward_page_state(images.client.screenshot())
+        daily_selected, cards_ready = daily_tasks_status(images.client.screenshot())
         check_execution()
         if images.elapsed >= deadline:
             break
-        if state == 'daily_tasks':
+        if cards_ready:
             LOGGER.info('已确认每日任务页签已选中且卡片已加载，继续执行')
             return
-        if state == 'reward_center' and not switched_tab:
-            LOGGER.info('奖励中心页签已选中，点击每日任务页签')
+        if not daily_selected and not tapped_daily_tab:
+            LOGGER.info('未识别到每日任务页签选中，补点一次每日任务')
             images.client.tap(*DAILY_TASK_TAB_CENTER)
-            switched_tab = True
+            tapped_daily_tab = True
         remaining = deadline - images.elapsed
         if remaining > 0:
             LOGGER.info('尚未确认每日任务页签和卡片布局，继续截图观察（剩余 %.2f 秒）', remaining)

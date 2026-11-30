@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 import cv2
 import numpy as np
 
@@ -64,24 +62,19 @@ def _swipe_starts(frame: np.ndarray) -> list[tuple[int, int]]:
                   key=lambda point: (abs(point[0] - 1450), -point[0]))
 
 
-def reward_page_state(png: bytes) -> Literal['daily_tasks', 'reward_center'] | None:
-    """Identify the selected sidebar tab and confirm daily cards have loaded."""
+def daily_tasks_status(png: bytes) -> tuple[bool, bool]:
+    """Return whether Daily Tasks is selected and its cards are ready."""
     frame = _frame(png)
     if frame is None:
-        return None
-    # Each selected tab has two long gold edges above and below its text.
-    sidebar = cv2.cvtColor(frame[:471, 55:250], cv2.COLOR_BGR2HSV)
+        return False, False
+    # Look for the two long gold edges above and below the Daily Tasks label.
+    y = DAILY_TASK_TAB_CENTER[1]
+    sidebar = cv2.cvtColor(frame[y - 60:y + 59, 55:250], cv2.COLOR_BGR2HSV)
     gold = cv2.inRange(sidebar, (16, 130, 190), (40, 255, 255))
     coverage = np.count_nonzero(gold, axis=1) / gold.shape[1]
-    daily, center = (
-        min(coverage[y - 60:y - 40].max(), coverage[y + 43:y + 59].max()) >= .8
-        for y in (DAILY_TASK_TAB_CENTER[1], 412)
-    )
-    if daily == center:
-        return None
-    if center:
-        return 'reward_center'
-    return 'daily_tasks' if _swipe_starts(frame) else None
+    if min(coverage[:20].max(), coverage[-16:].max()) < .8:
+        return False, False
+    return True, bool(_swipe_starts(frame))
 
 
 def _patch_displacements(before: np.ndarray, after: np.ndarray,

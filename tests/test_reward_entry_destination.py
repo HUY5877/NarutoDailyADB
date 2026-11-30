@@ -38,11 +38,11 @@ def run_entry(monkeypatch, after_click, *, pending_frame=None):
     return runner, [entry, dict(type='handle_free_recruit')], taps, frames, delays
 
 
-def test_does_not_advance_when_entry_click_never_opens_reward_cards(monkeypatch):
+def test_taps_daily_tab_once_when_entry_click_never_opens_reward_cards(monkeypatch):
     runner, actions, taps, frames, delays = run_entry(monkeypatch, lambda _: False)
     with pytest.raises(VisualError, match='未确认奖励任务页'):
         runner.run(actions)
-    assert taps == [(1845, 537)]
+    assert taps == [(1845, 537), (152, 294)]
     assert len(frames) > 1
     assert sum(delays) < 20
 
@@ -84,7 +84,7 @@ def test_does_not_advance_when_only_cards_are_visible(monkeypatch):
     runner, actions, taps, _, _ = run_entry(monkeypatch, lambda _: False, pending_frame=cards_only)
     with pytest.raises(VisualError, match='未确认奖励任务页'):
         runner.run(actions)
-    assert taps == [(1845, 537)]
+    assert taps == [(1845, 537), (152, 294)]
 
 
 def test_late_destination_screenshot_does_not_advance(monkeypatch):
@@ -93,7 +93,7 @@ def test_late_destination_screenshot_does_not_advance(monkeypatch):
 
     def slow_screenshot(_):
         now[0] = 100
-        return True
+        return False
 
     runner, actions, taps, _, _ = run_entry(monkeypatch, slow_screenshot)
     with pytest.raises(VisualError, match='未确认奖励任务页'):
@@ -109,7 +109,7 @@ def test_wrong_destination_keeps_local_cap_under_daily_budget(monkeypatch):
                          sleep=lambda seconds: now.__setitem__(0, now[0] + seconds)):
         with pytest.raises(VisualError, match='未确认奖励任务页'):
             runner.run(actions)
-    assert taps == [(1845, 537)] and frames
+    assert taps == [(1845, 537), (152, 294)] and frames
     assert now[0] < 20
 
 
