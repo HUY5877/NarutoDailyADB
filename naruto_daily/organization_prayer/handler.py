@@ -7,11 +7,17 @@ from pathlib import Path
 from typing import Callable
 
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.execution import retry_observation
+from naruto_daily.common.execution import retry_observation, stage_timeout
 from naruto_daily.common.visual import VisualError, find_template_in_png
 
 
 LOGGER = logging.getLogger("naruto_daily")
+SUPER_FREE_PRAYER = {
+    "name": "超影免费",
+    "template": "assets/super_free_prayer.png",
+    "left": 1040, "top": 780, "right": 1420, "bottom": 940,
+    "threshold": 0.85,
+}
 
 
 @dataclass(frozen=True)
@@ -30,7 +36,7 @@ def handle_organization_prayer(
     asset_root: Path = Path("."),
     sleep: Callable[[float], None] = time.sleep,
 ) -> PrayerSummary:
-    """领取昨日祈福奖励，并执行一次 6000 铜币焚香祈福。"""
+    """领取昨日祈福奖励，并执行一次祈福。"""
 
     images = ImageRecognition(client, template_matcher, asset_root, sleep)
     sleep = images.sleep
@@ -39,9 +45,22 @@ def handle_organization_prayer(
     wait_seconds = float(action["wait_seconds"])
     pre_click_wait = float(action.get("pre_click_wait_seconds", 1))
     post_click_wait = float(action.get("post_click_wait_seconds", 1))
-    coin_prayer = action["coin_prayer"]
+    prayer_targets = [action["coin_prayer"], SUPER_FREE_PRAYER]
 
-    images.wait_for(coin_prayer, timeout_seconds=timeout_seconds, poll_seconds=poll_seconds)
+    def wait_for_prayer() -> str:
+        deadline = images.elapsed + stage_timeout(timeout_seconds)
+        while True:
+            index, _ = images.either(prayer_targets, deadline=deadline)
+            if index is not None:
+                return prayer_targets[index]["name"]
+            remaining = deadline - images.elapsed
+            if remaining <= 0:
+                raise VisualError("等待焚香祈福或超影免费按钮超时")
+            delay = min(poll_seconds, remaining)
+            LOGGER.info("未找到祈福按钮，%.2f 秒后重新匹配焚香祈福和超影免费", delay)
+            sleep(delay)
+
+    wait_for_prayer()
 
     yesterday_center, yesterday_score = images.find(action["yesterday_reward"])
     yesterday_opened = yesterday_center is not None
@@ -113,25 +132,23 @@ def handle_organization_prayer(
         client.tap(action["dismiss_x"], action["dismiss_y"])
         sleep(wait_seconds)
 
-    def observe_coin():
-        images.wait_for(coin_prayer, timeout_seconds=timeout_seconds, poll_seconds=poll_seconds)
-        LOGGER.info("发现 6000 铜币焚香祈福，点击前等待 %.2f 秒", pre_click_wait)
+    def confirm_prayer():
+        prayer_name = wait_for_prayer()
+        LOGGER.info("发现%s，点击前等待 %.2f 秒", prayer_name, pre_click_wait)
         sleep(pre_click_wait)
-        center, score = images.find(coin_prayer)
-        if center is None:
-            raise VisualError(
-                f"6000 铜币焚香祈福在点击前等待后已消失，最后相似度 {score:.3f}"
-            )
-        return center, score
+        index, matches = images.either(prayer_targets)
+        if index is None:
+            raise VisualError("点击前未确认焚香祈福或超影免费按钮")
+        return prayer_targets[index]["name"], *matches[index]
 
-    confirmed_coin, confirmed_coin_score = retry_observation(observe_coin, name='铜币祈福点击前确认')
+    prayer_name, center, score = retry_observation(confirm_prayer, name="祈福点击前确认")
     LOGGER.info(
-        "再次确认 6000 铜币焚香祈福，相似度 %.3f，点击坐标：(%d, %d)",
-        confirmed_coin_score,
-        confirmed_coin[0],
-        confirmed_coin[1],
+        "再次确认%s，相似度 %.3f，点击坐标 (%d, %d)",
+        prayer_name,
+        score,
+        *center,
     )
-    client.tap(*confirmed_coin)
-    LOGGER.info("点击铜币祈福后等待页面响应 %.2f 秒", post_click_wait)
+    client.tap(*center)
+    LOGGER.info("点击%s后等待页面响应 %.2f 秒", prayer_name, post_click_wait)
     sleep(post_click_wait)
     return PrayerSummary(yesterday_opened=yesterday_opened, claims=claims)

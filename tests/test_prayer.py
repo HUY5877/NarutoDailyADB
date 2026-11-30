@@ -1,6 +1,8 @@
 import logging
 from pathlib import Path
 
+import pytest
+
 from naruto_daily.organization_prayer import handle_organization_prayer
 
 
@@ -75,6 +77,31 @@ def test_without_yesterday_reward_clicks_coin_prayer_directly(caplog):
     assert summary.yesterday_opened is False
     assert summary.claims == 0
     assert "未发现昨日奖励" in caplog.text
+
+
+@pytest.mark.parametrize("coin_at_confirmation", [False, True])
+def test_tries_coin_before_free_on_each_frame_until_prayer_button_appears(coin_at_confirmation):
+    client = PrayerClient()
+    checks = {}
+
+    def matcher(frame, template, *_):
+        if template.name == "yesterday_reward.png":
+            return None, 0.2
+        checks.setdefault(frame, []).append(template.name)
+        if len(checks) <= 2:
+            return None, 0.2
+        if template.name == "coin_prayer.png" and coin_at_confirmation and len(checks) >= 5:
+            return (867, 876), 0.99
+        if template.name == "super_free_prayer.png":
+            return (1225, 858), 0.98
+        return None, 0.2
+
+    handle_organization_prayer(client, prayer_action(), template_matcher=matcher, sleep=lambda _: None)
+
+    coin_then_free = ["coin_prayer.png", "super_free_prayer.png"]
+    final_check = ["coin_prayer.png"] if coin_at_confirmation else coin_then_free
+    assert list(checks.values()) == [coin_then_free] * 4 + [final_check]
+    assert client.taps == ([(867, 876)] if coin_at_confirmation else [(1225, 858)])
 
 
 def test_claims_every_available_yesterday_reward_then_dismisses_and_prays():

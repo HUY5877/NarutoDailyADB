@@ -45,7 +45,7 @@ ACTION_NAMES = {
     "return_to_main": "逐层关闭界面并返回主界面",
     "required_template_tap": "等待识别后点击",
     "find_card_and_click": "横向查找任务卡片",
-    "handle_organization_prayer": "领取昨日奖励并执行铜币祈福",
+    "handle_organization_prayer": "领取昨日奖励并执行组织祈福",
     "handle_coin_fortune": "执行两次免费招财",
     "handle_free_recruit": "检查并执行高级和普通免费招募",
 }
