@@ -77,6 +77,7 @@ ACTION_KEYS = {
         "type", "rounds", "idle_rounds", "wait_seconds", "pre_click_wait_seconds",
         "post_click_wait_seconds", "targets",
     },
+    "handle_login_return": {"type", "welcome", "claim", "confirm", "selected"},
     "return_to_main": {
         "type", "max_rounds", "idle_rounds", "poll_seconds",
         "pre_click_wait_seconds", "post_click_wait_seconds", "main_page_marker", "close_target",
@@ -415,6 +416,14 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
                                           f"{target_context}.marker", require_name=True)
             _validate_template_target(target, width, height, target_context, require_name=True)
         _validate_click_waits(action, context)
+        return
+    elif action_type == "handle_login_return":
+        if (width, height) != (1920, 1080):
+            raise ConfigError(f"{context} 的回归礼包只支持 1920×1080 安卓画面")
+        for key in ("welcome", "claim", "confirm", "selected"):
+            _validate_template_target(action[key], width, height, f"{context}.{key}", require_name=True)
+        if action["selected"].get("alternate_templates"):
+            raise ConfigError(f"{context}.selected 只支持一个透明勾选模板")
         return
     elif action_type == "return_to_main":
         max_rounds = action["max_rounds"]

@@ -72,6 +72,45 @@
         ]
       },
       {
+        "type": "handle_login_return",
+        "welcome": {
+          "name": "我回来了",
+          "template": "assets/login_return_welcome.png",
+          "left": 770,
+          "top": 890,
+          "right": 1200,
+          "bottom": 1070,
+          "threshold": 0.85
+        },
+        "claim": {
+          "name": "领取礼物",
+          "template": "assets/login_return_claim.png",
+          "left": 730,
+          "top": 690,
+          "right": 1215,
+          "bottom": 910,
+          "threshold": 0.85
+        },
+        "confirm": {
+          "name": "确定选择",
+          "template": "assets/login_return_confirm.png",
+          "left": 730,
+          "top": 885,
+          "right": 1215,
+          "bottom": 1070,
+          "threshold": 0.85
+        },
+        "selected": {
+          "name": "第一个忍者已选中",
+          "template": "assets/login_return_selected.png",
+          "left": 510,
+          "top": 730,
+          "right": 590,
+          "bottom": 798,
+          "threshold": 0.8
+        }
+      },
+      {
         "type": "return_to_main",
         "max_rounds": 10,
         "idle_rounds": 2,

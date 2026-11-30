@@ -12,6 +12,7 @@ from naruto_daily.common.module_reporting import module_scope
 from naruto_daily.common.reward_button_cache import reward_button_cache_scope
 from naruto_daily.common.visual import find_template_in_png
 from naruto_daily.login import cleanup_popups
+from naruto_daily.login.return_event import handle_login_return
 from naruto_daily.return_to_main import return_to_main
 from naruto_daily.common.navigation import navigate_to_card, required_template_tap
 from naruto_daily.login_service.user_options import UserOptions, parse_user_options
@@ -42,6 +43,7 @@ ACTION_NAMES = {
     "handle_squad_assault": "取消四倍奖励并循环匹配小队突袭",
     "wait": "等待",
     "popup_cleanup": "循环清理弹窗",
+    "handle_login_return": "检查并领取回归礼包",
     "return_to_main": "逐层关闭界面并返回主界面",
     "required_template_tap": "等待识别后点击",
     "find_card_and_click": "横向查找任务卡片",
@@ -122,6 +124,11 @@ class ActionRunner:
                         template_matcher=self.template_matcher,
                         asset_root=self.asset_root,
                         sleep=self.sleep,
+                    )
+                elif action_type == "handle_login_return":
+                    handle_login_return(
+                        self.client, action, template_matcher=self.template_matcher,
+                        asset_root=self.asset_root, sleep=self.sleep,
                     )
                 elif action_type == "return_to_main":
                     return_to_main(

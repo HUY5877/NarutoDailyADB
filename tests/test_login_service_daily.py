@@ -97,7 +97,7 @@ def test_scan_settings_need_no_saved_account_environment(tmp_path, monkeypatch):
     path = config_file(tmp_path)
     settings = load_settings(path)
     assert [action["type"] for action in settings.tasks["login"]] == [
-        "required_template_tap", "wait", "popup_cleanup", "return_to_main",
+        "required_template_tap", "wait", "popup_cleanup", "handle_login_return", "return_to_main",
     ]
     assert settings.tasks['login'][0]['template'] == 'assets/start_game_button.png'
 
