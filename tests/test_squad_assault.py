@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -294,19 +295,10 @@ def test_targets_cannot_invoke_models(setup):
 
 
 def real_action():
-    action = {"timeout_seconds": 30, "poll_seconds": 5, "post_click_wait_seconds": 1}
-    for key, name, roi in [
-        ("ready_marker", "ready", (80, 0, 820, 230)),
-        ("match_button", "match", (1550, 740, 1920, 1080)),
-        ("quadruple_checked", "quadruple_checked", (700, 960, 835, 1080)),
-        ("quadruple_unchecked", "quadruple_unchecked", (700, 960, 835, 1080)),
-        ("dialog_marker", "dialog", (490, 235, 1430, 880)),
-        ("continue_button", "continue", (570, 520, 1030, 740)),
-        ("limit_marker", "limit", (730, 955, 1220, 1080)),
-    ]:
-        action[key] = dict(name=key, template=f"assets/squad_assault_{name}.png", threshold=.9,
-                           **dict(zip(("left", "top", "right", "bottom"), roi)))
-    return action
+    root = Path(__file__).resolve().parents[1]
+    config = json.loads((root / "config.example.json").read_text(encoding="utf-8"))
+    return next(action for action in config["tasks"]["squad_assault"]
+                if action["type"] == "handle_squad_assault")
 
 
 def test_real_dialog_background_correlates_but_brightness_rejects_ready():
@@ -322,14 +314,26 @@ def test_real_dialog_background_correlates_but_brightness_rejects_ready():
     assert _ready_state(images, ready, target, {}) == "ready"
 
 
-def test_real_frames_match_continue_and_unknown_black_frame_never_clicks_auto():
+@pytest.mark.parametrize("sweep_first", [False, True], ids=["match-then-sweep", "sweep-then-match"])
+def test_each_round_recognizes_match_or_sweep_and_continues_once(sweep_first):
     root = Path(__file__).resolve().parents[1]
+    fixtures = root / "tests/fixtures"
+    match = (fixtures / "squad_assault_ready_unchecked.png").read_bytes()
+    sweep_page = cv2.imdecode(np.frombuffer(match, np.uint8), cv2.IMREAD_COLOR)
+    sweep_button = cv2.imdecode(np.frombuffer((root / "assets/squad_assault_sweep.png").read_bytes(),
+                                              np.uint8), cv2.IMREAD_COLOR)
+    height, width = sweep_button.shape[:2]
+    sweep_page[740:1080, 1550:1920] = 0
+    sweep_page[755:755 + height, 1565:1565 + width] = sweep_button
+    sweep = cv2.imencode(".png", sweep_page)[1].tobytes()
+    sweep_center = (1565 + width // 2, 755 + height // 2)
+    first, second = (sweep, match) if sweep_first else (match, sweep)
+    buttons = [sweep_center, (1753, 926)] if sweep_first else [(1753, 926), sweep_center]
+    dialog = (fixtures / "squad_assault_quadruple_dialog.png").read_bytes()
     black = cv2.imencode(".png", np.zeros((1080, 1920, 3), np.uint8))[1].tobytes()
     frames = iter([
-        (root / "tests/fixtures/squad_assault_ready_unchecked.png").read_bytes(),
-        (root / "tests/fixtures/squad_assault_quadruple_dialog.png").read_bytes(),
-        black,
-        (root / "tests/fixtures/squad_assault_limit.png").read_bytes(),
+        first, (fixtures / "squad_assault_battle_auto_on.png").read_bytes(),
+        second, second, dialog, dialog, black, (fixtures / "squad_assault_limit.png").read_bytes(),
     ])
 
     class Client:
@@ -343,10 +347,8 @@ def test_real_frames_match_continue_and_unknown_black_frame_never_clicks_auto():
 
     client = Client()
     summary = handle_squad_assault(client, real_action(), asset_root=root, sleep=lambda _: None)
-    assert summary == SquadAssaultSummary(1, 1, False)
-    assert len(client.taps) == 2
-    assert 1550 <= client.taps[0][0] < 1920 and 740 <= client.taps[0][1] < 1080
-    assert 570 <= client.taps[1][0] < 1030 and 520 <= client.taps[1][1] < 740
+    assert client.taps == [*buttons, (792, 617)]
+    assert summary == SquadAssaultSummary(2, 1, False)
 
 
 def test_missing_auto_text_without_positive_battle_confirmation_never_clicks(setup):
