@@ -265,7 +265,7 @@ public final class CaptureActivity extends Activity {
                 if (!current(flow) || isFinishing() || isDestroyed()) return;
                 completing=false; refreshButton.setEnabled(true);
                 if(automation!=null)CaptureAutomation.STATE.update(automation,"error","CAPTURE_FAILED",System.currentTimeMillis());
-                status.setText(wasSaved ? "本机授权已保存，云端尚未确认成功。\n"+detail+"\n返回首页可重试上传，无需再次扫码。"
+                status.setText(wasSaved ? "本机授权已保存，云端尚未确认成功。\n"+detail+"\n可刷新二维码后重新扫码。"
                         : "QQ 授权核验未通过，请刷新后重新扫码。原授权已保留。");
             });
         }
