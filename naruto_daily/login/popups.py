@@ -59,13 +59,26 @@ def cleanup_popups(
     pre_click_wait = float(action.get("pre_click_wait_seconds", 1))
     post_click_wait = float(action.get("post_click_wait_seconds", 1))
 
+    def find_target(target):
+        marker = target.get("marker")
+        if marker is None:
+            return images.find(target)
+
+        def probe(png):
+            center, score = images.match(png, marker)
+            if center is None:
+                return None, score
+            return images.match(png, target)
+
+        return images.check(probe, lambda result: result[0] is not None, target["name"])
+
     for round_number in range(1, int(action["rounds"]) + 1):
         completed_rounds = round_number
         round_clicked = False
         LOGGER.info('[弹窗清理 第%d/%d轮] 依次检查：%s；找到则复查并点击，未找到则检查下一项；连续 %d 轮未点击时结束',
                     round_number, action['rounds'], '、'.join(t['name'] for t in action['targets']), action['idle_rounds'])
         for target in action["targets"]:
-            center, score = images.find(target)
+            center, score = find_target(target)
             if center is None:
                 LOGGER.info(
                     "第 %d 轮：未发现%s，相似度 %.3f，阈值 %.3f",
@@ -83,7 +96,7 @@ def cleanup_popups(
                 pre_click_wait,
             )
             sleep(pre_click_wait)
-            confirmed_center, confirmed_score = images.find(target)
+            confirmed_center, confirmed_score = find_target(target)
             if confirmed_center is None:
                 LOGGER.info(
                     "第 %d 轮：等待后%s已消失，相似度 %.3f，不点击旧坐标",

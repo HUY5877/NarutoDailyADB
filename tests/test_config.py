@@ -81,7 +81,7 @@ def test_example_login_contains_only_scan_handoff_and_main_screen_cleanup(tmp_pa
     settings = load_settings(write_config(tmp_path, payload))
     login = settings.tasks['login']
     assert [action['type'] for action in login] == [
-        'required_template_tap', 'wait', 'popup_cleanup', 'return_to_main',
+        'required_template_tap', 'wait', 'popup_cleanup', 'handle_login_return', 'return_to_main',
     ]
     assert login[0]['template'] == 'assets/start_game_button.png'
 

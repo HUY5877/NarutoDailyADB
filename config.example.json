@@ -34,6 +34,24 @@
         "post_click_wait_seconds": 1,
         "targets": [
           {
+            "name": "好友排名确定",
+            "template": "assets/login_friend_rank_confirm.png",
+            "left": 995,
+            "top": 910,
+            "right": 1355,
+            "bottom": 1060,
+            "threshold": 0.85,
+            "marker": {
+              "name": "好友排名标记",
+              "template": "assets/login_friend_rank_marker.png",
+              "left": 430,
+              "top": 600,
+              "right": 1190,
+              "bottom": 785,
+              "threshold": 0.85
+            }
+          },
+          {
             "name": "公告关闭按钮",
             "template": "assets/announcement_close.png",
             "left": 1450,
@@ -52,6 +70,45 @@
             "threshold": 0.85
           }
         ]
+      },
+      {
+        "type": "handle_login_return",
+        "welcome": {
+          "name": "我回来了",
+          "template": "assets/login_return_welcome.png",
+          "left": 770,
+          "top": 890,
+          "right": 1200,
+          "bottom": 1070,
+          "threshold": 0.85
+        },
+        "claim": {
+          "name": "领取礼物",
+          "template": "assets/login_return_claim.png",
+          "left": 730,
+          "top": 690,
+          "right": 1215,
+          "bottom": 910,
+          "threshold": 0.85
+        },
+        "confirm": {
+          "name": "确定选择",
+          "template": "assets/login_return_confirm.png",
+          "left": 730,
+          "top": 885,
+          "right": 1215,
+          "bottom": 1070,
+          "threshold": 0.85
+        },
+        "selected": {
+          "name": "第一个忍者已选中",
+          "template": "assets/login_return_selected.png",
+          "left": 510,
+          "top": 730,
+          "right": 590,
+          "bottom": 798,
+          "threshold": 0.8
+        }
       },
       {
         "type": "return_to_main",
