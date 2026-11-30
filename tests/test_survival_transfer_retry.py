@@ -16,8 +16,9 @@ def test_transfer_missed_frames_are_retried_before_dismissal(scoped, misses):
     clock, device = Clock(), Device()
     observations = []
 
-    def matcher(frame, *args):
-        observations.append((frame, tuple(device.taps)))
+    def matcher(frame, path, *args):
+        if path.stem == 'transfer':
+            observations.append((frame, tuple(device.taps)))
         return ((100, 100), 1) if int(frame) == misses + 1 else (None, .2)
 
     scope = execution_scope(30, clock=clock, sleep=clock.sleep) if scoped else nullcontext()
@@ -31,6 +32,27 @@ def test_transfer_missed_frames_are_retried_before_dismissal(scoped, misses):
     assert observations[misses + 1][1] == (TRANSFER_DISMISS,)
     assert len(device.frames) == misses + 1 + 4
     assert clock() == misses + 4
+
+
+@pytest.mark.parametrize('ordinary_transfer', [False, True])
+def test_uses_super_completion_only_when_ordinary_transfer_misses(ordinary_transfer):
+    clock, device = Clock(), Device()
+    matching_first_frame = []
+
+    def matcher(frame, path, *args):
+        if frame != b'1':
+            return None, .2
+        matching_first_frame.append(path.stem)
+        if ordinary_transfer or path.stem == 'survival_super_sweep_done':
+            return (100, 100), 1
+        return None, .2
+
+    _dismiss_transfer_if_present(device, ImageRecognition(device, matcher, sleep=clock.sleep),
+                                 target('transfer'))
+
+    expected = ['transfer'] if ordinary_transfer else ['transfer', 'survival_super_sweep_done']
+    assert matching_first_frame == expected
+    assert device.taps == [TRANSFER_DISMISS]
 
 
 @pytest.mark.parametrize('scoped', [False, True])

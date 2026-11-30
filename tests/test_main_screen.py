@@ -159,7 +159,7 @@ def test_last_search_call_can_still_confirm_and_click(monkeypatch, menu, page, m
     def screenshot():
         if menu != 'rewards':
             return png()
-        fixture = 'reward_cards_stuck.png' if taps else 'main_rewards_right_hud.png'
+        fixture = 'abundance_card.png' if taps else 'main_rewards_right_hud.png'
         return (ROOT / 'tests/fixtures' / fixture).read_bytes()
     client = SimpleNamespace(screenshot=screenshot, tap=lambda *xy: taps.append(xy))
     required_template_tap(client, config, sleep=lambda _: None)

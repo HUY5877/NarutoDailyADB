@@ -22,6 +22,18 @@ BUTTON_TIMEOUT_SECONDS = 20.0
 START_SWEEP_MAX_RETRIES = 2
 START_SWEEP_RETRY_SECONDS = 2.0
 SWEEP_FOREGROUND_STAGES = ('ready', 'confirm_first', 'confirm_second')
+SUPER_SWEEP_OFFER = {
+    'name': '超影一键扫荡提示', 'template': 'assets/survival_super_sweep_offer.png',
+    'left': 555, 'top': 390, 'right': 1370, 'bottom': 580, 'threshold': .80,
+}
+SUPER_SWEEP_CONFIRM = {
+    'name': '超影一键扫荡确定', 'template': 'assets/survival_super_sweep_confirm.png',
+    'left': 740, 'top': 610, 'right': 1170, 'bottom': 790, 'threshold': .80,
+}
+SUPER_SWEEP_DONE = {
+    'name': '超影服务完成', 'template': 'assets/survival_super_sweep_done.png',
+    'left': 650, 'top': 165, 'right': 1290, 'bottom': 370, 'threshold': .80,
+}
 
 
 def _wait_and_click(client, images: ImageRecognition, target: dict, *, deadline: float,
@@ -82,6 +94,14 @@ def _wait_and_click(client, images: ImageRecognition, target: dict, *, deadline:
     raise VisualError(f"等待生存挑战按钮{target['name']}超时，最后相似度 {score:.3f}，未继续点击")
 
 
+def _find_transfer_popup(images: ImageRecognition, png: bytes, target: dict) -> tuple[str | None, float]:
+    for popup in (target, SUPER_SWEEP_DONE):
+        center, score = images.match(png, popup)
+        if center is not None:
+            return popup['name'], score
+    return None, 0.0
+
+
 def _dismiss_transfer_if_present(client, images: ImageRecognition, target: dict, *,
                                  deadline: float = float('inf'),
                                  elapsed: Callable[[], float] | None = None) -> None:
@@ -90,37 +110,42 @@ def _dismiss_transfer_if_present(client, images: ImageRecognition, target: dict,
     deadline = min(deadline, elapsed() + stage_timeout(BUTTON_TIMEOUT_SECONDS))
     clicks = 0
     while elapsed() < deadline:
-        center, score = None, 0.0
+        popup, score = None, 0.0
         for retry_number in range(TRANSFER_DETECTION_RETRIES + 1):
             if elapsed() >= deadline:
                 break
-            center, score = retry_observation(
-                lambda: images.match(client.screenshot(), target), name='生存挑战传送提示',
+            popup, score = retry_observation(
+                lambda: _find_transfer_popup(images, client.screenshot(), target), name='生存挑战弹层',
             )
             check_execution()
-            if center is not None or elapsed() >= deadline or retry_number == TRANSFER_DETECTION_RETRIES:
+            if popup is not None or elapsed() >= deadline or retry_number == TRANSFER_DETECTION_RETRIES:
                 break
-            LOGGER.info('未发现“传送”提示，相似度 %.3f，1 秒后重新截图，第%d/%d次重试',
-                        score, retry_number + 1, TRANSFER_DETECTION_RETRIES)
+            LOGGER.info('未发现传送或超影完成提示，1 秒后重新截图，第%d/%d次重试',
+                        retry_number + 1, TRANSFER_DETECTION_RETRIES)
             images.sleep(min(TRANSFER_DETECTION_RETRY_SECONDS, max(0, deadline - elapsed())))
         if elapsed() >= deadline:
             break
-        if center is None:
+        if popup is None:
             if clicks:
-                LOGGER.info("重新截图确认“传送”提示已关闭，继续生存挑战")
+                LOGGER.info("重新截图确认弹层已关闭，继续生存挑战")
             else:
-                LOGGER.info("初查及%d次重试均未发现包含“传送”的提示界面，继续生存挑战",
+                LOGGER.info("初查及%d次重试均未发现传送或超影完成提示，继续生存挑战",
                             TRANSFER_DETECTION_RETRIES)
             return
         clicks += 1
-        LOGGER.info("%s“传送”提示界面，相似度 %.3f，第%d次点击弹层外空白处 (%d, %d) 退出，随后重新截图确认",
-                    '发现' if clicks == 1 else '仍发现', score, clicks, *TRANSFER_DISMISS)
+        LOGGER.info("发现%s，相似度 %.3f，第%d次点击弹层外空白处 (%d, %d)，随后重新截图确认",
+                    popup, score, clicks, *TRANSFER_DISMISS)
         client.tap(*TRANSFER_DISMISS)
         images.sleep(min(1, max(0, deadline - elapsed())))
     raise VisualError("关闭生存挑战传送提示超时，未继续开始扫荡")
 
 
 def _sweep_page(images: ImageRecognition, action: dict, png: bytes, *, check_map=False):
+    transfer = action.get('transfer_marker')
+    if transfer is not None and _find_transfer_popup(images, png, transfer)[0] is not None:
+        return 'transfer', None, 0.0
+    if images.match(png, SUPER_SWEEP_OFFER)[0] is not None:
+        return None, None, 0.0
     # Foreground dialogs take precedence over buttons left visible behind them.
     for key, stage in [('sweep_prompt', 'confirm_second'), ('confirm_second', 'confirm_second'),
                        ('confirm_first', 'confirm_first'), ('ready', 'ready')]:
@@ -128,10 +153,8 @@ def _sweep_page(images: ImageRecognition, action: dict, png: bytes, *, check_map
             center, score = images.match(png, action[key])
             if center is not None:
                 return stage, center, score
-    if check_map:
-        for key in ('transfer_marker', 'reset_confirm'):
-            if key in action and images.match(png, action[key])[0] is not None:
-                return None, None, 0.0
+    if check_map and 'reset_confirm' in action and images.match(png, action['reset_confirm'])[0] is not None:
+        return None, None, 0.0
     center, score = images.match(png, action['start_sweep'])
     if center is not None:
         if check_map and images.match(png, action['reset'])[0] is not None:
@@ -144,11 +167,23 @@ def _start_sweep_and_wait(client, images: ImageRecognition, action: dict, *, dea
                           poll_seconds: float, post_click_wait: float,
                           elapsed: Callable[[], float]) -> str:
     scoped = current_execution() is not None
-    start_guard = (lambda png: _sweep_page(images, action, png, check_map=True)[0]
-                   in ('start_sweep', 'map')) if scoped else None
-    _wait_and_click(client, images, action['start_sweep'], deadline=deadline,
-                    poll_seconds=poll_seconds, post_click_wait=post_click_wait, elapsed=elapsed,
-                    page_guard=start_guard)
+
+    def start_guard(png):
+        if scoped:
+            return _sweep_page(images, action, png, check_map=True)[0] in ('start_sweep', 'map')
+        return images.match(png, SUPER_SWEEP_OFFER)[0] is None
+
+    def late_transfer(png):
+        if _find_transfer_popup(images, png, action['transfer_marker'])[0] is not None:
+            return 'transfer'
+        return None
+
+    start_deadline = min(deadline, elapsed() + stage_timeout(BUTTON_TIMEOUT_SECONDS))
+    while _wait_and_click(client, images, action['start_sweep'], deadline=start_deadline,
+                          poll_seconds=poll_seconds, post_click_wait=post_click_wait, elapsed=elapsed,
+                          page_guard=start_guard, resume_if=late_transfer) == 'transfer':
+        _dismiss_transfer_if_present(client, images, action['transfer_marker'],
+                                     deadline=start_deadline, elapsed=elapsed)
     deadline = min(deadline, elapsed() + stage_timeout(BUTTON_TIMEOUT_SECONDS))
     retry_at = elapsed() + START_SWEEP_RETRY_SECONDS
     retries = 0
@@ -169,6 +204,10 @@ def _start_sweep_and_wait(client, images: ImageRecognition, action: dict, *, dea
         )
         if elapsed() >= deadline:
             break
+        if stage == 'transfer':
+            _dismiss_transfer_if_present(client, images, action['transfer_marker'],
+                                         deadline=deadline, elapsed=elapsed)
+            continue
         if stage == 'reset':
             LOGGER.info('开始扫荡补点%d次后仍确认在生存地图，转入重置次数检查，未继续补点', retries)
             return stage
@@ -250,6 +289,18 @@ def handle_survival_challenge(
         stage = page_probe(png)
         return stage if stage in SWEEP_FOREGROUND_STAGES else None
 
+    def find_super_sweep_confirmation():
+        png = client.screenshot()
+        if images.match(png, SUPER_SWEEP_OFFER)[0] is not None:
+            return images.match(png, SUPER_SWEEP_CONFIRM)[0]
+        return None
+
+    center = retry_observation(find_super_sweep_confirmation, name='超影一键扫荡提示')
+    if center is not None and elapsed() < deadline:
+        LOGGER.info('确认超影一键扫荡提示，点击确定 (%d, %d)', *center)
+        client.tap(*center)
+        images.sleep(post_click_wait)
+
     round_number = 0
     while current_execution() is not None or round_number < int(action["max_rounds"]):
         check_execution()
@@ -314,5 +365,6 @@ def handle_survival_challenge(
             break
         _wait_and_click(client, images, action["reset_confirm"], deadline=deadline,
                         poll_seconds=poll_seconds, post_click_wait=post_click_wait,
-                        elapsed=elapsed)
+                        elapsed=elapsed,
+                        page_guard=lambda png: images.match(png, SUPER_SWEEP_OFFER)[0] is None)
     raise VisualError(f"生存挑战达到最多 {action['max_rounds']} 轮，未能结束")

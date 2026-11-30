@@ -123,6 +123,8 @@ def run(action_value, client, model, waits, *, background_start=False, missing_t
             'confirm_first': {'confirm_first'},
             'confirm_second': {'confirm_second'},
             'reset_confirm': {'reset_confirm'},
+            'super_offer': {'survival_super_sweep_offer', 'survival_super_sweep_confirm'},
+            'super_done': {'survival_super_sweep_done', 'start_sweep', 'reset'},
         }.get(client.state, set())
         if background_start and client.state in {'ready', 'confirm_first', 'confirm_second'}:
             visible.add('start_sweep')
@@ -132,11 +134,47 @@ def run(action_value, client, model, waits, *, background_start=False, missing_t
             'confirm_first': (1100, 900), 'confirm_second': (1100, 900),
             'reset': (1400, 900), 'reset_confirm': (1100, 900),
             'transfer': (1000, 400),
+            'survival_super_sweep_offer': (960, 480),
+            'survival_super_sweep_confirm': (960, 700),
+            'survival_super_sweep_done': (960, 270),
         }
         return (centers[name], .99) if name in visible else (None, .2)
 
     return handle_survival_challenge(client, action_value, model=model,
                                      template_matcher=matcher, sleep=waits.append)
+
+
+@pytest.mark.parametrize('loading_frames', [0, 4])
+def test_confirms_super_sweep_and_closes_result_before_normal_rounds(loading_frames):
+    class SuperSweepClient(Client):
+        def screenshot(self):
+            if self.state == 'super_loading' and self.loading_left == 0:
+                self.state = 'super_done'
+            if self.state == 'super_loading':
+                self.loading_left -= 1
+            return super().screenshot()
+
+        def tap(self, x, y):
+            if (self.state, x, y) == ('super_offer', 960, 700):
+                self.taps.append((x, y, self.state))
+                self.state = 'super_loading'
+                self.loading_left = loading_frames
+            elif (self.state, x, y) == ('super_done', 960, 850):
+                self.taps.append((x, y, self.state))
+                self.state = 'map'
+            else:
+                super().tap(x, y)
+
+    client, waits = SuperSweepClient(), []
+    client.state = 'super_offer'
+    model = Model([1, 0])
+    run(action(), client, model, waits)
+
+    assert client.taps[:3] == [
+        (960, 700, 'super_offer'), (960, 850, 'super_done'), (1100, 900, 'map'),
+    ]
+    assert sum(state == 'super_offer' for _, _, state in client.taps) == 1
+    assert model.calls == waits.count(60) == 2
 
 
 def test_survival_dismisses_transfer_then_sweeps_until_model_reports_zero():
@@ -434,7 +472,7 @@ def test_slow_screenshot_result_cannot_trigger_click_after_button_timeout(monkey
 
     def screenshot():
         screenshots[0] += 1
-        if screenshots[0] == 5:  # Four absent-transfer frames precede the button check.
+        if screenshots[0] == 6:  # One offer check and four transfer checks precede the button check.
             now[0] += 25
         return client.state.encode()
 

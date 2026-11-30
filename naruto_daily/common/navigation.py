@@ -8,7 +8,12 @@ from typing import Callable
 
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import check_execution, current_execution, stage_timeout
-from naruto_daily.common.reward_cards import reward_card_displacement, reward_card_swipe_starts
+from naruto_daily.common.reward_cards import (
+    DAILY_TASK_TAB_CENTER,
+    daily_tasks_status,
+    reward_card_displacement,
+    reward_card_swipe_starts,
+)
 from naruto_daily.common.visual import VisualError, find_template_in_png
 
 
@@ -264,23 +269,28 @@ def navigate_to_card(
 
 
 def _confirm_reward_page(images, deadline):
-    """入口点击不等于进入成功；等待卡片布局出现后才允许后续操作。"""
+    """选中每日任务并确认卡片已加载后再继续。"""
     deadline = min(deadline, images.elapsed + 10)
+    tapped_daily_tab = False
     while images.elapsed < deadline:
         # This bounded postcondition must not inherit check()'s observation
         # retries, which intentionally use the entire daily execution budget.
         check_execution()
-        ready = bool(reward_card_swipe_starts(images.client.screenshot()))
+        daily_selected, cards_ready = daily_tasks_status(images.client.screenshot())
         check_execution()
         if images.elapsed >= deadline:
             break
-        if ready:
-            LOGGER.info('已确认奖励任务页卡片布局，继续执行')
+        if cards_ready:
+            LOGGER.info('已确认每日任务页签已选中且卡片已加载，继续执行')
             return
-        if images.elapsed < deadline:
-            LOGGER.info('尚未确认奖励任务页卡片布局，继续截图观察（剩余 %.2f 秒）',
-                        deadline - images.elapsed)
-            images.sleep(min(1, deadline - images.elapsed))
+        if not daily_selected and not tapped_daily_tab:
+            LOGGER.info('未识别到每日任务页签选中，补点一次每日任务')
+            images.client.tap(*DAILY_TASK_TAB_CENTER)
+            tapped_daily_tab = True
+        remaining = deadline - images.elapsed
+        if remaining > 0:
+            LOGGER.info('尚未确认每日任务页签和卡片布局，继续截图观察（剩余 %.2f 秒）', remaining)
+            images.sleep(min(1, remaining))
     raise VisualError('点击奖励入口后未确认奖励任务页，停止后续卡片查找和点击')
 
 
