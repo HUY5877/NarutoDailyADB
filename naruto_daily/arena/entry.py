@@ -17,12 +17,20 @@ from naruto_daily.multimodal.prompts import arena_entry_prompt
 LOGGER = logging.getLogger('naruto_daily')
 RESET_SWIPES = 5
 MAX_SEARCH_SWIPES = 15
-TITLE_CONFIRM = {
-    'name': '称号弹窗确定按钮',
-    'template': 'assets/arena_title_confirm.png',
-    'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
-    'threshold': .85,
-}
+TITLE_POPUP_BUTTONS = (
+    {
+        'name': '称号弹窗下一步按钮',
+        'template': 'assets/arena_title_next.png',
+        'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
+        'threshold': .85,
+    },
+    {
+        'name': '称号弹窗确定按钮',
+        'template': 'assets/arena_title_confirm.png',
+        'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
+        'threshold': .85,
+    },
+)
 # 主功能栏上方的场景空白带；完整长滑动，不能退化成点击。
 SCENE_SWIPE = (600, 865, 1320, 865, 650)
 
@@ -90,17 +98,20 @@ def _swipe_scene(flow, size, *, right):
 
 def _dismiss_title_popups(flow):
     consecutive_misses = 0
-    while consecutive_misses < 5:
-        flow.images.sleep(min(1, flow.remaining()))
+    while consecutive_misses < 2:
+        flow.images.sleep(min(3, flow.remaining()))
         flow.remaining()
-        center, score = flow.images.match(flow.client.screenshot(), TITLE_CONFIRM)
-        flow.remaining()
-        if center is None:
-            consecutive_misses += 1
+        png = flow.client.screenshot()
+        for target in TITLE_POPUP_BUTTONS:
+            center, score = flow.images.match(png, target)
+            flow.remaining()
+            if center is not None:
+                LOGGER.info('OpenCV 确认%s，相似度 %.3f，点击 (%d, %d)', target['name'], score, *center)
+                flow.client.tap(*center)
+                consecutive_misses = 0
+                break
         else:
-            LOGGER.info('OpenCV 确认称号弹窗确定按钮，相似度 %.3f，点击 (%d, %d)', score, *center)
-            flow.client.tap(*center)
-            consecutive_misses = 0
+            consecutive_misses += 1
 
 
 def _click_ninjutsu_battle(flow):
