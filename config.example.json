@@ -22,6 +22,34 @@
         "post_click_wait_seconds": 3
       },
       {
+        "type": "popup_cleanup",
+        "rounds": 1,
+        "idle_rounds": 1,
+        "wait_seconds": 0,
+        "pre_click_wait_seconds": 1,
+        "post_click_wait_seconds": 0,
+        "targets": [
+          {
+            "name": "其他设备登录确定按钮",
+            "template": "assets/login_other_device_confirm.png",
+            "left": 645,
+            "top": 605,
+            "right": 920,
+            "bottom": 755,
+            "threshold": 0.85,
+            "marker": {
+              "name": "当前账号已在其他设备登录提示",
+              "template": "assets/login_other_device_marker.png",
+              "left": 540,
+              "top": 385,
+              "right": 1210,
+              "bottom": 510,
+              "threshold": 0.8
+            }
+          }
+        ]
+      },
+      {
         "type": "wait",
         "seconds": 15
       },

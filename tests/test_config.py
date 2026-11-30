@@ -81,9 +81,16 @@ def test_example_login_contains_only_scan_handoff_and_main_screen_cleanup(tmp_pa
     settings = load_settings(write_config(tmp_path, payload))
     login = settings.tasks['login']
     assert [action['type'] for action in login] == [
-        'required_template_tap', 'wait', 'popup_cleanup', 'handle_login_return', 'return_to_main',
+        'required_template_tap', 'popup_cleanup', 'wait', 'popup_cleanup', 'handle_login_return', 'return_to_main',
     ]
     assert login[0]['template'] == 'assets/start_game_button.png'
+    other_device_cleanup, load_wait = login[1:3]
+    assert other_device_cleanup['rounds'] == 1
+    assert other_device_cleanup['idle_rounds'] == 1
+    target, = other_device_cleanup['targets']
+    assert target['template'] == 'assets/login_other_device_confirm.png'
+    assert target['marker']['template'] == 'assets/login_other_device_marker.png'
+    assert load_wait['seconds'] == 15
 
 
 @pytest.mark.parametrize('change,error', [
