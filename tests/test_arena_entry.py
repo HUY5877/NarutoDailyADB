@@ -101,7 +101,7 @@ def ready_matches():
             ('friendly', 'arena_friendly_match.png'): (1750, 480)}
 
 
-NO_TITLE_FRAMES = ('no-title',) * 5
+NO_TITLE_FRAMES = ('no-title',) * 2
 BATTLE_FRAMES = ('battle-old', 'battle-new', 'friendly')
 READY_FRAMES = NO_TITLE_FRAMES + BATTLE_FRAMES
 
@@ -225,12 +225,16 @@ def test_result_after_daily_deadline_never_causes_input(monkeypatch, answer):
     assert replay.events[-1] == ('locate', 'late')
 
 
-def test_title_popups_require_five_consecutive_misses_before_battle(monkeypatch):
-    title = 'arena_title_confirm.png'
-    confirmations = {'title-a': (1170, 852), 'title-b': (1190, 870), 'title-c': (1210, 890)}
-    probes = (('no-title',) * 4 + ('title-a', 'title-b') +
-              ('no-title',) * 4 + ('title-c',) + NO_TITLE_FRAMES)
-    matches = ready_matches() | {(frame, title): point for frame, point in confirmations.items()}
+def test_title_popups_tap_either_button_until_two_consecutive_misses(monkeypatch):
+    next_button = 'arena_title_next.png'
+    confirm_button = 'arena_title_confirm.png'
+    title_buttons = {
+        'title-first': (next_button, (960, 1008)),
+        'title-second': (next_button, (964, 1008)),
+        'title-last': (confirm_button, (635, 1008)),
+    }
+    probes = ('no-title', 'title-first', 'title-second', 'no-title', 'title-last', *NO_TITLE_FRAMES)
+    matches = ready_matches() | {(frame, template): point for frame, (template, point) in title_buttons.items()}
     replay = Replay(monkeypatch, [('found', entry_position())], frames=probes + BATTLE_FRAMES, matches=matches)
     replay.run()
 
@@ -238,17 +242,21 @@ def test_title_popups_require_five_consecutive_misses_before_battle(monkeypatch)
     end = replay.events.index(('screen', 'battle-old'))
     expected = [('sleep', replay.action['post_click_wait_seconds'])]
     for frame in probes:
-        expected.extend([('sleep', 1), ('screen', frame), ('match', frame, title)])
-        if frame in confirmations:
-            expected.append(('tap', confirmations[frame]))
+        expected.extend([('sleep', 3), ('screen', frame), ('match', frame, next_button)])
+        hit = title_buttons.get(frame)
+        if hit is None or hit[0] == confirm_button:
+            expected.append(('match', frame, confirm_button))
+        if hit is not None:
+            expected.append(('tap', hit[1]))
     assert replay.events[start:end] == expected
-    assert replay.match_regions[title] == {(0, 540, 1920, 1080)}
-    assert replay.taps == [(1000, 600), *confirmations.values(), (310, 950)]
+    assert replay.match_regions[confirm_button] == {(0, 540, 1920, 1080)}
+    assert replay.taps == [(1000, 600), *(point for _, point in title_buttons.values()), (310, 950)]
 
 
-def test_title_match_after_daily_deadline_never_taps_confirm(monkeypatch):
+@pytest.mark.parametrize('template', ['arena_title_next.png', 'arena_title_confirm.png'])
+def test_title_match_after_daily_deadline_never_taps(monkeypatch, template):
     replay = Replay(monkeypatch, [('found', entry_position())], frames=['title'],
-                    matches={('title', 'arena_title_confirm.png'): (1200, 870)})
+                    matches={('title', template): (1200, 870)})
     matcher = replay.matcher
 
     def late_match(png, path, roi, threshold):
@@ -262,7 +270,7 @@ def test_title_match_after_daily_deadline_never_taps_confirm(monkeypatch):
         with execution_scope(5, clock=lambda: replay.clock, sleep=replay.sleep):
             replay.run()
     assert replay.taps == [(1000, 600)]
-    assert replay.events[-1] == ('match', 'title', 'arena_title_confirm.png')
+    assert replay.events[-1] == ('match', 'title', template)
 
 
 def test_disappearing_ninjutsu_icon_is_observed_again_before_click(monkeypatch):
@@ -281,11 +289,11 @@ def test_missing_friendly_match_does_not_report_entry_success(monkeypatch):
     matches = ready_matches()
     matches.pop(('friendly', 'arena_friendly_match.png'))
     replay = Replay(monkeypatch, [('found', entry_position())], frames=READY_FRAMES,
-                    matches=matches, action=action_config(timeout_seconds=5.25))
+                    matches=matches, action=action_config(timeout_seconds=6.25))
     with pytest.raises(VisualError, match='超时'):
         replay.run()
     assert replay.taps == [(1000, 600), (310, 950)]
-    assert replay.clock <= 5.26
+    assert replay.clock <= 6.26
     assert all(event[2] == 'arena_friendly_match.png'
                for event in replay.events if event[0] == 'match' and event[1] == 'friendly')
 
