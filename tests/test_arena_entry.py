@@ -225,15 +225,18 @@ def test_result_after_daily_deadline_never_causes_input(monkeypatch, answer):
     assert replay.events[-1] == ('locate', 'late')
 
 
-def test_title_popups_tap_either_button_until_two_consecutive_misses(monkeypatch):
+def test_title_popups_tap_first_match_until_two_consecutive_misses(monkeypatch):
     next_button = 'arena_title_next.png'
     confirm_button = 'arena_title_confirm.png'
+    continue_button = 'arena_title_continue.png'
     title_buttons = {
         'title-first': (next_button, (960, 1008)),
         'title-second': (next_button, (964, 1008)),
-        'title-last': (confirm_button, (635, 1008)),
+        'title-confirm': (confirm_button, (635, 1008)),
+        'title-continue': (continue_button, (970, 1008)),
     }
-    probes = ('no-title', 'title-first', 'title-second', 'no-title', 'title-last', *NO_TITLE_FRAMES)
+    probes = ('no-title', 'title-first', 'title-second', 'no-title', 'title-confirm',
+              'no-title', 'title-continue', *NO_TITLE_FRAMES)
     matches = ready_matches() | {(frame, template): point for frame, (template, point) in title_buttons.items()}
     replay = Replay(monkeypatch, [('found', entry_position())], frames=probes + BATTLE_FRAMES, matches=matches)
     replay.run()
@@ -242,18 +245,21 @@ def test_title_popups_tap_either_button_until_two_consecutive_misses(monkeypatch
     end = replay.events.index(('screen', 'battle-old'))
     expected = [('sleep', replay.action['post_click_wait_seconds'])]
     for frame in probes:
-        expected.extend([('sleep', 3), ('screen', frame), ('match', frame, next_button)])
+        expected.extend([('sleep', 3), ('screen', frame)])
         hit = title_buttons.get(frame)
-        if hit is None or hit[0] == confirm_button:
-            expected.append(('match', frame, confirm_button))
-        if hit is not None:
-            expected.append(('tap', hit[1]))
+        for template in (next_button, confirm_button, continue_button):
+            expected.append(('match', frame, template))
+            if hit is not None and hit[0] == template:
+                expected.append(('tap', hit[1]))
+                break
     assert replay.events[start:end] == expected
     assert replay.match_regions[confirm_button] == {(0, 540, 1920, 1080)}
     assert replay.taps == [(1000, 600), *(point for _, point in title_buttons.values()), (310, 950)]
 
 
-@pytest.mark.parametrize('template', ['arena_title_next.png', 'arena_title_confirm.png'])
+@pytest.mark.parametrize('template', [
+    'arena_title_next.png', 'arena_title_confirm.png', 'arena_title_continue.png',
+])
 def test_title_match_after_daily_deadline_never_taps(monkeypatch, template):
     replay = Replay(monkeypatch, [('found', entry_position())], frames=['title'],
                     matches={('title', template): (1200, 870)})
