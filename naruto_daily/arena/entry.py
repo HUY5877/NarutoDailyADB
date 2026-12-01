@@ -37,6 +37,12 @@ TITLE_POPUP_BUTTONS = (
         'threshold': .85,
     },
 )
+RANK_REWARD_BUTTON = {
+    'name': '升段奖励按钮',
+    'template': 'assets/arena_rank_reward.png',
+    'left': 780, 'top': 830, 'right': 1150, 'bottom': 1040,
+    'threshold': .85,
+}
 # 主功能栏上方的场景空白带；完整长滑动，不能退化成点击。
 SCENE_SWIPE = (600, 865, 1320, 865, 650)
 
@@ -122,20 +128,29 @@ def _dismiss_title_popups(flow):
 
 def _click_ninjutsu_battle(flow):
     target = flow.action['battle_entry']
+    entry_seen = False
     while True:
         flow.remaining()
-        center, score = flow.images.match(flow.client.screenshot(), target)
+        png = flow.client.screenshot()
+        reward_center, reward_score = flow.images.match(png, RANK_REWARD_BUTTON)
         flow.remaining()
-        if center is not None:
-            flow.images.sleep(min(flow.action['pre_click_wait_seconds'], flow.remaining()))
-            center, score = flow.images.match(flow.client.screenshot(), target)
-            flow.remaining()
-            if center is not None:
-                LOGGER.info('OpenCV 确认%s，相似度 %.3f', target['name'], score)
-                flow.tap(center)
-                return
-        LOGGER.info('尚未确认%s，相似度 %.3f，等待后重新截图', target['name'], score)
-        flow.images.sleep(min(flow.action['poll_seconds'], flow.remaining()))
+        if reward_center is not None:
+            LOGGER.info('OpenCV 确认升段奖励按钮，相似度 %.3f', reward_score)
+            flow.tap(reward_center)
+            entry_seen = False
+            continue
+
+        center, score = flow.images.match(png, target)
+        flow.remaining()
+        if center is not None and entry_seen:
+            LOGGER.info('OpenCV 确认%s，相似度 %.3f', target['name'], score)
+            flow.tap(center)
+            return
+        entry_seen = center is not None
+        if not entry_seen:
+            LOGGER.info('尚未确认%s，相似度 %.3f，等待后重新截图', target['name'], score)
+        delay = flow.action['pre_click_wait_seconds' if entry_seen else 'poll_seconds']
+        flow.images.sleep(min(delay, flow.remaining()))
 
 
 def enter_arena(client, action, *, template_matcher=find_template_in_png,

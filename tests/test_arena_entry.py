@@ -279,6 +279,45 @@ def test_title_match_after_daily_deadline_never_taps(monkeypatch, template):
     assert replay.events[-1] == ('match', 'title', template)
 
 
+@pytest.mark.parametrize('appears_during_confirmation', [False, True], ids=['initial-frame', 'confirmation-frame'])
+def test_rank_reward_is_handled_before_battle_entry_uses_new_frames(monkeypatch, appears_during_confirmation):
+    reward = 'arena_rank_reward.png'
+    battle = 'arena_ninjutsu_battle.png'
+    before_popup = ('battle-before-popup',) if appears_during_confirmation else ()
+    matches = ready_matches() | {
+        ('battle-before-popup', battle): (280, 960),
+        ('rank-reward', reward): (980, 1010),
+        ('rank-reward', battle): (900, 900),
+        ('battle-after-popup', battle): (305, 950),
+        ('battle-confirmed', battle): (310, 950),
+    }
+    replay = Replay(
+        monkeypatch, [('found', entry_position())],
+        frames=NO_TITLE_FRAMES + before_popup + ('rank-reward', 'battle-after-popup', 'battle-confirmed', 'friendly'),
+        matches=matches, action=action_config(pre_click_wait_seconds=1),
+    )
+    replay.run()
+
+    assert replay.taps == [(1000, 600), (980, 1010), (310, 950)]
+    popup = replay.events.index(('screen', 'rank-reward'))
+    assert replay.events[popup:popup + 3] == [
+        ('screen', 'rank-reward'), ('match', 'rank-reward', reward), ('tap', (980, 1010)),
+    ]
+    fresh = replay.events.index(('screen', 'battle-after-popup'))
+    assert fresh > popup + 2
+    assert replay.events[fresh:fresh + 8] == [
+        ('screen', 'battle-after-popup'), ('match', 'battle-after-popup', reward),
+        ('match', 'battle-after-popup', battle), ('sleep', 1),
+        ('screen', 'battle-confirmed'), ('match', 'battle-confirmed', reward),
+        ('match', 'battle-confirmed', battle), ('tap', (310, 950)),
+    ]
+    if appears_during_confirmation:
+        assert replay.events[popup - 4:popup] == [
+            ('screen', 'battle-before-popup'), ('match', 'battle-before-popup', reward),
+            ('match', 'battle-before-popup', battle), ('sleep', 1),
+        ]
+
+
 def test_disappearing_ninjutsu_icon_is_observed_again_before_click(monkeypatch):
     matches = ready_matches() | {('battle-again', 'arena_ninjutsu_battle.png'): (350, 940),
                                  ('battle-again-check', 'arena_ninjutsu_battle.png'): (370, 930)}
