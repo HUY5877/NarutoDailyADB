@@ -30,6 +30,12 @@ TITLE_POPUP_BUTTONS = (
         'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
         'threshold': .85,
     },
+    {
+        'name': '赛季段位弹窗继续按钮',
+        'template': 'assets/arena_title_continue.png',
+        'left': 780, 'top': 830, 'right': 1150, 'bottom': 1040,
+        'threshold': .85,
+    },
 )
 # 主功能栏上方的场景空白带；完整长滑动，不能退化成点击。
 SCENE_SWIPE = (600, 865, 1320, 865, 650)
