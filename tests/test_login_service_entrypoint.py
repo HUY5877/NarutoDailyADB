@@ -222,7 +222,7 @@ def test_missing_channels_fails_at_startup_before_worker_runs(tmp_path, monkeypa
 def test_cmd_entrypoint_resets_cloud_selected_pool_before_worker(tmp_path, monkeypatch):
     import json
     from naruto_daily.login_service.ldplayer import LDPlayerManager
-    from naruto_daily.multimodal import gateway
+    from naruto_daily.llm import gateway
 
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
     console.parent.mkdir()

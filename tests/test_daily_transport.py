@@ -13,8 +13,8 @@ import httpx2 as httpx
 import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal import transport
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm import transport
 
 
 URL = 'https://example.test/v1/chat/completions'

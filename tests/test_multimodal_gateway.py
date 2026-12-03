@@ -12,9 +12,9 @@ import pytest
 
 from naruto_daily.common import environment
 from naruto_daily.common.execution import execution_scope
-from naruto_daily.multimodal import gateway, transport
-from naruto_daily.multimodal.channels import CHANNELS
-from naruto_daily.multimodal.client import MultimodalClient
+from naruto_daily.llm import gateway, transport
+from naruto_daily.llm.channels import CHANNELS
+from naruto_daily.llm.client import MultimodalClient
 
 
 def settings(**overrides):
@@ -217,7 +217,7 @@ def test_async_sdk_routes_every_send_and_retry_preserving_tools_history_and_exte
 
 
 def test_official_channel_without_v1_uses_openai_navigation_sdk(monkeypatch, configured_environment):
-    from naruto_daily.multimodal.agent import Joystick, run_agent
+    from naruto_daily.llm.agent import Joystick, run_agent
     from agent_fakes import tool_call
     monkeypatch.setattr(gateway, '_gateway', gateway.MultimodalGateway(settings(YUWAN_API_KEY='')))
     sent = []

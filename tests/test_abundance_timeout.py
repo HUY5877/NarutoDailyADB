@@ -12,7 +12,7 @@ from naruto_daily.common.execution import (
     DailyDeadlineExceeded, check_execution, current_execution, execution_scope,
 )
 from naruto_daily.common.visual import TemplateConfigurationError, VisualError
-from naruto_daily.multimodal.client import MultimodalRequestError
+from naruto_daily.llm.client import MultimodalRequestError
 from naruto_daily.runner import ActionRunner
 from test_battle import Clock, battle_config, target
 

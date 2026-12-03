@@ -9,8 +9,8 @@ from pathlib import Path
 from .recognition import ImageRecognition
 from .visual import NonRetryableVisualError, VisualError, find_template_in_png
 from .execution import current_execution, retry_observation, stage_timeout
-from naruto_daily.multimodal.client import MultimodalClient, MultimodalRequestError
-from naruto_daily.multimodal.diagnostics import is_model_api_failure, model_request_context
+from naruto_daily.llm.client import MultimodalClient, MultimodalRequestError
+from naruto_daily.llm.diagnostics import is_model_api_failure, model_request_context
 
 LOGGER = logging.getLogger('naruto_daily')
 

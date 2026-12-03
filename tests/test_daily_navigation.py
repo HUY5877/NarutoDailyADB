@@ -4,7 +4,7 @@ import time
 import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
-from naruto_daily.multimodal.agent import Joystick, run_agent
+from naruto_daily.llm.agent import Joystick, run_agent
 
 
 class Device:
@@ -30,7 +30,7 @@ def image_of(payload):
 
 @pytest.mark.parametrize('status', [400, 401, 503])
 def test_sdk_retries_five_times_with_new_frames_and_without_replaying_movement(agent_server, monkeypatch, status):
-    from naruto_daily.multimodal import transport
+    from naruto_daily.llm import transport
     monkeypatch.setattr(transport, 'REQUEST_RETRY_SECONDS', 0)
     answers = iter([dict(reached=False, action='d', observation='outside')]
                    + [{'http_status': status}] * 5
@@ -52,7 +52,7 @@ def test_sdk_retries_five_times_with_new_frames_and_without_replaying_movement(a
 
 @pytest.mark.parametrize('status', [201, 307, 400, 401, 403])
 def test_sdk_recovers_from_non_200_with_fresh_frames_without_movement(agent_server, monkeypatch, status):
-    from naruto_daily.multimodal import transport
+    from naruto_daily.llm import transport
     monkeypatch.setattr(transport, 'REQUEST_RETRY_SECONDS', 0)
     answers = iter([{'http_status': status}] * 2
                    + [dict(reached=True, action=None, observation='arrived')])

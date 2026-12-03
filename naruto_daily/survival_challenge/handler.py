@@ -9,8 +9,8 @@ from typing import Callable
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import check_execution, current_execution, retry_observation, stage_timeout
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal.prompts import SURVIVAL_RESET_COUNT
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm.prompts import SURVIVAL_RESET_COUNT
 
 
 LOGGER = logging.getLogger("naruto_daily")

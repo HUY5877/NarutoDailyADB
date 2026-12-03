@@ -5,7 +5,7 @@ from naruto_daily.common import model_workflow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal import prompt_jev, prompts
+from naruto_daily.llm import prompt_jev, prompts
 from naruto_daily.equipment.handler import (
     ADVANCE, BLANK, EQUIPMENT_POINTS, MATERIAL_BUTTON, MATERIAL_POINTS, START_SWEEP,
     _finish_material, handle_equipment_upgrade,

@@ -6,8 +6,8 @@ import re
 import time
 from typing import Callable
 
-from naruto_daily.multimodal.client import MultimodalError
-from naruto_daily.multimodal.prompts import FREE_RECRUIT
+from naruto_daily.llm.client import MultimodalError
+from naruto_daily.llm.prompts import FREE_RECRUIT
 from naruto_daily.common.execution import current_execution, stage_timeout
 
 

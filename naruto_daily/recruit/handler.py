@@ -8,7 +8,7 @@ from typing import Callable
 
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import current_execution, stage_timeout
-from naruto_daily.multimodal.client import MultimodalClient
+from naruto_daily.llm.client import MultimodalClient
 from .free_button import click_free_recruit, make_free_recruit_retry_probe
 from naruto_daily.common.visual import VisualError, find_template_in_png
 

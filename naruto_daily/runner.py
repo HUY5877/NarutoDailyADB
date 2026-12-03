@@ -33,7 +33,7 @@ LOGGER = logging.getLogger("naruto_daily")
 ACTION_NAMES = {
     "prepare_arena_matchmaking": "进入高级设置并取消决斗场只匹配玩家",
     "enter_arena": "滑动主场景查找决斗场并确认好友切磋入口",
-    "main_menu_tap": "大模型识别主界面入口后点击",
+    "main_menu_tap": "点击主界面固定入口",
     "handle_ichiraku_takeout": "判断并领取一乐外卖",
     "handle_equipment_upgrade": "优先最低装备扫荡材料、合成和进阶",
     "enter_secret_realm": "进入秘境探险",

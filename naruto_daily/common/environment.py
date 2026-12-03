@@ -77,7 +77,7 @@ def initialize_environment(env_file: Path | None = None) -> None:
 
         values = fetch_environment({**os.environ, 'APP_ENV': profile})
         cloud_count = len(values)
-        from naruto_daily.multimodal.channels import CHANNELS, channel_values
+        from naruto_daily.llm.channels import CHANNELS, channel_values
 
         # 鱼玩只属于本机 .env；共享 KV 和旧进程配置不能为机器启用或禁用鱼玩。
         for name in (*YUWAN_ENV_NAMES, *_IGNORED_ENV_NAMES):

@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> None:
             raise environment.EnvironmentConfigError('请在 Cloudflare KV 配置非空的 REDIS_URL')
         config = load_config()
         local_logs.enter_context(local_log_file(config.ldplayer_state_dir))
-        from naruto_daily.multimodal.gateway import initialize_gateway
+        from naruto_daily.llm.gateway import initialize_gateway
         initialize_gateway()
         try:
             asyncio.run(run_worker(config))

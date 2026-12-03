@@ -28,8 +28,8 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
     "login_web_qr_instruction.png", "login_web_qr_expired.png",
     "login_qq_ios.png", "login_wechat_android.png", "login_wechat_ios.png", "login_wechat_qr_instruction.png", "login_wechat_qr_cancel.png",
 ]
-"naruto_daily.multimodal" = ["README.md"]
-"naruto_daily.multimodal.agent" = ["README.md"]
+"naruto_daily.llm" = ["README.md"]
+"naruto_daily.llm.agent" = ["README.md"]
 "naruto_daily.login_service" = ["README.md"]
 
 [tool.pytest.ini_options]

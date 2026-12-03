@@ -13,8 +13,8 @@ import re
 from typing import Callable, Iterable, Iterator, TextIO
 
 from naruto_daily.common.environment import read_multimodal_environment
-from naruto_daily.multimodal.channels import API_KEY_ENV_NAMES
-from naruto_daily.multimodal.diagnostics import is_model_api_failure
+from naruto_daily.llm.channels import API_KEY_ENV_NAMES
+from naruto_daily.llm.diagnostics import is_model_api_failure
 
 
 MAX_LOG_MESSAGE_LENGTH = 1_000

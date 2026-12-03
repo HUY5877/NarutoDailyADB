@@ -16,7 +16,7 @@ from naruto_daily.common.execution import (
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.visual import VisualError
 from naruto_daily.login_service.log_events import forward_task_logs
-from naruto_daily.multimodal import diagnostics, transport
+from naruto_daily.llm import diagnostics, transport
 
 
 LOGGER = logging.getLogger("naruto_daily")
@@ -109,8 +109,8 @@ def test_request_diagnostics_are_complete_in_backend_and_absent_from_public_logs
     ("typesafe/custom", "typesafe/custom"),
 ])
 def test_jev_url_and_effective_model_are_terminal_only(logs, monkeypatch, model, expected):
-    from naruto_daily.multimodal.decisions import JevDecisionClient
-    from naruto_daily.multimodal.prompt_jev import ChoicePrompt
+    from naruto_daily.llm.decisions import JevDecisionClient
+    from naruto_daily.llm.prompt_jev import ChoicePrompt
 
     monkeypatch.setenv("JEV_API_KEY", "jev-private-key")
     frame = cv2.imencode(".png", np.zeros((360, 640, 3), np.uint8))[1].tobytes()
@@ -399,7 +399,7 @@ def _failing_navigation(monkeypatch, backend, error):
         async def __aexit__(self, *args):
             pass
 
-    from naruto_daily.multimodal.agent import compat_runner
+    from naruto_daily.llm.agent import compat_runner
 
     monkeypatch.setattr(
         backend, "ModelAsyncClient" if backend is compat_runner else "ClaudeSDKClient", FailingSDK,
@@ -431,7 +431,7 @@ def test_compat_navigation_only_hides_confirmed_api_failures(logs, monkeypatch, 
     import httpx as legacy_httpx
     from openai import APIConnectionError, APIStatusError, OpenAIError
     from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, UsageLimitExceeded
-    from naruto_daily.multimodal.agent import compat_runner
+    from naruto_daily.llm.agent import compat_runner
 
     request = httpx.Request("POST", URL)
     factories = {
@@ -473,7 +473,7 @@ def test_compat_navigation_only_hides_confirmed_api_failures(logs, monkeypatch, 
 ])
 def test_claude_navigation_uses_structured_api_failure_fields(logs, monkeypatch, kind, hidden):
     from claude_agent_sdk import CLIConnectionError, ProcessError, ResultError
-    from naruto_daily.multimodal.agent import claude_runner
+    from naruto_daily.llm.agent import claude_runner
 
     factories = {
         "api_reason": lambda: ResultError("offline failure", {"terminal_reason": "api_error"}),

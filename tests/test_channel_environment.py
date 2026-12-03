@@ -4,7 +4,7 @@ import os
 import pytest
 
 from naruto_daily.common import cloudflare_kv, environment
-from naruto_daily.multimodal.gateway import initialize_gateway, load_gateway_settings
+from naruto_daily.llm.gateway import initialize_gateway, load_gateway_settings
 
 
 @pytest.fixture

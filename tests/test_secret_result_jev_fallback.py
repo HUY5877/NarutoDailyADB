@@ -13,9 +13,9 @@ import pytest
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal.client import MultimodalClient, MultimodalRequestError
-from naruto_daily.multimodal.decisions import JEV_ENDPOINT
-from naruto_daily.multimodal.prompt_jev import ChoicePrompt, SECRET_RESULT_FALLBACK
+from naruto_daily.llm.client import MultimodalClient, MultimodalRequestError
+from naruto_daily.llm.decisions import JEV_ENDPOINT
+from naruto_daily.llm.prompt_jev import ChoicePrompt, SECRET_RESULT_FALLBACK
 from naruto_daily.secret_realm import handler
 from naruto_daily.secret_realm.result_fallback import observe_result_fallback
 

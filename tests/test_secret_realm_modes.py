@@ -1,7 +1,6 @@
 """跳过完整秘境线路时不触碰入口或房间，并保留其余日常。"""
 
 from copy import deepcopy
-import json
 from pathlib import Path
 
 import pytest
@@ -84,22 +83,6 @@ def test_skipped_secret_templates_are_not_required(tmp_path):
     with pytest.raises(ConfigError, match='secret_only'):
         DailySession(path, Path('adb.exe'), 'emulator-5580', 20,
                      user_options={'secretRealmMode': 'all'})
-
-
-def test_skip_independent_secret_route_keeps_login_only(tmp_path):
-    example = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
-
-    def change(payload):
-        for name in ('secret_realm', 'secret_realm_farm'):
-            payload['tasks'][name] = deepcopy(example['tasks'][name])
-
-    session, clock, calls = session_for(tmp_path, change=change, task_name='secret_realm_farm',
-                                        user_options={'secretRealmMode': 'skip'})
-    assert session._daily_actions == []
-    session.wait_for_login(clock() + 300)
-    login_calls = len(calls)
-    assert session.run_daily(clock() + 300) == 0
-    assert len(calls) == login_calls
 
 
 @pytest.mark.parametrize('mode, once', [('once', True), ('all', False)])

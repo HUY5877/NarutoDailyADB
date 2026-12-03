@@ -10,7 +10,7 @@ import pytest
 from naruto_daily.common import cloudflare_kv as kv, environment
 from naruto_daily.login_service import __main__ as entrypoint
 from naruto_daily.login_service.config import load_config
-from naruto_daily.multimodal.gateway import initialize_gateway
+from naruto_daily.llm.gateway import initialize_gateway
 from oss_fakes import OSS_ENV
 
 

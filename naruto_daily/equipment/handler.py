@@ -7,7 +7,7 @@ from pathlib import Path
 from naruto_daily.common.execution import current_execution
 from naruto_daily.common.model_workflow import ModelWorkflow, require_page
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal import prompt_jev, prompts
+from naruto_daily.llm import prompt_jev, prompts
 
 LOGGER = logging.getLogger('naruto_daily')
 EQUIPMENT_POINTS = ((275, 360), (525, 360), (780, 360), (275, 610), (525, 610), (780, 610))

@@ -5,8 +5,8 @@ import json
 import cv2
 import numpy as np
 
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal.prompts import arena_entry_prompt
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm.prompts import arena_entry_prompt
 
 
 def test_arena_coordinate_prompt_uses_actual_complete_image_dimensions():

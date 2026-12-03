@@ -137,8 +137,8 @@ def execution_sleep(seconds: float, sleep: Callable[[float], None] = time.sleep)
 
 def retry_observation(observe: Callable[[], T], *, name: str = "识别") -> T:
     """Retry only a read-only observation, recapturing its entire frame/metadata."""
-    from naruto_daily.multimodal.transport import MultimodalRequestError
-    from naruto_daily.multimodal.diagnostics import is_model_api_failure
+    from naruto_daily.llm.transport import MultimodalRequestError
+    from naruto_daily.llm.diagnostics import is_model_api_failure
     from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 
     while True:

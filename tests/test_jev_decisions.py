@@ -12,12 +12,12 @@ import pytest
 
 from naruto_daily.common.environment import EnvironmentConfigError
 from naruto_daily.common.execution import execution_scope
-from naruto_daily.multimodal.decisions import (
+from naruto_daily.llm.decisions import (
     DEFAULT_JEV_MODEL, JEV_ENDPOINT, JevDecisionClient,
 )
-from naruto_daily.multimodal.prompt_jev import ChoicePrompt
-from naruto_daily.multimodal.diagnostics import model_request_context
-from naruto_daily.multimodal.transport import MultimodalError, MultimodalRequestError
+from naruto_daily.llm.prompt_jev import ChoicePrompt
+from naruto_daily.llm.diagnostics import model_request_context
+from naruto_daily.llm.transport import MultimodalError, MultimodalRequestError
 
 
 def png_frame(width=640, height=360, value=0):

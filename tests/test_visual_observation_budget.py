@@ -10,15 +10,15 @@ from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import (
     DailyDeadlineExceeded, current_execution, execution_scope, retry_observation,
 )
-from naruto_daily.common.navigation import navigate_to_card, required_template_tap
+from naruto_daily.common.navigation import navigate_to_card
 from naruto_daily.common.environment import EnvironmentConfigError
-from naruto_daily.multimodal.client import MultimodalError
+from naruto_daily.llm.client import MultimodalError
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError, find_template_in_png
 from naruto_daily.return_to_main import return_to_main
 from test_execution import Clock
 from test_login_service_daily import session_for
-from test_main_screen import action as main_action, answer, fake_model, png, target
+from test_main_screen import answer, fake_model, png, target
 from test_navigation import card_action
 
 
@@ -98,27 +98,24 @@ def test_visual_error_without_execution_scope_preserves_legacy_failure():
     assert caught.value is failure and device.frames == [b'1']
 
 
-def test_main_menu_can_confirm_after_call_cap_and_clicks_latest_position(monkeypatch):
+def test_home_model_confirms_after_legacy_round_limit(monkeypatch):
     clock, device, replies = Clock(), Frames(), []
 
     def complete(*args, **kwargs):
         replies.append(True)
-        if len(replies) <= 4:
-            return answer(found=False)
-        return answer(candidate_id=3 if len(replies) == 5 else 4)
+        return answer('home', found=len(replies) == 5)
 
     fake_model(monkeypatch, complete)
     device.screenshot = lambda: png(96, 54)
-    action = main_action()
-    action['multimodal']['max_calls'] = 1
+    action = dict(return_action(), main_page_marker=target('home'))
     with execution_scope(30, clock=clock, sleep=clock.sleep):
-        required_template_tap(device, action, sleep=clock.sleep)
+        result = return_to_main(device, action, template_matcher=lambda *args: (None, 0), sleep=clock.sleep)
 
-    assert device.taps == [(29, 50)]
-    assert len(replies) == 6
+    assert not device.taps and result.clicks == 0
+    assert len(replies) == 5
 
 
-def test_invalid_main_model_candidates_reobserve_instead_of_clicking(monkeypatch):
+def test_invalid_home_model_results_retry_on_new_frames(monkeypatch):
     clock, device, frames = Clock(), Frames(), []
 
     def screenshot():
@@ -126,28 +123,26 @@ def test_invalid_main_model_candidates_reobserve_instead_of_clicking(monkeypatch
         frames.append(frame)
         return frame
 
-    responses = iter([answer(candidate_id=999)] * 4 + [answer(candidate_id=4)])
+    responses = iter([answer('home', found='invalid')] * 4 + [answer('home')])
     fake_model(monkeypatch, lambda *args, **kwargs: next(responses))
     device.screenshot = screenshot
     with execution_scope(30, clock=clock, sleep=clock.sleep):
-        center, _ = ImageRecognition(device).find(target())
+        center, _ = ImageRecognition(device).find(target('home'))
 
-    assert center == (29, 50)
+    assert center == (48, 27)
     assert len(frames) == len(set(frames)) == 5
     assert not device.taps
 
 
-def test_main_menu_unknown_until_deadline_never_clicks(monkeypatch):
+def test_home_model_unknown_until_deadline_never_clicks(monkeypatch):
     clock, device = Clock(), Frames()
-    fake_model(monkeypatch, lambda *args, **kwargs: answer(found=False))
+    fake_model(monkeypatch, lambda *args, **kwargs: answer('home', found=False, page='unknown'))
     device.screenshot = lambda: png(96, 54)
-    action = main_action()
-    action['multimodal']['max_calls'] = 1
-    action['timeout_seconds'] = .1
+    action = dict(return_action(), main_page_marker=target('home'))
 
     with pytest.raises(DailyDeadlineExceeded):
         with execution_scope(3, clock=clock, sleep=clock.sleep):
-            required_template_tap(device, action, sleep=clock.sleep)
+            return_to_main(device, action, template_matcher=lambda *args: (None, 0), sleep=clock.sleep)
 
     assert clock() == 3 and not device.taps
 
@@ -261,7 +256,7 @@ def test_invalid_template_remains_immediate_configuration_error(tmp_path, proble
 
 
 def test_lazy_main_model_configuration_error_does_not_retry(monkeypatch):
-    from naruto_daily.multimodal import client as model_client
+    from naruto_daily.llm import client as model_client
 
     clock, device, loads = Clock(), Frames(), []
     device.screenshot = lambda: png(96, 54)
@@ -273,7 +268,7 @@ def test_lazy_main_model_configuration_error_does_not_retry(monkeypatch):
     monkeypatch.setattr(model_client, 'read_environment', load_environment)
     with pytest.raises(MultimodalError):
         with execution_scope(3, clock=clock, sleep=clock.sleep):
-            ImageRecognition(device).find(target())
+            ImageRecognition(device).find(target('home'))
 
     assert loads == [True] and clock() == 0
 

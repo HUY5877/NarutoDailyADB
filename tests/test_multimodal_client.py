@@ -7,8 +7,8 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from naruto_daily.common import environment
-from naruto_daily.multimodal import client as mm
-from naruto_daily.multimodal.channels import CHANNELS
+from naruto_daily.llm import client as mm
+from naruto_daily.llm.channels import CHANNELS
 
 
 def config(tmp_path):
@@ -80,7 +80,7 @@ def test_missing_cloud_key_does_not_fall_back_to_local_files(tmp_path, monkeypat
 ])
 def test_invalid_response_logs_safe_details_with_transport_request_id(tmp_path, caplog, content, finish, reason):
     import re
-    from naruto_daily.multimodal.diagnostics import model_request_context
+    from naruto_daily.llm.diagnostics import model_request_context
 
     caplog.set_level('INFO', logger='naruto_daily')
     client = mm.MultimodalClient(config(tmp_path), asset_root=tmp_path,

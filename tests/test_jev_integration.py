@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from naruto_daily.common import environment
-from naruto_daily.multimodal.client import MultimodalClient, MultimodalConfigurationError
-from naruto_daily.multimodal.prompt_jev import ChoicePrompt
+from naruto_daily.llm.client import MultimodalClient, MultimodalConfigurationError
+from naruto_daily.llm.prompt_jev import ChoicePrompt
 
 
 def test_choice_uses_jev_without_consuming_generation_route(monkeypatch, configured_environment):

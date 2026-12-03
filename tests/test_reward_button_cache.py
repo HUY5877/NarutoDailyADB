@@ -1,4 +1,4 @@
-"""奖励入口坐标只在本次任务内复用，其他入口和页面确认仍走原流程。"""
+"""独立图像识别兼容原奖励坐标缓存，固定导航每次点击后仍确认页面。"""
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +27,7 @@ def target(menu='rewards'):
 
 
 def action():
-    return dict(target(), type='main_menu_tap', timeout_seconds=30,
+    return dict(name='奖励', main_menu='rewards', type='main_menu_tap', timeout_seconds=30,
                 poll_seconds=1, pre_click_wait_seconds=1, post_click_wait_seconds=1)
 
 
@@ -67,7 +67,7 @@ def test_independent_recognizer_reuses_reward_without_more_model_or_template_cal
     assert '复用本次任务奖励入口坐标' in caplog.text
 
 
-def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeypatch):
+def test_repeated_fixed_reward_clicks_each_confirm_the_destination_without_recognition(monkeypatch):
     calls = fake_recognizer(monkeypatch)
     frame, destinations = REWARD_CARDS_FRAME.read_bytes(), []
     client = device(frame)
@@ -81,22 +81,8 @@ def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeyp
     result = ActionRunner(client, sleep=lambda _: None).run([action(), action()])
     assert result.action_count == 2
     assert client.taps == [POINT, POINT]
-    assert len(calls) == 1
+    assert calls == []
     assert destinations == [1, 2]
-
-
-@pytest.mark.parametrize('first_run_fails', [False, True])
-def test_same_client_starts_with_empty_cache_on_next_task(monkeypatch, first_run_fails):
-    calls = fake_recognizer(monkeypatch)
-    client = device(REWARD_CARDS_FRAME.read_bytes())
-    runner = ActionRunner(client, sleep=lambda _: None)
-    if first_run_fails:
-        with pytest.raises(ValueError, match='不支持'):
-            runner.run([action(), dict(type='invalid-action')])
-    else:
-        runner.run([action()])
-    runner.run([action()])
-    assert len(calls) == 2 and client.taps == [POINT, POINT]
 
 
 def test_nested_same_client_reuses_cache_and_other_client_cannot_overwrite_it(monkeypatch):

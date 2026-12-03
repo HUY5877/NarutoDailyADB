@@ -9,9 +9,8 @@ from naruto_daily.common.main_screen import parse_main_screen
 from naruto_daily.common.visual import VisualError
 from naruto_daily.equipment.handler import _can_advance, _material, _material_entry
 from naruto_daily.ichiraku import _takeout
-from naruto_daily.multimodal.prompt_jev import ChoicePrompt, TAKEOUT_PROMPT, main_screen_prompt
-from naruto_daily.multimodal import prompt_jev, prompts
-from naruto_daily.secret_realm.enter import parse_entry_center
+from naruto_daily.llm.prompt_jev import ChoicePrompt, TAKEOUT_PROMPT, main_screen_prompt
+from naruto_daily.llm import prompt_jev, prompts
 
 
 ROOT = Path(__file__).parents[1]
@@ -64,18 +63,17 @@ def test_main_recognition_passes_the_same_frame_candidate_ids_to_choice_prompt(m
     assert recognizer.match(png, {'name': '装备', 'main_menu': 'equipment'}) == ((330, 440), 1.0)
 
 
-def test_secret_entry_choices_only_restore_current_frame_ids_or_no_click():
-    centers = {2: (100, 200), 9: (300, 400)}
-    prompt = prompt_jev.secret_entry_prompt('ninja_challenge', '秘境探险', centers)
-    assert isinstance(prompt, ChoicePrompt)
-    found = [result for result in prompt.choices.values() if result['candidate_id'] is not None]
-    assert {result['candidate_id'] for result in found} == set(centers)
-    assert {parse_entry_center(result, 'ninja_challenge', '秘境探险', centers)
-            for result in found} == set(centers.values())
-    unknown = [result for result in prompt.choices.values() if result['page'] == 'unknown']
-    assert unknown == [dict(page='unknown', name=None, candidate_id=None)]
-    assert parse_entry_center(unknown[0], 'ninja_challenge', '秘境探险', centers) is None
-    assert list(prompt_jev.secret_entry_prompt('main', '忍者挑战').choices.values()) == unknown
+@pytest.mark.parametrize('page,name,ids,expected_hash', [
+    ('main', '忍者挑战', [1, 4], 'c256e3cb4ec52c6c3eabc8fdf510c25f34c589cbd6fde4f09c12349aa1548111'),
+    ('ninja_challenge', '秘境探险', [2, 9], 'cde74180cc8850ca3b32a00ed3a6c51d33bc92c057c9273661d2ebdc57887c80'),
+])
+def test_historical_secret_entry_replay_uses_original_questions(monkeypatch, page, name, ids, expected_hash):
+    from naruto_daily.llm.comparison.run_jev import prompt_digest, resolve_prompt
+
+    monkeypatch.delattr(prompt_jev, 'secret_entry_prompt', raising=False)
+    case = {'id': 'historical', 'prompt_kind': 'secret_entry_prompt', 'args': [page, name, ids],
+            'expected': {'page': page, 'name': name, 'candidate_id': ids[0]}}
+    assert prompt_digest(resolve_prompt(case)) == expected_hash
 
 
 def test_battle_completion_has_only_confirmed_end_battle_and_safe_unknown():
@@ -84,8 +82,11 @@ def test_battle_completion_has_only_confirmed_end_battle_and_safe_unknown():
         (True, 'finished'), (False, 'battle'), (False, 'unknown'),
     }
     assert all(isinstance(result['reason'], str) and result['reason'] for result in results)
+
+
+def test_abundance_choices_only_allow_confirmed_result_abundance_home_and_unknown():
     assert {result['page'] for result in prompt_jev.ABUNDANCE_AFTER_BATTLE.choices.values()} == {
-        'service_popup', 'abundance', 'home', 'result', 'unknown',
+        'abundance', 'home', 'result', 'unknown',
     }
 
 
@@ -144,5 +145,3 @@ def test_free_text_numbers_and_coordinate_prompts_keep_the_generation_path():
 def test_candidate_choices_reject_invalid_ids(candidate_id):
     with pytest.raises(ValueError):
         main_screen_prompt('equipment', [candidate_id])
-    with pytest.raises(ValueError):
-        prompt_jev.secret_entry_prompt('main', '忍者挑战', [candidate_id])

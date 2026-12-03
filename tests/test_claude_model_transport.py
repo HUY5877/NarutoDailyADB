@@ -1,6 +1,6 @@
 from http.server import HTTPServer
 import pytest
-from naruto_daily.multimodal.agent import claude_runner
+from naruto_daily.llm.agent import claude_runner
 from naruto_daily.secret_realm.navigation import PoisonEvidence
 
 

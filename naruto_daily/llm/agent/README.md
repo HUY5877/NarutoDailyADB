@@ -12,7 +12,7 @@ SDK 管理会话、工具调用、权限和请求轮次；移动工具在执行 
 
 模型、接口地址和密钥通过 `MultimodalClient` 接入[网关路由](../README.md)，超时沿用任务配置。OpenAI 兼容导航由 `compat_runner.py` 中的 Python SDK 调用；公开配置使用 DeepSeek 官方渠道，网关显式声明协议，因此没有 `/v1` 后缀的官方地址也使用正确适配。保留的旧 Claude Messages 客户端仍由 `claude_runner.py` 驱动，入口在 `runner.py` 统一选择。
 
-路由在每次 HTTP 尝试前原子执行 Redis `INCR`，返回值对有效渠道数取模，同时替换 URL、key 和模型名；导航 SDK 的会话历史、工具调用结果和当前截图保留，不启动本地 HTTP 转发端口。OpenAI 兼容导航使用 `multimodal/transport.py` 中的异步 HTTP 客户端，在当前请求内部处理重试，SDK 自带重试关闭：只有 HTTP 200 算成功，其他状态（包括 400、401、403）和网络异常在共享任务执行范围内持续重试至任务截止时间；脱离共享任务单独调用时最多重试3次。重试间隔10秒，受剩余时间约束，重试不会重新执行游戏移动。请求及等待受总预算约束，取消导航会中断当前路由、网络请求或重试等待。普通 JSON 图片识别沿用相同的重试规则。旧 Claude Messages 导航由 Claude SDK 处理最多3次请求重试及退避间隔；完成检测仍会停止当前会话和其自有子进程。
+路由在每次 HTTP 尝试前原子执行 Redis `INCR`，返回值对有效渠道数取模，同时替换 URL、key 和模型名；导航 SDK 的会话历史、工具调用结果和当前截图保留，不启动本地 HTTP 转发端口。OpenAI 兼容导航使用 `llm/transport.py` 中的异步 HTTP 客户端，在当前请求内部处理重试，SDK 自带重试关闭：只有 HTTP 200 算成功，其他状态（包括 400、401、403）和网络异常在共享任务执行范围内持续重试至任务截止时间；脱离共享任务单独调用时最多重试3次。重试间隔10秒，受剩余时间约束，重试不会重新执行游戏移动。请求及等待受总预算约束，取消导航会中断当前路由、网络请求或重试等待。普通 JSON 图片识别沿用相同的重试规则。旧 Claude Messages 导航由 Claude SDK 处理最多3次请求重试及退避间隔；完成检测仍会停止当前会话和其自有子进程。
 
 ## 秘境内部调用
 
@@ -25,7 +25,7 @@ SDK 管理会话、工具调用、权限和请求轮次；移动工具在执行 
 
 以后从 `secret_realm/pre_battle.py` 的 `SKIPPED_REALMS` 移除“毒风秘境”，即可恢复下面保留的原导航分支，无需新配置：
 
-1. `secret_realm/navigation.py` 的 `navigate_to_poison_seal()` 传入目标、摇杆配置、毒风事实判定规则和本地 BOSS 检测回调。目标、导航提示和证据字段说明统一在 [`multimodal/prompts.py`](../prompts.py) 维护；证据校验和动作控制留在业务模块。
+1. `secret_realm/navigation.py` 的 `navigate_to_poison_seal()` 传入目标、摇杆配置、毒风事实判定规则和本地 BOSS 检测回调。目标、导航提示和证据字段说明统一在 [`llm/prompts.py`](../prompts.py) 维护；证据校验和动作控制留在业务模块。
 2. 每轮模型在 `move` 或 `finish` 参数中给出 `page`、`boss_visible`、`battle_started`、`seal_prompt_visible`、`visible_text` 和 `observation`。
 3. 本地规则确认当前是战斗页面、待解封提示明确消失，并有 BOSS 或实际交战的正向证据，才进入通用战斗模块。即使模型请求 `move`，事实已经满足完成条件时也直接成功，不再多移动一步。
 4. 满50步仍在战斗页面且未确认完成，则复用同一个退出函数，回房间重新读券，主动退出不计入已结束战斗数。
@@ -46,7 +46,7 @@ SDK 管理会话、工具调用、权限和请求轮次；移动工具在执行 
 ## 在其他模块复用
 
 ```python
-from naruto_daily.multimodal.agent import run_agent
+from naruto_daily.llm.agent import run_agent
 
 # 业务模块提供已连接的 adb、已配置的 model，以及目标和当前布局的摇杆位置。
 result = run_agent(adb, model, goal_prompt, joystick=joystick, max_steps=50)

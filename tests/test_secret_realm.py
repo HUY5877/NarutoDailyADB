@@ -1,6 +1,6 @@
 import pytest
 
-from naruto_daily.multimodal.client import MultimodalError
+from naruto_daily.llm.client import MultimodalError
 from naruto_daily.secret_realm.pre_battle import BattlePreparation
 
 

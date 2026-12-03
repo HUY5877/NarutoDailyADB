@@ -23,7 +23,7 @@ from naruto_daily.battle import run_duel_battle
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.login import popups
 from naruto_daily.runner import ActionRunner
-from naruto_daily.tasks import build_all, build_task
+from naruto_daily.tasks import build_all
 from .user_options import ARENA_WEEKLY_SECONDS, UserOptions, parse_user_options
 
 
@@ -72,7 +72,6 @@ class DailySession:
         sleep: Callable[[float], None] = time.sleep,
         run_subprocess: Callable = subprocess.run,
         template_matcher: Callable = find_template_in_png,
-        task_name: str = "all",
         user_options: UserOptions | None = None,
     ):
         if not isinstance(serial, str) or not serial.strip():
@@ -98,10 +97,8 @@ class DailySession:
         if not weekly and not self.user_options["equipmentStamina"]:
             skipped_tasks['equipment_upgrade'] = []
             LOGGER.info("已按用户设置跳过装备栏体力刷取（扫荡、合成、装备和进阶）")
-        skip_secret = self.user_options['secretRealmMode'] == 'skip'
-        if not weekly and skip_secret:
-            # Remove the entire route, including entry, room handling and its return navigation.
-            skipped_tasks.update(secret_realm=[], secret_realm_farm=[])
+        if not weekly and self.user_options['secretRealmMode'] == 'skip':
+            skipped_tasks['secret_realm'] = []
             LOGGER.info('已按用户设置跳过整个秘境探险线路，继续其余日常')
         if skipped_tasks:
             selected_settings = replace(self.settings, tasks={**self.settings.tasks, **skipped_tasks})
@@ -110,12 +107,8 @@ class DailySession:
             if not entry:
                 raise ConfigError('缺少决斗场周胜 tasks.arena_weekly 入口动作，请更新配置文件')
             actions = [*self._login_actions, *deepcopy(entry)]
-        elif task_name == "all":
-            actions = build_all(selected_settings)
-        elif task_name == "secret_realm_farm":
-            actions = list(self._login_actions) if skip_secret else build_task(selected_settings, task_name)
         else:
-            raise ConfigError(f"不支持的扫码后任务：{task_name}")
+            actions = build_all(selected_settings)
         self._daily_actions = actions[len(self._login_actions):]
         main_actions = [action for action in self._login_actions if action["type"] == "return_to_main"]
         if not main_actions:

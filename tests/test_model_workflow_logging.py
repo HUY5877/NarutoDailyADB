@@ -5,7 +5,7 @@ import pytest
 from naruto_daily.common import model_workflow
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal.client import MultimodalError
+from naruto_daily.llm.client import MultimodalError
 
 
 class Client:

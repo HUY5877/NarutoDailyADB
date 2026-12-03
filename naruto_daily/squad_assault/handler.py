@@ -17,10 +17,10 @@ from naruto_daily.common.visual import (
     NonRetryableVisualError, TemplateConfigurationError, VisualError, _decode_png, _load_template,
     find_template_in_png,
 )
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal.diagnostics import model_request_context
-from naruto_daily.multimodal.prompt_jev import SQUAD_AUTO_BATTLE
-from naruto_daily.multimodal.transport import MultimodalError, MultimodalRequestError
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm.diagnostics import model_request_context
+from naruto_daily.llm.prompt_jev import SQUAD_AUTO_BATTLE
+from naruto_daily.llm.transport import MultimodalError, MultimodalRequestError
 
 
 LOGGER = logging.getLogger("naruto_daily")

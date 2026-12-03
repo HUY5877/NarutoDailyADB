@@ -7,15 +7,15 @@ import pytest
 
 from naruto_daily.battle import run_battle
 from naruto_daily.common.adb_client import AdbError
-from naruto_daily.multimodal.client import MultimodalClient, MultimodalRequestError
-from naruto_daily.multimodal.decisions import JEV_ENDPOINT
-from naruto_daily.multimodal.prompt_jev import BATTLE_COMPLETION
+from naruto_daily.llm.client import MultimodalClient, MultimodalRequestError
+from naruto_daily.llm.decisions import JEV_ENDPOINT
+from naruto_daily.llm.prompt_jev import BATTLE_COMPLETION
 from test_battle import Clock, battle_config
 
 
 @pytest.fixture(autouse=True)
 def offline_jev_environment(monkeypatch, configured_environment):
-    from naruto_daily.multimodal import decisions
+    from naruto_daily.llm import decisions
     monkeypatch.setenv('JEV_API_KEY', 'offline-jev-key')
     # These timing tests use symbolic frames; real PNG resizing has dedicated tests.
     monkeypatch.setattr(decisions, '_prepare_image', lambda image: image)

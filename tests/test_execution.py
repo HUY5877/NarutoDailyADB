@@ -10,7 +10,7 @@ from naruto_daily.common.execution import (
     current_execution,
     execution_scope, retry_observation, stage_timeout,
 )
-from naruto_daily.multimodal.transport import MultimodalRequestError
+from naruto_daily.llm.transport import MultimodalRequestError
 
 
 class Clock:
@@ -135,7 +135,7 @@ def test_default_adb_runner_bounds_subprocess_wait(monkeypatch):
 
 def test_navigation_deadline_cancels_inflight_work_without_a_completion_probe():
     import time
-    from naruto_daily.multimodal.agent.completion_watch import CompletionWatch
+    from naruto_daily.llm.agent.completion_watch import CompletionWatch
     cancelled = []
 
     async def work():
@@ -155,7 +155,7 @@ def test_navigation_deadline_cancels_inflight_work_without_a_completion_probe():
 
 def test_navigation_with_probe_stops_sdk_before_bounded_cleanup(monkeypatch):
     import time
-    from naruto_daily.multimodal.agent import completion_watch
+    from naruto_daily.llm.agent import completion_watch
     monkeypatch.setattr(completion_watch, 'CLEANUP_GRACE_SECONDS', .01)
     events = []
 

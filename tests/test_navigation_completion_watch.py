@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from naruto_daily.multimodal.agent import Joystick
-from naruto_daily.multimodal.agent.runner import GoalEvidence
-from naruto_daily.multimodal.agent import claude_runner, compat_runner, completion_watch
+from naruto_daily.llm.agent import Joystick
+from naruto_daily.llm.agent.runner import GoalEvidence
+from naruto_daily.llm.agent import claude_runner, compat_runner, completion_watch
 
 
 class Device:

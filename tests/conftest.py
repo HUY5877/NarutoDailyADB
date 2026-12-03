@@ -21,7 +21,7 @@ def agent_server():
 def configured_environment(monkeypatch, tmp_path):
     """每个测试使用独立项目根目录，绝不读取本机 .env 或真实密钥。"""
     from naruto_daily.common import environment
-    from naruto_daily.multimodal import gateway
+    from naruto_daily.llm import gateway
     from threading import Lock
 
     class Counter:

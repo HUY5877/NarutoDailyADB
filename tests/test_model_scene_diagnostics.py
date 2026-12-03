@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from naruto_daily.multimodal.agent import claude_runner, compat_runner
+from naruto_daily.llm.agent import claude_runner, compat_runner
 from naruto_daily.common import model_workflow
-from naruto_daily.multimodal.client import MultimodalRequestError
-from naruto_daily.multimodal.diagnostics import current_model_scene
+from naruto_daily.llm.client import MultimodalRequestError
+from naruto_daily.llm.diagnostics import current_model_scene
 from naruto_daily.battle import handler as battle_handler
 
 

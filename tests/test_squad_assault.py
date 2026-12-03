@@ -10,7 +10,7 @@ import pytest
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import TemplateConfigurationError, VisualError, find_template_in_png
-from naruto_daily.multimodal.transport import MultimodalError
+from naruto_daily.llm.transport import MultimodalError
 from naruto_daily.squad_assault import SquadAssaultSummary, handle_squad_assault
 from naruto_daily.squad_assault import handler as squad_handler
 from naruto_daily.squad_assault.handler import _ready_state
@@ -433,7 +433,7 @@ def test_missing_auto_text_without_positive_battle_confirmation_never_clicks(set
 
 
 def test_explicit_battle_confirmation_and_unchanged_new_frame_allow_auto_click(setup, monkeypatch):
-    from naruto_daily.multimodal import prompt_jev
+    from naruto_daily.llm import prompt_jev
 
     _, _, _, run = setup
     checked_frames = []

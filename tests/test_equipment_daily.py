@@ -4,7 +4,7 @@ import pytest
 
 from naruto_daily.common.visual import VisualError, find_template_in_png
 from naruto_daily.common.model_workflow import ModelWorkflow
-from naruto_daily.multimodal import prompt_jev, prompts
+from naruto_daily.llm import prompt_jev, prompts
 from naruto_daily.equipment.handler import (
     handle_equipment_upgrade, lowest_equipment, _finish_material,
     MATERIAL_POINTS, EQUIPMENT_POINTS, BLANK, MATERIAL_BUTTON, AUTO_STOP, START_SWEEP, ADVANCE,
@@ -606,8 +606,6 @@ def test_daily_order_begins_with_takeout_then_equipment(task_name):
     assert actions[len(prefix):len(prefix) + len(settings.tasks['organization_pray'])] == settings.tasks['organization_pray']
     assert settings.tasks['ichiraku_takeout'][-1]['type'] == 'return_to_main'
     assert settings.tasks['equipment_upgrade'][-1]['type'] == 'return_to_main'
-    farm = build_task(settings, 'secret_realm_farm')
-    assert not any(a['type'] in ('handle_ichiraku_takeout', 'handle_equipment_upgrade') for a in farm)
 
 
 @pytest.mark.parametrize('name', ['ichiraku_takeout', 'equipment_upgrade'])

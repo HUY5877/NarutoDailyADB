@@ -12,13 +12,13 @@ from naruto_daily.common.execution import (
     PhaseDeadlineExceeded, check_execution, execution_phase_scope, retry_observation, stage_timeout,
 )
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal.prompt_jev import ABUNDANCE_AFTER_BATTLE
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm.prompt_jev import ABUNDANCE_AFTER_BATTLE
 
 
 LOGGER = logging.getLogger('naruto_daily')
-# 固定 1920×1080 画面上，已实机确认可收起超影服务弹窗的左侧空白处。
-SERVICE_POPUP_DISMISS = (400, 540)
+# 奖励结算提示可点击任意位置关闭，使用左侧空白处。
+RESULT_DISMISS_POINT = (400, 540)
 # 内置结束标记，让既有丰饶配置也能在战斗检查中识别已完成页。
 COMPLETED_TARGET = {
     'name': '丰饶之间今日已完成挑战',
@@ -110,7 +110,7 @@ def finish_abundance_result(
             # Validate inside the read-only observation so an unknown page can be
             # recaptured without replaying the battle or a result-dismiss click.
             page = result.get('page') if isinstance(result, dict) else None
-            if not isinstance(page, str) or page not in {'result', 'service_popup', 'abundance', 'home'}:
+            if not isinstance(page, str) or page not in {'result', 'abundance', 'home'}:
                 raise VisualError('无法确认丰饶战后页面，未点击或继续关闭')
             return None, result
 
@@ -119,10 +119,10 @@ def finish_abundance_result(
             # 只在结算文字缺失时识别当前页面，不能把通用 finished 当成结算页。
             page = result['page']
             LOGGER.info('[丰饶战后页面] 模型识别为 %s', page)
-            if page in {'result', 'service_popup'}:
-                client.tap(*SERVICE_POPUP_DISMISS)
-                LOGGER.info('已确认战后页面（%s），点击任意位置 (%d, %d) 一次，随后本地检查今日已完成挑战',
-                            page, *SERVICE_POPUP_DISMISS)
+            if page == 'result':
+                client.tap(*RESULT_DISMISS_POINT)
+                LOGGER.info('已确认奖励结算，点击空白处 (%d, %d) 一次，随后本地检查今日已完成挑战',
+                            *RESULT_DISMISS_POINT)
                 images.sleep(float(action.get('post_click_wait_seconds', 1)))
                 wait_completed()
                 return
@@ -134,7 +134,7 @@ def finish_abundance_result(
                 return
     clicked = _click_confirmed(client, images, action['result_return'], remaining(),
                                float(action.get('pre_click_wait_seconds', 1)),
-                               click_point=SERVICE_POPUP_DISMISS, stop_target=COMPLETED_TARGET)
+                               click_point=RESULT_DISMISS_POINT, stop_target=COMPLETED_TARGET)
     if not clicked:
         return
     images.sleep(float(action.get('post_click_wait_seconds', 1)))

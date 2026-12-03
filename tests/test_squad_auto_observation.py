@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.multimodal import prompt_jev
+from naruto_daily.llm import prompt_jev
 from naruto_daily.squad_assault import handler
 
 

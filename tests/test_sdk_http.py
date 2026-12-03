@@ -5,8 +5,8 @@ from http.server import HTTPServer
 import httpx2 as httpx
 import pytest
 
-from naruto_daily.multimodal import transport
-from naruto_daily.multimodal.agent import compat_runner, Joystick, run_agent
+from naruto_daily.llm import transport
+from naruto_daily.llm.agent import compat_runner, Joystick, run_agent
 
 
 URL = 'https://llm-proxy.yuwan-game.com/v1/chat/completions'

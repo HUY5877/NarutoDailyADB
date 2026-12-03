@@ -5,8 +5,8 @@ import logging
 import time
 from dataclasses import dataclass
 
-from naruto_daily.multimodal.client import MultimodalError
-from naruto_daily.multimodal.prompts import SECRET_REALM_TICKETS
+from naruto_daily.llm.client import MultimodalError
+from naruto_daily.llm.prompts import SECRET_REALM_TICKETS
 from naruto_daily.common.execution import current_execution, stage_timeout
 
 

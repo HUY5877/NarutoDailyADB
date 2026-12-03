@@ -9,8 +9,8 @@ import pytest
 
 from naruto_daily.common.environment import EnvironmentConfigError
 from naruto_daily.login_service.log_events import forward_task_logs, local_log_file
-from naruto_daily.multimodal import gateway, transport
-from naruto_daily.multimodal.client import MultimodalClient
+from naruto_daily.llm import gateway, transport
+from naruto_daily.llm.client import MultimodalClient
 
 
 def settings(**overrides):
@@ -153,7 +153,7 @@ def test_async_openai_adaptation_preserves_tools_and_original_retry_payload(monk
 
 def test_openai_navigation_sdk_sends_supported_payload_and_preserves_tool_constraints(monkeypatch):
     from agent_fakes import tool_call
-    from naruto_daily.multimodal.agent import Joystick, run_agent
+    from naruto_daily.llm.agent import Joystick, run_agent
 
     monkeypatch.setattr(gateway, '_gateway', gateway.MultimodalGateway(settings(
         YUWAN_API_KEY='', DEEPSEEK_API_KEY='', OPENAI_API_KEY='openai-first')))

@@ -65,7 +65,7 @@ def config_file(tmp_path, *, change=None):
     return path
 
 
-def session_for(tmp_path, *, change=None, matcher=None, subprocess_runner=None, task_name="all", user_options=None):
+def session_for(tmp_path, *, change=None, matcher=None, subprocess_runner=None, user_options=None):
     clock = Clock()
     calls = []
 
@@ -87,7 +87,7 @@ def session_for(tmp_path, *, change=None, matcher=None, subprocess_runner=None, 
     session = DailySession(config_file(tmp_path, change=change), Path("current-adb.exe"),
                            "emulator-5580", 20, clock=clock, sleep=clock.sleep,
                            run_subprocess=subprocess_runner or run,
-                           template_matcher=matcher or match, task_name=task_name,
+                           template_matcher=matcher or match,
                            user_options=user_options)
     return session, clock, calls
 
@@ -183,26 +183,27 @@ def test_disabled_equipment_route_does_not_require_its_templates(tmp_path):
         DailySession(path, Path("adb.exe"), "emulator-5580", 20)
 
 
-def test_local_secret_session_runs_only_shared_secret_route_after_scan(tmp_path, monkeypatch):
-    from types import SimpleNamespace
+@pytest.mark.parametrize('mode', ['once', 'all'])
+def test_service_session_runs_daily_reward_secret_route_after_scan(tmp_path, monkeypatch, mode):
     original = json.loads((PROJECT_ROOT / "config.example.json").read_text(encoding="utf-8"))
 
     def change(payload):
-        for name in ("secret_realm_farm", "secret_realm"):
-            payload['tasks'][name] = deepcopy(original['tasks'][name])
+        payload['tasks']['secret_realm'] = original['tasks']['secret_realm']
 
     monkeypatch.delenv("LOGIN_ACCOUNT_NAME", raising=False)
-    session, clock, calls = session_for(tmp_path, change=change, task_name="secret_realm_farm")
+    session, clock, calls = session_for(tmp_path, change=change, user_options={'secretRealmMode': mode})
     session.wait_for_login(clock() + 300)
     actions_run = []
     def run(actions):
         actions_run.extend(actions)
         return SimpleNamespace(action_count=len(actions))
     monkeypatch.setattr(session, "_runner", lambda: SimpleNamespace(run=run))
-    assert session.run_daily(clock() + 300) == 3
-    assert actions_run == [*session.settings.tasks['secret_realm_farm'],
-                           *session.settings.tasks['secret_realm'][1:]]
-    assert [a['type'] for a in actions_run] == ['enter_secret_realm', 'handle_secret_realm', 'return_to_main']
+    expected = [action for name in TASK_ORDER if name != 'login' for action in session.settings.tasks[name]]
+    assert session.run_daily(clock() + 300) == len(expected)
+    assert actions_run == expected
+    secret = session.settings.tasks['secret_realm']
+    assert [a['type'] for a in secret] == ['enter_secret_realm', 'handle_secret_realm', 'return_to_main']
+    assert secret[0].get('method', 'rewards') == 'rewards'
     assert all(command[:3] == ['current-adb.exe', '-s', 'emulator-5580'] for command, _ in calls)
 
 

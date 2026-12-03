@@ -263,38 +263,28 @@ def test_completed_abundance_card_skips_challenge_and_battle_but_returns_home():
     assert calls == []
 
 
-def test_service_popup_real_frames_dismiss_then_return_home():
+@pytest.mark.parametrize('model_page', [None, 'unknown', 'service_popup'])
+def test_real_service_popup_does_not_receive_a_result_dismissal_click(model_page):
     from naruto_daily.abundance import finish_abundance_result
-    from naruto_daily.return_to_main import return_to_main
+    from naruto_daily.common.visual import VisualError
+
     config = load_settings(ROOT / 'config.example.json')
-    action, back = config.tasks['abundance'][3:]
-    frames = {name: (ROOT / 'tests/fixtures' / filename).read_bytes() for name, filename in {
-        'popup': 'abundance_service_popup.png', 'completed': 'abundance_completed.png',
-        'home': 'main_page_reward_dot.png',
-    }.items()}
+    action = dict(config.tasks['abundance'][3], timeout_seconds=3)
+    frame = (ROOT / 'tests/fixtures/abundance_service_popup.png').read_bytes()
 
     class ReplayClient:
-        def __init__(self):
-            self.state = 'popup'
-            self.taps = []
         def screenshot(self):
-            return frames[self.state]
+            return frame
+
         def tap(self, x, y):
-            self.taps.append((x, y))
-            if self.state == 'popup':
-                assert (x, y) == (400, 540)
-                self.state = 'completed'
-            else:
-                assert self.state == 'completed' and x > 1700 and y < 150
-                self.state = 'home'
+            pytest.fail(f'超影服务弹窗不应收到结算点击 ({x}, {y})')
 
     class Model:
         def complete_json(self, png, prompt, *, timeout_seconds):
-            assert png == frames['popup']
-            return {'page': 'service_popup'}
+            assert png == frame
+            return {'page': model_page}
 
-    client = ReplayClient()
-    finish_abundance_result(client, action, asset_root=ROOT, model=Model(), sleep=lambda _: None)
-    assert client.state == 'completed' and client.taps == [(400, 540)]
-    summary = return_to_main(client, back, asset_root=ROOT, sleep=lambda _: None)
-    assert client.state == 'home' and len(client.taps) == 2
+    model = Model() if model_page is not None else None
+    with pytest.raises(VisualError):
+        finish_abundance_result(ReplayClient(), action, asset_root=ROOT, model=model,
+                                clock=lambda: 0, sleep=lambda _: None)

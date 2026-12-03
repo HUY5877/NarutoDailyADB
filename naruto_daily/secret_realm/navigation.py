@@ -4,8 +4,8 @@ from typing import Literal
 
 from pydantic import Field
 
-from naruto_daily.multimodal.agent import Joystick, NavigationEvidence, run_agent
-from naruto_daily.multimodal.prompts import (
+from naruto_daily.llm.agent import Joystick, NavigationEvidence, run_agent
+from naruto_daily.llm.prompts import (
     POISON_EVIDENCE_DESCRIPTIONS, POISON_SEAL_GOAL, POISON_SEAL_INSTRUCTIONS,
 )
 from .boss_detection import poison_boss_visible

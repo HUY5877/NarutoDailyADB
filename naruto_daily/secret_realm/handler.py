@@ -9,7 +9,7 @@ from naruto_daily.battle import BattleSummary, run_battle
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import current_execution, stage_timeout
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal.client import MultimodalClient
+from naruto_daily.llm.client import MultimodalClient
 from .recognition import wait_for_tickets
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy

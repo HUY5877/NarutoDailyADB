@@ -21,10 +21,10 @@ from pydantic_ai.usage import UsageLimits
 
 from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import check_execution, current_execution, execution_sleep, DailyDeadlineExceeded
-from naruto_daily.multimodal.diagnostics import (
+from naruto_daily.llm.diagnostics import (
     is_model_api_failure, mark_model_api_failure, model_request_context, safe_exception_details,
 )
-from naruto_daily.multimodal.transport import ModelAsyncClient, MultimodalRequestError, httpx
+from naruto_daily.llm.transport import ModelAsyncClient, MultimodalRequestError, httpx
 from .completion_watch import CompletionDetected, CompletionWatch
 
 # Older SDKs may expose httpx errors, but current production dependencies only

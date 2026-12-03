@@ -68,7 +68,7 @@ OSS_ACCESS_KEY_SECRET=your-access-key-secret
 
 服务入口和实例池管理命令 `python -m naruto_daily.login_service.pool_admin` 默认使用根目录 `.env` 中的 Cloudflare 连接凭据，不依赖启动工作目录；`--env-file <路径>` 可指定另一份本地配置。连接凭据及机器参数允许进程环境覆盖，KV 中的业务配置覆盖同名进程值。日常任务通过 `DAILY_CONFIG_PATH` 加载 JSON。
 
-Redis、OSS、数据库和隔离路径统一从选定 KV namespace 读取，不回退到本地文件。JEV、DeepSeek 和 OpenAI 的 key/model 放在该 namespace，由父进程启动时解析并传给任务子进程。启用的生成渠道必须填写模型名和非空 key。每次生成模型 HTTP 尝试通过同一 Redis 的配置计数器执行 `INCR`，详见[多模态路由说明](../multimodal/README.md)。修改配置后，请重启正在运行的任务和常驻 worker。凭据不放进浏览器或提交到仓库。
+Redis、OSS、数据库和隔离路径统一从选定 KV namespace 读取，不回退到本地文件。JEV、DeepSeek 和 OpenAI 的 key/model 放在该 namespace，由父进程启动时解析并传给任务子进程。启用的生成渠道必须填写模型名和非空 key。每次生成模型 HTTP 尝试通过同一 Redis 的配置计数器执行 `INCR`，详见[多模态路由说明](../llm/README.md)。修改配置后，请重启正在运行的任务和常驻 worker。凭据不放进浏览器或提交到仓库。
 
 QQ 通知使用选定 namespace 的普通 `QQ_BOT_APP_ID`、`QQ_BOT_APP_SECRET`、`QQ_BOT_GROUP_OPENID` 和 `DATABASE_URL` 字段，不再使用本地 `TEST_JEV_*` 变量。三项机器人配置全部留空时不主动发群消息；启用时须同时填写，并提供当前环境数据库配置。通知通过只读查询选定数据库的 `users` 获取用户名，并从 `qq_bindings` 查询当前机器人、当前群内的绑定。机器人配置不传给任务子进程；数据库配置仅供 QQ 登录子进程的抓号交接使用。
 
@@ -186,9 +186,9 @@ TypeScript 后端通过 `LPUSH` 投递，Python 先用 `LINDEX -1` 查看最早�
 
 `userOptions` 统一承载用户附加参数，并作为完整 JSON 对象从队列经父进程传给执行子进程，不拆成独立字段或 Redis key。可选的 `mainTask` 接受 `daily`、`arena_weekly`，缺省沿用旧日常协议且不补写该字段。`arena_weekly` 复用登录与清弹窗，执行 `tasks.arena_weekly`：按固定坐标点击主界面设置按钮，不依赖该按钮模板；确认进入设置页后再点击高级设置，在两列选项之间的空白区域向上滑动 10 次滚到底部（`scroll_swipes` 可配置为 1 到 20 次）；定位“决斗场只匹配玩家”，仅在已勾选时点击取消，并重新截图确认未勾选。随后调用现有回主界面模块，确认回到主界面后先向右滑动主场景 5 次归位，再从左向右搜索，最多向左滑动 15 次。每个搜索位置只调用一次常规生成模型，根据当前截图定位决斗场入口。模型确认入口并返回有效坐标时，通过 ADB 直接点击。未确认入口或未返回有效坐标时，继续向左滑动搜索。进入后通过 OpenCV 点击“忍术对战”图标并确认“好友切磋”可见，再持续调用原决斗场六区战斗模块；装备和秘境选项不参与周胜线路。首次调用战斗模块时通过子进程事件 `arena_started` 提交绝对 `executionDeadline`，开始独立的 40 分钟预算。父进程核对任务类型、登录阶段、单次启动和时限上限后替换执行截止时间；到时结束执行子进程，正常记录 `completed`、关闭并释放实例，不走失败保留现场。
 
-日常线路中的 `equipmentStamina` 控制装备栏体力刷取：`true` 执行原有装备材料扫荡、合成、装备和进阶流程；`false` 跳过整个 `equipment_upgrade` 任务组，包括装备菜单导航。缺省时默认开启。独立刷秘境线路原本不包含装备任务，不受此选项影响。
+日常线路中的 `equipmentStamina` 控制装备栏体力刷取：`true` 执行原有装备材料扫荡、合成、装备和进阶流程；`false` 跳过整个 `equipment_upgrade` 任务组，包括装备菜单导航。缺省时默认开启。
 
-`secretRealmMode` 只接受 `once`、`all`、`skip`，默认 `all`。`once` 在首次明确成功结算并完成返回房间收尾后结束整个日常；进入房间时或出战前复查发现券为 0，也正常结束。失败结算和主动退出不会触发首次成功，仍按原逻辑恢复并继续挑战。`all` 保持用完剩余挑战券的既有循环；`skip` 跳过整个秘境任务组，包括入口、房间和返回导航，其余日常照常执行，独立刷秘境线路则仅保留登录。`skip` 不生成秘境首次成功标记；`once`、`all` 在可靠成功结算后仍上报 `secretRealmCompletedAt`，零券不伪造此标记。
+`secretRealmMode` 只接受 `once`、`all`、`skip`，默认 `all`。`once` 在首次明确成功结算并完成返回房间收尾后结束整个日常；进入房间时或出战前复查发现券为 0，也正常结束。失败结算和主动退出不会触发首次成功，仍按原逻辑恢复并继续挑战。`all` 保持用完剩余挑战券的既有循环；`skip` 跳过整个秘境任务组，包括入口、房间和返回导航，其余日常照常执行。`skip` 不生成秘境首次成功标记；`once`、`all` 在可靠成功结算后仍上报 `secretRealmCompletedAt`，零券不伪造此标记。
 
 旧 `secretRealmOnce: true` 兼容为 `once`，`false` 或省略兼容为 `all`；规范化后的对象只保留 `secretRealmMode`。新旧字段同时出现时须表达同一种模式，否则拒绝任务。`null`、数组、未知选项、非法模式和非布尔的旧字段或装备字段均按无效任务拒绝，不启动模拟器。三种模式均不改变最多 50 分钟的总执行时限。更新后由用户重启常驻 worker 才会消费新参数；此前已运行的任务继续使用启动时的选项。
 

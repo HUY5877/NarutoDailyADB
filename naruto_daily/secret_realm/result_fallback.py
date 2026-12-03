@@ -6,8 +6,8 @@ import time
 
 from naruto_daily.common.execution import current_execution, retry_observation, stage_timeout
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal.diagnostics import model_request_context
-from naruto_daily.multimodal.prompt_jev import SECRET_RESULT_FALLBACK
+from naruto_daily.llm.diagnostics import model_request_context
+from naruto_daily.llm.prompt_jev import SECRET_RESULT_FALLBACK
 
 
 LOGGER = logging.getLogger('naruto_daily')

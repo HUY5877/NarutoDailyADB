@@ -24,10 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_sleep
-from naruto_daily.multimodal.diagnostics import (
+from naruto_daily.llm.diagnostics import (
     is_model_api_failure, mark_model_api_failure, model_request_context, safe_exception_details,
 )
-from naruto_daily.multimodal.transport import MAX_REQUEST_RETRIES, request_budget
+from naruto_daily.llm.transport import MAX_REQUEST_RETRIES, request_budget
 from .completion_watch import CompletionDetected, CompletionWatch
 
 Observation = str

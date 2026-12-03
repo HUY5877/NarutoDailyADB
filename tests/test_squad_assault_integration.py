@@ -137,7 +137,7 @@ def test_already_exhausted_reward_count_ends_after_two_observations_without_clic
 
 @pytest.mark.parametrize('auto_on_before_click', [False, True])
 def test_user_battle_frames_recheck_auto_state_before_click_then_return_to_limit(auto_on_before_click):
-    from naruto_daily.multimodal.prompt_jev import SQUAD_AUTO_BATTLE
+    from naruto_daily.llm.prompt_jev import SQUAD_AUTO_BATTLE
 
     config = json.loads((ROOT / 'config.example.json').read_text(encoding='utf-8'))
     action = next(a for a in config['tasks']['squad_assault'] if a['type'] == 'handle_squad_assault')
