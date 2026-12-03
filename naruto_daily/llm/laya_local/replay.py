@@ -9,8 +9,9 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
+from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
 from naruto_daily.llm.decisions import _prepare_image
-from naruto_daily.llm.prompt_jev import CHOICE_INSTRUCTIONS, CHOICE_STATE_PREFIX, SQUAD_AUTO_BATTLE
+from naruto_daily.llm.prompt_jev import CHOICE_INSTRUCTIONS, CHOICE_STATE_PREFIX
 
 
 FIXTURES = Path(__file__).resolve().parents[3] / 'tests' / 'fixtures'

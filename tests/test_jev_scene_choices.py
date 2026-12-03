@@ -16,6 +16,20 @@ from naruto_daily.llm import prompt_jev, prompts
 ROOT = Path(__file__).parents[1]
 
 
+def test_historical_squad_replay_uses_the_original_choice_prompt():
+    from naruto_daily.llm.comparison.run_jev import prompt_digest, resolve_prompt
+    from naruto_daily.llm.d3_nano import replay as d3_replay
+    from naruto_daily.llm.laya_local import replay as laya_replay
+
+    prompt = resolve_prompt({
+        'prompt_kind': 'SQUAD_AUTO_BATTLE',
+        'args': [],
+        'expected': {'page': 'battle', 'can_enable_auto': True},
+    })
+    assert prompt_digest(prompt) == '7f9400c7f092b2f46c5a246b4e713320dda4e58aa0ded34e48909439bb6b329a'
+    assert d3_replay.SQUAD_AUTO_BATTLE is laya_replay.SQUAD_AUTO_BATTLE is prompt
+
+
 @pytest.mark.parametrize('target,page', [
     ('equipment', 'main'), ('activities', 'main'), ('rewards', 'main'),
     ('equipment_submenu', 'equipment_menu'),

@@ -283,7 +283,7 @@ def squad_action():
     }
 
 
-def test_squad_assault_configuration_accepts_only_local_cv_targets(tmp_path):
+def test_squad_assault_configuration_uses_local_templates_for_preparation(tmp_path):
     payload = valid_payload()
     payload["screen"] = {"width": 1920, "height": 1080}
     payload["tasks"]["squad_assault"] = [squad_action()]

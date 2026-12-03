@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.llm import prompt_jev
+from naruto_daily.llm import prompts
 from naruto_daily.squad_assault import handler
 
 
@@ -16,12 +16,11 @@ def encode(frame):
     return cv2.imencode('.png', frame)[1].tobytes()
 
 
-def test_jev_has_only_one_explicit_auto_click_permission():
-    prompt = prompt_jev.SQUAD_AUTO_BATTLE
-    assert isinstance(prompt, prompt_jev.ChoicePrompt)
-    allowed = [item for item in prompt.choices.values() if item['can_enable_auto']]
-    assert allowed == [dict(page='battle', can_enable_auto=True)]
-    assert {'other', 'unknown'} <= {item['page'] for item in prompt.choices.values()}
+def test_squad_battle_state_uses_a_generation_prompt_with_three_states():
+    prompt = prompts.SQUAD_BATTLE_STATE
+    assert type(prompt) is str
+    for state in ('auto_on', 'auto_off', 'not_in_battle'):
+        assert state in prompt
 
 
 def test_fresh_frame_can_change_battle_animation_without_changing_auto_button():

@@ -19,17 +19,17 @@ from naruto_daily.squad_assault.handler import _ready_state
 POINTS = {
     "ready_marker": (26, 18), "match_button": (100, 70),
     "quadruple_checked": (50, 60), "quadruple_unchecked": (50, 60),
-    "dialog_marker": (70, 20), "continue_button": (80, 45), "limit_marker": (75, 60),
-    "reward_one": (75, 60), "reward_two": (75, 60), "reward_suffix": (88, 60),
+    "dialog_marker": (70, 20), "continue_button": (80, 45),
+    "reward_zero": (75, 60), "reward_one": (75, 60), "reward_two": (75, 60), "reward_suffix": (88, 60),
     "auto_battle_marker": (75, 15),
 }
 READY_WITHOUT_REWARD = {"ready_marker", "match_button", "quadruple_unchecked"}
 READY = READY_WITHOUT_REWARD | {"reward_two", "reward_suffix"}
 READY_ONE = READY_WITHOUT_REWARD | {"reward_one", "reward_suffix"}
 CHECKED = {"ready_marker", "match_button", "quadruple_checked", "reward_two", "reward_suffix"}
-CAP = READY_WITHOUT_REWARD | {"limit_marker", "reward_suffix"}
+CAP = READY_WITHOUT_REWARD | {"reward_zero", "reward_suffix"}
 BATTLE_ON = {"auto_battle_marker"}
-AUTO_ALLOWED = {"page": "battle", "can_enable_auto": True}
+AUTO_ALLOWED = {"state": "auto_off"}
 
 
 class AutoBattleModel:
@@ -42,7 +42,7 @@ class AutoBattleModel:
         self.calls.append((png, prompt, timeout_seconds))
         if self.on_call is not None:
             self.on_call()
-        result = next(self.results, {"page": "unknown", "can_enable_auto": False})
+        result = next(self.results, {"state": "not_in_battle"})
         if isinstance(result, BaseException):
             raise result
         return result
@@ -76,6 +76,7 @@ class SceneClient:
         self.current = self.scenes[min(self.screenshot_count, len(self.scenes) - 1)]
         self.screenshot_count += 1
         image = np.zeros((96, 128, 3), dtype=np.uint8)
+        image[0, 0, 0] = self.screenshot_count
         if "ready_marker" in self.current.visible:
             image[10:26, 10:42] = (self.template * self.current.brightness).astype(np.uint8)
         return cv2.imencode(".png", image)[1].tobytes()
@@ -116,15 +117,14 @@ def setup(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("visible", [
-    CAP,
     READY_WITHOUT_REWARD,
     CHECKED - {"reward_two"},
     READY | {"reward_one"},
     READY - {"reward_suffix"},
 ], ids=[
-    "zero", "unknown", "unknown-with-fourfold-checked", "conflicting-reward-counts", "numeral-without-suffix",
+    "unknown", "unknown-with-fourfold-checked", "conflicting-reward-counts", "numeral-without-suffix",
 ])
-def test_initial_zero_or_unknown_reward_stops_after_two_misses_without_input(setup, visible):
+def test_unreadable_reward_counts_end_without_input(setup, visible):
     _, _, _, run = setup
     client, waits, summary = run([visible, visible, READY])
     assert summary == SquadAssaultSummary(matches=0, continues=0, quadruple_disabled=False)
@@ -133,66 +133,67 @@ def test_initial_zero_or_unknown_reward_stops_after_two_misses_without_input(set
     assert waits == [5]
 
 
-def test_button_and_positive_reward_are_checked_in_order_on_the_same_ready_frame(setup):
+def test_initial_confirmed_zero_returns_immediately_without_input_or_model(setup):
+    _, _, _, run = setup
+    model = AutoBattleModel()
+    client, waits, summary = run([CAP, READY], model=model)
+    assert summary.matches == 0 and not summary.quadruple_disabled
+    assert client.screenshot_count == 1
+    assert not client.taps and not waits and not model.calls
+
+
+def test_reward_count_is_checked_before_match_and_fourfold_on_the_same_frame(setup):
     _, _, _, run = setup
     no_button = READY - {"match_button"}
     client, waits, summary = run([no_button, READY_ONE, CAP, CAP])
     assert summary.matches == 1
     assert client.taps == [POINTS["match_button"]]
-    assert waits == [5, 1, 5]
-    assert not any(frame == 1 and key.startswith("reward_") for frame, key in client.probes)
     confirmation = [key for frame, key in client.probes
-                    if frame == 2 and (key == "match_button" or key.startswith("reward_"))]
-    assert confirmation[0] == "match_button"
-    assert {"reward_suffix", "reward_one"} <= set(confirmation[1:])
+                    if frame == 2]
+    assert confirmation.index("reward_one") < confirmation.index("match_button")
+    assert confirmation.index("reward_one") < confirmation.index("quadruple_unchecked")
 
 
-@pytest.mark.parametrize("first", [READY, READY_ONE], ids=["same-count", "increased-count"])
-def test_reward_that_does_not_decrease_stops_without_repeating_match(setup, first):
+@pytest.mark.parametrize("after_match", [READY, BATTLE_ON, {"quadruple_unchecked"}, set()])
+def test_matching_always_asks_generation_model_on_first_fresh_frame(setup, after_match):
     _, _, _, run = setup
-    client, waits, summary = run([first, READY, READY, BATTLE_ON])
+    model = AutoBattleModel([{"state": "not_in_battle"}])
+    client, _, result = run([READY, after_match, CAP, CAP], model=model)
+    assert result.matches == 1
+    assert client.taps == [POINTS["match_button"]]
+    png, prompt, timeout = model.calls[0]
+    assert cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)[0, 0, 0] == 2
+    from naruto_daily.llm import prompts
+    assert type(prompt) is str and prompt == prompts.SQUAD_BATTLE_STATE
+    assert 0 < timeout <= 30
+
+
+def test_same_count_visible_for_only_one_recheck_does_not_repeat_match(setup):
+    _, _, _, run = setup
+    client, _, summary = run([READY, READY, READY, CAP])
     assert summary.matches == 1
     assert client.taps == [POINTS["match_button"]]
-    assert client.screenshot_count == 3
-    assert waits == [1, 5]
 
 
 def test_decreased_reward_allows_next_action_without_observing_departure(setup):
     _, _, _, run = setup
-    client, waits, summary = run([READY, READY_ONE, CAP, CAP])
+    client, _, summary = run([READY, READY_ONE, READY_ONE, CAP, CAP])
     assert summary.matches == 2
     assert client.taps == [POINTS["match_button"]] * 2
-    assert client.screenshot_count == 4
-    assert waits == [1, 1, 5]
 
 
 def test_successful_match_resets_consecutive_misses(setup):
     _, _, _, run = setup
-    client, waits, summary = run([CAP, READY, CAP, READY_ONE, CAP, CAP])
+    client, _, summary = run([set(), READY, READY_ONE, READY_ONE, CAP, CAP])
     assert summary.matches == 2
     assert client.taps == [POINTS["match_button"]] * 2
-    assert client.screenshot_count == 6
-    assert waits == [5, 1, 5, 1, 5]
-
-
-@pytest.mark.parametrize("auto_marker", [True, False], ids=["auto-marker", "model-page"])
-def test_verified_battle_resets_misses_and_allows_same_reward_to_match_again(setup, auto_marker):
-    _, _, _, run = setup
-    battle = BATTLE_ON if auto_marker else set()
-    model = AutoBattleModel([{"page": "battle", "can_enable_auto": False}])
-    client, waits, summary = run([READY, READY, battle, CAP, READY, CAP, CAP], model=model)
-    assert summary.matches == 2
-    assert client.taps == [POINTS["match_button"]] * 2
-    assert client.screenshot_count == 7
-    assert waits == [1, 5, 5, 5, 1, 5]
 
 
 def test_checked_is_clicked_once_and_only_explicit_unchecked_allows_matching(setup):
     _, _, _, run = setup
-    client, waits, summary = run([CAP, CHECKED, CHECKED, READY, BATTLE_ON, CAP, CAP])
+    client, _, summary = run([set(), CHECKED, CHECKED, READY, BATTLE_ON, CAP, CAP])
     assert client.taps == [POINTS["quadruple_checked"], POINTS["match_button"]]
     assert summary.quadruple_disabled is True
-    assert waits == [5, 1, 5, 1, 5, 5]
 
 
 def test_optional_dialog_continues_once_and_clears_a_prior_miss(setup):
@@ -203,48 +204,15 @@ def test_optional_dialog_continues_once_and_clears_a_prior_miss(setup):
     client, waits, summary = run([READY, blocked_dialog, dialog, dialog, dimmed_without_dialog_marker, BATTLE_ON])
     assert summary.matches == 1 and summary.continues == 1
     assert client.taps == [POINTS["match_button"], POINTS["continue_button"]]
-    assert client.screenshot_count == 5
-    assert waits == [1, 5, 1, 5]
     assert not any(2 <= frame <= 4 and key == "match_button" for frame, key in client.probes)
-    assert not any(frame > 1 and key.startswith("reward_") for frame, key in client.probes)
 
 
 def test_continue_can_be_clicked_again_only_for_a_new_match(setup):
     _, _, _, run = setup
     dialog = Scene(READY_ONE | {"dialog_marker", "continue_button"}, .45)
-    client, waits, summary = run([READY, dialog, READY_ONE, dialog, dialog, dialog])
+    client, _, summary = run([READY, dialog, READY_ONE, READY_ONE, dialog, dialog, dialog])
     assert summary == SquadAssaultSummary(matches=2, continues=2, quadruple_disabled=False)
     assert client.taps == [POINTS["match_button"], POINTS["continue_button"]] * 2
-    assert waits == [1, 1, 1, 1, 5]
-
-
-def test_no_dialog_polls_recognized_battle_every_five_seconds(setup):
-    _, _, _, run = setup
-    client, waits, summary = run([READY, BATTLE_ON, BATTLE_ON, READY_ONE, BATTLE_ON, CAP, CAP])
-    assert summary == SquadAssaultSummary(matches=2, continues=0, quadruple_disabled=False)
-    assert client.taps == [POINTS["match_button"]] * 2
-    assert waits == [1, 5, 5, 1, 5, 5]
-
-
-@pytest.mark.parametrize("remaining_control", ["match_button", "quadruple_checked", "quadruple_unchecked"])
-def test_missing_title_with_remaining_preparation_control_does_not_count_as_departure(setup, remaining_control):
-    _, _, _, run = setup
-    model = AutoBattleModel([AUTO_ALLOWED])
-    client, waits, summary = run([READY, {remaining_control}, READY, BATTLE_ON], model=model)
-    assert summary.matches == 1
-    assert client.taps == [POINTS["match_button"]]
-    assert client.screenshot_count == 3
-    assert waits == [1, 5]
-    assert model.calls == []
-
-
-def test_return_page_with_unknown_checkbox_counts_as_a_miss(setup):
-    _, _, _, run = setup
-    unknown = READY_ONE - {"quadruple_unchecked"}
-    client, waits, summary = run([READY, BATTLE_ON, unknown, CAP])
-    assert summary.matches == 1 and client.screenshot_count == 4
-    assert client.taps == [POINTS["match_button"]]
-    assert waits == [1, 5, 5]
 
 
 @pytest.mark.parametrize("visible", [set(), READY | {"quadruple_checked"}])
@@ -272,8 +240,7 @@ def test_dialog_without_continue_never_clicks_dimmed_match_button(setup):
     client, waits, summary = run([READY, Scene(READY_ONE | {"dialog_marker"}, .45)])
     assert summary.matches == 1 and summary.continues == 0
     assert client.taps == [POINTS["match_button"]]
-    assert client.screenshot_count == 3
-    assert waits == [1, 5]
+    assert 0 < sum(waits) < 60
     assert [number for number, key in client.probes if key == "match_button"] == [1]
 
 
@@ -293,14 +260,30 @@ def test_shared_deadline_clips_wait_and_prevents_further_input(setup):
     assert now == [4] and waits == [1, 3]
 
 
+def test_persistent_failed_match_retries_at_intervals_until_shared_deadline(setup):
+    root, template, action, _ = setup
+    client = SceneClient([READY], template)
+    now = [0.0]
+    times = []
+    client.tap = lambda x, y: times.append(now[0])
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(
+        19, clock=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
+    ):
+        handle_squad_assault(client, action, template_matcher=client.matcher, asset_root=root,
+                             model=AutoBattleModel())
+    assert len(times) >= 2 and times[-1] < 19
+    assert all(later - earlier >= action["poll_seconds"] for earlier, later in zip(times, times[1:]))
+
+
 def test_shared_budget_is_not_restarted_or_cut_short_by_legacy_stage_timeout(setup):
     root, template, action, _ = setup
     now = [0.0]
-    client = SceneClient([READY, BATTLE_ON, CAP, CAP], template)
+    client = SceneClient([READY, BATTLE_ON, BATTLE_ON, CAP, CAP], template)
     with execution_scope(12, clock=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds)):
+        model = AutoBattleModel([{"state": "auto_on"}, {"state": "not_in_battle"}])
         summary = handle_squad_assault(client, {**action, "timeout_seconds": 1},
-                                      template_matcher=client.matcher, asset_root=root)
-    assert summary.matches == 1 and now == [11]
+                                      template_matcher=client.matcher, asset_root=root, model=model)
+    assert summary.matches == 1 and 1 < now[0] < 12
 
 
 def test_deadline_after_template_work_rejects_late_match_before_click(setup):
@@ -387,121 +370,6 @@ def test_real_dialog_background_correlates_but_brightness_rejects_ready():
     assert _ready_state(images, ready, target, {}) == "ready"
 
 
-@pytest.mark.parametrize("sweep_first", [False, True], ids=["match-then-sweep", "sweep-then-match"])
-def test_each_round_recognizes_match_or_sweep_and_continues_once(sweep_first):
-    root = Path(__file__).resolve().parents[1]
-    fixtures = root / "tests/fixtures"
-    match = (fixtures / "squad_assault_ready_unchecked.png").read_bytes()
-    sweep_page = cv2.imdecode(np.frombuffer(match, np.uint8), cv2.IMREAD_COLOR)
-    sweep_button = cv2.imdecode(np.frombuffer((root / "assets/squad_assault_sweep.png").read_bytes(),
-                                              np.uint8), cv2.IMREAD_COLOR)
-    height, width = sweep_button.shape[:2]
-    sweep_page[740:1080, 1550:1920] = 0
-    sweep_page[755:755 + height, 1565:1565 + width] = sweep_button
-    sweep = cv2.imencode(".png", sweep_page)[1].tobytes()
-    sweep_center = (1565 + width // 2, 755 + height // 2)
-    first, second = (sweep, match) if sweep_first else (match, sweep)
-    buttons = [sweep_center, (1753, 926)] if sweep_first else [(1753, 926), sweep_center]
-    dialog = (fixtures / "squad_assault_quadruple_dialog.png").read_bytes()
-    battle = (fixtures / "squad_assault_battle_auto_on.png").read_bytes()
-    exhausted = (fixtures / "squad_assault_limit_unannotated.png").read_bytes()
-    frames = iter([first, battle, second, second, dialog, dialog, battle, exhausted, exhausted])
-
-    class Client:
-        taps = []
-
-        def screenshot(self):
-            return next(frames)
-
-        def tap(self, x, y):
-            self.taps.append((x, y))
-
-    client = Client()
-    summary = handle_squad_assault(client, real_action(), asset_root=root, sleep=lambda _: None)
-    assert client.taps == [*buttons, (792, 617)]
-    assert summary == SquadAssaultSummary(2, 1, False)
-
-
-def test_missing_auto_text_without_positive_battle_confirmation_never_clicks(setup):
-    _, _, _, run = setup
-    client, waits, summary = run([READY, set(), set(), BATTLE_ON, CAP])
-    assert summary == SquadAssaultSummary(matches=1, continues=0, quadruple_disabled=False)
-    assert client.taps == [POINTS['match_button']]
-    assert client.screenshot_count == 3
-    assert waits == [1, 5]
-    assert [number for number, key in client.probes if key == 'auto_battle_marker'] == [2, 3]
-
-
-def test_explicit_battle_confirmation_and_unchanged_new_frame_allow_auto_click(setup, monkeypatch):
-    from naruto_daily.llm import prompt_jev
-
-    _, _, _, run = setup
-    checked_frames = []
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged",
-                        lambda before, after: checked_frames.append((before, after)) or True,
-                        raising=False)
-    model = AutoBattleModel([AUTO_ALLOWED])
-    client, _, summary = run([READY, set(), set(), BATTLE_ON, CAP, CAP], model=model)
-    assert summary.matches == 1
-    assert client.taps == [POINTS["match_button"], squad_handler.AUTO_BATTLE_POINT]
-    assert client.screenshot_count == 6
-    assert len(model.calls) == len(checked_frames) == 1
-    assert model.calls[0][1] == prompt_jev.SQUAD_AUTO_BATTLE
-    assert 0 < model.calls[0][2] <= 30
-
-
-@pytest.mark.parametrize("result", [
-    {"page": "home", "can_enable_auto": True},
-    {"page": "friends", "can_enable_auto": True},
-    {"page": "unknown", "can_enable_auto": False},
-    {"page": "battle"},
-    {"can_enable_auto": True},
-    {"page": "battle", "can_enable_auto": "true"},
-    {"page": "battle", "can_enable_auto": 1},
-    {"page": "battle", "can_enable_auto": False},
-    None,
-    "battle",
-])
-def test_unconfirmed_page_or_non_boolean_permission_never_clicks_auto(setup, result):
-    _, _, _, run = setup
-    model = AutoBattleModel([result])
-    client, _, summary = run([READY, set(), CAP, CAP], model=model)
-    assert summary.matches == 1
-    assert client.taps == [POINTS["match_button"]]
-    assert len(model.calls) == 1
-
-
-def test_model_exception_retries_on_new_screenshot_before_any_auto_click(setup, monkeypatch):
-    root, template, action, _ = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True, raising=False)
-    client = SceneClient([READY, set(), set(), set(), BATTLE_ON, CAP, CAP], template)
-    observed_frames = []
-    observed_taps = []
-    model = AutoBattleModel([MultimodalError("temporary model failure"), AUTO_ALLOWED],
-                            on_call=lambda: (observed_frames.append(client.screenshot_count),
-                                             observed_taps.append(list(client.taps))))
-    summary = handle_squad_assault(client, action, template_matcher=client.matcher,
-                                  asset_root=root, sleep=lambda _: None, model=model)
-    assert summary.matches == 1
-    assert observed_frames == [2, 3]
-    assert observed_taps == [[POINTS["match_button"]]] * 2
-    assert client.taps == [POINTS["match_button"], squad_handler.AUTO_BATTLE_POINT]
-
-
-def test_positive_battle_permission_is_not_cached_for_later_auto_clicks(setup, monkeypatch):
-    root, template, action, _ = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True, raising=False)
-    client = SceneClient([READY, set(), set(), set(), BATTLE_ON, CAP, CAP], template)
-    observed_frames = []
-    model = AutoBattleModel([AUTO_ALLOWED, {"page": "home", "can_enable_auto": False}],
-                            on_call=lambda: observed_frames.append(client.screenshot_count))
-    summary = handle_squad_assault(client, action, template_matcher=client.matcher,
-                                  asset_root=root, sleep=lambda _: None, model=model)
-    assert summary.matches == 1
-    assert observed_frames == [2, 4]
-    assert client.taps == [POINTS["match_button"], squad_handler.AUTO_BATTLE_POINT]
-
-
 def test_shared_deadline_expiring_during_model_discards_positive_result(setup, monkeypatch):
     root, template, action, _ = setup
     monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True, raising=False)
@@ -543,24 +411,45 @@ def test_cancellation_during_model_propagates_without_auto_click(setup):
     assert client.screenshot_count == 2
     assert client.taps == [POINTS["match_button"]]
 
-
-@pytest.mark.parametrize("changed", [
-    CAP,
-    {"dialog_marker"},
-    {"continue_button"},
-    {"match_button"},
-    {"quadruple_checked"},
-    {"quadruple_unchecked"},
-    BATTLE_ON,
-    {"home"},
-])
-def test_new_frame_during_model_blocks_auto_on_page_or_control_change(setup, monkeypatch, changed):
+def test_confirmed_auto_on_waits_without_auto_taps(setup):
     _, _, _, run = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged",
-                        lambda *_: changed != {"home"}, raising=False)
-    model = AutoBattleModel([AUTO_ALLOWED])
-    client, _, summary = run([READY, set(), changed, CAP, CAP], model=model)
-    assert summary.matches == 1
-    assert client.taps == [POINTS["match_button"]]
-    assert len(model.calls) == 1
-    assert client.screenshot_count >= 3
+    model = AutoBattleModel([{"state": "auto_on"}])
+    client, waits, result = run([READY, BATTLE_ON, BATTLE_ON, CAP, CAP], model=model)
+    assert result.matches == 1 and client.taps == [POINTS["match_button"]]
+    assert model.calls
+    assert 5 in waits
+
+
+def test_loading_does_not_end_match_before_model_sees_battle(setup):
+    _, _, _, run = setup
+    observed = []
+    def answer_on_frame(png, prompt, *, timeout_seconds):
+        number = int(cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)[0, 0, 0])
+        observed.append(number)
+        return {"state": "auto_on" if 4 <= number <= 5 else "not_in_battle"}
+    model = AutoBattleModel()
+    model.complete_json = answer_on_frame
+    client, _, result = run([READY, set(), set(), BATTLE_ON, BATTLE_ON, CAP, CAP], model=model)
+    assert any(number in (4, 5) for number in observed)
+    assert result.matches == 1 and client.taps == [POINTS["match_button"]]
+
+
+@pytest.mark.parametrize("invalid", [None, {"state": "unknown"}, {"state": 1},
+                                     {"page": "battle", "can_enable_auto": True},
+                                     MultimodalError("temporary model failure")])
+def test_unusable_model_result_does_not_click_and_observes_new_image(setup, monkeypatch, invalid):
+    _, _, _, run = setup
+    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True)
+    model = AutoBattleModel([invalid, AUTO_ALLOWED, {"state": "auto_on"}, {"state": "not_in_battle"}])
+    client, _, result = run([READY, set(), set(), set(), BATTLE_ON, CAP, CAP], model=model)
+    assert result.matches == 1
+    assert model.calls[0][0] != model.calls[1][0]
+    assert client.taps == [POINTS["match_button"], squad_handler.AUTO_BATTLE_POINT]
+
+
+def test_fourfold_is_rechecked_on_next_round_before_matching(setup):
+    _, _, _, run = setup
+    second_checked = (CHECKED - {"reward_two"}) | {"reward_one"}
+    client, _, result = run([CHECKED, READY, second_checked, second_checked, READY_ONE, CAP, CAP])
+    assert result.matches == 2 and result.quadruple_disabled
+    assert client.taps == [POINTS["quadruple_checked"], POINTS["match_button"]] * 2

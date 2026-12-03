@@ -12,6 +12,7 @@ from unittest.mock import patch
 from naruto_daily.common.environment import PROJECT_ROOT, read_environment
 from naruto_daily.common.execution import MODEL_REQUEST_TIMEOUT_SECONDS
 from naruto_daily.llm import decisions, prompt_jev, transport
+from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
 
 
 DATA = Path(__file__).resolve().parent / '.data'
@@ -89,6 +90,8 @@ def resolve_prompt(case):
     kind = case['prompt_kind']
     if kind == 'ARENA_ENTRY_PROMPT':
         item = HISTORICAL_ARENA_ENTRY_PROMPT
+    elif kind == 'SQUAD_AUTO_BATTLE':
+        item = SQUAD_AUTO_BATTLE
     elif kind == 'secret_entry_prompt':
         item = historical_secret_entry_prompt
     elif kind == 'ABUNDANCE_AFTER_BATTLE' and case['id'] in HISTORICAL_ABUNDANCE_CASE_IDS:

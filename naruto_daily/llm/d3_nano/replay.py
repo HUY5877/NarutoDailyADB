@@ -11,7 +11,7 @@ from time import perf_counter
 from naruto_daily.llm.d3_nano.serve import ADDRESS, MODEL_ID
 from naruto_daily.llm.decisions import _prepare_image
 from naruto_daily.llm.laya_local.replay import CASES, FIXTURES, _request_body, _size
-from naruto_daily.llm.prompt_jev import SQUAD_AUTO_BATTLE
+from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
 
 
 OUTPUT = Path(__file__).resolve().parent / '.data' / 'replay.json'

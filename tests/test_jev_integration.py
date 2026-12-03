@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from naruto_daily.common import environment
+from naruto_daily.llm import prompts
 from naruto_daily.llm.client import MultimodalClient, MultimodalConfigurationError
 from naruto_daily.llm.prompt_jev import ChoicePrompt
 
@@ -92,6 +93,21 @@ def test_coordinate_generation_stays_on_original_gateway(monkeypatch, configured
 
     model = MultimodalClient({'timeout_seconds': 10}, open_request=open_request)
     assert model.complete_json(b'png', '识别实际按钮中心坐标') == {'center': [100, 200]}
+    assert configured_environment.value == 1
+
+
+def test_squad_battle_state_uses_generation_gateway(configured_environment):
+    def open_request(request, timeout):
+        assert request.full_url.endswith('/chat/completions')
+        content = json.loads(request.data)['messages'][0]['content']
+        assert content[0]['text'] == prompts.SQUAD_BATTLE_STATE
+        assert content[1]['type'] == 'image_url'
+        return io.BytesIO(json.dumps({'choices': [{
+            'finish_reason': 'stop', 'message': {'content': '{"state":"auto_off"}'},
+        }]}).encode())
+
+    model = MultimodalClient({'timeout_seconds': 10}, open_request=open_request)
+    assert model.complete_json(b'png', prompts.SQUAD_BATTLE_STATE) == {'state': 'auto_off'}
     assert configured_environment.value == 1
 
 
