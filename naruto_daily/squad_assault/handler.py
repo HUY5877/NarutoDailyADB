@@ -33,7 +33,16 @@ AUTO_BATTLE_MARKER = dict(
 )
 TARGET_KEYS = (
     "ready_marker", "match_button", "quadruple_checked", "quadruple_unchecked",
-    "dialog_marker", "continue_button", "limit_marker",
+    "dialog_marker", "continue_button",
+)
+REWARD_COUNT_TARGETS = {
+    key: dict(name=f"今日可收益次数 {count}/2", template=f"assets/squad_assault_{key}.png",
+              left=1087, top=932, right=1129, bottom=980, threshold=.9)
+    for key, count in (("reward_one", 1), ("reward_two", 2))
+}
+REWARD_COUNT_TARGETS["reward_suffix"] = dict(
+    name="可收益次数后缀 /2", template="assets/squad_assault_reward_suffix.png",
+    left=1103, top=932, right=1172, bottom=980, threshold=.93,
 )
 
 
@@ -100,9 +109,11 @@ def handle_squad_assault(
     asset_root: Path = Path("."), sleep: Callable[[float], None] = time.sleep,
     model: MultimodalClient | None = None,
 ) -> SquadAssaultSummary:
-    """首次必匹配一次；明确离开并回到准备页后才检查收益上限。"""
-    for key in TARGET_KEYS:
-        target = action[key]
+    """有可收益次数才出战，连续两轮没有可执行的动作就返回。"""
+    targets = {key: action[key] for key in TARGET_KEYS}
+    for key, default in REWARD_COUNT_TARGETS.items():
+        targets[key] = action.get(key, default)
+    for key, target in targets.items():
         if "template" not in target or "main_menu" in target or "multimodal" in target:
             raise TemplateConfigurationError(f"小队突袭{key}必须使用 CV 模板")
     timeout = float(action.get("timeout_seconds", 1800))
@@ -117,9 +128,10 @@ def handle_squad_assault(
     templates = {}
     matches = continues = 0
     disabled = False
-    awaiting_return = False
-    departed = False
+    pending_rewards = None
+    battle_seen = False
     continued = False
+    misses = 0
 
     def remaining():
         check_execution()
@@ -134,16 +146,25 @@ def handle_squad_assault(
 
     def match(png, key):
         remaining()
-        result = images.match(png, action[key])
+        result = images.match(png, targets[key])
         remaining()
         return result[0]
+
+    def reward_count(png):
+        if match(png, "reward_suffix") is None:
+            return None
+        one = match(png, "reward_one") is not None
+        two = match(png, "reward_two") is not None
+        if one == two:
+            return None
+        return 1 if one else 2
 
     def tap(center):
         remaining()
         client.tap(*center)
         remaining()
 
-    def enable_auto_if_battle(png):
+    def observe_battle(png):
         nonlocal model
         try:
             if model is None:
@@ -163,17 +184,19 @@ def handle_squad_assault(
             remaining()
             LOGGER.warning('小队突袭 JEV 战斗判断失败（%s），本轮不点击自动，等待重新截图',
                            type(exc).__name__)
-            return
+            return False
         remaining()
-        if not (isinstance(result, dict) and result.get('page') == 'battle'
-                and result.get('can_enable_auto') is True):
-            LOGGER.info('小队突袭 JEV 未确认仍在战斗且可以开启自动，本轮不点击')
-            return
+        if not isinstance(result, dict) or result.get('page') != 'battle':
+            LOGGER.info('小队突袭 JEV 未确认仍在战斗，本轮不点击自动')
+            return False
+        if result.get('can_enable_auto') is not True:
+            LOGGER.info('小队突袭仍在战斗，本轮未确认自动按钮可点击')
+            return True
         fresh = client.screenshot()
         remaining()
         if not _auto_button_unchanged(png, fresh):
             LOGGER.info('小队突袭 JEV 返回后自动按钮区域已变化，本轮不点击，等待重新识别')
-            return
+            return True
         blocked = any(match(fresh, key) is not None for key in (
             'ready_marker', 'dialog_marker', 'continue_button', 'match_button',
             'quadruple_checked', 'quadruple_unchecked',
@@ -182,11 +205,12 @@ def handle_squad_assault(
         remaining()
         if blocked or auto_center is not None:
             LOGGER.info('小队突袭点击前已出现准备页、提示或自动战斗中，本轮不点击自动')
-            return
+            return True
         LOGGER.info('小队突袭 JEV 确认仍在战斗且自动按钮未变化，点击左侧自动按钮一次')
         tap(AUTO_BATTLE_POINT)
+        return True
 
-    while True:
+    while misses < 2:
         remaining()
         png = client.screenshot()
         remaining()
@@ -194,71 +218,55 @@ def handle_squad_assault(
         dialog = match(png, "dialog_marker")
         continue_center = match(png, "continue_button")
         if dialog is not None or continue_center is not None:
-            if awaiting_return and continue_center is not None and not continued:
+            if pending_rewards is not None and continue_center is not None and not continued:
                 LOGGER.info("小队突袭出现四倍奖励提示，仅点击继续出战，不点击确认勾选")
                 tap(continue_center)
                 continues += 1
                 continued = True
+                misses = 0
                 wait(post_wait)
-            else:
-                LOGGER.info("等待小队突袭提示消失，未再次点击或操作背景页面")
-                wait(poll)
-            continue
-
-        ready = _ready_state(images, png, action["ready_marker"], templates)
-        remaining()
-        if ready != "ready":
-            if awaiting_return and ready == "absent":
-                # 标题可能被局部遮住；同帧仍有准备页控件时，不能把漏检当作离页。
-                controls_remain = any(match(png, key) is not None for key in (
-                    "match_button", "quadruple_checked", "quadruple_unchecked",
-                ))
-                if not controls_remain:
-                    departed = True
-                    auto_center, _ = images.match(png, AUTO_BATTLE_MARKER)
-                    remaining()
-                    if auto_center is None:
-                        enable_auto_if_battle(png)
-                    else:
-                        LOGGER.info("小队突袭已检测到“自动战斗中”文案，无需点击自动按钮")
-                else:
-                    LOGGER.info("小队突袭标题未确认但准备页控件仍在，不认定离页或重复匹配")
-            LOGGER.info("小队突袭%s，%.2f 秒后重新截图", "页面被遮挡" if ready == "dimmed" else "尚未回到准备页", poll)
-            wait(poll)
-            continue
-        if awaiting_return:
-            if not departed:
-                LOGGER.info("已发送匹配，尚未观察到离开准备页，不重复匹配")
-                wait(poll)
                 continue
-            if match(png, "limit_marker") is not None:
-                LOGGER.info("小队突袭回到准备页，今日收益次数已达上限；交给后续动作返回主界面")
-                return SquadAssaultSummary(matches, continues, disabled)
-        checked = match(png, "quadruple_checked")
-        unchecked = match(png, "quadruple_unchecked")
-        if (checked is None) == (unchecked is None):
-            LOGGER.info("小队突袭四倍奖励状态未明确，不当作已关闭，等待重新截图")
-            wait(poll)
-            continue
-        if checked is not None:
-            if matches == 0 and not disabled:
-                LOGGER.info("小队突袭初始四倍奖励已勾选，点击一次关闭，等待明确未勾选状态")
-                tap(checked)
-                disabled = True
-                wait(post_wait)
-            else:
-                LOGGER.info("四倍奖励仍未确认关闭，不重复点击勾选，也不匹配")
-                wait(poll)
-            continue
+        else:
+            match_center = match(png, "match_button")
+            ready = _ready_state(images, png, targets["ready_marker"], templates)
+            remaining()
+            if match_center is not None and ready == "ready":
+                rewards = reward_count(png)
+                # 扫荡可能一直留在准备页，次数减少也能确认上一次出战已推进。
+                if rewards is not None and (pending_rewards is None or rewards < pending_rewards or battle_seen):
+                    checked = match(png, "quadruple_checked")
+                    unchecked = match(png, "quadruple_unchecked")
+                    if checked is None and unchecked is not None:
+                        LOGGER.info("小队突袭第%d次匹配或扫荡，今日可收益次数 %d/2", matches + 1, rewards)
+                        tap(match_center)
+                        matches += 1
+                        pending_rewards = rewards
+                        battle_seen = continued = False
+                        misses = 0
+                        wait(post_wait)
+                        continue
+                    if checked is not None and unchecked is None and matches == 0 and not disabled:
+                        LOGGER.info("小队突袭初始四倍奖励已勾选，点击一次关闭，等待明确未勾选状态")
+                        tap(checked)
+                        disabled = True
+                        misses = 0
+                        wait(post_wait)
+                        continue
+            elif (pending_rewards is not None and ready == "absent" and match_center is None
+                  and match(png, "quadruple_checked") is None and match(png, "quadruple_unchecked") is None):
+                auto_center, _ = images.match(png, AUTO_BATTLE_MARKER)
+                remaining()
+                if auto_center is not None or observe_battle(png):
+                    if auto_center is not None:
+                        LOGGER.info("小队突袭已检测到“自动战斗中”文案，无需点击自动按钮")
+                    battle_seen = True
+                    misses = 0
+                    wait(poll)
+                    continue
 
-        match_center = match(png, "match_button")
-        if match_center is None:
-            LOGGER.info("未确认小队突袭匹配按钮，等待重新截图")
+        misses += 1
+        LOGGER.info("小队突袭连续 %d/2 轮未确认可执行操作", misses)
+        if misses < 2:
             wait(poll)
-            continue
-        LOGGER.info("小队突袭第%d次匹配", matches + 1)
-        tap(match_center)
-        matches += 1
-        awaiting_return = True
-        departed = continued = False
-        wait(post_wait)
+    LOGGER.info("小队突袭连续两轮无可执行操作；交给后续动作返回主界面")
+    return SquadAssaultSummary(matches, continues, disabled)

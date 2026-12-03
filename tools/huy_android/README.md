@@ -1,6 +1,6 @@
 # 抓号器 / 上号器
 
-面向雷电 Android 9 和火影忍者 QQ 登录入口。抓号器为 1.3.0（versionCode 7），上号器为 4.0（versionCode 9）。QQ 安卓和 QQ iOS 网站任务使用同一套安卓工具；微信流程不使用它们。
+面向雷电 Android 9 和火影忍者 QQ 登录入口。抓号器为 1.3.1（versionCode 8），上号器为 4.0（versionCode 9）。QQ 安卓和 QQ iOS 网站任务使用同一套安卓工具；微信流程不使用它们。
 
 ## 使用
 
@@ -10,7 +10,9 @@
 4. 普通手动 URL 登录仍可用：打开游戏，选择 QQ 登录，在上号器的游戏确认页粘贴完整 `callback_url`，读取、核对 OpenID 尾号后确认。
 5. 上号器的“账号历史”需要登录网站账号，只展示本人的备注、尾号和有效期。历史记录不能选择登录，也不下载授权。网站服务接受 `test` 或 `prod` 环境。
 
-抓号器主页提示“在网页发起任务后自动扫码”。自动任务中的本机刷新按钮仅提示“请在网页刷新二维码”；网页刷新创建新票据，再由脚本启动新轮。抓号器不使用裸用户编号授权远程写入，不包含数据库密码、网站密码或服务端密钥。
+也可以在抓号器的「网站账号设置」登录本人测试网站账号，回到首页点「手动扫码」，直接在 App 里显示或刷新 QQ 二维码。手动扫码结果以「自己账号」保存到本人测试网站账号，无需从网页发起任务。
+
+自动任务中的本机刷新按钮仅提示“请在网页刷新二维码”；网页刷新创建新票据，再由脚本启动新轮。抓号器不使用裸用户编号授权远程写入，不包含数据库密码、网站密码或服务端密钥。
 
 URL 必须是完整原始 `auth://tauth.qq.com/` 成功回调，包含 `access_token`、`openid`、`expires_in` 和原有扩展字段。不会补出 openid、pay_token 或真实到期时间。没有原始授权时间时仅表示本地格式校验通过，最终由游戏验证。
 
@@ -50,7 +52,7 @@ URL 必须是完整原始 `auth://tauth.qq.com/` 成功回调，包含 `access_t
 
 上号器 `inject` 的 `--arg` 为 `{taskId,captureId,callbackUrl}` 的 base64url 编码。仅当由 `com.tencent.KiHan` 发起且应用编号为 `1104307008` 的游戏确认页正在前台时接收。注入后进入本地 URL 模式、读取授权，状态为 `ready`；不会自动确认。`confirm --arg <captureId>` 再次校验请求与轮次后返回游戏，状态为 `submitted`。`status` 不返回 URL。输入编辑、模式切换、暂停或停止页面均使旧注入失效，凭据不跨页面保存。
 
-便于可视调试的资源 ID：抓号器 `capture_status`、`capture_refresh`、`capture_qr`；上号器 `login_callback_url`、`login_read_callback`、`login_confirm`、`login_direct_mode`、`login_cloud_mode`、`login_status`。
+便于可视调试的资源 ID：抓号器 `capture_start`、`capture_status`、`capture_refresh`、`capture_qr`；上号器 `login_callback_url`、`login_read_callback`、`login_confirm`、`login_direct_mode`、`login_cloud_mode`、`login_status`。
 
 ## 数据、兼容与验证
 

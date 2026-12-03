@@ -1,4 +1,4 @@
-"""小队突袭：关闭四倍奖励后匹配，回到准备页时检查收益上限。"""
+"""小队突袭：确认准备页有可收益次数后匹配或扫荡。"""
 from .handler import SquadAssaultSummary, handle_squad_assault
 
 __all__ = ["SquadAssaultSummary", "handle_squad_assault"]

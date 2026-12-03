@@ -38,7 +38,7 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 扫码服务还需配置 OSS、雷电控制台路径和实例池，见[扫码服务说明](naruto_daily/login_service/README.md)。服务按分配到的实例覆盖任务配置中的 ADB 路径和 `serial`。
 
-登录统一使用扫码授权。`tasks.login` 只负责点击“开始游戏”、等待加载、清理弹窗和返回主界面。直接执行 `python -m naruto_daily run login --config config.example.json` 或 `run all` 前，需要先完成扫码并停留在“开始游戏”页面。独立刷秘境仍支持 `python -m naruto_daily run secret_realm_farm --qr-login --config config.example.json`，由命令行展示二维码并接续任务。
+登录统一使用扫码授权。`tasks.login` 点击“开始游戏”后检查“当前账号已在其他设备登录”提示，出现时点“确定”，然后等待 15 秒加载。清理登录弹窗后检查“我回来了”。如果出现回归礼包，领取礼物并选择第一个忍者，确认绿色勾出现后再点“确定选择”。随后返回主界面。直接执行 `python -m naruto_daily run login --config config.example.json` 或 `run all` 前，需要先完成扫码并停留在“开始游戏”页面。独立刷秘境仍支持 `python -m naruto_daily run secret_realm_farm --qr-login --config config.example.json`，由命令行展示二维码并接续任务。
 
 如果仍使用旧版 `config.local.json` 或其他自定义任务配置，请将 `tasks.login` 替换为当前示例中的登录收尾动作。顶层 `tap`、`swipe`、`back`、`optional_template_tap`、`authorize_account` 和 `finish_login_authorization` 已移除，旧配置会明确报错；秘境内部的滑动参数继续支持。ADB 路径、设备编号和其他自定义任务设置按需保留。
 
@@ -67,9 +67,9 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 高速通道预检设备名、触点数量、1920×1080 坐标范围、写权限和 Android 事件格式；预检不兼容时沿用原有的多线程 ADB 坐标点击。发送后发生通道错误则停止，不补发同一批次。秘境和决斗场共用通道管理和战斗循环，支持 `model`、`end_detector`、`before_attack` 和 `check_interval_seconds`，不会修改传入的战斗配置。调用方仍需确保在战斗画面启用循环，坐标点击本身不识别场景。
 
-扫码客户端通过 `userOptions.mainTask: "arena_weekly"` 选择决斗场周胜，省略或选择 `daily` 时沿用完整日常。周胜复用扫码登录收尾和弹窗清理，随后执行 `config.example.json` 中独立的 `tasks.arena_weekly`：按固定坐标点击主界面设置按钮，不依赖该按钮模板；确认进入设置页后再点击高级设置，在两列选项之间的空白区域向上滑动 10 次滚到底部（`scroll_swipes` 可配置为 1 到 20 次）；定位“决斗场只匹配玩家”，仅在已勾选时点击取消，并重新截图确认未勾选。随后调用现有回主界面模块，确认回到主界面后先在主场景安全区域向右滑动 5 次，归位到最左侧；再逐屏向左滑动查找决斗场，最多 15 次。每屏先由 JEV 判断是否出现清晰的决斗场图标，确认后再由大模型返回按钮位置并通过 ADB 点击。进入决斗场后，使用 OpenCV 模板点击左下角忍术对战图标，并确认“好友切磋”标记出现后开始战斗。识别或入场失败时停止本次任务。
+扫码客户端通过 `userOptions.mainTask: "arena_weekly"` 选择决斗场周胜，省略或选择 `daily` 时沿用完整日常。周胜复用扫码登录收尾和弹窗清理，随后执行 `config.example.json` 中独立的 `tasks.arena_weekly`：按固定坐标点击主界面设置按钮，不依赖该按钮模板；确认进入设置页后再点击高级设置，在两列选项之间的空白区域向上滑动 10 次滚到底部（`scroll_swipes` 可配置为 1 到 20 次）；定位“决斗场只匹配玩家”，仅在已勾选时点击取消，并重新截图确认未勾选。随后调用现有回主界面模块，确认回到主界面后先在主场景安全区域向右滑动 5 次，归位到最左侧，再从该位置开始搜索，最多向左滑动 15 次。每个搜索位置只调用一次常规生成模型，根据当前截图定位决斗场入口。模型确认入口并返回有效坐标时，通过 ADB 直接点击。未确认入口或未返回有效坐标时，继续向左滑动搜索。进入决斗场后，每隔 3 秒截图一次，用 OpenCV 在同一张图的下半屏识别称号和赛季段位弹窗的“下一步”、“确定”或“继续”。识别到任一按钮就点击，并将未识别轮数清零。连续两轮都找不到这三个按钮后，开始识别忍术对战入口。每次识别和点击前复查都先查“升段奖励”，识别到就点击奖励并重新截图。没有奖励弹窗时，连续两帧确认忍术对战图标后点击，再等“好友切磋”标记出现后开始战斗。滑动次数用尽仍未找到入口，或入场失败时，停止本次任务。
 
-第一次调用决斗场六区战斗模块时开始独立计时 40 分钟；准备页面耗时不占用这 40 分钟。进入后持续运行该模块，到时正常结束本次任务，父进程立即终止执行子进程并关闭、释放实例，常驻 worker 继续领取其他任务。该定时结束不经过失败保留现场的 60 秒等待。更新时需同时保留新版 `config.example.json`、`assets/arena_ninjutsu_battle.png`、`assets/arena_friendly_match.png`，以及新增的 `assets/main_settings.png`、`assets/settings_advanced_tab.png`、`assets/arena_players_only_label.png`、`assets/settings_checkbox_checked.png`、`assets/settings_checkbox_unchecked.png`，并重启常驻 worker。
+第一次调用决斗场六区战斗模块时开始独立计时 40 分钟；准备页面耗时不占用这 40 分钟。进入后持续运行该模块，到时正常结束本次任务，父进程立即终止执行子进程并关闭、释放实例，常驻 worker 继续领取其他任务。该定时结束不经过失败保留现场的 60 秒等待。更新时需同时保留新版 `config.example.json`、`assets/arena_title_next.png`、`assets/arena_title_confirm.png`、`assets/arena_title_continue.png`、`assets/arena_rank_reward.png`、`assets/arena_ninjutsu_battle.png`、`assets/arena_friendly_match.png`，以及新增的 `assets/main_settings.png`、`assets/settings_advanced_tab.png`、`assets/arena_players_only_label.png`、`assets/settings_checkbox_checked.png`、`assets/settings_checkbox_unchecked.png`，并重启常驻 worker。
 
 ## 启动
 
@@ -77,7 +77,7 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 奖励列表使用本地 OpenCV 识别卡片内部起点，每次左拖 450 像素、持续 600 毫秒。前后截图确认实际移动后才计入成功次数，默认最多成功滑动 20 次；未移动会换起点重试，不占用这 20 次。日志分别记录尝试次数、实际位移和成功次数。无法确认位移或多个内部起点都不响应时暂停滑动，日常服务继续在原任务总时限内观察。
 
-完整日常和登录后的日常在生存挑战之后、秘境探险之前执行小队突袭。从奖励卡片进入，卡片显示“已完成”时跳过小队处理，不读取剩余次数。准备页使用本地模板识别；首次进入时若四倍奖励已勾选，就点击一次关闭并复查，首次匹配前不检查收益上限。出现提示时只点“继续出战”，每隔 5 秒观察是否回到准备页；等待战斗结束期间，每轮若未匹配到中间“自动战斗中”文案，就点击左侧固定坐标 `(45,330)` 一次（自动按钮左上侧，避开准备页的声望奖励卡片），再继续原轮询，不额外识别自动按钮或截图确认点击结果。文字模板只保留文字与描边，背景及省略号不参与匹配。回到后若收益未满则再次匹配，达到上限则返回主界面继续秘境。旧配置可以不包含 `squad_assault`；使用新版配置时，也可运行 `python -m naruto_daily run squad_assault --config config.example.json` 单独执行。独立刷秘境线路 `secret_realm_farm` 不包含小队突袭。
+完整日常和登录后的日常在生存挑战之后、秘境探险之前执行小队突袭。从奖励卡片进入，卡片显示“已完成”时跳过小队处理。准备页用同一张截图先识别“匹配”或“扫荡”，再核对“今日可收益次数”。只有明确识别到 `1/2` 或 `2/2` 且四倍奖励未勾选才点击。首次出战前如果四倍奖励已勾选，会点击一次关闭并复查。有四倍奖励提示时只点一次“继续出战”。扫荡次数减少后可以继续，同一张准备页上次数未变时等下一次截图。确认正在战斗时继续观察，开启自动前先确认战斗页面和按钮位置。连续两轮没确认可执行操作时正常结束，由下一步返回主界面继续秘境。旧配置可以不包含 `squad_assault`；使用新版配置时，也可运行 `python -m naruto_daily run squad_assault --config config.example.json` 单独执行。独立刷秘境线路 `secret_realm_farm` 不包含小队突袭。
 
 奖励入口由 JEV 选择当前截图的候选，点击前用同一帧中的“奖励”文字模板（普通和红点两种样式）复核所选区域；选中商城等其他入口时取消点击并重新识别。点击后最多再观察 10 秒确认奖励任务卡片布局，未确认则停止本次任务，避免在错误页面持续查找卡片。
 

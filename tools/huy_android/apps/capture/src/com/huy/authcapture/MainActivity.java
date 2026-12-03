@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.huy.auth.CloudAccountActivity;
 import com.huy.auth.CloudSettings;
 import com.huy.auth.CredentialStore;
@@ -21,7 +22,8 @@ public final class MainActivity extends Activity {
         account=CaptureUi.text(this,"",13,CaptureUi.MUTED);
         account.setId(R.id.capture_user_id);body.addView(account);
         status=CaptureUi.status(this,body);status.setId(R.id.capture_status);
-        status.setText("在网页发起任务后自动扫码\n脚本会填写本次用户和任务信息，无需登录网站账号。扫码结果保存为“自己账号”。");
+        status.setText("在网页发起任务后自动扫码，无需在抓号器登录。\n手动扫码请先登录测试网站账号，扫码结果保存为“自己账号”。");
+        CaptureUi.button(this,body,"手动扫码",true,v -> openManualCapture()).setId(R.id.capture_start);
         CaptureUi.button(this,body,"网站账号设置",false,v -> startActivity(new Intent(this,CloudAccountActivity.class)));
         CaptureUi.button(this,body,"打开上号器 / 查看本人历史",true,v -> {
             Intent launch=getPackageManager().getLaunchIntentForPackage("com.tencent.tim");
@@ -39,6 +41,19 @@ public final class MainActivity extends Activity {
                 }).show());
         body.addView(CaptureUi.text(this,"自动任务的授权和票据只保留在本轮内存中；二维码刷新请在网页操作。本人历史在上号器登录网站账号后查看。",12,CaptureUi.MUTED));
     }
+
+    private void openManualCapture() {
+        CloudSettings.Snapshot session = settings.snapshot();
+        if (!session.isSignedIn()) {
+            Toast.makeText(this, "请先登录测试网站账号，再点手动扫码。", Toast.LENGTH_SHORT).show();
+            startActivity(new Intent(this, CloudAccountActivity.class));
+            return;
+        }
+        startActivity(new Intent(this, CaptureActivity.class)
+                .putExtra("capture_revision", session.revision)
+                .putExtra("capture_label", "自己账号"));
+    }
+
     @Override protected void onResume() {
         super.onResume();
         CloudSettings.Snapshot session=settings.snapshot();

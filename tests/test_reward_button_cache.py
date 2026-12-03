@@ -1,5 +1,6 @@
 """奖励入口坐标只在本次任务内复用，其他入口和页面确认仍走原流程。"""
 from collections import deque
+from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
@@ -14,6 +15,7 @@ from naruto_daily.runner import ActionRunner
 
 
 POINT = (1845, 537)
+REWARD_CARDS_FRAME = Path(__file__).parent / 'fixtures/reward_cards_stuck.png'
 
 
 def png(width=1920, height=1080):
@@ -67,22 +69,26 @@ def test_independent_recognizer_reuses_reward_without_more_model_or_template_cal
 
 def test_cross_action_cache_still_confirms_reward_page_after_every_click(monkeypatch):
     calls = fake_recognizer(monkeypatch)
-    frame, destinations = png(), []
+    frame, destinations = REWARD_CARDS_FRAME.read_bytes(), []
     client = device(frame)
-    monkeypatch.setattr(navigation, 'reward_card_swipe_starts',
-                        lambda image: destinations.append(image) or [(100, 100)])
+    recognize_destination = navigation.reward_card_swipe_starts
+
+    def record_destination(image):
+        destinations.append(len(client.taps))
+        return recognize_destination(image)
+
+    monkeypatch.setattr(navigation, 'reward_card_swipe_starts', record_destination)
     result = ActionRunner(client, sleep=lambda _: None).run([action(), action()])
     assert result.action_count == 2
     assert client.taps == [POINT, POINT]
     assert len(calls) == 1
-    assert destinations == [frame, frame]
+    assert destinations == [1, 2]
 
 
 @pytest.mark.parametrize('first_run_fails', [False, True])
 def test_same_client_starts_with_empty_cache_on_next_task(monkeypatch, first_run_fails):
     calls = fake_recognizer(monkeypatch)
-    client = device(png())
-    monkeypatch.setattr(navigation, 'reward_card_swipe_starts', lambda _: [(100, 100)])
+    client = device(REWARD_CARDS_FRAME.read_bytes())
     runner = ActionRunner(client, sleep=lambda _: None)
     if first_run_fails:
         with pytest.raises(ValueError, match='不支持'):

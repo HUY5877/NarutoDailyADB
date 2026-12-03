@@ -123,7 +123,7 @@ def test_example_weekly_route_scans_main_scene_and_confirms_friendly_match():
     assert preparation['return_to_main']['type'] == 'return_to_main'
     assert preparation['return_to_main']['close_target']['left'] == 1500
     login_return = next(a for a in payload['tasks']['login'] if a['type'] == 'return_to_main')
-    assert login_return['close_target']['left'] == 1650
+    assert login_return['close_target']['left'] == 1520
     assert action['max_swipes'] == 15
     assert action['battle_entry']['template'] == 'assets/arena_ninjutsu_battle.png'
     assert action['ready_marker']['template'] == 'assets/arena_friendly_match.png'

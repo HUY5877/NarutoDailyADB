@@ -1,4 +1,4 @@
-"""先用 JEV 判断决斗场入口是否可见，再定位；确认忍术对战后交还战斗循环。"""
+"""逐屏定位决斗场入口；确认忍术对战后交还战斗循环。"""
 from __future__ import annotations
 
 import logging
@@ -9,16 +9,40 @@ import cv2
 import numpy as np
 
 from naruto_daily.common.model_workflow import ModelWorkflow
-from naruto_daily.common.execution import current_execution
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.multimodal.client import MultimodalRequestError
 from naruto_daily.multimodal.diagnostics import model_request_context
-from naruto_daily.multimodal.prompt_jev import ARENA_ENTRY_PROMPT
 from naruto_daily.multimodal.prompts import arena_entry_prompt
 
 LOGGER = logging.getLogger('naruto_daily')
 RESET_SWIPES = 5
 MAX_SEARCH_SWIPES = 15
+TITLE_POPUP_BUTTONS = (
+    {
+        'name': '称号弹窗下一步按钮',
+        'template': 'assets/arena_title_next.png',
+        'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
+        'threshold': .85,
+    },
+    {
+        'name': '称号弹窗确定按钮',
+        'template': 'assets/arena_title_confirm.png',
+        'left': 0, 'top': 540, 'right': 1920, 'bottom': 1080,
+        'threshold': .85,
+    },
+    {
+        'name': '赛季段位弹窗继续按钮',
+        'template': 'assets/arena_title_continue.png',
+        'left': 780, 'top': 830, 'right': 1150, 'bottom': 1040,
+        'threshold': .85,
+    },
+)
+RANK_REWARD_BUTTON = {
+    'name': '升段奖励按钮',
+    'template': 'assets/arena_rank_reward.png',
+    'left': 780, 'top': 830, 'right': 1150, 'bottom': 1040,
+    'threshold': .85,
+}
 # 主功能栏上方的场景空白带；完整长滑动，不能退化成点击。
 SCENE_SWIPE = (600, 865, 1320, 865, 650)
 
@@ -48,46 +72,28 @@ def _frame_size(png):
     return width, height
 
 
-def _observe_entry(flow, *, locate=True):
-    """一帧内先筛选再定位；观察失败时重新截图重做两阶段。"""
-    attempts = flow.action['multimodal']['max_calls']
-    attempt = 1
-    while True:
-        flow.remaining()
-        try:
-            png = flow.client.screenshot()
-            size = _frame_size(png)
-            with model_request_context('决斗场入口可见性筛选'):
-                gate = flow.model.complete_json(png, ARENA_ENTRY_PROMPT,
-                                                timeout_seconds=flow.remaining())
-            flow.remaining()  # 丢弃迟到结果，不能继续滑动或点击。
-            if not isinstance(gate, dict) or type(gate.get('arena_visible')) is not bool:
-                raise VisualError('JEV 未返回有效的入口可见性结果，暂不滑动或点击')
-            LOGGER.info('JEV 决斗场入口筛选：%s', '清楚可见' if gate['arena_visible'] else '未发现')
-            if not locate or not gate['arena_visible']:
-                return None, size
-            # 不单独刷新第二阶段图片，避免沿用上一帧的 JEV 授权。
-            with model_request_context('决斗场主界面入口坐标'):
-                result = flow.model.complete_json(png, arena_entry_prompt(*size),
-                                                  timeout_seconds=flow.remaining())
-            flow.remaining()
-            center = parse_arena_center(result, *size)
-            LOGGER.info('模型定位决斗场入口：(%d, %d)', *center)
-            return center, size
-        except NonRetryableVisualError:
+def _observe_entry(flow):
+    """当前搜索位置只定位一次，未取得安全坐标则继续搜索。"""
+    flow.remaining()
+    png = flow.client.screenshot()
+    size = _frame_size(png)
+    remaining = flow.remaining()
+    center = None
+    try:
+        with model_request_context('决斗场主界面入口坐标'):
+            result = flow.model.complete_json(png, arena_entry_prompt(*size), timeout_seconds=remaining)
+        center = parse_arena_center(result, *size)
+        LOGGER.info('模型定位决斗场入口：(%d, %d)', *center)
+    except NonRetryableVisualError:
+        raise
+    except MultimodalRequestError as exc:
+        if not exc.retryable:
             raise
-        except MultimodalRequestError as exc:
-            if current_execution() is None or not exc.retryable:
-                raise
-            LOGGER.warning('决斗场入口接口暂时失败，10 秒后重新截图并重做 JEV 筛选：%s', exc,
-                           extra={'backend_only': True})
-            flow.images.sleep(min(10, flow.remaining()))
-        except VisualError as exc:
-            if attempt == attempts:
-                raise VisualError('决斗场入口多次识别未确认，已停止操作') from exc
-            LOGGER.info('决斗场入口观察 %d/%d 未确认：%s；等待后重新截图', attempt, attempts, exc)
-            flow.images.sleep(min(flow.action['poll_seconds'], flow.remaining()))
-            attempt += 1
+        LOGGER.warning('本屏决斗场入口坐标请求失败：%s', exc, extra={'backend_only': True})
+    except VisualError as exc:
+        LOGGER.info('本屏未取得决斗场入口坐标：%s', exc)
+    flow.remaining()  # 迟到的响应不能触发点击或滑动。
+    return center, size
 
 
 def _swipe_scene(flow, size, *, right):
@@ -102,22 +108,49 @@ def _swipe_scene(flow, size, *, right):
     flow.images.sleep(min(flow.action['post_click_wait_seconds'], flow.remaining()))
 
 
-def _click_ninjutsu_battle(flow):
-    target = flow.action['battle_entry']
-    while True:
+def _dismiss_title_popups(flow):
+    consecutive_misses = 0
+    while consecutive_misses < 2:
+        flow.images.sleep(min(3, flow.remaining()))
         flow.remaining()
-        center, score = flow.images.match(flow.client.screenshot(), target)
-        flow.remaining()
-        if center is not None:
-            flow.images.sleep(min(flow.action['pre_click_wait_seconds'], flow.remaining()))
-            center, score = flow.images.match(flow.client.screenshot(), target)
+        png = flow.client.screenshot()
+        for target in TITLE_POPUP_BUTTONS:
+            center, score = flow.images.match(png, target)
             flow.remaining()
             if center is not None:
-                LOGGER.info('OpenCV 确认%s，相似度 %.3f', target['name'], score)
-                flow.tap(center)
-                return
-        LOGGER.info('尚未确认%s，相似度 %.3f，等待后重新截图', target['name'], score)
-        flow.images.sleep(min(flow.action['poll_seconds'], flow.remaining()))
+                LOGGER.info('OpenCV 确认%s，相似度 %.3f，点击 (%d, %d)', target['name'], score, *center)
+                flow.client.tap(*center)
+                consecutive_misses = 0
+                break
+        else:
+            consecutive_misses += 1
+
+
+def _click_ninjutsu_battle(flow):
+    target = flow.action['battle_entry']
+    entry_seen = False
+    while True:
+        flow.remaining()
+        png = flow.client.screenshot()
+        reward_center, reward_score = flow.images.match(png, RANK_REWARD_BUTTON)
+        flow.remaining()
+        if reward_center is not None:
+            LOGGER.info('OpenCV 确认升段奖励按钮，相似度 %.3f', reward_score)
+            flow.tap(reward_center)
+            entry_seen = False
+            continue
+
+        center, score = flow.images.match(png, target)
+        flow.remaining()
+        if center is not None and entry_seen:
+            LOGGER.info('OpenCV 确认%s，相似度 %.3f', target['name'], score)
+            flow.tap(center)
+            return
+        entry_seen = center is not None
+        if not entry_seen:
+            LOGGER.info('尚未确认%s，相似度 %.3f，等待后重新截图', target['name'], score)
+        delay = flow.action['pre_click_wait_seconds' if entry_seen else 'poll_seconds']
+        flow.images.sleep(min(delay, flow.remaining()))
 
 
 def enter_arena(client, action, *, template_matcher=find_template_in_png,
@@ -125,8 +158,8 @@ def enter_arena(client, action, *, template_matcher=find_template_in_png,
     """右滑五次归位，至多左滑十五次搜索，只在好友切磋可见时成功返回。"""
     flow = ModelWorkflow(client, action, model=model, template_matcher=template_matcher,
                          asset_root=asset_root, sleep=sleep)
-    # 主界面已由前置流程确认；这里只检查入口可见性结果和画面尺寸。
-    _, size = _observe_entry(flow, locate=False)
+    # 主界面已由前置流程确认，归位前只检查画面尺寸。
+    size = _frame_size(client.screenshot())
     for index in range(RESET_SWIPES):
         LOGGER.info('主界面向右滑动归位 %d/%d', index + 1, RESET_SWIPES)
         _swipe_scene(flow, size, right=True)
@@ -144,6 +177,7 @@ def enter_arena(client, action, *, template_matcher=find_template_in_png,
         _swipe_scene(flow, size, right=False)
         swipes += 1
 
+    _dismiss_title_popups(flow)
     _click_ninjutsu_battle(flow)
     flow.button('ready_marker', click=False)
     flow.remaining()
