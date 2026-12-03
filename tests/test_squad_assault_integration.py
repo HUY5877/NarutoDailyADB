@@ -56,6 +56,7 @@ class Replay:
         self.stages = stages
         self.taps = []
         self.model_frames = []
+        self.events = []
         self.elapsed = 0
         self.tap_times = []
         self.current = None
@@ -65,11 +66,13 @@ class Replay:
         stage = self.stages[len(self.taps)]
         self.current = stage[min(self.index, len(stage) - 1)]
         self.index += 1
+        self.events.append(("screenshot", self.current))
         return frame(self.current)
 
     def tap(self, x, y):
         assert len(self.taps) + 1 < len(self.stages), ("额外点击", self.current, x, y)
         self.taps.append((self.current, x, y))
+        self.events.append(("tap", x, y))
         self.tap_times.append(self.elapsed)
         self.index = 0
 
@@ -78,9 +81,12 @@ class Replay:
         assert type(prompt) is str and prompt == prompts.SQUAD_BATTLE_STATE
         assert 0 < timeout_seconds <= 30
         self.model_frames.append(self.current)
-        return {"state": {ON: "auto_on", OFF: "auto_off"}.get(self.current, "not_in_battle")}
+        state = {ON: "auto_on", OFF: "auto_off"}.get(self.current, "not_in_battle")
+        self.events.append(("model", state))
+        return {"state": state}
 
     def sleep(self, seconds):
+        self.events.append(("sleep", seconds))
         self.elapsed += seconds
 
     def run(self):
@@ -139,7 +145,7 @@ def test_fast_sweep_asks_model_on_ready_then_rechecks_decreased_reward():
 def test_returned_reward_counts_after_battle_need_no_model_call(battle):
     # 第一场回到 1/2 就出战；第二场回到 0/2 就退出。只有两场的战斗首帧需要模型。
     if battle == OFF:
-        replay = Replay([[READY], [OFF, OFF], [ONE], [ON, LIMIT]])
+        replay = Replay([[READY], [OFF], [ONE], [ON, LIMIT]])
     else:
         replay = Replay([[READY], [ON, ONE], [ON, LIMIT]])
     result = replay.run()
@@ -156,16 +162,17 @@ def test_zero_on_first_frame_after_match_or_continue_still_asks_model(with_dialo
     assert replay.model_frames.count(LIMIT) == 1
 
 
-@pytest.mark.parametrize("confirmation", [OFF, ON, HOME])
-def test_off_result_is_verified_on_fresh_screenshot_before_auto_click(confirmation):
-    if confirmation == OFF:
-        replay = Replay([[READY], [OFF, OFF], [OFF, OFF, ON, LIMIT, LIMIT]])
-    else:
-        replay = Replay([[READY], [OFF, confirmation, LIMIT, LIMIT]])
+def test_auto_off_taps_immediately_once_per_battle():
+    replay = Replay([[READY], [OFF], [OFF, ON, ONE], [OFF], [LIMIT]])
     result = replay.run()
-    assert result.matches == 1 and replay.model_frames[0] == OFF
+    assert result.matches == 2 and replay.model_frames == [OFF, OFF, OFF]
     auto_taps = [tap for tap in replay.taps if tap[1:] == (45, 330)]
-    assert auto_taps == ([(OFF, 45, 330)] if confirmation == OFF else [])
+    assert auto_taps == [(OFF, 45, 330)] * 2
+    # 记录模型返回、截图、等待与点击。每场首个 auto_off 后直接点击，重复结果只等。
+    next_events = [replay.events[i + 1] for i, event in enumerate(replay.events)
+                   if event == ("model", "auto_off")]
+    assert next_events[0] == next_events[2] == ("tap", 45, 330)
+    assert next_events[1][0] == "sleep"
 
 
 def test_post_match_home_never_receives_auto_click():

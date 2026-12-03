@@ -54,21 +54,6 @@ class SquadAssaultSummary:
     quadruple_disabled: bool
 
 
-def _auto_button_unchanged(before: bytes, after: bytes) -> bool:
-    """模型等待期间可能切页，只核对固定“自动”文字区，避开战斗动画。"""
-    observed, fresh = _decode_png(before), _decode_png(after)
-    if observed.shape[:2] != (1080, 1920) or fresh.shape[:2] != (1080, 1920):
-        return False
-    patches = [cv2.cvtColor(frame[390:425, 35:105], cv2.COLOR_BGR2GRAY)
-               for frame in (observed, fresh)]
-    if any(float(patch.std()) < 20 for patch in patches):
-        return False
-    score = float(cv2.matchTemplate(patches[1], patches[0], cv2.TM_CCOEFF_NORMED)[0, 0])
-    difference = float(cv2.absdiff(*patches).mean())
-    # 相关系数无法排除弹窗的变暗遮罩，还要核对绝对亮度差。
-    return score >= .9 and difference <= 15
-
-
 def _ready_state(images, png: bytes, target: dict, templates: dict) -> str:
     """相关系数不区分变暗遮罩，另核对同位置标题高亮像素的实际亮度。"""
     dimmed = False
@@ -192,21 +177,6 @@ def handle_squad_assault(
             return None
         return state
 
-    def enable_auto(png):
-        fresh = screenshot()
-        if (not _auto_button_unchanged(png, fresh) or match(fresh, 'reward_suffix') is not None
-                or match(fresh, 'dialog_marker') is not None):
-            LOGGER.info('小队突袭自动按钮或页面已变化，等待重新识别')
-            return False
-        auto_center, _ = images.match(fresh, AUTO_BATTLE_MARKER)
-        remaining()
-        if auto_center is not None:
-            LOGGER.info('小队突袭自动战斗已经开启')
-            return False
-        LOGGER.info('小队突袭战斗中未开自动，点击左侧自动按钮一次')
-        tap(AUTO_BATTLE_POINT)
-        return True
-
     def wait_after_match(previous_count):
         """先问新图是否在战斗；离开战斗后，交回可重新核验的准备页截图。"""
         nonlocal continues
@@ -251,7 +221,9 @@ def handle_squad_assault(
                 if battle_seen:
                     transition_until = images.elapsed + TRANSITION_WAIT_SECONDS
                 if state == 'auto_off' and not auto_tapped:
-                    auto_tapped = enable_auto(png)
+                    LOGGER.info('小队突袭战斗中未开自动，点击固定坐标 %s', AUTO_BATTLE_POINT)
+                    tap(AUTO_BATTLE_POINT)
+                    auto_tapped = True
                 if state == 'not_in_battle':
                     if recheck_now:
                         # 模型返回期间可能切页。立刻重截一张，交给次数识别。

@@ -370,9 +370,8 @@ def test_real_dialog_background_correlates_but_brightness_rejects_ready():
     assert _ready_state(images, ready, target, {}) == "ready"
 
 
-def test_shared_deadline_expiring_during_model_discards_positive_result(setup, monkeypatch):
+def test_shared_deadline_expiring_during_model_discards_positive_result(setup):
     root, template, action, _ = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True, raising=False)
     now = [0.0]
     client = SceneClient([READY, set()], template)
     model = AutoBattleModel([AUTO_ALLOWED], on_call=lambda: now.__setitem__(0, 4))
@@ -388,7 +387,6 @@ def test_shared_deadline_expiring_during_model_discards_positive_result(setup, m
 
 def test_standalone_deadline_expiring_during_model_discards_positive_result(setup, monkeypatch):
     root, template, action, _ = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True, raising=False)
     now = [0.0]
     monkeypatch.setattr(squad_handler.time, "monotonic", lambda: now[0])
     client = SceneClient([READY, set()], template)
@@ -437,9 +435,8 @@ def test_loading_does_not_end_match_before_model_sees_battle(setup):
 @pytest.mark.parametrize("invalid", [None, {"state": "unknown"}, {"state": 1},
                                      {"page": "battle", "can_enable_auto": True},
                                      MultimodalError("temporary model failure")])
-def test_unusable_model_result_does_not_click_and_observes_new_image(setup, monkeypatch, invalid):
+def test_unusable_model_result_does_not_click_and_observes_new_image(setup, invalid):
     _, _, _, run = setup
-    monkeypatch.setattr(squad_handler, "_auto_button_unchanged", lambda *_: True)
     model = AutoBattleModel([invalid, AUTO_ALLOWED, {"state": "auto_on"}, {"state": "not_in_battle"}])
     client, _, result = run([READY, set(), set(), set(), BATTLE_ON, CAP, CAP], model=model)
     assert result.matches == 1
