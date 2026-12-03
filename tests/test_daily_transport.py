@@ -444,7 +444,9 @@ def test_production_sync_request_wall_timeout_closes_real_slow_connection(model_
 
     assert caught.value.retryable and caught.value.error_kind == 'timeout'
     assert len(calls) == 1
-    assert timeout <= elapsed < timeout + .3
+    # asyncio 的定时器可提前一个单调时钟刻度触发，Windows 上可达 15.625 毫秒。
+    resolution = time.get_clock_info('monotonic').resolution
+    assert timeout - resolution <= elapsed < timeout + .3
     assert closed.wait(2), 'The timed-out request must close its connection rather than run in the background'
     assert 'phase=read_body' in caplog.text and 'status=200' in caplog.text
 
