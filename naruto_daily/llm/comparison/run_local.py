@@ -15,10 +15,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from naruto_daily.common.environment import PROJECT_ROOT
 from naruto_daily.llm import prompt_jev
-from naruto_daily.llm.decisions import _prepare_image
+from naruto_daily.llm.comparison.images import prepare_image
 from naruto_daily.llm.laya_local.serve import MODELS
-from .run_jev import DATA, PROJECT_ROOT, load_json, prompt_digest, resolve_prompt
+from .cases import DATA, load_json, prompt_digest, resolve_prompt
 
 
 def rpc(port, method, path, body=None):
@@ -122,7 +123,7 @@ def main():
             first_call = False
             t = time.perf_counter()
             try:
-                image = _prepare_image(raw)
+                image = prepare_image(raw)
                 state = prompt_jev.CHOICE_STATE_PREFIX + str(prompt)
                 questions = {'decision': {'type':'choice', 'instructions': prompt_jev.CHOICE_INSTRUCTIONS,
                                           'criteria': dict.fromkeys(prompt.choices)}}

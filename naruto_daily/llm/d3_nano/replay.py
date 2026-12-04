@@ -9,7 +9,7 @@ from statistics import median
 from time import perf_counter
 
 from naruto_daily.llm.d3_nano.serve import ADDRESS, MODEL_ID
-from naruto_daily.llm.decisions import _prepare_image
+from naruto_daily.llm.comparison.images import prepare_image
 from naruto_daily.llm.laya_local.replay import CASES, FIXTURES, _request_body, _size
 from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
 
@@ -66,7 +66,7 @@ def main():
         cases = []
         for label, expected_page in CASES:
             original = (FIXTURES / label).read_bytes()
-            image = _prepare_image(original)
+            image = prepare_image(original)
             payload = json.loads(_request_body(image))
             payload['model'] = MODEL_ID
             body = json.dumps(payload, ensure_ascii=False).encode('utf-8')

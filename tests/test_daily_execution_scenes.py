@@ -16,14 +16,6 @@ from test_battle import Clock, battle_config, target
 from test_battle_retry_frames import Device, model_for, request_image, response_for
 
 
-@pytest.fixture(autouse=True)
-def offline_jev_environment(monkeypatch, configured_environment):
-    from naruto_daily.llm import decisions
-    monkeypatch.setenv('JEV_API_KEY', 'offline-jev-key')
-    # These timing tests use symbolic frames; real PNG resizing has dedicated tests.
-    monkeypatch.setattr(decisions, '_prepare_image', lambda image: image)
-
-
 class Frames:
     def __init__(self):
         self.frames = []
@@ -253,7 +245,7 @@ def test_workflow_read_ignores_stage_cap_and_retries_new_frames(tmp_path):
     clock, device, requests = Clock(), Frames(), []
 
     def request(req, *, timeout):
-        requests.append(request_image(req))
+        requests.append(request_image(req, battle_choice=False))
         if len(requests) <= 4:
             clock.advance(timeout)
             raise TimeoutError('offline timeout')

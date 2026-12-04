@@ -2,7 +2,7 @@
 
 基于 Windows 和雷电模拟器 9 的《火影忍者》手游 ADB 自动化项目，支持 QQ 扫码登录和日常任务。日常流程从奖励页的「完成秘境探险」卡片进入秘境。
 
-当前分支为 `test-jev` 实验实现。主界面确认、战斗结束、秘境结算兜底、丰饶结算、装备页面和材料动作、一乐外卖领取可使用 JEV 多模态选择。程序提供可选状态或当前截图的候选编号，再把选项还原为本地结果和坐标。数字 OCR、自由坐标和导航动作由现有生成模型处理。JEV 返回未知状态或非法选项时不授权点击，也不自动回退到生成模型。
+主界面、战斗结束、秘境结算、丰饶、装备和一乐外卖等需要模型判断的环节统一走普通多模态网关。选择题只接受本次提供的候选标签，脚本根据标签决定下一步。数字、坐标和导航请求也使用同一网关。
 
 测试 worker 和扫码客户端均在各自 `.env` 设置 `APP_ENV=test`，读取 Cloudflare 的 `hyrz-test` namespace；正式环境使用 `APP_ENV=prod`，读取现有 `hyrz` namespace。两者内部使用相同的普通变量名，Redis 队列、日志、OSS 前缀、模型计数器和本地状态目录均由各自配置决定，代码不追加 `test-jev` 后缀。缺少测试配置时停止启动，不读取正式配置。客户端消息、当前配置示例和部署条件见[测试协议](docs/test-jev-client-protocol.md)。测试必须使用独立模拟器实例池。
 
@@ -30,9 +30,9 @@ if (-not (Test-Path .\.env)) {
 | --- | --- |
 | `config.example.json` | 服务共用的完整日常任务配置；保留现有任务和资源引用，屏幕尺寸保持 1920×1080，无需复制本地任务配置 |
 | 根目录 `.env` | `APP_ENV=test`、共用的 Cloudflare Token/account、`CLOUDFLARE_KV_NAMESPACE_ID_TEST`，以及雷电控制台路径和测试专用实例池等机器参数 |
-| Cloudflare KV | `hyrz` 与 `hyrz-test` 两个 namespace 各自保存普通变量名的纯文本配置，例如 `REDIS_QUEUE_KEY`、`OSS_KEY_PREFIX`、`JEV_API_KEY` 和 `JEV_MODEL`。字段见[配置表](docs/test-jev-client-protocol.md#cloudflare-配置) |
+| Cloudflare KV | `hyrz` 与 `hyrz-test` 两个 namespace 各自保存普通变量名的纯文本配置，例如 `REDIS_QUEUE_KEY`、`OSS_KEY_PREFIX` 和 `MULTIMODAL_ROUTING_COUNTER_KEY`。字段见[配置表](docs/test-jev-client-protocol.md#cloudflare-配置) |
 
-Cloudflare Token 需要目标账户的 **Workers KV Storage → Read** 权限，列出 key 和批量读取均须允许。`APP_ENV` 只能是 `prod` 或 `test`，省略时为 `prod`；JEV 测试工作区须显式设置 `test`。prod 选择 `CLOUDFLARE_KV_NAMESPACE_ID_PROD`，兼容旧 `CLOUDFLARE_KV_NAMESPACE_ID`；test 必须提供 `CLOUDFLARE_KV_NAMESPACE_ID_TEST`。启动只读取选定 namespace，全部读取成功才发布配置，修改后需重启。Redis、OSS、数据库和隔离路径不从本地旧配置回退。
+Cloudflare Token 需要目标账户的 **Workers KV Storage → Read** 权限，列出 key 和批量读取均须允许。`APP_ENV` 只能是 `prod` 或 `test`，省略时为 `prod`；测试工作区须显式设置 `test`。prod 选择 `CLOUDFLARE_KV_NAMESPACE_ID_PROD`，兼容旧 `CLOUDFLARE_KV_NAMESPACE_ID`；test 必须提供 `CLOUDFLARE_KV_NAMESPACE_ID_TEST`。启动只读取选定 namespace，全部读取成功才发布配置，修改后需重启。Redis、OSS、数据库和隔离路径不从本地旧配置回退。
 
 OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使用 JSON 字符串数组，兼容旧单 key，按每组 model + key 共用 Redis 计数器轮询。`*_ENABLED=false` 关闭渠道。管理员可在 `NarutoLoginClient` 的「大模型渠道」页面编辑并测试，网站后端 Token 另需 KV 写权限。具体配置和升级顺序见[多模态网关说明](naruto_daily/llm/README.md#配置)。
 
@@ -83,7 +83,7 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 旧配置可以不包含 `squad_assault`。使用新版配置时，也可运行 `python -m naruto_daily.cli run squad_assault --config config.example.json` 单独执行。
 
-`main_menu_tap` 用 `main_menu` 指定入口，按固定坐标点击。旧配置中的 `multimodal` 字段仍可加载。回到主界面时仍由 JEV 确认页面。
+`main_menu_tap` 用 `main_menu` 指定入口，按固定坐标点击。旧配置中的 `multimodal` 字段仍可加载。回到主界面时由普通多模态模型确认页面。
 
 - 点击一级装备入口后，普通多模态模型看截图，判断二级菜单是否展开。确认后点击二级「装备」的固定坐标，随后由装备升级流程读取装备总览。第一次没看到菜单就原位补点一级入口一次，再次没看到就停止。
 - 点击活动入口后，由具体活动流程查找下一项，例如「一乐外卖」。

@@ -11,7 +11,7 @@ from naruto_daily.abundance import handler as abundance
 from naruto_daily.common import fast_duel_tap as fast
 from naruto_daily.common.adb_client import AdbClient, AdbError, CommandResult
 from naruto_daily.common.execution import execution_scope
-from naruto_daily.llm.prompt_jev import BATTLE_COMPLETION
+from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from naruto_daily.llm.prompts import SECRET_BATTLE_REALM, SECRET_REALM_TICKETS
 from naruto_daily.secret_realm import handler as secret
 from test_battle import Clock

@@ -20,7 +20,7 @@ from naruto_daily.common.execution import (
 )
 from naruto_daily.llm.client import MultimodalClient
 from naruto_daily.llm.diagnostics import model_request_context
-from naruto_daily.llm.prompt_jev import BATTLE_COMPLETION
+from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 
 
 LOGGER = logging.getLogger('naruto_daily')

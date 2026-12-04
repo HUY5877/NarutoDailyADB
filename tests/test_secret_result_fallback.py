@@ -1,4 +1,4 @@
-"""秘境结算每十个外层轮次使用 JEV 兜底，动作仍以最新页面为准。"""
+"""秘境结算每十个外层轮次复查前景，动作以最新页面为准。"""
 import io
 import json
 import logging
@@ -14,8 +14,7 @@ from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
 from naruto_daily.llm.client import MultimodalClient, MultimodalRequestError
-from naruto_daily.llm.decisions import JEV_ENDPOINT
-from naruto_daily.llm.prompt_jev import ChoicePrompt, SECRET_RESULT_FALLBACK
+from naruto_daily.llm.scene_choices import ChoicePrompt, SECRET_RESULT_FALLBACK
 from naruto_daily.secret_realm import handler
 from naruto_daily.secret_realm.result_fallback import observe_result_fallback
 
@@ -229,9 +228,9 @@ def test_reward_confirmed_by_model_and_local_recheck_reports_success_once(caplog
 
 
 @pytest.mark.parametrize('page', ['room', 'lobby', 'ninja_selection'])
-def test_fresh_local_priority_page_skips_jev(page, caplog):
+def test_fresh_local_priority_page_skips_model(page, caplog):
     clock, device = Clock(), Device(page)
-    model = Model(caplog, lambda *_: pytest.fail('本地优先页面不应调用 JEV'))
+    model = Model(caplog, lambda *_: pytest.fail('本地已确认页面时不应调用模型'))
     images = ImageRecognition(device, matcher, sleep=clock.sleep)
 
     state = observe_result_fallback(device, images, model, probe=local_probe, deadline=10, clock=clock)
@@ -344,7 +343,7 @@ def test_standalone_fallback_supplies_fresh_image_and_accounts_for_model_time(ca
     assert device.taps == []
 
 
-def test_result_return_button_is_not_replayed_after_jev_fallback(caplog):
+def test_result_return_button_is_not_replayed_after_model_fallback(caplog):
     clock = Clock()
 
     def page(device):
@@ -361,8 +360,7 @@ def test_result_return_button_is_not_replayed_after_jev_fallback(caplog):
     assert [call['round'] for call in model.calls] == [10]
 
 
-def test_fallback_choice_prompt_routes_to_jev_without_generation(monkeypatch, configured_environment):
-    monkeypatch.setenv('JEV_API_KEY', 'fake-jev-key')
+def test_fallback_uses_generation_channel_to_identify_reward(configured_environment):
     frame = cv2.imencode('.png', np.zeros((20, 30, 3), np.uint8))[1].tobytes()
     sent = []
     assert isinstance(SECRET_RESULT_FALLBACK, ChoicePrompt)
@@ -374,12 +372,13 @@ def test_fallback_choice_prompt_routes_to_jev_without_generation(monkeypatch, co
 
     def open_request(request, timeout):
         sent.append(request.full_url)
-        assert request.full_url == JEV_ENDPOINT
+        assert request.full_url.endswith('/chat/completions')
         body = json.loads(request.data)
-        assert body['questions']['decision']['type'] == 'choice'
-        assert set(body['questions']['decision']['criteria']) == set(SECRET_RESULT_FALLBACK.choices)
-        assert 'messages' not in body
-        return io.BytesIO(json.dumps({'answers': {'decision': {'choice': reward_label}}}).encode())
+        text = body['messages'][0]['content'][0]['text']
+        assert str(SECRET_RESULT_FALLBACK) in text
+        assert all(label in text for label in SECRET_RESULT_FALLBACK.choices)
+        content = json.dumps({'choice': reward_label})
+        return io.BytesIO(json.dumps({'choices': [{'finish_reason': 'stop', 'message': {'content': content}}]}).encode())
 
     model = MultimodalClient({'timeout_seconds': 10}, open_request=open_request, clock=lambda: 0)
     device = SimpleNamespace(screenshot=lambda: frame)
@@ -389,5 +388,5 @@ def test_fallback_choice_prompt_routes_to_jev_without_generation(monkeypatch, co
                                     deadline=10, clock=lambda: 0)
 
     assert state == ('reward', None)
-    assert sent == [JEV_ENDPOINT]
-    assert configured_environment.value == 0
+    assert len(sent) == 1
+    assert configured_environment.value == 1

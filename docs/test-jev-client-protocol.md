@@ -1,4 +1,4 @@
-# JEV 测试环境与扫码客户端协议
+# 测试环境与扫码客户端协议
 
 worker 与 `NarutoLoginClient` 使用同一套环境选择规则。各自的 `.env` 选择 `prod` 或 `test`，填写共用的 Cloudflare Token/account、对应 namespace ID 与本机参数；业务隔离值统一放在 Cloudflare，代码不按分支名生成 `test-jev` 后缀。
 
@@ -38,7 +38,6 @@ CLOUDFLARE_KV_NAMESPACE_ID_TEST=your-hyrz-test-namespace-id
 | `PORT` | 网站本机端口；两个 namespace 分开配置，必填 |
 | `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_ENABLED` | DeepSeek 生成渠道；key 支持 JSON 字符串列表并兼容旧单 key，`false` 关闭；启用且有 key 时模型名必填 |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_ENABLED` | OpenAI 官方生成渠道，规则与 DeepSeek 相同；首次配置为空列表、空模型名、`false`，填写并测试后启用 |
-| `JEV_API_KEY` / `JEV_MODEL` | worker JEV 选择判断渠道；JEV 场景需要有效 key/model |
 | `QQ_BOT_APP_ID` / `QQ_BOT_APP_SECRET` / `QQ_BOT_GROUP_OPENID` | 网站绑定回调与 worker 主动通知共用；三项同时填写或全部留空，启用前在测试 namespace 填写测试机器人和目标群 |
 | `QQ_BOT_ORIGINAL_GROUP_OPENID` | 保留的机器人原群标识；不代替运行时 `QQ_BOT_GROUP_OPENID` |
 

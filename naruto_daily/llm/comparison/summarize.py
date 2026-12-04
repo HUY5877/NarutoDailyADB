@@ -9,7 +9,8 @@ from math import isfinite
 from pathlib import Path
 from statistics import fmean
 
-from .run_jev import DATA, PROJECT_ROOT, load_json, prompt_digest, resolve_prompt
+from naruto_daily.common.environment import PROJECT_ROOT
+from .cases import DATA, load_json, prompt_digest, resolve_prompt
 
 
 MODELS = ('jev', 'd3', 'laya', 'laya-sdk')

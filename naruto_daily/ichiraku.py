@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .common.model_workflow import ModelWorkflow
 from .common.visual import VisualError, find_template_in_png
-from .llm.prompt_jev import TAKEOUT_PROMPT
+from .llm.scene_choices import TAKEOUT_PROMPT
 
 LOGGER = logging.getLogger('naruto_daily')
 # 带“体力追回”一栏与不带该栏时，三个免费外卖位置不同；按横坐标合并点击。

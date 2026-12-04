@@ -104,38 +104,31 @@ def test_request_diagnostics_are_complete_in_backend_and_absent_from_public_logs
     assert "stop_reason=retries_exhausted" in text
 
 
-@pytest.mark.parametrize("model,expected", [
-    ("", "typesafe/jev-1.14"),
-    ("typesafe/custom", "typesafe/custom"),
-])
-def test_jev_url_and_effective_model_are_terminal_only(logs, monkeypatch, model, expected):
-    from naruto_daily.llm.decisions import JevDecisionClient
-    from naruto_daily.llm.prompt_jev import ChoicePrompt
+def test_choice_gateway_url_and_model_are_terminal_only(logs, configured_environment):
+    from naruto_daily.llm.client import MultimodalClient
+    from naruto_daily.llm.scene_choices import ChoicePrompt
 
-    monkeypatch.setenv("JEV_API_KEY", "jev-private-key")
     frame = cv2.imencode(".png", np.zeros((360, 640, 3), np.uint8))[1].tobytes()
-    decision = JevDecisionClient(
-        {"JEV_API_KEY": "jev-private-key", "JEV_MODEL": model},
+    client = MultimodalClient(
+        {"timeout_seconds": 30},
         open_request=lambda *args, **kwargs: BytesIO(
-            b'{"answers":{"decision":{"choice":"home"}}}'
+            br'{"choices":[{"finish_reason":"stop","message":{"content":"{\"choice\":\"home\"}"}}]}'
         ),
     )
     with diagnostics.model_request_context("主界面识别/home"):
-        result = decision.complete_json(
-            frame, ChoicePrompt("private-prompt", {"home": {"found": True}}),
-            request_timeout=30,
-        )
+        result = client.complete_json(frame, ChoicePrompt("private-prompt", {"home": {"found": True}}))
     assert result == {"found": True}
     LOGGER.info("主界面识别完成")
 
     routes = [line for line in logs.backend.getvalue().splitlines() if "[多模态路由]" in line]
     assert len(routes) == 1
-    assert "channel=jev" in routes[0]
-    assert "url=https://openrouter.ai/api/alpha/decisions" in routes[0]
-    assert f"model={expected}" in routes[0]
-    assert "scene=主界面识别/home" in routes[0]
-    assert [event["message"] for event in logs.events] == ["主界面识别完成"]
-    assert "jev-private-key" not in logs.backend.getvalue()
+    assert "channel=yuwan" in routes[0]
+    assert "url=https://llm-proxy.yuwan-game.com/v1/chat/completions" in routes[0]
+    assert "model=step-3.7-flash" in routes[0]
+    assert configured_environment.value == 1
+    assert logs.events[-1]["message"] == "主界面识别完成"
+    assert not any(fragment in public_messages(logs) for fragment in ("[多模态路由]", "/chat/completions", "step-3.7-flash"))
+    assert "test-secret" not in logs.backend.getvalue()
     assert "private-prompt" not in logs.backend.getvalue()
 
 
@@ -162,6 +155,16 @@ def test_sync_request_retry_and_final_api_exception_are_backend_only(logs):
     assert text.count("次接口重试") == 3
     assert "stop_reason=retries_exhausted" in text
     assert "MultimodalRequestError" in text and "执行阶段 daily 失败" in text
+
+
+def test_retired_model_key_is_redacted_from_both_log_streams(logs, monkeypatch):
+    secret = 'retired-key-without-a-prefix'
+    monkeypatch.setenv('JEV_API_KEY', secret)
+    LOGGER.warning("客户端诊断 %s", secret)
+    LOGGER.warning("后台诊断 %s", secret, extra={"backend_only": True})
+    assert "客户端诊断 [REDACTED]" in public_messages(logs)
+    assert "后台诊断 [REDACTED]" in logs.backend.getvalue()
+    assert secret not in public_messages(logs) + logs.backend.getvalue()
 
 
 @pytest.mark.parametrize("failure_kind", ["timeout", "http_status"])

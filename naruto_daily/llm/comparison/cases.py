@@ -1,17 +1,9 @@
-"""用项目现有 JEV 客户端串行评测截图，每题将结果写入磁盘。"""
-from __future__ import annotations
-
-import argparse
-from datetime import datetime, timezone
+"""读取历史评测题单，重建原候选题并校验其摘要。"""
 from hashlib import sha256
 import json
 from pathlib import Path
-from time import perf_counter
-from unittest.mock import patch
 
-from naruto_daily.common.environment import PROJECT_ROOT, read_environment
-from naruto_daily.common.execution import MODEL_REQUEST_TIMEOUT_SECONDS
-from naruto_daily.llm import decisions, prompt_jev, transport
+from naruto_daily.llm import prompt_jev
 from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
 
 
@@ -107,89 +99,3 @@ def resolve_prompt(case):
 def prompt_digest(prompt):
     parts = [prompt_jev.CHOICE_INSTRUCTIONS, prompt_jev.CHOICE_STATE_PREFIX, str(prompt), prompt.choices]
     return sha256(json.dumps(parts, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
-
-
-def measure(client, image, prompt):
-    attempts = 0
-    response = None
-    status = None
-    send = transport._request_once
-
-    async def record(*args, **kwargs):
-        # 记录每次真实 HTTP 请求，平台回包和耗时均来自项目使用的传输实现。
-        nonlocal attempts, response, status
-        attempts += 1
-        try:
-            response = await send(*args, **kwargs)
-            return response
-        finally:
-            status = kwargs['diagnostic'].status
-
-    result = {'timestamp': datetime.now(timezone.utc).isoformat(), 'prediction': None, 'error': None}
-    with patch.object(transport, '_request_once', record):
-        started = perf_counter()
-        try:
-            result['prediction'] = client.complete_json(image, prompt, request_timeout=MODEL_REQUEST_TIMEOUT_SECONDS)
-        except transport.MultimodalError as exc:
-            result['error'] = str(exc)
-        result['elapsed_ms'] = round((perf_counter() - started) * 1000, 1)
-    raw = {}
-    if response:
-        try:
-            body = json.loads(response.body)
-            if isinstance(body, dict):
-                raw = body
-        except (ValueError, UnicodeError):
-            pass  # 原客户端已在 error 中记录协议解析错误。
-    return {**result, 'attempts': attempts, 'status': status, 'response': raw}
-
-
-def evaluate(args):
-    cases = load_json(args.cases)
-    if len({case['id'] for case in cases}) != len(cases):
-        raise ValueError('题目 ID 重复')
-    values = read_environment()
-    model = (values.get('JEV_MODEL') or '').strip() or decisions.DEFAULT_JEV_MODEL
-    client = decisions.JevDecisionClient(values)
-    smoke = load_json(args.smoke) if args.smoke.is_file() else {}
-    rows = load_json(args.output) if args.output.is_file() else []
-    existing = {row['id']: row for row in rows}
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    for case in cases:
-        image = (PROJECT_ROOT / case['image']).read_bytes()
-        prompt = resolve_prompt(case)
-        inputs = {'model': model, 'endpoint': decisions.JEV_ENDPOINT, 'image_sha256': sha256(image).hexdigest(),
-                  'prompt_sha256': prompt_digest(prompt)}
-        if case['id'] in existing:
-            if any(existing[case['id']].get(k) != v for k, v in inputs.items()):
-                raise ValueError(f"{case['id']} 的输入已变化，请选择新的输出文件")
-            continue
-        if smoke.get('status') == 200 and all(smoke.get(k) == v for k, v in inputs.items()):
-            data = {'timestamp': smoke['timestamp'], 'prediction': smoke['decision'], 'error': None,
-                    'elapsed_ms': smoke['elapsed_ms'], 'attempts': smoke['attempts'], 'status': 200,
-                    'response': smoke['response']}
-            measured_by = 'smoke'
-        else:
-            data = measure(client, image, prompt)
-            measured_by = 'manifest'
-        raw = data['response']
-        row = {'id': case['id'], **inputs, **data, 'measured_by': measured_by,
-               'label': raw.get('answers', {}).get('decision', {}).get('choice'),
-               'request_id': raw.get('id'), 'usage': raw.get('usage'), 'retries': max(0, data['attempts'] - 1)}
-        rows.append(row)
-        temp = args.output.with_suffix('.tmp')
-        temp.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        temp.replace(args.output)
-        print(f"{row['id']}  {row['elapsed_ms']:.1f} ms  {row['status']}  {row['error'] or 'OK'}", flush=True)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cases', type=Path, default=DATA / 'cases.json')
-    parser.add_argument('--output', type=Path, default=DATA / 'jev.json')
-    parser.add_argument('--smoke', type=Path, default=DATA / 'jev-smoke.json')
-    evaluate(parser.parse_args())
-
-
-if __name__ == '__main__':
-    main()

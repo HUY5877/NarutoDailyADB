@@ -84,7 +84,7 @@ def test_only_selected_cloud_namespace_is_listed_and_loaded(monkeypatch, tmp_pat
         assert f'/namespaces/{namespace}/' in request.url.path
         if request.method == 'GET':
             assert 'prefix' not in request.url.params
-            result = [{'name': name} for name in selected]
+            result = [{'name': name} for name in (*selected, 'JEV_API_KEY', 'JEV_MODEL')]
         else:
             names = json.loads(request.content)['keys']
             result = {'values': {name: selected[name] for name in names}}

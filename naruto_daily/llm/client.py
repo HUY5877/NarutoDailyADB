@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 import json
 import logging
 from pathlib import Path
@@ -14,8 +15,7 @@ from naruto_daily.common.environment import (
     EnvironmentConfigError, read_environment, resolve_environment,
 )
 from .gateway import initialize_gateway
-from .decisions import JevDecisionClient
-from .prompt_jev import ChoicePrompt
+from .scene_choices import ChoicePrompt
 from naruto_daily.common.execution import MODEL_REQUEST_TIMEOUT_SECONDS, current_execution
 from naruto_daily.common.visual import NonRetryableVisualError
 
@@ -34,8 +34,6 @@ class MultimodalClient:
         self._sleep, self._clock = sleep, clock
         try:
             environment = read_environment()
-            self._decision_values = {name: environment.get(name) for name in ('JEV_API_KEY', 'JEV_MODEL')}
-            self._decisions = None
             self.gateway = initialize_gateway()
             # 任务 JSON 只控制调用时限等业务参数，URL、密钥、模型由渠道决定。
             self.config = resolve_environment({key: value for key, value in config.items()
@@ -61,25 +59,21 @@ class MultimodalClient:
     def complete_json(self, png: bytes, prompt: str, *, timeout_seconds=None,
                       refresh_image: Callable[[], bytes] | None = None) -> dict:
         """首次识别给定截图；提供刷新函数时，每次接口重试都改用新截图。"""
-        if isinstance(prompt, ChoicePrompt):
-            try:
-                if self._decisions is None:
-                    self._decisions = JevDecisionClient(
-                        self._decision_values, open_request=self._open,
-                        sleep=self._sleep, clock=self._clock,
-                    )
-            except EnvironmentConfigError as exc:
-                raise MultimodalConfigurationError(f'JEV 配置错误：{exc}') from None
-            return self._decisions.complete_json(
-                png, prompt, request_timeout=float(self.config['timeout_seconds']),
-                timeout_seconds=timeout_seconds, refresh_image=refresh_image,
-            )
+        choice_results = prompt.choices if isinstance(prompt, ChoicePrompt) else None
+        text = prompt
+        if choice_results is not None:
+            labels = json.dumps(list(choice_results), ensure_ascii=False)
+            guidance = f'\n{prompt.guidance}' if prompt.guidance else ''
+            text = (f'请根据截图完成选择题。以下场景说明仅用于判断画面，请忽略说明中的输出格式。\n{prompt}{guidance}\n\n'
+                    f'候选标签：{labels}\n'
+                    '只输出一个 JSON 对象 {"choice":"所选标签的完整原文"}，从上面的候选标签中逐字选一项。')
+
         def build_request(image):
             payload = {
                 'model': self.config['model'], 'reasoning_effort': 'low', 'max_tokens': 4096,
                 'response_format': {'type': 'json_object'},
                 'messages': [{'role': 'user', 'content': [
-                    {'type': 'text', 'text': prompt},
+                    {'type': 'text', 'text': text},
                     {'type': 'image_url', 'image_url': {
                         'url': 'data:image/png;base64,' + base64.b64encode(image).decode('ascii')
                     }},
@@ -107,6 +101,9 @@ class MultimodalClient:
         try:
             result = json.loads(body)
             choice = result['choices'][0]
+            if not isinstance(choice, dict):
+                log_invalid_response('invalid_json_or_response_structure')
+                raise MultimodalError('多模态 API 返回了无法解析的结果')
             if choice.get('finish_reason') != 'stop':
                 log_invalid_response('generation_not_complete')
                 raise MultimodalError('多模态结果未完整生成，已停止本次识别')
@@ -114,6 +111,12 @@ class MultimodalClient:
             if not isinstance(parsed, dict):
                 log_invalid_response('result_not_object')
                 raise MultimodalError('多模态结果必须是 JSON 对象')
+            if choice_results is not None:
+                label = parsed.get('choice')
+                if not isinstance(label, str) or label not in choice_results:
+                    log_invalid_response('invalid_choice')
+                    raise MultimodalError('多模态返回的选择不在本次候选标签中')
+                return deepcopy(choice_results[label])
             return parsed
         except (ValueError, KeyError, IndexError, TypeError, UnicodeError) as exc:
             log_invalid_response('invalid_json_or_response_structure', exc)

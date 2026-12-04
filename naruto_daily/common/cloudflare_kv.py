@@ -6,7 +6,7 @@ from typing import Mapping
 
 from cloudflare import Cloudflare
 
-from .environment import EnvironmentConfigError, INHERITED_CONFIG_MARKER, resolve_app_env
+from .environment import EnvironmentConfigError, INHERITED_CONFIG_MARKER, RETIRED_MODEL_ENV_NAMES, resolve_app_env
 
 
 BOOTSTRAP_NAMES = ('CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_KV_NAMESPACE_ID',
@@ -50,7 +50,8 @@ def fetch_environment(settings: Mapping[str, str]) -> dict[str, str]:
                     if (re.fullmatch(r'[A-Z_][A-Z0-9_]*', name) is None
                             or name in (*BOOTSTRAP_NAMES, INHERITED_CONFIG_MARKER, 'APP_ENV')):
                         raise EnvironmentConfigError('Cloudflare KV 包含无效或保留的环境变量名')
-                    names[name] = None
+                    if name not in RETIRED_MODEL_ENV_NAMES:
+                        names[name] = None
                 cursor = page.result_info.cursor if page.result_info else None
                 if not cursor:
                     break

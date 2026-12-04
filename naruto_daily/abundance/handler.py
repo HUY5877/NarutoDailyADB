@@ -13,7 +13,7 @@ from naruto_daily.common.execution import (
 )
 from naruto_daily.common.visual import VisualError, find_template_in_png
 from naruto_daily.llm.client import MultimodalClient
-from naruto_daily.llm.prompt_jev import ABUNDANCE_AFTER_BATTLE
+from naruto_daily.llm.scene_choices import ABUNDANCE_AFTER_BATTLE
 
 
 LOGGER = logging.getLogger('naruto_daily')

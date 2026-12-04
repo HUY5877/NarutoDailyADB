@@ -11,7 +11,7 @@ from naruto_daily.common import model_workflow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from naruto_daily.llm.client import MultimodalRequestError
-from naruto_daily.llm.prompt_jev import ChoicePrompt
+from naruto_daily.llm.scene_choices import ChoicePrompt
 
 
 def entry_position(x=1000, y=600):

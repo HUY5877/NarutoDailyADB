@@ -152,7 +152,7 @@ def test_only_clicks_the_equipment_submenu_after_it_opens(monkeypatch, confirmed
         pytest.fail('这两个入口不应使用图标或目标页模板')
 
     monkeypatch.setattr('naruto_daily.common.navigation.equipment_menu_is_expanded', check_submenu)
-    fake_model(monkeypatch, lambda *args, **kwargs: pytest.fail('装备入口不应请求 JEV'))
+    fake_model(monkeypatch, lambda *args, **kwargs: pytest.fail('装备入口应使用固定坐标'))
 
     client = SimpleNamespace(screenshot=screenshot, tap=lambda *xy: taps.append(xy))
     runner = ActionRunner(client, asset_root=ROOT, template_matcher=no_template, sleep=lambda _: None)

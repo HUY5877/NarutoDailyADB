@@ -9,15 +9,15 @@ from naruto_daily.common.main_screen import parse_main_screen
 from naruto_daily.common.visual import VisualError
 from naruto_daily.equipment.handler import _can_advance, _material, _material_entry
 from naruto_daily.ichiraku import _takeout
-from naruto_daily.llm.prompt_jev import ChoicePrompt, TAKEOUT_PROMPT, main_screen_prompt
-from naruto_daily.llm import prompt_jev, prompts
+from naruto_daily.llm.scene_choices import ChoicePrompt, TAKEOUT_PROMPT, main_screen_prompt
+from naruto_daily.llm import prompts, scene_choices
 
 
 ROOT = Path(__file__).parents[1]
 
 
 def test_historical_squad_replay_uses_the_original_choice_prompt():
-    from naruto_daily.llm.comparison.run_jev import prompt_digest, resolve_prompt
+    from naruto_daily.llm.comparison.cases import prompt_digest, resolve_prompt
     from naruto_daily.llm.d3_nano import replay as d3_replay
     from naruto_daily.llm.laya_local import replay as laya_replay
 
@@ -60,6 +60,18 @@ def test_home_choices_only_confirm_the_full_main_foreground_without_candidates()
             assert parse_main_screen(result, 'home', 1920, 1080, {})[0] is None
 
 
+def test_home_question_checks_the_second_row_of_equipment_categories_before_accepting_home():
+    from naruto_daily.llm.comparison.cases import prompt_digest
+
+    prompt = main_screen_prompt('home')
+    menu_label = next(label for label, result in prompt.choices.items() if result['page'] == 'equipment_menu')
+    assert menu_label in prompt.guidance
+    assert all(clue in prompt.guidance for clue in ('第二排', '勾玉', '饰品', '忍具', '主栏'))
+    assert prompt.choices[menu_label]['found'] is False
+    assert not main_screen_prompt('equipment_submenu', [1, 2]).guidance
+    assert prompt_digest(prompt) == 'b8c5143c82118f067c7f6d66ef3095d76aa67e967a63e5ff97d67859666f5928'
+
+
 def test_main_recognition_passes_the_same_frame_candidate_ids_to_choice_prompt(monkeypatch):
     centers = {11: (110, 220), 23: (330, 440)}
     monkeypatch.setattr(main_screen, 'button_candidates', lambda *a: (b'candidate-preview', centers))
@@ -82,7 +94,9 @@ def test_main_recognition_passes_the_same_frame_candidate_ids_to_choice_prompt(m
     ('ninja_challenge', '秘境探险', [2, 9], 'cde74180cc8850ca3b32a00ed3a6c51d33bc92c057c9273661d2ebdc57887c80'),
 ])
 def test_historical_secret_entry_replay_uses_original_questions(monkeypatch, page, name, ids, expected_hash):
-    from naruto_daily.llm.comparison.run_jev import prompt_digest, resolve_prompt
+    from naruto_daily.llm.comparison.cases import prompt_digest, resolve_prompt
+
+    from naruto_daily.llm import prompt_jev
 
     monkeypatch.delattr(prompt_jev, 'secret_entry_prompt', raising=False)
     case = {'id': 'historical', 'prompt_kind': 'secret_entry_prompt', 'args': [page, name, ids],
@@ -91,7 +105,7 @@ def test_historical_secret_entry_replay_uses_original_questions(monkeypatch, pag
 
 
 def test_battle_completion_has_only_confirmed_end_battle_and_safe_unknown():
-    results = list(prompt_jev.BATTLE_COMPLETION.choices.values())
+    results = list(scene_choices.BATTLE_COMPLETION.choices.values())
     assert {(result['finished'], result['page']) for result in results} == {
         (True, 'finished'), (False, 'battle'), (False, 'unknown'),
     }
@@ -99,23 +113,23 @@ def test_battle_completion_has_only_confirmed_end_battle_and_safe_unknown():
 
 
 def test_abundance_choices_only_allow_confirmed_result_abundance_home_and_unknown():
-    assert {result['page'] for result in prompt_jev.ABUNDANCE_AFTER_BATTLE.choices.values()} == {
+    assert {result['page'] for result in scene_choices.ABUNDANCE_AFTER_BATTLE.choices.values()} == {
         'abundance', 'home', 'result', 'unknown',
     }
 
 
 def test_equipment_choices_preserve_actions_page_guards_and_selected_slot():
-    assert {_material(result) for result in prompt_jev.EQUIPMENT_MATERIAL.choices.values()
+    assert {_material(result) for result in scene_choices.EQUIPMENT_MATERIAL.choices.values()
             if result.get('action') in ('sweep', 'synthesize', 'equip')} == {'sweep', 'synthesize', 'equip'}
-    info = next(result for result in prompt_jev.EQUIPMENT_MATERIAL_ENTRY.choices.values()
+    info = next(result for result in scene_choices.EQUIPMENT_MATERIAL_ENTRY.choices.values()
                 if result['page'] == 'material_info')
     assert _material_entry(info) == 'material_info'
     with pytest.raises(VisualError):
         _material(info)
-    assert {result['page'] for result in prompt_jev.EQUIPMENT_PAGE.choices.values()} == {
+    assert {result['page'] for result in scene_choices.EQUIPMENT_PAGE.choices.values()} == {
         'equipment', 'material', 'material_info', 'sweep_setup', 'sweep_result', 'unknown',
     }
-    advance = [result for result in prompt_jev.EQUIPMENT_ADVANCE.choices.values() if result['page'] == 'equipment']
+    advance = [result for result in scene_choices.EQUIPMENT_ADVANCE.choices.values() if result['page'] == 'equipment']
     assert {(result['selected_slot'], _can_advance(result, result['selected_slot']))
             for result in advance} == {(slot, can) for slot in range(1, 7) for can in (False, True)}
     with pytest.raises(VisualError):

@@ -15,7 +15,7 @@ import numpy as np
 from .visual import VisualError, find_template_in_png
 from .execution import current_execution, stage_timeout
 from naruto_daily.llm.client import MultimodalClient
-from naruto_daily.llm.prompt_jev import main_screen_prompt
+from naruto_daily.llm.scene_choices import main_screen_prompt
 from naruto_daily.llm.diagnostics import is_model_api_failure, model_request_context
 
 LOGGER = logging.getLogger('naruto_daily')

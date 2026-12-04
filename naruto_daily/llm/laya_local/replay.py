@@ -10,7 +10,7 @@ from statistics import median
 from time import perf_counter
 
 from naruto_daily.llm.comparison.historical_prompts import SQUAD_AUTO_BATTLE
-from naruto_daily.llm.decisions import _prepare_image
+from naruto_daily.llm.comparison.images import prepare_image
 from naruto_daily.llm.prompt_jev import CHOICE_INSTRUCTIONS, CHOICE_STATE_PREFIX
 
 
@@ -54,7 +54,7 @@ def main():
     try:
         for name, expected_page in CASES:
             original = (FIXTURES / name).read_bytes()
-            image = _prepare_image(original)
+            image = prepare_image(original)
             cases.append((name, expected_page, _size(original), _size(image), _request_body(image)))
 
         for round_name in ('首轮', '复测 1', '复测 2'):

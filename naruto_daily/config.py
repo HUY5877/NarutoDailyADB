@@ -183,7 +183,7 @@ def _validate_multimodal_config(model: Any, context: str) -> None:
 
 
 def _validate_main_target(target, context, *, marker=False):
-    from naruto_daily.llm.prompt_jev import MAIN_TARGETS
+    from naruto_daily.llm.scene_choices import MAIN_TARGETS
     _require_exact_keys(target, {'name', 'main_menu', 'multimodal'}, context,
                         optional=None if marker else {'multimodal'})
     if not isinstance(target['name'], str) or not target['name'].strip():
