@@ -20,6 +20,14 @@ ORDINARY_SCROLL = (120, 900, 120, 780, 500)
 ORDINARY_MAX_SWIPES = 8
 
 
+def _targets_in_row(tab: dict, guard: dict, y: int, *, list_top: int = 0) -> tuple[dict, dict]:
+    # 按标题实际位置复查标签和右上角红点，避免读到相邻活动的红点。
+    return (
+        dict(tab, top=max(tab['top'], y - 55), bottom=min(tab['bottom'], y + 55)),
+        dict(guard, top=max(list_top, y - 70), bottom=y - 10),
+    )
+
+
 def _find_ordinary_targets(images: ImageRecognition, action: dict) -> tuple[dict, dict]:
     target = dict(action['ordinary_tab'], top=200)
     execution = current_execution()
@@ -39,13 +47,9 @@ def _find_ordinary_targets(images: ImageRecognition, action: dict) -> tuple[dict
         if remaining <= 0:
             raise VisualError('查找普通招募标签超时，未继续滑动或点击')
         if center is not None:
-            # 随标签实际位置收紧两个区域，防止将活动标签的红点当成普通招募红点。
-            y = center[1]
-            tab = dict(target, top=max(200, y - 55), bottom=min(target['bottom'], y + 55))
-            guard = dict(action['ordinary_red_dot'], top=max(200, y - 70), bottom=y - 10)
             LOGGER.info('找到普通招募标签，相似度 %.3f，坐标 (%d, %d)，只检查该标签旁红点',
                         score, *center)
-            return tab, guard
+            return _targets_in_row(target, action['ordinary_red_dot'], center[1], list_top=target['top'])
         if swipes >= ORDINARY_MAX_SWIPES:
             if execution is not None:
                 LOGGER.info('普通招募尚未确认，停止增加滑动，等待后重新截图；总时限剩余 %.2f 秒', remaining)
@@ -196,12 +200,14 @@ def handle_free_recruit(
     poll = float(action["poll_seconds"])
     pre_wait = float(action.get("pre_click_wait_seconds", 1))
     post_wait = float(action.get("post_click_wait_seconds", 1))
-    images.wait_for(action["advanced_tab"], timeout_seconds=timeout, poll_seconds=poll)
     clicks = {"advanced": 0, "ordinary": 0}
     model = None
     for round_number, (key, name) in enumerate((("advanced", "高级招募"), ("ordinary", "普通招募")), 1):
         tab, guard = action[key + '_tab'], action[key + '_red_dot']
-        if key == 'ordinary':
+        if key == 'advanced':
+            _, y = images.wait_for(tab, timeout_seconds=timeout, poll_seconds=poll)
+            tab, guard = _targets_in_row(tab, guard, y)
+        else:
             tab, guard = _find_ordinary_targets(images, action)
         LOGGER.info('[免费招募 第%d/2轮：%s] 检查红点；有红点则切换标签→模型确认免费按钮→招募→关闭结果，未确认红点则跳过本项',
                     round_number, name)

@@ -2,6 +2,8 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
+import numpy as np
 import pytest
 
 from naruto_daily.common.recognition import ImageRecognition
@@ -336,6 +338,39 @@ def test_ordinary_search_reuses_templates_and_anchors_red_dot_to_real_label(fixt
     assert images.match(png, tab)[0] is not None
     assert images.match(png, guard)[0] == expected_dot
     assert client.swipes == []
+
+
+@pytest.mark.parametrize('dot_y, should_tap, title_top', [
+    (199, False, None), (326, True, None), (326, True, 335),
+], ids=['event-dot', 'advanced-dot', 'title-search-below-dot'])
+def test_advanced_recruit_second_row_only_uses_its_own_red_dot(dot_y, should_tap, title_top):
+    from naruto_daily.config import load_settings
+
+    root = Path(__file__).parents[1]
+    action = next(a for a in load_settings(root / 'config.example.json').tasks['recruit']
+                  if a['type'] == 'handle_free_recruit')
+    if title_top is not None:
+        action = dict(action, advanced_tab=dict(action['advanced_tab'], top=title_top))
+    fixtures = root / 'tests/fixtures'
+    sidebar = cv2.imdecode(np.fromfile(fixtures / 'recruit_sidebar_anniversary.png', np.uint8), cv2.IMREAD_COLOR)
+    old_page = cv2.imdecode(np.fromfile(fixtures / 'advanced_recruit_page.png', np.uint8), cv2.IMREAD_COLOR)
+    # 上方使用实拍的周年活动和高级招募两行，下方保留普通招募标题，让流程能正常结束。
+    screen = np.zeros((1080, 300, 3), dtype=np.uint8)
+    screen[145:145 + sidebar.shape[0], :sidebar.shape[1]] = sidebar
+    screen[882:936, 50:206] = old_page[882:936, 50:206]
+    without_dot = cv2.imencode('.png', screen)[1].tobytes()
+    screen[dot_y - 16:dot_y + 16, 203:235] = old_page[214:246, 203:235]
+    with_dot = cv2.imencode('.png', screen)[1].tobytes()
+
+    client = RecordingClient()
+    client.screenshot = lambda: without_dot if client.taps else with_dot
+    handler.handle_free_recruit(client, dict(action, timeout_seconds=3),
+                                asset_root=root, sleep=lambda _: None)
+
+    assert len(client.taps) == int(should_tap)
+    if should_tap:
+        x, y = client.taps[0]
+        assert 55 <= x <= 200 and 333 <= y <= 378
 
 
 @pytest.mark.parametrize('has_ordinary_dot', [False, True])

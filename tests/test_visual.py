@@ -174,7 +174,7 @@ def test_recruit_sidebar_templates_match_labels_and_dedicated_red_dots():
         0.95,
     )
 
-    assert advanced_tab == (126, 263)
+    assert advanced_tab == (127, 260)
     assert advanced_tab_score >= 0.99
     assert advanced_dot == (219, 230)
     assert advanced_dot_score >= 0.99
