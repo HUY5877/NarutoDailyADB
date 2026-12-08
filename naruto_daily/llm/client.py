@@ -24,7 +24,7 @@ from naruto_daily.common.visual import NonRetryableVisualError
 
 
 LOGGER = logging.getLogger('naruto_daily')
-IMAGE_WIDTH = 1568
+MAX_IMAGE_WIDTH = 1568
 JPEG_QUALITY = 85
 
 
@@ -33,10 +33,9 @@ def _prepare_image(png: bytes) -> bytes:
     if frame is None:
         raise MultimodalError('多模态截图无法解析')
     height, width = frame.shape[:2]
-    if width != IMAGE_WIDTH:
-        size = (IMAGE_WIDTH, max(1, round(height * IMAGE_WIDTH / width)))
-        interpolation = cv2.INTER_AREA if width > IMAGE_WIDTH else cv2.INTER_LINEAR
-        frame = cv2.resize(frame, size, interpolation=interpolation)
+    if width > MAX_IMAGE_WIDTH:
+        size = (MAX_IMAGE_WIDTH, max(1, round(height * MAX_IMAGE_WIDTH / width)))
+        frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
     # 保留截图中细小彩色文字的边缘。
     params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY,
               cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_422]
