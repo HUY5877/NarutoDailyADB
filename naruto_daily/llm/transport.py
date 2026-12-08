@@ -2,21 +2,28 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 from http.client import HTTPException
 import inspect
 import logging
+from socket import SHUT_RDWR
+from threading import Timer, local
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request
 
 import httpx2 as httpx
+import requests
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.util import Timeout
 
 from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import (
     DailyDeadlineExceeded, MODEL_REQUEST_TIMEOUT_SECONDS, current_execution,
 )
 from .diagnostics import RequestDiagnostics, exception_kind, mark_model_api_failure
+from .gateway import MultimodalGateway
 
 LOGGER = logging.getLogger('naruto_daily')
 MAX_REQUEST_RETRIES = 3
@@ -41,11 +48,6 @@ class MultimodalRequestError(MultimodalError):
             mark_model_api_failure(self)
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None  # 不把带密钥的请求自动转发到另一个地址。
-
-
 @dataclass(frozen=True)
 class ModelResponse:
     status: int
@@ -59,27 +61,106 @@ def request_budget(timeout):
     return float(timeout) * (MAX_REQUEST_RETRIES + 1) + REQUEST_RETRY_SECONDS * MAX_REQUEST_RETRIES
 
 
-async def _request_once(request, *, timeout, max_response_bytes, diagnostic):
-    """可取消的单次 HTTP 请求，整个连接、响应头及读体共用一个墙钟时限。"""
-    async with asyncio.timeout(timeout):
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-            async with client.stream(request.get_method(), request.full_url,
-                                     headers=dict(request.header_items()), content=request.data) as response:
-                diagnostic.phase = 'read_body'
-                diagnostic.status = response.status_code
-                if response.status_code != 200:
-                    # 只有 200 才算成功；响应正文和请求 URL 都不进入失败日志。
-                    raise HTTPError(request.full_url, response.status_code, response.reason_phrase,
-                                    response.headers, None)
-                chunks, received = [], 0
-                async for chunk in response.aiter_bytes(chunk_size=min(65_536, max_response_bytes + 1)):
-                    chunk = chunk[:max_response_bytes + 1 - received]
-                    chunks.append(chunk)
-                    received += len(chunk)
-                    if received > max_response_bytes:
-                        break
-                return ModelResponse(response.status_code, response.headers.get('Content-Type', 'application/json'),
-                                     b''.join(chunks), diagnostic.request_id)
+_http = local()
+
+
+class _RequestDeadline:
+    """持续收到少量数据也会到期，超时时中断当前套接字上的读写。"""
+
+    def __init__(self, timeout):
+        self.end = time.monotonic() + timeout
+        self.socket = None
+        self.timer = Timer(timeout, self.abort)
+        self.timer.daemon = True
+
+    def abort(self):
+        socket = self.socket
+        if socket is not None:
+            with suppress(OSError):
+                socket.shutdown(SHUT_RDWR)
+
+    def bind(self, socket):
+        self.socket = socket
+        if time.monotonic() >= self.end:
+            self.abort()
+            raise TimeoutError('单次多模态请求时限已到')
+
+    def __enter__(self):
+        _http.deadline = self
+        self.timer.start()
+
+    def __exit__(self, *_):
+        self.timer.cancel()
+        self.timer.join()
+        del _http.deadline
+        if time.monotonic() >= self.end:
+            raise TimeoutError('单次多模态请求时限已到') from None
+
+
+class _DeadlineConnection:
+    def _new_conn(self):
+        socket = super()._new_conn()
+        remaining = _http.deadline.end - time.monotonic()
+        if remaining <= 0:
+            socket.close()
+            raise TimeoutError('单次多模态请求时限已到')
+        socket.settimeout(remaining)
+        return socket
+
+    def connect(self):
+        super().connect()
+        _http.deadline.bind(self.sock)
+
+    def request(self, *args, **kwargs):
+        _http.deadline.bind(self.sock)
+        return super().request(*args, **kwargs)
+
+
+class _DeadlineHTTPPool(HTTPConnectionPool):
+    class ConnectionCls(_DeadlineConnection, HTTPConnection):
+        pass
+
+
+class _DeadlineHTTPSPool(HTTPSConnectionPool):
+    class ConnectionCls(_DeadlineConnection, HTTPSConnection):
+        pass
+
+
+class _DeadlineAdapter(requests.adapters.HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {'http': _DeadlineHTTPPool, 'https': _DeadlineHTTPSPool}
+
+
+def _http_session():
+    if not hasattr(_http, 'session'):
+        session = requests.Session()
+        session.trust_env = False
+        adapter = _DeadlineAdapter()
+        session.mount('http://', adapter)
+        session.mount('https://', adapter)
+        _http.session = session
+    return _http.session
+
+
+def _request_once(request, *, timeout, max_response_bytes, diagnostic):
+    with _RequestDeadline(timeout):
+        session = _http_session()
+        outbound = session.prepare_request(requests.Request(
+            request.get_method(), request.full_url, headers=dict(request.header_items()), data=request.data))
+        # 直接交给连接池，避免 Session 预读重定向正文或保留上游 Cookie。
+        with session.get_adapter(outbound.url).send(outbound, stream=True, timeout=Timeout(total=timeout)) as response:
+            diagnostic.phase = 'read_body'
+            diagnostic.status = response.status_code
+            if response.status_code != 200:
+                raise HTTPError(request.full_url, response.status_code, response.reason, response.headers, None)
+            body = bytearray()
+            for chunk in response.iter_content(chunk_size=min(65_536, max_response_bytes + 1)):
+                body.extend(chunk[:max_response_bytes + 1 - len(body)])
+                if len(body) > max_response_bytes:
+                    break
+            return ModelResponse(response.status_code, response.headers.get('Content-Type', 'application/json'),
+                                 bytes(body), diagnostic.request_id)
 
 
 def request_with_retry(request, *, request_timeout, timeout_seconds=None, open_request=None,
@@ -162,10 +243,8 @@ def request_with_retry(request, *, request_timeout, timeout_seconds=None, open_r
                 attempt_timeout = min(attempt_deadline - clock(), remaining_time())
                 diagnostic.phase = 'send_or_wait_headers'
             if open_request is None:
-                # 同步场景使用当前线程的短生命周期事件循环。超时取消并关闭连接，
-                # 不启动后台请求线程，也不会把仍在运行的请求留到下一次重试。
-                result = asyncio.run(_request_once(outbound_request, timeout=attempt_timeout,
-                                                  max_response_bytes=max_response_bytes, diagnostic=diagnostic))
+                result = _request_once(outbound_request, timeout=attempt_timeout,
+                                       max_response_bytes=max_response_bytes, diagnostic=diagnostic)
                 body = result.body
             else:
                 with open_request(outbound_request, timeout=attempt_timeout) as response:
@@ -249,6 +328,19 @@ class ModelAsyncClient(httpx.AsyncClient):
         self.request_timeout = float(request_timeout)
         self.refresh_request = refresh_request
         self.route_request = route_request
+
+    async def __aenter__(self):
+        async with AsyncExitStack() as stack:
+            await super().__aenter__()
+            stack.push_async_exit(super().__aexit__)
+            gateway = getattr(self.route_request, '__self__', None)
+            if isinstance(gateway, MultimodalGateway):
+                self.route_request = await stack.enter_async_context(gateway.async_route_session())
+            self._resources = stack.pop_all()
+        return self
+
+    async def __aexit__(self, *exc):
+        return await self._resources.__aexit__(*exc)
 
     async def send(self, request, **kwargs):
         execution = current_execution()

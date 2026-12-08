@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Callable
 from urllib.request import Request
 
+import cv2
+import numpy as np
+
 from .transport import MultimodalError, MultimodalRequestError, request_with_retry
 from .diagnostics import current_model_scene, safe_exception_details
 from naruto_daily.common.environment import (
@@ -21,6 +24,26 @@ from naruto_daily.common.visual import NonRetryableVisualError
 
 
 LOGGER = logging.getLogger('naruto_daily')
+IMAGE_WIDTH = 1568
+JPEG_QUALITY = 85
+
+
+def _prepare_image(png: bytes) -> bytes:
+    frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise MultimodalError('多模态截图无法解析')
+    height, width = frame.shape[:2]
+    if width != IMAGE_WIDTH:
+        size = (IMAGE_WIDTH, max(1, round(height * IMAGE_WIDTH / width)))
+        interpolation = cv2.INTER_AREA if width > IMAGE_WIDTH else cv2.INTER_LINEAR
+        frame = cv2.resize(frame, size, interpolation=interpolation)
+    # 保留截图中细小彩色文字的边缘。
+    params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY,
+              cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_422]
+    success, jpeg = cv2.imencode('.jpg', frame, params)
+    if not success:
+        raise MultimodalError('多模态截图无法编码为 JPEG')
+    return jpeg.tobytes()
 
 
 class MultimodalConfigurationError(MultimodalError, NonRetryableVisualError):
@@ -69,13 +92,19 @@ class MultimodalClient:
                     '只输出一个 JSON 对象 {"choice":"所选标签的完整原文"}，从上面的候选标签中逐字选一项。')
 
         def build_request(image):
+            if self._open is not None and not image.startswith(b'\x89PNG\r\n\x1a\n'):
+                # 注入的请求可以使用不含真实图片的离线回放数据。
+                image_type = 'png'
+            else:
+                image = _prepare_image(image)
+                image_type = 'jpeg'
             payload = {
                 'model': self.config['model'], 'reasoning_effort': 'low', 'max_tokens': 4096,
                 'response_format': {'type': 'json_object'},
                 'messages': [{'role': 'user', 'content': [
                     {'type': 'text', 'text': text},
                     {'type': 'image_url', 'image_url': {
-                        'url': 'data:image/png;base64,' + base64.b64encode(image).decode('ascii')
+                        'url': f'data:image/{image_type};base64,' + base64.b64encode(image).decode('ascii')
                     }},
                 ]}],
             }
