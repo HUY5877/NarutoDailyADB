@@ -36,7 +36,7 @@ def temporary_failure():
 
 def test_home_model_retries_fresh_frames_and_uses_latest_dimensions(monkeypatch):
     from naruto_daily.common import main_screen
-    from test_main_screen import answer, png, target as main_target
+    from test_main_screen import home_answer, home_target, png
 
     clock, device, seen = Clock(), Frames(), []
     frames = iter([png(960, 540)] * 4 + [png(1920, 1080)])
@@ -46,14 +46,14 @@ def test_home_model_retries_fresh_frames_and_uses_latest_dimensions(monkeypatch)
         seen.append(preview)
         if len(seen) <= 4:
             raise temporary_failure()
-        return answer('home')
+        return home_answer()
 
     monkeypatch.setattr(main_screen, 'MultimodalClient',
                         lambda *a, **kw: SimpleNamespace(complete_json=complete))
     with execution_scope(120, clock=clock, sleep=clock.advance):
         images = ImageRecognition(device)
         images.main_call_limit = 1
-        center, _ = images.match(device.screenshot(), main_target('home'), timeout_seconds=.1)
+        center, _ = images.match(device.screenshot(), home_target(), timeout_seconds=.1)
 
     assert center == (960, 540)  # Last frame is twice the size of the first.
     assert len(seen) == 5 and clock() == 40
@@ -162,7 +162,7 @@ def test_abundance_unconfirmed_response_retries_without_dismissing(page):
 @pytest.mark.parametrize('close_remains', [False, True])
 def test_either_retries_entire_frame_before_matching_second_target(monkeypatch, close_remains):
     from naruto_daily.common import main_screen
-    from test_main_screen import target as main_target
+    from test_main_screen import home_target
 
     clock, device, requests, guarded = Clock(), Frames(), [], []
 
@@ -183,7 +183,7 @@ def test_either_retries_entire_frame_before_matching_second_target(monkeypatch, 
     monkeypatch.setattr(main_screen, 'MainScreenRecognition', Model)
     with execution_scope(100, clock=clock, sleep=clock.advance):
         images = ImageRecognition(device, matcher)
-        index, results = images.either([main_target('home'), target('popup')])
+        index, results = images.either([home_target(), target('popup')])
     if close_remains:
         assert index == 1 and results[1][0] == (2, 10)
         assert requests == device.frames == [b'1', b'2'] and guarded == [b'2']
@@ -288,7 +288,7 @@ def test_ticket_late_response_raises_total_deadline_without_returning_old_center
 
 def test_main_screen_permanent_error_is_not_retried(monkeypatch):
     from naruto_daily.common import main_screen
-    from test_main_screen import png, target as main_target
+    from test_main_screen import home_target, png
 
     clock, calls = Clock(), []
     failure = MultimodalRequestError('offline unauthorized', status_code=401)
@@ -301,7 +301,7 @@ def test_main_screen_permanent_error_is_not_retried(monkeypatch):
                         lambda *a, **kw: SimpleNamespace(complete_json=complete))
     with pytest.raises(MultimodalRequestError) as caught:
         with execution_scope(100, clock=clock, sleep=clock.advance):
-            ImageRecognition(Frames()).match(png(96, 54), main_target('home'))
+            ImageRecognition(Frames()).match(png(96, 54), home_target())
     assert caught.value is failure and len(calls) == 1 and clock() == 0
 
 

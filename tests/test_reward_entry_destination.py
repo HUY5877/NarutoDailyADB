@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.common import main_screen
+from naruto_daily.common import main_screen, navigation
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_daily.runner import ActionRunner
@@ -65,6 +65,22 @@ def test_ready_reward_cards_advance_without_sidebar_or_extra_input(monkeypatch):
     runner.run(actions)
     assert len(frames) == 1
     assert taps == [(1845, 537), (100, 200)]
+
+
+def test_each_reward_entry_confirms_cards_after_its_own_click(monkeypatch):
+    runner, actions, taps, _, _ = run_entry(monkeypatch, lambda _: True)
+    cards_checked_at = []
+    recognize_cards = navigation.reward_card_swipe_starts
+
+    def record_card_check(png):
+        cards_checked_at.append(len(taps))
+        return recognize_cards(png)
+
+    monkeypatch.setattr(navigation, 'reward_card_swipe_starts', record_card_check)
+    entry, _ = actions
+    assert runner.run([entry, entry]).action_count == 2
+    assert taps == [(1845, 537), (1845, 537)]
+    assert cards_checked_at == [1, 2]
 
 
 def test_late_destination_screenshot_does_not_advance(monkeypatch):

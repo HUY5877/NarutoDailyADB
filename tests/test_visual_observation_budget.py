@@ -18,7 +18,7 @@ from naruto_daily.common.visual import VisualError, find_template_in_png
 from naruto_daily.return_to_main import return_to_main
 from test_execution import Clock
 from test_login_service_daily import session_for
-from test_main_screen import answer, fake_model, png, target
+from test_main_screen import fake_model, home_answer, home_target, png
 from test_navigation import card_action
 
 
@@ -103,11 +103,11 @@ def test_home_model_confirms_after_legacy_round_limit(monkeypatch):
 
     def complete(*args, **kwargs):
         replies.append(True)
-        return answer('home', found=len(replies) == 5)
+        return home_answer(found=len(replies) == 5)
 
     fake_model(monkeypatch, complete)
     device.screenshot = lambda: png(96, 54)
-    action = dict(return_action(), main_page_marker=target('home'))
+    action = dict(return_action(), main_page_marker=home_target())
     with execution_scope(30, clock=clock, sleep=clock.sleep):
         result = return_to_main(device, action, template_matcher=lambda *args: (None, 0), sleep=clock.sleep)
 
@@ -123,11 +123,11 @@ def test_invalid_home_model_results_retry_on_new_frames(monkeypatch):
         frames.append(frame)
         return frame
 
-    responses = iter([answer('home', found='invalid')] * 4 + [answer('home')])
+    responses = iter([home_answer(found='invalid')] * 4 + [home_answer()])
     fake_model(monkeypatch, lambda *args, **kwargs: next(responses))
     device.screenshot = screenshot
     with execution_scope(30, clock=clock, sleep=clock.sleep):
-        center, _ = ImageRecognition(device).find(target('home'))
+        center, _ = ImageRecognition(device).find(home_target())
 
     assert center == (48, 27)
     assert len(frames) == len(set(frames)) == 5
@@ -136,9 +136,9 @@ def test_invalid_home_model_results_retry_on_new_frames(monkeypatch):
 
 def test_home_model_unknown_until_deadline_never_clicks(monkeypatch):
     clock, device = Clock(), Frames()
-    fake_model(monkeypatch, lambda *args, **kwargs: answer('home', found=False, page='unknown'))
+    fake_model(monkeypatch, lambda *args, **kwargs: home_answer(found=False, page='unknown'))
     device.screenshot = lambda: png(96, 54)
-    action = dict(return_action(), main_page_marker=target('home'))
+    action = dict(return_action(), main_page_marker=home_target())
 
     with pytest.raises(DailyDeadlineExceeded):
         with execution_scope(3, clock=clock, sleep=clock.sleep):
@@ -268,7 +268,7 @@ def test_lazy_main_model_configuration_error_does_not_retry(monkeypatch):
     monkeypatch.setattr(model_client, 'read_environment', load_environment)
     with pytest.raises(MultimodalError):
         with execution_scope(3, clock=clock, sleep=clock.sleep):
-            ImageRecognition(device).find(target('home'))
+            ImageRecognition(device).find(home_target())
 
     assert loads == [True] and clock() == 0
 
