@@ -10,7 +10,6 @@ from typing import Callable
 from urllib.request import Request
 
 import cv2
-import numpy as np
 
 from .transport import MultimodalError, MultimodalRequestError, request_with_retry
 from .diagnostics import current_model_scene, safe_exception_details
@@ -20,7 +19,7 @@ from naruto_daily.common.environment import (
 from .gateway import initialize_gateway
 from .scene_choices import ChoicePrompt
 from naruto_daily.common.execution import MODEL_REQUEST_TIMEOUT_SECONDS, current_execution
-from naruto_daily.common.visual import NonRetryableVisualError
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -29,9 +28,10 @@ JPEG_QUALITY = 85
 
 
 def _prepare_image(png: bytes) -> bytes:
-    frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-    if frame is None:
-        raise MultimodalError('多模态截图无法解析')
+    try:
+        frame = _decode_png(png)
+    except VisualError:
+        raise MultimodalError('多模态截图无法解析') from None
     height, width = frame.shape[:2]
     if width > MAX_IMAGE_WIDTH:
         size = (MAX_IMAGE_WIDTH, max(1, round(height * MAX_IMAGE_WIDTH / width)))

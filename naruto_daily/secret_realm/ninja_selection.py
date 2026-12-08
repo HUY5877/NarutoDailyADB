@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from naruto_daily.common.visual import VisualError, _decode_gray_png
+
 
 _ASSET_ROOT = Path(__file__).resolve().parents[2] / 'assets'
 # 模板来自 622x350 的用户截图；统一尺寸后可匹配实际 1920x1080 截图。
@@ -47,9 +49,7 @@ def find_ninja_selection_return(png: bytes) -> tuple[int, int] | None:
     if not isinstance(png, (bytes, bytearray)) or not png:
         return None
     try:
-        screen = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
-        if screen is None:
-            return None
+        screen = _decode_gray_png(png)
         height, width = screen.shape
         if height < 270 or abs(width / height - 16 / 9) > .04:
             return None
@@ -65,5 +65,5 @@ def find_ninja_selection_return(png: bytes) -> tuple[int, int] | None:
             return None
         return (round(point[0] * width / _REFERENCE_SIZE[0]),
                 round(point[1] * height / _REFERENCE_SIZE[1]))
-    except (cv2.error, ValueError):
+    except (VisualError, cv2.error, ValueError):
         return None

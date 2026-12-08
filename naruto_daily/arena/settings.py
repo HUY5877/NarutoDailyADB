@@ -10,7 +10,7 @@ import numpy as np
 
 from naruto_daily.common.execution import current_execution
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
 from naruto_daily.return_to_main import return_to_main
 
 
@@ -65,9 +65,10 @@ class _SettingsFlow:
         self.remaining()
         png = self.client.screenshot()
         self.remaining()  # 迟到截图不能授权任何输入。
-        frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-        if frame is None:
-            raise VisualError('决斗场匹配设置截图无法解析')
+        try:
+            frame = _decode_png(png)
+        except VisualError:
+            raise VisualError('决斗场匹配设置截图无法解析') from None
         if frame.shape[:2] != (1080, 1920):
             raise NonRetryableVisualError('决斗场匹配设置要求 1920×1080 安卓画面，已停止操作')
         return png

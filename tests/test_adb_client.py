@@ -24,12 +24,25 @@ def test_devices_returns_only_online_serials():
     assert runner.commands == [["adb.exe", "devices"]]
 
 
-def test_screen_size_prefers_physical_size():
+def test_screen_size_prefers_physical_size_and_caches_success():
     runner = FakeRunner([CommandResult(0, "Physical size: 1280x720\nOverride size: 960x540\n", "")])
     client = AdbClient(Path("adb.exe"), serial="emulator-5554", run_command=runner)
 
     assert client.screen_size() == (1280, 720)
+    assert client.screen_size() == (1280, 720)
     assert runner.commands == [["adb.exe", "-s", "emulator-5554", "shell", "wm", "size"]]
+
+
+def test_screen_sizes_are_cached_per_client():
+    runner = FakeRunner([CommandResult(0, "Physical size: 1280x720", ""),
+                         CommandResult(0, "Physical size: 1920x1080", "")])
+    first = AdbClient(Path("adb.exe"), serial="device", run_command=runner)
+    second = AdbClient(Path("adb.exe"), serial="device", run_command=runner)
+
+    assert first.screen_size() == (1280, 720)
+    assert second.screen_size() == (1920, 1080)
+    assert first.screen_size() == (1280, 720)
+    assert len(runner.commands) == 2
 
 
 def test_input_commands_include_selected_serial():
@@ -55,12 +68,19 @@ def test_nonzero_exit_raises_adb_error():
         client.devices()
 
 
-def test_unparseable_screen_size_raises_adb_error():
-    runner = FakeRunner([CommandResult(0, "unknown", "")])
+@pytest.mark.parametrize(('failure', 'message'), [
+    (CommandResult(0, "unknown", ""), "屏幕尺寸"),
+    (CommandResult(1, "", "device unavailable"), "device unavailable"),
+])
+def test_failed_screen_size_query_can_retry(failure, message):
+    runner = FakeRunner([failure, CommandResult(0, "Physical size: 1920x1080", "")])
     client = AdbClient(Path("adb.exe"), run_command=runner)
 
-    with pytest.raises(AdbError, match="屏幕尺寸"):
+    with pytest.raises(AdbError, match=message):
         client.screen_size()
+    assert client.screen_size() == (1920, 1080)
+    assert client.screen_size() == (1920, 1080)
+    assert len(runner.commands) == 2
 
 
 def test_screenshot_uses_binary_exec_out():

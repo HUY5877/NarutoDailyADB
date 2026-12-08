@@ -89,6 +89,7 @@ class AdbClient:
         self.serial = serial
         self._run_command = run_command
         self._run_binary = run_binary
+        self._screen_size: tuple[int, int] | None = None
 
     def _command(self, *arguments: str, use_serial: bool = True,
                  server_host: str | None = None) -> CommandResult:
@@ -120,13 +121,17 @@ class AdbClient:
         return devices
 
     def screen_size(self) -> tuple[int, int]:
+        if self._screen_size is not None:
+            check_execution()
+            return self._screen_size
         output = self._command("shell", "wm", "size").stdout
         match = re.search(r"Physical size:\s*(\d+)x(\d+)", output)
         if not match:
             match = re.search(r"(\d+)x(\d+)", output)
         if not match:
             raise AdbError(f"无法解析屏幕尺寸：{output.strip()!r}")
-        return int(match.group(1)), int(match.group(2))
+        self._screen_size = int(match.group(1)), int(match.group(2))
+        return self._screen_size
 
     def tap(self, x: int, y: int) -> None:
         self._command("shell", "input", "tap", str(x), str(y))
