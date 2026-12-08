@@ -1,7 +1,9 @@
 """每次模型 HTTP 尝试通过 Redis INCR 选择渠道，不启动额外代理服务。"""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from functools import partial
 import json
 import logging
 from threading import Lock
@@ -72,6 +74,8 @@ def _async_redis_client(url):
 class MultimodalGateway:
     def __init__(self, settings: GatewaySettings):
         self.settings = settings
+        self._client = None
+        self._client_lock = Lock()
 
     @property
     def channels(self):
@@ -88,20 +92,30 @@ class MultimodalGateway:
 
     def select(self):
         try:
-            with _redis_client(self.settings.redis_url) as client:
-                sequence = client.incr(self.settings.routing_counter_key)
+            with self._client_lock:
+                if self._client is None:
+                    self._client = _redis_client(self.settings.redis_url)
+            sequence = self._client.incr(self.settings.routing_counter_key)
         except Exception:
             raise GatewayRoutingError('多模态路由 Redis INCR 失败') from None
         return self._channel(sequence)
 
-    async def select_async(self):
-        # 每次使用当前事件循环的连接，兼容普通识别的短生命周期 asyncio.run。
+    async def select_async(self, client=None):
         try:
-            async with _async_redis_client(self.settings.redis_url) as client:
+            if client is None:
+                async with _async_redis_client(self.settings.redis_url) as temporary_client:
+                    sequence = await temporary_client.incr(self.settings.routing_counter_key)
+            else:
                 sequence = await client.incr(self.settings.routing_counter_key)
         except Exception:
             raise GatewayRoutingError('多模态路由 Redis INCR 失败') from None
         return self._channel(sequence)
+
+    @asynccontextmanager
+    async def async_route_session(self):
+        # 在当前导航的事件循环内复用 Redis，退出时关闭连接。
+        async with _async_redis_client(self.settings.redis_url) as client:
+            yield partial(self.route_async_request, client=client)
 
     @staticmethod
     def _routed_parts(channel, data, headers):
@@ -130,8 +144,8 @@ class MultimodalGateway:
         url, body, headers = self._routed_parts(channel, request.data, dict(request.header_items()))
         return Request(url, data=body, headers=headers, method=request.get_method())
 
-    async def route_async_request(self, request: httpx.Request) -> httpx.Request:
-        channel = await self.select_async()
+    async def route_async_request(self, request: httpx.Request, *, client=None) -> httpx.Request:
+        channel = await self.select_async(client)
         url, body, headers = self._routed_parts(channel, await request.aread(), dict(request.headers))
         return httpx.Request(request.method, url, content=body, headers=headers, extensions=request.extensions)
 

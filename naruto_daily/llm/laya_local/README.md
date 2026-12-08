@@ -1,6 +1,6 @@
 # 在本机测试 Laya 识图
 
-服务读取项目原有的 JEV 截图、场景说明和候选项。在同一个 GPU 进程内，Qwen3.5-0.8B 提取图像和文字特征，Vega-U 根据这些特征给候选项打分。两份权重都从本地读取。为了让 6 GB 显卡只加载一份基座，服务直接调用 Laya 使用的 `vegaml._vision.VegaVision`。
+服务接收截图、场景说明和候选项。在同一个 GPU 进程内，Qwen3.5-0.8B 提取图像和文字特征，Vega-U 根据这些特征给候选项打分。两份权重都从本地读取。为了让 6 GB 显卡只加载一份基座，服务直接调用 Laya 使用的 `vegaml._vision.VegaVision`。
 
 ## 运行
 
@@ -10,18 +10,17 @@
 .\.venv\Scripts\python.exe -m naruto_daily.llm.laya_local.serve
 ```
 
-另开一个 PowerShell，在项目根目录用历史 JEV 自动按钮题回放小队突袭的四张截图。现行日常使用普通多模态模型识别三种战斗状态。
+另开一个 PowerShell 检查服务状态。
 
 ```powershell
-.\.venv\Scripts\python.exe -m naruto_daily.llm.laya_local.replay
 Invoke-RestMethod http://127.0.0.1:18765/health
 ```
 
-`/v1/systemone` 只监听本机，接收带内嵌 PNG 的选择题。`/health` 返回加载耗时、已处理的请求数和 PyTorch 测得的显存峰值，单位为 MiB。回放的耗时从发出本地 HTTP 请求算到收到答案，不含截屏和请求前的缩图。回放只打印判断。前台运行时，按 Ctrl+C 可结束服务。
+`/v1/systemone` 只监听本机，接收带内嵌 PNG 的选择题。`/health` 返回加载耗时、已处理的请求数和 PyTorch 测得的显存峰值，单位为 MiB。前台运行时，按 Ctrl+C 可结束服务。
 
-## RTX 3050 6 GB 实测
+## RTX 3050 6 GB 历史实测
 
-Windows，驱动 616.56，截图原图均为 1920×1080。沿用项目的 JEV 缩图逻辑后，模型接口收到 1568×882。未针对火影训练。两种运行方式分别启动和测量。
+Windows，驱动 616.56，截图原图均为 1920×1080。沿用当时的 JEV 缩图逻辑后，模型接口收到 1568×882。未针对火影训练。两种运行方式分别启动和测量。本地 HTTP 耗时从发出请求算到收到答案，不含截屏和缩图。
 
 | 运行方式 | 首张耗时 | 预热后单张耗时 | PyTorch 实际分配峰值 |
 | --- | ---: | ---: | ---: |

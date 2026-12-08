@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 from naruto_daily.common import main_screen
-from naruto_daily.common.main_screen import parse_main_screen
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
 from naruto_daily.config import ConfigError, load_settings
@@ -20,17 +19,17 @@ ROOT = Path(__file__).parents[1]
 MODEL = dict(base_url='https://example.test/v1', model='vision', timeout_seconds=30, max_calls=4)
 
 
-def target(menu='equipment'):
-    return dict(name=menu, main_menu=menu, multimodal=deepcopy(MODEL))
+def home_target():
+    return dict(name='home', main_menu='home', multimodal=deepcopy(MODEL))
 
 
-def action(menu='equipment'):
+def action(menu):
     return dict(name=menu, main_menu=menu, type='main_menu_tap', timeout_seconds=60,
                 poll_seconds=1, pre_click_wait_seconds=1, post_click_wait_seconds=1)
 
 
-def answer(menu='equipment', *, found=True, page='main', candidate_id=3):
-    return dict(page=page, target=menu, found=found, candidate_id=candidate_id)
+def home_answer(*, found=True, page='main'):
+    return dict(page=page, target='home', found=found, candidate_id=None)
 
 
 def png(width=1920, height=1080, color=100):
@@ -67,7 +66,7 @@ def test_model_failure_logs_scene_budget_and_type_without_payload_and_preserves_
     recognizer = main_screen.MainScreenRecognition(MODEL, ROOT)
     with caplog.at_level('ERROR', logger='naruto_daily'):
         with pytest.raises(RuntimeError) as caught:
-            recognizer.match(png(96, 54), target('home'), timeout_seconds=6)
+            recognizer.match(png(96, 54), home_target(), timeout_seconds=6)
     assert caught.value is failure
     assert contexts == ['主界面识别/home'] and active == []
     assert '目标=home' in caplog.text and '异常类型=RuntimeError' in caplog.text
@@ -77,44 +76,35 @@ def test_model_failure_logs_scene_budget_and_type_without_payload_and_preserves_
 
 
 @pytest.mark.parametrize('size', [(1920, 1080), (1169, 660), (960, 540)])
-def test_model_coordinates_scale_to_actual_screenshot_without_template_matching(monkeypatch, size):
+def test_home_model_uses_full_screenshot_without_template_matching(monkeypatch, size):
     raw = png(*size)
-    seen = []
+
     def complete(image, prompt, *, timeout_seconds):
-        seen.append(image)
-        assert '背景' in prompt and 'equipment' in prompt
-        return answer()
+        assert image == raw
+        assert all(result['candidate_id'] is None for result in prompt.choices.values())
+        return home_answer()
+
     fake_model(monkeypatch, complete)
-    def no_template(*args):
-        raise AssertionError('主界面禁止回退到模板')
-    center, _ = ImageRecognition(None, no_template).match(raw, target())
-    assert center == ((round(340*size[0]/1920) + round(500*size[0]/1920))//2,
-                      (round(910*size[1]/1080) + size[1])//2)
-    assert len(seen) == 1 and cv2.imdecode(np.frombuffer(seen[0], np.uint8), 1).shape[1] == 960
+    images = ImageRecognition(None, matcher=lambda *args: pytest.fail('主界面不应回退到模板'))
+    assert images.match(raw, home_target()) == ((size[0] // 2, size[1] // 2), 1.0)
 
 
 @pytest.mark.parametrize('result', [
-    answer(found=False), answer(page='other'), answer(page='unknown'), answer(page='equipment_menu'),
+    home_answer(found=False), home_answer(page='other'),
+    home_answer(page='unknown'), home_answer(page='equipment_menu'),
 ])
-def test_hidden_or_wrong_page_does_not_produce_button(result):
-    assert parse_main_screen(result, 'equipment', 1920, 1080, {3: (420, 995)})[0] is None
+def test_home_rejects_unconfirmed_or_obscured_pages(monkeypatch, result):
+    fake_model(monkeypatch, lambda *args, **kwargs: result)
+    assert ImageRecognition(None).match(png(96, 54), home_target()) == (None, 0.0)
 
 
 @pytest.mark.parametrize('result', [
-    {}, answer('rewards'), answer(candidate_id=-1),
-    answer(candidate_id=99), answer(candidate_id='3'),
-    answer(candidate_id=True), answer(candidate_id=None),
-    dict(answer(), found='true'),
+    {}, dict(home_answer(), target='equipment'), dict(home_answer(), found='true'),
 ])
-def test_malformed_model_output_never_becomes_coordinates(result):
+def test_malformed_model_output_does_not_confirm_home(monkeypatch, result):
+    fake_model(monkeypatch, lambda *args, **kwargs: result)
     with pytest.raises(VisualError):
-        parse_main_screen(result, 'equipment', 1920, 1080, {3: (420, 995)})
-
-
-def test_equipment_submenu_is_distinguished_from_main_icon():
-    assert parse_main_screen(answer('equipment_submenu'), 'equipment_submenu', 1920, 1080, {})[0] is None
-    result = answer('equipment_submenu', page='equipment_menu', candidate_id=1)
-    assert parse_main_screen(result, 'equipment_submenu', 1920, 1080, {1: (132, 835)})[0] == (132, 835)
+        ImageRecognition(None).match(png(96, 54), home_target())
 
 
 @pytest.mark.parametrize('menu,point', [
@@ -176,10 +166,10 @@ def test_fixed_page_targets_still_only_use_templates(monkeypatch):
 
 
 def test_home_detection_cancels_close_on_the_recheck(monkeypatch):
-    responses = iter([answer('home', found=False, page='other'), answer('home')])
+    responses = iter([home_answer(found=False, page='other'), home_answer()])
     fake_model(monkeypatch, lambda *a, **kw: next(responses))
     close = dict(name='关闭', template='close.png', left=1600, top=0, right=1920, bottom=200, threshold=.95)
-    config = dict(main_page_marker=target('home'), close_target=close, max_rounds=3, idle_rounds=2,
+    config = dict(main_page_marker=home_target(), close_target=close, max_rounds=3, idle_rounds=2,
                   poll_seconds=1, pre_click_wait_seconds=1, post_click_wait_seconds=1)
     taps = []
     client = SimpleNamespace(screenshot=lambda: png(), tap=lambda *xy: taps.append(xy))
@@ -232,7 +222,7 @@ def test_scan_handoff_does_not_use_home_model_as_authorization(monkeypatch, tmp_
             return ((960, 540), 1) if found else (None, 0)
     monkeypatch.setattr(main_screen, 'MainScreenRecognition', MainModel)
     session, clock, calls = session_for(tmp_path, matcher=lambda *a: (None, 0),
-        change=lambda data: data['tasks']['login'][-1].update(main_page_marker=target('home')))
+        change=lambda data: data['tasks']['login'][-1].update(main_page_marker=home_target()))
     with pytest.raises(TimeoutError):
         session.wait_for_authorization(clock() + 1)
     assert not session._authorized
