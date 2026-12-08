@@ -5,11 +5,8 @@ import logging
 import time
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 from naruto_daily.common.model_workflow import ModelWorkflow
-from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
 from naruto_daily.llm.client import MultimodalRequestError
 from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.prompts import arena_entry_prompt
@@ -63,9 +60,10 @@ def parse_arena_center(result, width, height):
 
 
 def _frame_size(png):
-    frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-    if frame is None:
-        raise VisualError('决斗场入口截图无法解析')
+    try:
+        frame = _decode_png(png)
+    except VisualError:
+        raise VisualError('决斗场入口截图无法解析') from None
     height, width = frame.shape[:2]
     if (width, height) != (1920, 1080):
         raise NonRetryableVisualError('决斗场入口和战斗模块要求 1920×1080 安卓画面，已停止操作')

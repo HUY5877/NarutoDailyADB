@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -18,22 +19,71 @@ class TemplateConfigurationError(NonRetryableVisualError):
     """模板资源或检测区域配置无效，重新截图无法恢复。"""
 
 
-def _decode_png(data: bytes) -> np.ndarray:
-    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+@lru_cache(maxsize=4)
+def _decode_frame(data: bytes, mode: int) -> np.ndarray:
+    try:
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), mode)
+    except cv2.error as exc:
+        raise VisualError("无法解析 ADB 截图") from exc
     if image is None:
         raise VisualError("无法解析 ADB 截图")
+    image.setflags(write=False)
     return image
 
 
-def _load_template(path: Path) -> np.ndarray:
+def _decode_png(data: bytes) -> np.ndarray:
+    return _decode_frame(bytes(data), cv2.IMREAD_COLOR)
+
+
+def _decode_gray_png(data: bytes) -> np.ndarray:
+    return _decode_frame(bytes(data), cv2.IMREAD_GRAYSCALE)
+
+
+def _template_key(path: Path) -> tuple[Path, int, int]:
+    try:
+        resolved = Path(path).resolve()
+        stat = resolved.stat()
+    except OSError as exc:
+        raise TemplateConfigurationError(f"无法读取模板图片：{path}") from exc
+    return resolved, stat.st_mtime_ns, stat.st_size
+
+
+@lru_cache(maxsize=128)
+def _read_template(path: Path, mtime_ns: int, size: int) -> np.ndarray:
     try:
         data = np.fromfile(path, dtype=np.uint8)
     except OSError as exc:
         raise TemplateConfigurationError(f"无法读取模板图片：{path}") from exc
-    template = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    try:
+        template = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    except cv2.error as exc:
+        raise TemplateConfigurationError(f"无法解析模板图片：{path}") from exc
     if template is None:
         raise TemplateConfigurationError(f"无法解析模板图片：{path}")
+    template.setflags(write=False)
     return template
+
+
+def _load_template(path: Path) -> np.ndarray:
+    return _read_template(*_template_key(path))
+
+
+@lru_cache(maxsize=128)
+def _prepare_template(
+    path: Path, mtime_ns: int, size: int,
+) -> tuple[np.ndarray, np.ndarray | None, bool]:
+    loaded_template = _read_template(path, mtime_ns, size)
+    mask = None
+    if loaded_template.ndim == 3 and loaded_template.shape[2] == 4:
+        template = loaded_template[:, :, :3]
+        alpha = loaded_template[:, :, 3]
+        if not np.any(alpha):
+            raise TemplateConfigurationError("透明模板没有任何可识别内容")
+        mask = cv2.merge((alpha, alpha, alpha))
+        mask.setflags(write=False)
+    else:
+        template = loaded_template
+    return template, mask, float(template.std()) < 1e-6
 
 
 def find_template_in_png(
@@ -43,16 +93,7 @@ def find_template_in_png(
     threshold: float,
 ) -> tuple[tuple[int, int] | None, float]:
     screen = _decode_png(png_data)
-    loaded_template = _load_template(Path(template_path))
-    mask = None
-    if loaded_template.ndim == 3 and loaded_template.shape[2] == 4:
-        template = loaded_template[:, :, :3]
-        alpha = loaded_template[:, :, 3]
-        if not np.any(alpha):
-            raise TemplateConfigurationError("透明模板没有任何可识别内容")
-        mask = cv2.merge((alpha, alpha, alpha))
-    else:
-        template = loaded_template
+    template, mask, flat = _prepare_template(*_template_key(template_path))
     left, top, right, bottom = roi
     region = screen[top:bottom, left:right]
     template_height, template_width = template.shape[:2]
@@ -65,7 +106,7 @@ def find_template_in_png(
         _, maximum, _, maximum_location = cv2.minMaxLoc(result)
         score = float(maximum)
         location = maximum_location
-    elif float(template.std()) < 1e-6:
+    elif flat:
         result = cv2.matchTemplate(region, template, cv2.TM_SQDIFF_NORMED)
         minimum, _, minimum_location, _ = cv2.minMaxLoc(result)
         score = 1.0 - float(minimum)

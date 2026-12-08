@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import cv2
 import numpy as np
 
-from .visual import VisualError, find_template_in_png
+from .visual import VisualError, _decode_png, find_template_in_png
 from .execution import current_execution, stage_timeout
 from naruto_daily.llm.client import MultimodalClient
 from naruto_daily.llm.scene_choices import main_screen_prompt
@@ -120,9 +120,10 @@ class MainScreenRecognition:
         try:
             if budget <= 0:
                 raise VisualError('主界面模型识别超时，未继续点击')
-            frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-            if frame is None:
-                raise VisualError('主界面截图无法解析')
+            try:
+                frame = _decode_png(png)
+            except VisualError:
+                raise VisualError('主界面截图无法解析') from None
             height, width = frame.shape[:2]
             preview, centers = button_candidates(frame, menu)
             remaining = stage_timeout(budget - (time.monotonic() - started))

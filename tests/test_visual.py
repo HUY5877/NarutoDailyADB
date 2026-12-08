@@ -1,15 +1,96 @@
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
+import pytest
 
-from naruto_daily.common.visual import find_template_in_png
+from naruto_daily.common.visual import (
+    TemplateConfigurationError, VisualError, _decode_gray_png, _decode_png, _load_template, find_template_in_png,
+)
 
 
 def encode(image):
     ok, data = cv2.imencode(".png", image)
     assert ok
     return data.tobytes()
+
+
+def test_same_frame_and_templates_are_decoded_once(tmp_path):
+    screen = np.random.default_rng(176).integers(0, 256, (30, 40, 3), dtype=np.uint8)
+    png = encode(screen)
+    paths = [tmp_path / "first.png", tmp_path / "second.png"]
+    for x, path in zip((2, 20), paths):
+        template = cv2.cvtColor(screen[10:16, x:x+6], cv2.COLOR_BGR2BGRA)
+        template[0, 0, 3] = 0
+        assert cv2.imwrite(str(path), template)
+
+    with (patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode,
+          patch.object(cv2, 'merge', wraps=cv2.merge) as merge,
+          patch.object(cv2, 'matchTemplate', wraps=cv2.matchTemplate) as match):
+        for _ in range(2):
+            for path, expected_x in zip(paths, (5, 23)):
+                center, _ = find_template_in_png(png, path, (0, 0, 40, 30), .99)
+                assert center == (expected_x, 13)
+        assert [call.args[1] for call in decode.call_args_list] == [
+            cv2.IMREAD_COLOR, cv2.IMREAD_UNCHANGED, cv2.IMREAD_UNCHANGED,
+        ]
+        assert merge.call_count == 2
+        for call in match.call_args_list:
+            assert not call.args[0].flags.writeable
+            assert not call.args[1].flags.writeable
+            assert not call.kwargs['mask'].flags.writeable
+        assert not _load_template(paths[0]).flags.writeable
+
+
+@pytest.mark.parametrize('change_size', [False, True], ids=['mtime', 'size'])
+def test_replacing_template_invalidates_preprocessing(tmp_path, change_size):
+    screen = np.random.default_rng(42).integers(0, 256, (20, 40, 3), dtype=np.uint8)
+    png = encode(screen)
+    path = tmp_path / 'button.bmp'
+    assert cv2.imwrite(str(path), screen[4:10, 2:8])
+    roi = (0, 0, 40, 20)
+    assert find_template_in_png(png, path, roi, .99)[0] == (5, 7)
+    before = path.stat()
+
+    width = 10 if change_size else 6
+    assert cv2.imwrite(str(path), screen[4:10, 20:20+width])
+    mtime = before.st_mtime_ns if change_size else before.st_mtime_ns + 2_000_000_000
+    os.utime(path, ns=(before.st_atime_ns, mtime))
+    assert find_template_in_png(png, path, roi, .99)[0] == (20 + width // 2, 7)
+
+
+@pytest.mark.parametrize('data', [b'', b'corrupt image'])
+def test_failed_screenshot_decode_is_retried(data):
+    with patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode:
+        for _ in range(2):
+            with pytest.raises(VisualError, match='无法解析 ADB 截图'):
+                _decode_png(data)
+        assert decode.call_count == 2
+
+
+def test_gray_frame_uses_original_decoder_and_snapshots_mutable_input():
+    rng = np.random.default_rng(249)
+    data = bytearray(encode(rng.integers(0, 256, (16, 19, 3), dtype=np.uint8)))
+    expected = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    gray = _decode_gray_png(data)
+    assert np.array_equal(gray, expected) and not gray.flags.writeable
+    assert _decode_gray_png(bytes(data)) is gray
+    assert _decode_png(data).shape == (16, 19, 3)
+    data[:] = encode(np.zeros((16, 19, 3), np.uint8))
+    assert not _decode_gray_png(data).any()
+    assert np.array_equal(gray, expected)
+
+
+def test_missing_corrupt_and_transparent_template_errors(tmp_path):
+    path = tmp_path / 'template.png'
+    png = encode(np.zeros((10, 10, 3), np.uint8))
+    for content, message in [(None, '无法读取'), (b'', '无法解析'), (encode(np.zeros((4, 4, 4), np.uint8)), '透明模板')]:
+        if content is not None:
+            path.write_bytes(content)
+        with pytest.raises(TemplateConfigurationError, match=message):
+            find_template_in_png(png, path, (0, 0, 10, 10), .9)
 
 
 def test_find_template_returns_android_center_and_score(tmp_path):

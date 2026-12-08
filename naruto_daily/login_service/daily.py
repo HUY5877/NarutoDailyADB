@@ -11,14 +11,11 @@ import sys
 import time
 from typing import Callable, Sequence
 
-import cv2
-import numpy as np
-
 from naruto_daily.common.adb_client import AdbClient, CommandResult
 from naruto_daily.common.execution import DailyDeadlineExceeded, current_phase_execution, execution_scope
 from naruto_daily.common.module_reporting import module_scope
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import find_template_in_png
+from naruto_daily.common.visual import VisualError, _decode_png, find_template_in_png
 from naruto_daily.battle import run_duel_battle
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.login import popups
@@ -28,6 +25,13 @@ from .user_options import ARENA_WEEKLY_SECONDS, UserOptions, parse_user_options
 
 
 LOGGER = logging.getLogger("naruto_daily")
+
+
+def _login_frame(png):
+    try:
+        return _decode_png(png)
+    except VisualError:
+        return None
 
 
 def _templates(value):
@@ -203,7 +207,7 @@ class DailySession:
         self._remaining()
         png = self.client.screenshot()
         self._remaining()
-        frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR) if png else None
+        frame = _login_frame(png) if png else None
         # 微信页面仍由扫码流程处理；公告目标只适用于游戏横屏。
         if frame is None or frame.shape[0] > frame.shape[1]:
             return png
@@ -227,7 +231,7 @@ class DailySession:
             def observed():
                 self._remaining()
                 png = self.client.screenshot()
-                frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+                frame = _login_frame(png)
                 # 微信二维码、过期提示和加载页保持竖屏，不能套用游戏横屏检测区域。
                 # 继续交给刷新回调和原截止时间；恢复横屏后再确认扫码授权。
                 if frame is not None and frame.shape[0] > frame.shape[1]:

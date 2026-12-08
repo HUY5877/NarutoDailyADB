@@ -10,15 +10,17 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .visual import VisualError, _decode_png
+
 
 def _frame(png: bytes) -> np.ndarray | None:
     if not isinstance(png, bytes) or not png:
         return None
     try:
-        frame = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
-    except (cv2.error, ValueError):
+        frame = _decode_png(png)
+    except VisualError:
         return None
-    return frame if frame is not None and frame.shape == (1080, 1920, 3) else None
+    return frame if frame.shape == (1080, 1920, 3) else None
 
 
 def _gold_ranges(frame: np.ndarray, top: int, bottom: int) -> list[tuple[int, int]]:

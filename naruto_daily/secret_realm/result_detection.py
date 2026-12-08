@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from naruto_daily.common.visual import VisualError, _decode_gray_png
+
 
 _FAILURE_TEMPLATE = Path(__file__).resolve().parents[2] / 'assets/secret_poison_failure.png'
 
@@ -27,9 +29,7 @@ def secret_failure_visible(png: bytes) -> bool:
     if not isinstance(png, (bytes, bytearray)) or not png:
         return False
     try:
-        screen = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
-        if screen is None:
-            return False
+        screen = _decode_gray_png(png)
         height, width = screen.shape
         if height < 270 or abs(width / height - 16 / 9) > .04:
             return False
@@ -37,5 +37,5 @@ def secret_failure_visible(png: bytes) -> bool:
         region = screen[90:430, 150:1050]
         return any(cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))[1] >= .84
                    for template in _failure_templates())
-    except (cv2.error, ValueError):
+    except (VisualError, cv2.error, ValueError):
         return False
