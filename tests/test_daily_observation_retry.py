@@ -44,21 +44,6 @@ def action():
                 pre_click_wait_seconds=1, post_click_wait_seconds=1)
 
 
-def test_secret_entry_can_confirm_past_call_cap_and_clicks_latest_frame(monkeypatch):
-    from naruto_daily.secret_realm import enter
-
-    clock, device = Clock(), Device()
-    reply = dict(page='main', name='忍者挑战', candidate_id=1)
-    model = Model([{}] * 4 + [reply, reply])
-    monkeypatch.setattr(enter, 'entry_candidates', lambda frame:
-                        (frame, {1: (int(frame) * 10, 500)}))
-    with execution_scope(30, clock=clock, sleep=clock.sleep):
-        enter._locate_and_tap(ImageRecognition(device), model, action(), 'main', '忍者挑战')
-
-    assert device.taps == [(60, 500)]
-    assert model.frames == device.frames == [b'1', b'2', b'3', b'4', b'5', b'6']
-
-
 def test_secret_tickets_can_be_read_past_call_cap_without_deploying():
     from naruto_daily.secret_realm.recognition import wait_for_tickets
 
@@ -442,9 +427,9 @@ def test_survival_start_without_confirmed_reset_waits_to_deadline_after_retry_ca
     assert len(device.frames) > 15
 
 
-@pytest.mark.parametrize('module', ['recruit', 'secret_entry', 'secret_exit'])
+@pytest.mark.parametrize('module', ['recruit', 'secret_exit'])
 @pytest.mark.parametrize('scoped', [True, False])
-def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(monkeypatch, module, scoped):
+def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(module, scoped):
     clock, device = Clock(), Device()
     config = dict(action(), pre_click_wait_seconds=3)
     context = execution_scope(2, clock=clock, sleep=clock.sleep) if scoped else nullcontext()
@@ -458,13 +443,6 @@ def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(mon
                                images=ImageRecognition(device, lambda *args: ((200, 500), 1), sleep=clock.sleep),
                                model=model, timeout_seconds=2, poll_seconds=1, pre_click_wait=3,
                                post_click_wait=1, max_calls=1, clock=clock)
-        elif module == 'secret_entry':
-            from naruto_daily.secret_realm import enter
-
-            model = Model([dict(page='main', name='忍者挑战', candidate_id=1)])
-            monkeypatch.setattr(enter, 'entry_candidates', lambda frame: (frame, {1: (200, 500)}))
-            enter._locate_and_tap(ImageRecognition(device, sleep=clock.sleep), model, config,
-                                  'main', '忍者挑战', clock=clock)
         else:
             from naruto_daily.secret_realm.pre_battle import _wait_and_click
 
@@ -475,9 +453,9 @@ def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(mon
     assert clock() == (2 if scoped else 0)
 
 
-@pytest.mark.parametrize('module', ['recruit', 'secret_entry', 'secret_realm', 'secret_tickets'])
+@pytest.mark.parametrize('module', ['recruit', 'secret_realm', 'secret_tickets'])
 @pytest.mark.parametrize('scoped', [True, False])
-def test_model_observation_log_shows_only_active_call_limit(monkeypatch, caplog, module, scoped):
+def test_model_observation_log_shows_only_active_call_limit(caplog, module, scoped):
     clock, device = Clock(), Device()
     config = dict(action(), timeout_seconds=10, multimodal=dict(max_calls=3))
     context = execution_scope(30, clock=clock, sleep=clock.sleep) if scoped else nullcontext()
@@ -492,13 +470,6 @@ def test_model_observation_log_shows_only_active_call_limit(monkeypatch, caplog,
                                images=ImageRecognition(device, lambda *args: ((200, 500), 1), sleep=clock.sleep),
                                model=model, timeout_seconds=10, poll_seconds=1, pre_click_wait=1,
                                post_click_wait=1, max_calls=3, clock=clock)
-        elif module == 'secret_entry':
-            from naruto_daily.secret_realm import enter
-
-            model = Model([dict(page='main', name='忍者挑战', candidate_id=1)] * 2)
-            monkeypatch.setattr(enter, 'entry_candidates', lambda frame: (frame, {1: (200, 500)}))
-            enter._locate_and_tap(ImageRecognition(device, sleep=clock.sleep), model, config,
-                                  'main', '忍者挑战', clock=clock)
         elif module == 'secret_realm':
             from naruto_daily.secret_realm.pre_battle import identify_battle_realm
 

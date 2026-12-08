@@ -13,8 +13,8 @@ import re
 from typing import Callable, Iterable, Iterator, TextIO
 
 from naruto_daily.common.environment import read_multimodal_environment
-from naruto_daily.multimodal.channels import API_KEY_ENV_NAMES
-from naruto_daily.multimodal.diagnostics import is_model_api_failure
+from naruto_daily.llm.channels import API_KEY_ENV_NAMES
+from naruto_daily.llm.diagnostics import is_model_api_failure
 
 
 MAX_LOG_MESSAGE_LENGTH = 1_000
@@ -104,14 +104,14 @@ def _is_capture_exception(error: BaseException | None) -> bool:
 def model_log_secrets() -> tuple[str, ...]:
     """保护启动时注入环境变量的模型密钥。"""
     values = read_multimodal_environment()
-    secrets = []
+    # 旧进程环境可能仍有退役渠道的凭据，仅用于日志脱敏。
+    legacy_key = os.environ.get('JEV_API_KEY', '').strip()
+    secrets = [legacy_key] if legacy_key else []
     for name in API_KEY_ENV_NAMES:
         value = (values.get(name) or '').strip()
         if not value:
             continue
         secrets.append(value)
-        if name == 'JEV_API_KEY':
-            continue  # JEV 仍使用独立的单 key 协议。
         try:
             keys = json.loads(value)
         except (ValueError, TypeError):

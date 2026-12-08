@@ -17,7 +17,8 @@ RETRY_SECONDS = 1.0
 
 
 class ImageRecognition:
-    def __init__(self, client, matcher=find_template_in_png, asset_root=Path("."), sleep=time.sleep):
+    def __init__(self, client, matcher=find_template_in_png, asset_root=Path("."), sleep=time.sleep,
+                 *, use_wall_clock=False):
         self.client = client
         self.matcher = matcher
         self.asset_root = Path(asset_root)
@@ -26,7 +27,7 @@ class ImageRecognition:
         self._started = time.monotonic()
         self._execution = current_execution()
         self._execution_started_remaining = self._execution.remaining() if self._execution is not None else None
-        self._use_wall_clock = False
+        self._use_wall_clock = use_wall_clock
         self._main_models = {}
         self._reward_button_cache = RewardButtonCache()
         self._checking = 0

@@ -36,6 +36,40 @@ def test_load_settings_returns_validated_values(tmp_path):
     assert settings.tasks["sign_in"][0] == {"type": "wait", "seconds": 1.5}
 
 
+@pytest.mark.parametrize('menu', ['equipment', 'equipment_submenu', 'activities', 'rewards'])
+@pytest.mark.parametrize('legacy_model', [False, True], ids=['fixed-coordinate', 'legacy-config'])
+def test_main_menu_tap_accepts_new_and_legacy_configs(tmp_path, menu, legacy_model):
+    action = {'type': 'main_menu_tap', 'name': '主界面入口', 'main_menu': menu,
+              'timeout_seconds': 30, 'poll_seconds': 1}
+    if legacy_model:
+        action['multimodal'] = {'timeout_seconds': 30, 'max_calls': 3}
+    payload = valid_payload()
+    payload['tasks']['sign_in'] = [action]
+
+    assert load_settings(write_config(tmp_path, payload)).tasks['sign_in'] == [action]
+
+
+def test_example_main_menu_entries_omit_model_config():
+    settings = load_settings(Path(__file__).parents[1] / 'config.example.json')
+    entries = [action for actions in settings.tasks.values() for action in actions
+               if action['type'] == 'main_menu_tap']
+    secret_reward = settings.tasks['secret_realm'][0]['reward_button']
+
+    assert secret_reward['type'] == 'main_menu_tap'
+    assert {action['main_menu'] for action in entries} == {'equipment', 'equipment_submenu', 'activities', 'rewards'}
+    assert all('multimodal' not in action for action in [*entries, secret_reward])
+
+
+def test_home_marker_still_requires_model_config(tmp_path):
+    payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
+    marker = payload['tasks']['login'][-1]['main_page_marker']
+    assert marker['main_menu'] == 'home'
+    del marker['multimodal']
+
+    with pytest.raises(ConfigError, match='main_page_marker.*缺少字段.*multimodal'):
+        load_settings(write_config(tmp_path, payload))
+
+
 @pytest.mark.parametrize('action', [
     {'type': 'tap', 'x': 100, 'y': 200},
     {'type': 'swipe', 'x1': 1000, 'y1': 400, 'x2': 100, 'y2': 400, 'duration_ms': 500},
@@ -93,21 +127,20 @@ def test_example_login_contains_only_scan_handoff_and_main_screen_cleanup(tmp_pa
     assert load_wait['seconds'] == 15
 
 
-@pytest.mark.parametrize('change,error', [
-    (lambda swipe: swipe.update(x1=1920), '坐标'),
-    (lambda swipe: swipe.update(y1=-1), '坐标'),
-    (lambda swipe: swipe.update(x2=True), '坐标'),
-    (lambda swipe: swipe.update(y2=1080), '坐标'),
-    (lambda swipe: swipe.update(duration_ms=0), 'duration_ms'),
-    (lambda swipe: swipe.update(duration_ms=True), 'duration_ms'),
-    (lambda swipe: swipe.update(x1=0), '必须向左'),
-    (lambda swipe: swipe.update(extra=True), '未知字段'),
-])
-def test_secret_entry_still_validates_its_nested_swipe(tmp_path, change, error):
+def test_legacy_farm_section_is_ignored_when_loading_daily_tasks(tmp_path):
     payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
-    action = payload['tasks']['secret_realm_farm'][0]
-    change(action['swipe'])
-    with pytest.raises(ConfigError, match=error):
+    payload['tasks']['secret_realm_farm'] = [
+        {'type': 'enter_secret_realm', 'method': 'ninja_challenge', 'timeout_seconds': '${OLD_FARM_TIMEOUT}'},
+    ]
+    settings = load_settings(write_config(tmp_path, payload))
+    assert 'secret_realm_farm' not in settings.tasks
+    assert settings.tasks['secret_realm'][0]['method'] == 'rewards'
+
+
+def test_daily_secret_entry_rejects_removed_map_route(tmp_path):
+    payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
+    payload['tasks']['secret_realm'][0]['method'] = 'ninja_challenge'
+    with pytest.raises(ConfigError, match='rewards'):
         load_settings(write_config(tmp_path, payload))
 
 
@@ -250,7 +283,7 @@ def squad_action():
     }
 
 
-def test_squad_assault_configuration_accepts_only_local_cv_targets(tmp_path):
+def test_squad_assault_configuration_uses_local_templates_for_preparation(tmp_path):
     payload = valid_payload()
     payload["screen"] = {"width": 1920, "height": 1080}
     payload["tasks"]["squad_assault"] = [squad_action()]

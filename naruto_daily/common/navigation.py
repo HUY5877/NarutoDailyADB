@@ -6,15 +6,25 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import cv2
+
+from naruto_daily.common.equipment_menu import equipment_menu_is_expanded
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import check_execution, current_execution, stage_timeout
 from naruto_daily.common.reward_cards import reward_card_displacement, reward_card_swipe_starts
-from naruto_daily.common.visual import VisualError, find_template_in_png
+from naruto_daily.common.visual import VisualError, _decode_png, find_template_in_png
 
 
 LOGGER = logging.getLogger("naruto_daily")
 # 1920×1080 奖励页统一参数，所有任务的常规查找和卡片补齐共用。
 DAILY_TASK_TAB_CENTER = (152, 294)
+# 主界面固定入口，基准分辨率为 1920×1080。
+MAIN_MENU_POINTS = {
+    'equipment': (420, 995),
+    'equipment_submenu': (132, 835),
+    'activities': (1845, 85),
+    'rewards': (1845, 537),
+}
 REWARD_CARD_SWIPE_DISTANCE = 450
 REWARD_CARD_SWIPE_DURATION_MS = 600
 REWARD_CARD_WAIT_SECONDS = 2
@@ -264,39 +274,78 @@ def navigate_to_card(
         swipe_or_reobserve()
 
 
-def _confirm_reward_page(images, deadline):
-    """确认每日任务卡片已加载，未识别时补点一次每日任务。"""
-    deadline = min(deadline, images.elapsed + 10)
-    tapped_daily_tab = False
-    while images.elapsed < deadline:
-        # This bounded postcondition must not inherit check()'s observation
-        # retries, which intentionally use the entire daily execution budget.
+def _tap_main_menu(images, action):
+    menu = action['main_menu']
+    deadline = images.elapsed + stage_timeout(float(action['timeout_seconds']))
+    screen_size = getattr(images.client, 'screen_size', None)
+    width, height = screen_size() if screen_size is not None else (1920, 1080)
+
+    def scale(point):
+        x, y = point
+        return round(x * width / 1920), round(y * height / 1080)
+
+    def remaining():
         check_execution()
-        cards_ready = bool(reward_card_swipe_starts(images.client.screenshot()))
-        check_execution()
-        if images.elapsed >= deadline:
-            break
-        if cards_ready:
-            LOGGER.info('已确认奖励任务页卡片布局，继续执行')
-            return
-        if not tapped_daily_tab:
-            LOGGER.info('未识别到每日任务卡片，补点一次每日任务')
-            images.client.tap(*DAILY_TASK_TAB_CENTER)
-            tapped_daily_tab = True
-        remaining = deadline - images.elapsed
-        if remaining > 0:
-            LOGGER.info('尚未确认奖励任务页卡片布局，继续截图观察（剩余 %.2f 秒）', remaining)
-            images.sleep(min(1, remaining))
-    raise VisualError('点击奖励入口后未确认奖励任务页，停止后续卡片查找和点击')
+        seconds = deadline - images.elapsed
+        if seconds <= 0:
+            if menu == 'rewards':
+                raise VisualError('点击奖励入口后未确认奖励任务页')
+            raise VisualError(f"点击{action['name']}超时")
+        return seconds
+
+    def tap_entry():
+        remaining()
+        center = scale(MAIN_MENU_POINTS[menu])
+        LOGGER.info('%s点击固定坐标 %s', action['name'], center)
+        images.client.tap(*center)
+        images.sleep(min(float(action.get('post_click_wait_seconds', 1)), remaining()))
+        remaining()
+
+    images.sleep(min(float(action.get('pre_click_wait_seconds', 1)), remaining()))
+    tap_entry()
+
+    if menu == 'equipment':
+        for attempt in (1, 2):
+            png = images.client.screenshot()
+            expanded = equipment_menu_is_expanded(
+                png, timeout_seconds=remaining(), refresh_image=images.client.screenshot,
+                asset_root=images.asset_root,
+            )
+            remaining()
+            if expanded:
+                return
+            if attempt == 1:
+                LOGGER.info('装备二级菜单尚未展开，补点一级装备入口')
+                tap_entry()
+        raise VisualError('两次点击一级装备入口后仍未确认装备二级菜单，停止后续操作')
+
+    if menu == 'rewards':
+        deadline = min(deadline, images.elapsed + 10)
+        daily_tab_tapped = False
+        while True:
+            remaining()
+            png = images.client.screenshot()
+            if (width, height) != (1920, 1080):
+                frame = cv2.resize(_decode_png(png), (1920, 1080))
+                png = cv2.imencode('.png', frame)[1].tobytes()
+            cards = reward_card_swipe_starts(png)
+            remaining()
+            if cards:
+                return
+            if not daily_tab_tapped:
+                LOGGER.info('未识别到奖励任务卡片，补点一次每日任务')
+                images.client.tap(*scale(DAILY_TASK_TAB_CENTER))
+                daily_tab_tapped = True
+            images.sleep(min(1, remaining()))
 
 
 def required_template_tap(client, action, *, template_matcher=find_template_in_png,
                           asset_root=Path("."), sleep=time.sleep):
-    """等待、复查并点击必需按钮；奖励入口可复用本次任务已确认的坐标。"""
-    images = ImageRecognition(client, template_matcher, asset_root, sleep)
+    """主界面入口按固定坐标点击；普通模板按钮在点击前复查。"""
     is_main = 'main_menu' in action
-    if is_main and current_execution() is None:
-        images.main_call_limit = action['multimodal']['max_calls']
+    images = ImageRecognition(client, template_matcher, asset_root, sleep, use_wall_clock=is_main)
+    if is_main:
+        return _tap_main_menu(images, action)
     timeout_seconds = stage_timeout(float(action["timeout_seconds"]))
     poll_seconds = float(action["poll_seconds"])
     pre_click_wait_seconds = float(action.get("pre_click_wait_seconds", 1))
@@ -305,45 +354,25 @@ def required_template_tap(client, action, *, template_matcher=find_template_in_p
     round_number = 0
     while True:
         round_number += 1
-        LOGGER.info('[等待点击%s 第%d轮] 查找按钮→等待后复查→点击；奖励入口另需确认任务页；未确认则轮询，超时停止；剩余等待 %.2f 秒',
+        LOGGER.info('[等待点击%s 第%d轮] 查找按钮，等待后复查，剩余等待 %.2f 秒',
                     action['name'], round_number, max(0, deadline - images.elapsed))
-        if is_main:
-            images.main_call_phase = '查找'
         center, score = images.find(action, deadline=deadline)
         if center is not None:
-            if is_main:
-                LOGGER.info('已确认%s，点击前等待 %.2f 秒', action['name'], pre_click_wait_seconds)
-            else:
-                LOGGER.info("发现%s，相似度 %.3f，点击前等待 %.2f 秒",
-                            action["name"], score, pre_click_wait_seconds)
+            LOGGER.info("发现%s，相似度 %.3f，点击前等待 %.2f 秒",
+                        action["name"], score, pre_click_wait_seconds)
             images.sleep(pre_click_wait_seconds)
-            if is_main:
-                images.main_call_phase = '点击前复查'
             confirmed_center, confirmed_score = images.find(action, deadline=deadline)
             if confirmed_center is None:
                 LOGGER.info('等待后未确认%s，本轮不点击旧坐标', action['name'])
             else:
-                if is_main:
-                    LOGGER.info('点击前已确认%s，点击坐标 %s', action['name'], confirmed_center)
-                else:
-                    LOGGER.info("再次确认%s，相似度 %.3f，点击坐标 (%d, %d)",
-                                action["name"], confirmed_score, confirmed_center[0], confirmed_center[1])
+                LOGGER.info("再次确认%s，相似度 %.3f，点击坐标 (%d, %d)",
+                            action["name"], confirmed_score, *confirmed_center)
                 client.tap(*confirmed_center)
-                LOGGER.info(
-                    "点击完成，等待 %.2f 秒让页面响应",
-                    post_click_wait_seconds,
-                )
+                LOGGER.info("点击完成，等待 %.2f 秒让页面响应", post_click_wait_seconds)
                 images.sleep(post_click_wait_seconds)
-                if action.get('main_menu') == 'rewards':
-                    _confirm_reward_page(images, deadline)
-                break
+                return
         if images.elapsed >= deadline:
-            if is_main:
-                raise VisualError(f"等待模型确认{action['name']}超时，未继续点击")
             raise VisualError(f"等待{action['name']}超时，最后相似度 {score:.3f}")
         delay = min(poll_seconds, deadline - images.elapsed)
-        if is_main:
-            LOGGER.info('模型尚未确认%s，%.2f 秒后重试', action['name'], delay)
-        else:
-            LOGGER.info("等待%s，当前相似度 %.3f，%.2f 秒后重试", action["name"], score, delay)
+        LOGGER.info("等待%s，%.2f 秒后重试", action["name"], delay)
         images.sleep(delay)

@@ -60,7 +60,7 @@ def test_daily_flow_places_squad_assault_between_survival_and_secret_realm(build
     ]
 
 
-def test_squad_assault_is_independent_and_kept_out_of_secret_farm():
+def test_removed_farm_is_unavailable_even_with_legacy_config():
     login = {"type": "wait", "seconds": 1}
     squad = {"type": "handle_squad_assault"}
     farm = {"type": "enter_secret_realm", "method": "ninja_challenge"}
@@ -70,7 +70,11 @@ def test_squad_assault_is_independent_and_kept_out_of_secret_farm():
         "secret_realm": [{"type": "enter_secret_realm", "method": "rewards"}, secret],
     })
     assert build_task(settings, "squad_assault") == [squad]
-    assert build_task(settings, "secret_realm_farm") == [login, farm, secret]
+    assert build_task(settings, "secret_realm") == [
+        {"type": "enter_secret_realm", "method": "rewards"}, secret,
+    ]
+    with pytest.raises(TaskError, match="未知任务"):
+        build_task(settings, "secret_realm_farm")
 
 
 def test_example_squad_route_uses_reward_card_skip_and_returns_before_secret_realm():
@@ -97,7 +101,7 @@ def test_example_squad_route_uses_reward_card_skip_and_returns_before_secret_rea
         squad = next(i for i, action in enumerate(actions) if action['type'] == 'handle_squad_assault')
         secret = next(i for i, action in enumerate(actions) if action['type'] == 'enter_secret_realm')
         assert survival < squad < secret
-    assert not any(action['type'] == 'handle_squad_assault' for action in build_task(settings, 'secret_realm_farm'))
+    assert not any(action['type'] == 'handle_squad_assault' for action in build_task(settings, 'secret_realm'))
 
 
 def test_build_all_preserves_approved_order():

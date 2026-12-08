@@ -9,7 +9,7 @@ import pytest
 
 from naruto_daily.common import execution
 from naruto_daily.common.adb_client import AdbClient, AdbError, CommandResult
-from naruto_daily.multimodal.transport import MultimodalRequestError, request_with_retry
+from naruto_daily.llm.transport import MultimodalRequestError, request_with_retry
 
 
 class Clock:
@@ -198,7 +198,7 @@ def test_model_refresh_phase_timeout_is_not_wrapped_as_a_request_failure():
 
 
 def test_async_model_request_does_not_retry_a_phase_timeout(monkeypatch):
-    from naruto_daily.multimodal.transport import ModelAsyncClient, httpx
+    from naruto_daily.llm.transport import ModelAsyncClient, httpx
     clock = Clock()
 
     async def send(client, request, **kwargs):

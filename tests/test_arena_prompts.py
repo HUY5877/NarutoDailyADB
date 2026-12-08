@@ -5,8 +5,8 @@ import json
 import cv2
 import numpy as np
 
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal.prompts import arena_entry_prompt
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm.prompts import arena_entry_prompt
 
 
 def test_arena_coordinate_prompt_uses_actual_complete_image_dimensions():
@@ -20,9 +20,7 @@ def test_arena_coordinate_prompt_uses_actual_complete_image_dimensions():
     assert '{"page":"unknown"}' in prompt
 
 
-def test_arena_coordinate_request_uses_only_generation_channel(
-        monkeypatch, configured_environment):
-    monkeypatch.delenv('JEV_API_KEY', raising=False)
+def test_arena_coordinate_request_uses_only_generation_channel(configured_environment):
     frame = cv2.imencode('.png', np.zeros((90, 160, 3), np.uint8))[1].tobytes()
     sent = []
 

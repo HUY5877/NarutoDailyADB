@@ -4,7 +4,7 @@ import os
 import pytest
 
 from naruto_daily.common import cloudflare_kv, environment
-from naruto_daily.multimodal.gateway import initialize_gateway, load_gateway_settings
+from naruto_daily.llm.gateway import initialize_gateway, load_gateway_settings
 
 
 @pytest.fixture
@@ -21,17 +21,33 @@ def remote_environment(monkeypatch, tmp_path):
 
 def test_child_inherits_json_keys_models_and_enabled_flags_without_refetch(monkeypatch, remote_environment):
     remote_environment.update(OPENAI_API_KEY='["openai-one", "openai-two"]', OPENAI_MODEL='gpt-4.1',
-                              OPENAI_ENABLED='true', DEEPSEEK_ENABLED='false', JEV_API_KEY='jev-single')
+                              OPENAI_ENABLED='true', DEEPSEEK_ENABLED='false')
     environment.initialize_environment()
     child = environment.model_environment_for_child()
     assert child['OPENAI_API_KEY'] == '["openai-one", "openai-two"]'
     assert child['OPENAI_MODEL'] == 'gpt-4.1' and child['OPENAI_ENABLED'] == 'true'
-    assert child['DEEPSEEK_ENABLED'] == 'false' and child['JEV_API_KEY'] == 'jev-single'
+    assert child['DEEPSEEK_ENABLED'] == 'false'
     monkeypatch.setattr(os, 'environ', child)
     monkeypatch.setattr(environment, '_initialized', False)
     monkeypatch.setattr(cloudflare_kv, 'fetch_environment', lambda _: pytest.fail('Child must use startup snapshot'))
     channels = initialize_gateway().channels
     assert [(c.name, c.api_key) for c in channels] == [('openai', 'openai-one'), ('openai', 'openai-two')]
+
+
+@pytest.mark.parametrize('source', ['process', 'dotenv', 'cloud'])
+def test_retired_model_credentials_do_not_enter_config_or_child(monkeypatch, tmp_path, remote_environment, source):
+    old = {'JEV_API_KEY': 'old-decision-secret', 'JEV_MODEL': 'old-model'}
+    if source == 'process':
+        for name, value in old.items():
+            monkeypatch.setenv(name, value)
+    elif source == 'dotenv':
+        (tmp_path / '.env').write_text('\n'.join(f'{key}={value}' for key, value in old.items()), encoding='utf-8')
+    else:
+        remote_environment.update(old)
+    environment.initialize_environment()
+    for values in (environment.read_environment(), environment.read_multimodal_environment(),
+                   environment.model_environment_for_child()):
+        assert old.keys().isdisjoint(values)
 
 
 @pytest.mark.parametrize('enabled', ['true', 'false', '', 'obsolete-value'])

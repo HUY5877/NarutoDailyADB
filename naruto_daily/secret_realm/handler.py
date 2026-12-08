@@ -9,7 +9,7 @@ from naruto_daily.battle import BattleSummary, run_battle
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import current_execution, stage_timeout
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal.client import MultimodalClient
+from naruto_daily.llm.client import MultimodalClient
 from .recognition import wait_for_tickets
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
@@ -103,7 +103,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
         state = check()
         if (round_number % SECRET_RESULT_FALLBACK_INTERVAL == 0
                 and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection'})):
-            LOGGER.info('[秘境结算 第%d轮] 仍未确认回到房间，每 %d 轮调用一次 JEV 重新识别当前前景',
+            LOGGER.info('[秘境结算 第%d轮] 仍未确认回到房间，每 %d 轮调用一次模型重新识别当前前景',
                         round_number, SECRET_RESULT_FALLBACK_INTERVAL)
             if model is None:
                 model = MultimodalClient(action['multimodal'], asset_root=images.asset_root)
@@ -111,7 +111,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                                             deadline=deadline, clock=clock,
                                             on_reward=report_success if not exited_battle else None)
             if state[0] == 'unknown':
-                LOGGER.info('[秘境结算 JEV 兜底] 当前前景仍未确认，本轮不点击，继续本地检查')
+                LOGGER.info('[秘境结算兜底] 当前前景仍未确认，本轮不点击，继续本地检查')
                 images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
                 continue
         if state and state[0] == 'ninja_selection':

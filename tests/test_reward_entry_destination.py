@@ -19,14 +19,12 @@ FIXTURES = ROOT / 'tests/fixtures'
 def run_entry(monkeypatch, after_click, *, pending_frame=None):
     main = (FIXTURES / 'main_rewards_right_hud.png').read_bytes()
     rewards = (FIXTURES / 'reward_cards_stuck.png').read_bytes()
-    response = dict(page='main', target='rewards', found=True, candidate_id=7)
     monkeypatch.setattr(main_screen, 'MultimodalClient',
-                        lambda *a, **kw: SimpleNamespace(complete_json=lambda *a, **kw: response))
+                        lambda *a, **kw: pytest.fail('奖励入口不应调用模型'))
     frames, taps, delays = [], [], []
 
     def screenshot():
-        if not taps:
-            return main
+        assert taps, '奖励入口点击前不应截图'
         frames.append(1)
         return rewards if after_click(len(frames)) else pending_frame or main
 
@@ -38,7 +36,7 @@ def run_entry(monkeypatch, after_click, *, pending_frame=None):
     return runner, [entry, dict(type='handle_free_recruit')], taps, frames, delays
 
 
-def test_taps_daily_tab_once_when_entry_click_never_opens_reward_cards(monkeypatch):
+def test_missing_cards_retry_the_daily_tab_once_and_stop_before_the_next_action(monkeypatch):
     runner, actions, taps, frames, delays = run_entry(monkeypatch, lambda _: False)
     with pytest.raises(VisualError, match='未确认奖励任务页'):
         runner.run(actions)
@@ -47,12 +45,16 @@ def test_taps_daily_tab_once_when_entry_click_never_opens_reward_cards(monkeypat
     assert sum(delays) < 20
 
 
-def test_taps_daily_tab_and_waits_if_cards_are_still_loading(monkeypatch):
+@pytest.fixture
+def reward_sidebar():
     frame = cv2.imdecode(np.fromfile(FIXTURES / 'abundance_card.png', np.uint8), cv2.IMREAD_COLOR)
-    frame[:, 295:] = 0
-    loading = cv2.imencode('.png', frame)[1].tobytes()
+    frame[:, 420:] = 0
+    return cv2.imencode('.png', frame)[1].tobytes()
+
+
+def test_taps_daily_tab_and_waits_if_cards_are_still_loading(monkeypatch, reward_sidebar):
     runner, actions, taps, frames, _ = run_entry(monkeypatch, lambda count: count >= 4,
-                                                 pending_frame=loading)
+                                                 pending_frame=reward_sidebar)
     runner.run(actions)
     assert len(frames) == 4
     assert taps == [(1845, 537), (152, 294), (100, 200)]
@@ -79,10 +81,10 @@ def test_late_destination_screenshot_does_not_advance(monkeypatch):
     assert taps == [(1845, 537)]
 
 
-def test_wrong_destination_keeps_local_cap_under_daily_budget(monkeypatch):
+def test_sidebar_without_cards_keeps_local_cap_and_taps_daily_tab_once(monkeypatch, reward_sidebar):
     now = [0.0]
     monkeypatch.setattr(main_screen.time, 'monotonic', lambda: now[0])
-    runner, actions, taps, frames, _ = run_entry(monkeypatch, lambda _: False)
+    runner, actions, taps, frames, _ = run_entry(monkeypatch, lambda _: False, pending_frame=reward_sidebar)
     with execution_scope(3000, clock=lambda: now[0],
                          sleep=lambda seconds: now.__setitem__(0, now[0] + seconds)):
         with pytest.raises(VisualError, match='未确认奖励任务页'):

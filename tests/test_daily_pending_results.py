@@ -5,7 +5,7 @@ from naruto_daily.common import model_workflow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal import prompt_jev, prompts
+from naruto_daily.llm import prompts, scene_choices
 from naruto_daily.equipment.handler import (
     ADVANCE, BLANK, EQUIPMENT_POINTS, MATERIAL_BUTTON, MATERIAL_POINTS, START_SWEEP,
     _finish_material, handle_equipment_upgrade,
@@ -124,8 +124,8 @@ def test_takeout_clicks_six_positions_left_to_right_before_first_screenshot(cloc
         handle_ichiraku_takeout(device, action(), model=model, sleep=clock.sleep)
     assert device.taps == points
     assert len(device.frames) == len(model.observations) == 1
-    assert all(prompt is prompt_jev.TAKEOUT_PROMPT
-               and isinstance(prompt, prompt_jev.ChoicePrompt)
+    assert all(prompt is scene_choices.TAKEOUT_PROMPT
+               and isinstance(prompt, scene_choices.ChoicePrompt)
                for _, prompt, _ in model.observations)
 
 
@@ -296,7 +296,7 @@ def test_equipment_continues_new_confirmed_round_beyond_local_max_rounds(clock):
     assert [point for point in device.taps if point in MATERIAL_POINTS] == list(MATERIAL_POINTS) * 2
     assert [point for point in device.taps if point in EQUIPMENT_POINTS] == [EQUIPMENT_POINTS[4], EQUIPMENT_POINTS[2]]
     assert device.taps.count(ADVANCE) == 1
-    assert model.observations[-1][1] == prompt_jev.EQUIPMENT_ADVANCE
+    assert model.observations[-1][1] == scene_choices.EQUIPMENT_ADVANCE
 
 
 def test_equipment_rounds_share_original_deadline_instead_of_restarting_budget(clock):

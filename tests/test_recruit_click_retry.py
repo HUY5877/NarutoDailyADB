@@ -7,7 +7,7 @@ import pytest
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal.client import MultimodalError, MultimodalRequestError
+from naruto_daily.llm.client import MultimodalError, MultimodalRequestError
 from naruto_daily.recruit import free_button, handler
 
 

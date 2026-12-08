@@ -1,7 +1,7 @@
 import pytest
 
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.multimodal.client import MultimodalError
+from naruto_daily.llm.client import MultimodalError
 
 
 TARGET = dict(name="免费招募按钮", left=900, top=700, right=1500, bottom=910)

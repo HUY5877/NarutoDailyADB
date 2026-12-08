@@ -32,7 +32,7 @@ class Settings:
 
 
 ROOT_KEYS = {"adb_path", "serial", "screen", "tasks"}
-TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "secret_realm", "secret_realm_farm", "arena_weekly"}
+TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "secret_realm", "arena_weekly"}
 ACTION_KEYS = {
     "prepare_arena_matchmaking": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
@@ -50,9 +50,7 @@ ACTION_KEYS = {
     "handle_equipment_upgrade": {"type", "timeout_seconds", "post_click_wait_seconds", "multimodal",
                                   "max_rounds", "poll_seconds", "sweep_timeout_seconds",
                                   "one_click_sweep", "start_sweep", "sweep_done", "advance"},
-    "enter_secret_realm": {"type", "method", "return_to_main", "reward_button", "card",
-                           "swipe", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds",
-                           "post_click_wait_seconds", "multimodal"},
+    "enter_secret_realm": {"type", "method", "return_to_main", "reward_button", "card"},
     "handle_secret_realm": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
         "load_wait_seconds", "create_room", "deploy_button", "result_marker", "result_return", "reward_overlay", "multimodal", "battle",
@@ -136,15 +134,6 @@ def _coordinate(value: Any, limit: int, context: str) -> None:
         raise ConfigError(f"{context} 坐标必须在 0 到 {limit - 1} 之间")
 
 
-def _validate_secret_swipe(swipe: dict[str, Any], width: int, height: int, context: str) -> None:
-    """秘境入口内部的滑动参数，不作为 runner 可调度动作。"""
-    _require_exact_keys(swipe, {'type', 'x1', 'y1', 'x2', 'y2', 'duration_ms'}, context)
-    for key, limit in (('x1', width), ('x2', width), ('y1', height), ('y2', height)):
-        _coordinate(swipe[key], limit, f'{context}.{key}')
-    if type(swipe['duration_ms']) is not int or not 1 <= swipe['duration_ms'] <= 10_000:
-        raise ConfigError(f'{context} 的 duration_ms 必须在 1 到 10000 之间')
-
-
 def _validate_template_target(target: Any, width: int, height: int, context: str, require_name: bool) -> None:
     keys = {"template", "left", "top", "right", "bottom", "threshold"}
     if require_name:
@@ -194,14 +183,16 @@ def _validate_multimodal_config(model: Any, context: str) -> None:
 
 
 def _validate_main_target(target, context, *, marker=False):
-    from naruto_daily.multimodal.prompt_jev import MAIN_TARGETS
-    _require_exact_keys(target, {'name', 'main_menu', 'multimodal'}, context)
+    from naruto_daily.llm.scene_choices import MAIN_TARGETS
+    _require_exact_keys(target, {'name', 'main_menu', 'multimodal'}, context,
+                        optional=None if marker else {'multimodal'})
     if not isinstance(target['name'], str) or not target['name'].strip():
         raise ConfigError(f'{context}.name 必须是非空字符串')
     menu = target['main_menu']
     if not isinstance(menu, str) or menu not in MAIN_TARGETS or (menu == 'home') != marker:
         raise ConfigError(f'{context}.main_menu 必须指定有效的主界面' + ('确认目标' if marker else '按钮'))
-    _validate_multimodal_config(target['multimodal'], f'{context}.multimodal')
+    if 'multimodal' in target:
+        _validate_multimodal_config(target['multimodal'], f'{context}.multimodal')
 
 
 def _validate_battle(battle: Any, width: int, height: int, context: str, max_timeout=180) -> None:
@@ -290,35 +281,18 @@ def _validate_action_type(action: Any, context: str) -> str:
 def _validate_action(action: Any, width: int, height: int, context: str) -> None:
     action_type = _validate_action_type(action, context)
     if action_type == "enter_secret_realm":
-        method = action.get("method")
-        keys = {"type", "method", "return_to_main"}
-        if method == "rewards":
-            keys |= {"reward_button", "card"}
-            nested = {"return_to_main": "return_to_main", "reward_button": "required_template_tap", "card": "find_card_and_click"}
-        elif method == "ninja_challenge":
-            keys |= {"swipe", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds", "multimodal"}
-            nested = {"return_to_main": "return_to_main", "swipe": "swipe"}
-        else:
-            raise ConfigError(f"{context} 的秘境入口方式必须是 rewards 或 ninja_challenge")
-        _require_exact_keys(action, keys, context)
-        for key, expected_type in nested.items():
+        if action.get("method") != "rewards":
+            raise ConfigError(f"{context} 的秘境入口方式必须是 rewards（奖励卡）")
+        _require_exact_keys(action, ACTION_KEYS[action_type], context)
+        for key, types in (
+            ("return_to_main", ("return_to_main",)),
+            ("reward_button", ("main_menu_tap", "required_template_tap")),
+            ("card", ("find_card_and_click",)),
+        ):
             child = action[key]
-            allowed = {expected_type, 'main_menu_tap'} if key == 'reward_button' else {expected_type}
-            if not isinstance(child, dict) or child.get("type") not in allowed:
-                raise ConfigError(f"{context}.{key} 必须是 {expected_type} 动作")
-            if key == 'swipe':
-                _validate_secret_swipe(child, width, height, f'{context}.{key}')
-            else:
-                _validate_action(child, width, height, f"{context}.{key}")
-        if method == "ninja_challenge":
-            _validate_multimodal_config(action["multimodal"], f"{context}.multimodal")
-            _validate_click_waits(action, context)
-            if type(action["timeout_seconds"]) not in (int, float) or not 1 <= action["timeout_seconds"] <= 180:
-                raise ConfigError(f"{context}.timeout_seconds 必须在 1 到 180 之间")
-            if type(action["poll_seconds"]) not in (int, float) or not .2 <= action["poll_seconds"] <= 5:
-                raise ConfigError(f"{context}.poll_seconds 必须在 0.2 到 5 之间")
-            if action["swipe"]["x1"] <= action["swipe"]["x2"]:
-                raise ConfigError(f"{context} 的主界面滑动必须向左")
+            if not isinstance(child, dict) or child.get("type") not in types:
+                raise ConfigError(f"{context}.{key} 必须是 {' 或 '.join(types)} 动作")
+            _validate_action(child, width, height, f"{context}.{key}")
         return
     if action_type in {
             "required_template_tap", "main_menu_tap", "return_to_main",
@@ -333,7 +307,7 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
                          "swipe_x2", "swipe_y2", "swipe_duration_ms", "wait_seconds"} | CLICK_WAIT_KEYS
     else:
         optional_keys = set()
-    if action_type == "handle_abundance":
+    if action_type in {"handle_abundance", "main_menu_tap"}:
         optional_keys = optional_keys | {"multimodal"}
     if action_type == "return_to_main":
         optional_keys = optional_keys | {"dismiss_popup"}
@@ -473,7 +447,7 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         return
     elif action_type in {"required_template_tap", "main_menu_tap"}:
         if action_type == 'main_menu_tap':
-            _validate_main_target({k: action[k] for k in ('name', 'main_menu', 'multimodal')}, context)
+            _validate_main_target({k: action[k] for k in ('name', 'main_menu', 'multimodal') if k in action}, context)
         else:
             target_keys = {"name", "template", "left", "top", "right", "bottom", "threshold"}
             target = {key: action[key] for key in target_keys}
@@ -815,6 +789,8 @@ def load_settings(path: Path) -> Settings:
     # 先识别废弃动作，避免旧账号占位符引导用户补充已不再使用的环境变量。
     tasks = payload.get('tasks') if isinstance(payload, dict) else None
     if isinstance(tasks, dict):
+        # 旧版配置可能保留独立刷秘境任务，日常启动时无需解析它。
+        tasks.pop("secret_realm_farm", None)
         for task_name, actions in tasks.items():
             if isinstance(actions, list):
                 for index, action in enumerate(actions):
@@ -838,7 +814,7 @@ def load_settings(path: Path) -> Settings:
     tasks = payload["tasks"]
     if not isinstance(tasks, dict):
         raise ConfigError("tasks 必须是对象")
-    _require_exact_keys(tasks, TASK_NAMES, "tasks", optional={"secret_realm", "secret_realm_farm", "survival_challenge", "squad_assault", "ichiraku_takeout", "equipment_upgrade", "arena_weekly"})
+    _require_exact_keys(tasks, TASK_NAMES, "tasks", optional={"secret_realm", "survival_challenge", "squad_assault", "ichiraku_takeout", "equipment_upgrade", "arena_weekly"})
     validated: dict[str, list[dict[str, Any]]] = {}
     for task_name, actions in tasks.items():
         if not isinstance(actions, list):

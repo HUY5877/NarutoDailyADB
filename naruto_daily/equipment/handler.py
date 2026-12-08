@@ -7,7 +7,7 @@ from pathlib import Path
 from naruto_daily.common.execution import current_execution
 from naruto_daily.common.model_workflow import ModelWorkflow, require_page
 from naruto_daily.common.visual import VisualError, find_template_in_png
-from naruto_daily.multimodal import prompt_jev, prompts
+from naruto_daily.llm import prompts, scene_choices
 
 LOGGER = logging.getLogger('naruto_daily')
 EQUIPMENT_POINTS = ((275, 360), (525, 360), (780, 360), (275, 610), (525, 610), (780, 610))
@@ -108,7 +108,7 @@ def _close_layers(flow, page=None):
     attempts = count() if scoped else range(4)
     for _ in attempts:
         if page is None:
-            page = flow.read('装备弹层关闭检查', prompt_jev.EQUIPMENT_PAGE, closing_page if scoped else _page)
+            page = flow.read('装备弹层关闭检查', scene_choices.EQUIPMENT_PAGE, closing_page if scoped else _page)
         if page == 'equipment':
             return
         flow.tap(BLANK)
@@ -127,17 +127,17 @@ def _finish_material(flow, button):
     if button == 'synthesize' and current_execution() is not None:
         LOGGER.info('材料已齐，点击一次合成成品，等待装备按钮')
         flow.tap(MATERIAL_BUTTON)
-        button = flow.read('合成后装备按钮', prompt_jev.EQUIPMENT_MATERIAL, _equip_after_synthesis)
+        button = flow.read('合成后装备按钮', scene_choices.EQUIPMENT_MATERIAL, _equip_after_synthesis)
     elif button == 'synthesize':
         for attempt in range(1, 4):
             LOGGER.info('[材料合成 第%d/3次] 材料已齐，点击合成成品', attempt)
             flow.tap(MATERIAL_BUTTON)
-            button = flow.read('合成后装备按钮', prompt_jev.EQUIPMENT_MATERIAL, _material)
+            button = flow.read('合成后装备按钮', scene_choices.EQUIPMENT_MATERIAL, _material)
             if button == 'synthesize':
                 # 点击可能尚未生效；先等画面更新，重新确认后才决定是否重试。
                 LOGGER.info('合成后仍显示合成，等待1秒后重新截图确认')
                 flow.images.sleep(min(1, flow.remaining()))
-                button = flow.read('合成后按钮补查', prompt_jev.EQUIPMENT_MATERIAL, _material)
+                button = flow.read('合成后按钮补查', scene_choices.EQUIPMENT_MATERIAL, _material)
             if button == 'equip':
                 break
             if button != 'synthesize':
@@ -173,7 +173,7 @@ def _dismiss_sweep_result(flow, stamina_before):
     # 必须确认前景回到材料详情，不能把按钮暂时消失当成结果层关闭。
     while flow.elapsed() < deadline:
         flow.tap(BLANK)
-        page = flow.read('扫荡结果关闭检查', prompt_jev.EQUIPMENT_PAGE, _sweep_close_page if scoped else _page,
+        page = flow.read('扫荡结果关闭检查', scene_choices.EQUIPMENT_PAGE, _sweep_close_page if scoped else _page,
                          timeout=deadline - flow.elapsed())
         if page == 'material':
             return
@@ -203,7 +203,7 @@ def _sweep_material(flow):
             return False
         flow.tap(START_SWEEP)
         _dismiss_sweep_result(flow, stamina)
-        button = flow.read('扫荡后合成检查', prompt_jev.EQUIPMENT_MATERIAL, _material)
+        button = flow.read('扫荡后合成检查', scene_choices.EQUIPMENT_MATERIAL, _material)
         if button != 'sweep':
             _finish_material(flow, button)
             return True
@@ -225,7 +225,7 @@ def handle_equipment_upgrade(client, action, *, model=None, template_matcher=fin
         for index, point in enumerate(MATERIAL_POINTS, 1):
             LOGGER.info('[装备养成 第%d轮 材料%d/6] 打开材料格，由模型判断弹层操作', round_number, index)
             flow.tap(point)
-            button = flow.read('装备材料详情', prompt_jev.EQUIPMENT_MATERIAL_ENTRY, _material_entry)
+            button = flow.read('装备材料详情', scene_choices.EQUIPMENT_MATERIAL_ENTRY, _material_entry)
             if button == 'material_info':
                 LOGGER.info('第%d格已装备，信息卡没有操作按钮，关闭后继续下一格', index)
                 _close_layers(flow, 'material_info')
@@ -237,7 +237,7 @@ def handle_equipment_upgrade(client, action, *, model=None, template_matcher=fin
             else:
                 _finish_material(flow, button)
             operated = True
-        can_advance = flow.read('六格遍历后进阶检查', prompt_jev.EQUIPMENT_ADVANCE,
+        can_advance = flow.read('六格遍历后进阶检查', scene_choices.EQUIPMENT_ADVANCE,
                                 lambda data: _can_advance(data, slot))
         if can_advance:
             LOGGER.info('六格材料遍历完成，模型确认进阶按钮可用，执行进阶')

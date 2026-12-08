@@ -8,9 +8,9 @@ from urllib.request import Request
 import pytest
 
 from naruto_daily.common.model_workflow import ModelWorkflow
-from naruto_daily.multimodal.client import MultimodalClient
-from naruto_daily.multimodal import transport
-from naruto_daily.multimodal.diagnostics import model_request_context
+from naruto_daily.llm.client import MultimodalClient
+from naruto_daily.llm import transport
+from naruto_daily.llm.diagnostics import model_request_context
 
 
 class Clock:

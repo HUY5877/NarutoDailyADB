@@ -33,7 +33,7 @@ CHANNELS = (
     ChannelDefinition('openai', 'https://api.openai.com/v1',
                       'OPENAI_API_KEY', 'OPENAI_MODEL'),
 )
-API_KEY_ENV_NAMES = (*tuple(channel.key_variable for channel in CHANNELS), 'JEV_API_KEY')
+API_KEY_ENV_NAMES = tuple(channel.key_variable for channel in CHANNELS)
 
 
 @dataclass(frozen=True)

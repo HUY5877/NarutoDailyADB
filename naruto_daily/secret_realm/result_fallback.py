@@ -1,4 +1,4 @@
-"""结算卡住时用 JEV 识别前景，点击仍由结算流程执行。"""
+"""结算卡住时用模型识别前景，由结算流程执行点击。"""
 from __future__ import annotations
 
 import logging
@@ -6,8 +6,8 @@ import time
 
 from naruto_daily.common.execution import current_execution, retry_observation, stage_timeout
 from naruto_daily.common.visual import VisualError
-from naruto_daily.multimodal.diagnostics import model_request_context
-from naruto_daily.multimodal.prompt_jev import SECRET_RESULT_FALLBACK
+from naruto_daily.llm.diagnostics import model_request_context
+from naruto_daily.llm.scene_choices import SECRET_RESULT_FALLBACK
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -21,7 +21,7 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
     def remaining():
         budget = stage_timeout(deadline - images.elapsed)
         if budget <= 0:
-            raise VisualError('秘境结算 JEV 兜底识别超时，未继续点击')
+            raise VisualError('秘境结算兜底识别超时，未继续点击')
         return budget
 
     def observe():
@@ -30,12 +30,12 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
         state = probe(png)
         remaining()
         if state is not None and state[0] in _LOCAL_PRIORITY:
-            LOGGER.info('[秘境结算 JEV 兜底] 新截图已由本地识别为 %s，跳过模型', state[0])
+            LOGGER.info('[秘境结算兜底] 新截图已由本地识别为 %s，跳过模型', state[0])
             return state
 
         started = clock()
         try:
-            with model_request_context('秘境结算兜底/jev'):
+            with model_request_context('秘境结算兜底'):
                 # worker 由场景层重做截图与本地检查；独立执行也不能重发旧截图。
                 kwargs = {} if current_execution() is not None else {'refresh_image': client.screenshot}
                 result = model.complete_json(png, SECRET_RESULT_FALLBACK,
@@ -46,8 +46,8 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
         remaining()
         page = result.get('page') if isinstance(result, dict) else None
         if not isinstance(page, str) or page not in {'room', 'reward', 'failure', 'unknown'}:
-            raise VisualError('秘境结算 JEV 兜底返回了无效页面，未点击')
-        LOGGER.info('[秘境结算 JEV 兜底] page=%s，耗时 %.2f 秒', page, max(0, clock() - started))
+            raise VisualError('秘境结算兜底返回了无效页面，未点击')
+        LOGGER.info('[秘境结算兜底] page=%s，耗时 %.2f 秒', page, max(0, clock() - started))
         if page == 'reward' and on_reward is not None:
             # 请求帧已确认成功，即使随后自动回房，也要保留这次结算证据。
             on_reward()
@@ -56,8 +56,8 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
         latest = probe(client.screenshot())
         remaining()
         if latest is not None:
-            LOGGER.info('[秘境结算 JEV 兜底] 响应后本地复查为 %s，按最新页面处理', latest[0])
+            LOGGER.info('[秘境结算兜底] 响应后本地复查为 %s，按最新页面处理', latest[0])
             return latest
         return page, None
 
-    return retry_observation(observe, name='秘境结算 JEV 兜底')
+    return retry_observation(observe, name='秘境结算兜底')

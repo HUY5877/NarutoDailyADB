@@ -5,8 +5,8 @@ import re
 import httpx2 as httpx
 import pytest
 
-from naruto_daily.multimodal import transport
-from naruto_daily.multimodal.diagnostics import model_request_context
+from naruto_daily.llm import transport
+from naruto_daily.llm.diagnostics import model_request_context
 
 
 URL = 'https://example.test/v1/chat/completions'

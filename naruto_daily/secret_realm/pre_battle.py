@@ -7,9 +7,9 @@ import time
 from enum import Enum
 
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
-from naruto_daily.multimodal.client import MultimodalError
-from naruto_daily.multimodal.prompts import SECRET_BATTLE_REALM
-from naruto_daily.multimodal.diagnostics import model_request_context
+from naruto_daily.llm.client import MultimodalError
+from naruto_daily.llm.prompts import SECRET_BATTLE_REALM
+from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.common.execution import current_execution, stage_timeout
 from .navigation import navigate_to_poison_seal
 

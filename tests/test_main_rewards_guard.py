@@ -6,8 +6,6 @@ import numpy as np
 import pytest
 
 from naruto_daily.common import main_screen
-from naruto_daily.common.navigation import required_template_tap
-from naruto_daily.common.visual import VisualError
 
 
 ROOT = Path(__file__).parents[1]
@@ -82,19 +80,3 @@ def test_reward_guard_rejects_unsupported_frame_size(monkeypatch, size):
     frame = cv2.imdecode(np.frombuffer(fixture_png(), np.uint8), cv2.IMREAD_COLOR)
     resized = cv2.imencode('.png', cv2.resize(frame, size))[1].tobytes()
     assert main_screen.MainScreenRecognition(MODEL, ROOT).match(resized, TARGET)[0] is None
-
-
-def test_mall_selected_repeatedly_never_taps(monkeypatch):
-    calls, taps = [], []
-
-    def complete(*args, **kwargs):
-        calls.append(1)
-        return answer(6)
-
-    fake_model(monkeypatch, complete)
-    client = SimpleNamespace(screenshot=fixture_png, tap=lambda *xy: taps.append(xy))
-    action = dict(TARGET, type='main_menu_tap', timeout_seconds=60, poll_seconds=1,
-                  pre_click_wait_seconds=1, post_click_wait_seconds=1)
-    with pytest.raises(VisualError, match='调用上限'):
-        required_template_tap(client, action, asset_root=ROOT, sleep=lambda _: None)
-    assert taps == []

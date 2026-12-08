@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 
@@ -156,36 +155,24 @@ def test_login_finishes_an_existing_scan_as_an_independently_runnable_command(tm
     assert client.inputs == [("tap", 158, 924)]
 
 
-@pytest.mark.parametrize('dry_run', [False, True])
-def test_local_qr_secret_selects_device_without_saved_account(tmp_path, monkeypatch, dry_run):
-    from naruto_daily.login_service import local
-    path = tmp_path / 'qr.json'
-    original = Path(__file__).parents[1] / 'config.example.json'
-    path.write_bytes(original.read_bytes())
-    monkeypatch.delenv('LOGIN_ACCOUNT_NAME', raising=False)
-    selected, runs = [], []
+def test_serial_overrides_config_for_daily_secret_realm(tmp_path):
+    path = config_path(tmp_path, serial='emulator-5554')
+    selected = []
 
     def factory(adb_path, serial=None):
         selected.append(serial)
-        client = FakeClient(['emulator-5554', 'emulator-5556'], size=(1920, 1080))
-        client.serial = serial
-        client.tap = lambda *args: pytest.fail('CLI 不应直接点击或执行原账号登录')
-        return client
+        return FakeClient(['emulator-5554', 'emulator-5556'])
 
-    def run(config, adb, serial, **kwargs):
-        assert not dry_run
-        runs.append((config, serial))
-        return 3
-
-    monkeypatch.setattr(local, 'run_local_qr_secret', run)
-    argv = ['run', 'secret_realm_farm', '--qr-login', '--config', str(path), '--serial', 'emulator-5556']
-    assert main(argv + (['--dry-run'] if dry_run else []), client_factory=factory) == 0
+    argv = ['run', 'secret_realm', '--dry-run', '--config', str(path), '--serial', 'emulator-5556']
+    assert main(argv, client_factory=factory) == 0
     assert selected == [None, 'emulator-5556']
-    assert runs == ([] if dry_run else [(path, 'emulator-5556')])
 
 
-def test_qr_login_rejects_other_task_routes_before_device_access(capsys):
+@pytest.mark.parametrize('args', [['secret_realm_farm'], ['secret_realm', '--qr-login']])
+def test_removed_farm_arguments_are_rejected_before_loading_config(args, capsys):
     def factory(*args, **kwargs):
         pytest.fail('错误线路不应连接设备')
-    assert main(['run', 'all', '--qr-login', '--config', 'unused.json'], client_factory=factory) == 2
-    assert '仅用于 run secret_realm_farm' in capsys.readouterr().err
+    with pytest.raises(SystemExit) as error:
+        main(['run', *args, '--config', 'unused.json'], client_factory=factory)
+    assert error.value.code == 2
+    assert args[-1] in capsys.readouterr().err

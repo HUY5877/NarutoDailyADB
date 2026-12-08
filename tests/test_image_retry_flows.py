@@ -76,13 +76,12 @@ def test_main_page_appears_during_close_retry_cancels_click(monkeypatch):
     class Model:
         def __init__(self, *a): pass
         def match(self, png, target, timeout):
+            assert target['main_menu'] == 'home'
             return ((1800, 500), 1) if int(png) == 3 else (None, 0)
     monkeypatch.setattr(main_screen, 'MainScreenRecognition', Model)
     client, waits = ScreenClient(), []
     def matcher(png, path, roi, threshold):
         frame = int(png)
-        if path.name == "main_reward_label.png" and frame == 3:
-            return (1800, 500), 0.99
         if path.name == "promo_close.png" and frame == 1:
             return (1800, 80), 0.99
         return None, 0.4

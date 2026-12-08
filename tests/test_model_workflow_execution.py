@@ -6,7 +6,7 @@ from naruto_daily.common import model_workflow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.model_workflow import ModelWorkflow, require_page
 from naruto_daily.common.visual import TemplateConfigurationError, VisualError
-from naruto_daily.multimodal.client import MultimodalConfigurationError, MultimodalRequestError
+from naruto_daily.llm.client import MultimodalConfigurationError, MultimodalRequestError
 
 
 POINT = (10, 20)

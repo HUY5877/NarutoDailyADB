@@ -7,7 +7,7 @@ from naruto_daily import launcher
 @pytest.mark.parametrize("interrupted", [False, True])
 def test_ctrl_c_exits_without_waiting_for_input(monkeypatch, capsys, interrupted):
     def run(argv):
-        assert argv == ["run", "secret_realm_farm", "--config", "config.local.json"]
+        assert argv == ["run", "secret_realm", "--config", "config.local.json"]
         if interrupted:
             raise KeyboardInterrupt
         print("已停止。")
@@ -16,7 +16,7 @@ def test_ctrl_c_exits_without_waiting_for_input(monkeypatch, capsys, interrupted
     monkeypatch.setattr(cli, "main", run)
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Ctrl+C 后不能等待确认"))
 
-    assert launcher.main(["run", "secret_realm_farm", "--config", "config.local.json"]) == 130
+    assert launcher.main(["run", "secret_realm", "--config", "config.local.json"]) == 130
     assert "已停止" in capsys.readouterr().out
 
 

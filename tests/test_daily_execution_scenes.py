@@ -10,18 +10,10 @@ from naruto_daily.common.execution import (
 )
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.multimodal.client import MultimodalRequestError
+from naruto_daily.llm.client import MultimodalRequestError
 from naruto_daily.secret_realm.recognition import wait_for_tickets
 from test_battle import Clock, battle_config, target
 from test_battle_retry_frames import Device, model_for, request_image, response_for
-
-
-@pytest.fixture(autouse=True)
-def offline_jev_environment(monkeypatch, configured_environment):
-    from naruto_daily.multimodal import decisions
-    monkeypatch.setenv('JEV_API_KEY', 'offline-jev-key')
-    # These timing tests use symbolic frames; real PNG resizing has dedicated tests.
-    monkeypatch.setattr(decisions, '_prepare_image', lambda image: image)
 
 
 class Frames:
@@ -42,7 +34,7 @@ def temporary_failure():
     return MultimodalRequestError('offline network timeout', retryable=True)
 
 
-def test_direct_main_match_retries_fresh_preview_and_uses_latest_dimensions(monkeypatch):
+def test_home_model_retries_fresh_frames_and_uses_latest_dimensions(monkeypatch):
     from naruto_daily.common import main_screen
     from test_main_screen import answer, png, target as main_target
 
@@ -54,41 +46,17 @@ def test_direct_main_match_retries_fresh_preview_and_uses_latest_dimensions(monk
         seen.append(preview)
         if len(seen) <= 4:
             raise temporary_failure()
-        return answer()
+        return answer('home')
 
     monkeypatch.setattr(main_screen, 'MultimodalClient',
                         lambda *a, **kw: SimpleNamespace(complete_json=complete))
     with execution_scope(120, clock=clock, sleep=clock.advance):
         images = ImageRecognition(device)
         images.main_call_limit = 1
-        center, _ = images.match(device.screenshot(), main_target(), timeout_seconds=.1)
+        center, _ = images.match(device.screenshot(), main_target('home'), timeout_seconds=.1)
 
-    assert center == (420, 995)  # Last frame is twice the size of the first.
+    assert center == (960, 540)  # Last frame is twice the size of the first.
     assert len(seen) == 5 and clock() == 40
-    assert images.main_calls == {'查找': 1, '点击前复查': 0}
-
-
-def test_secret_entry_retries_rebuild_candidate_map_and_only_clicks_confirmed_frame(monkeypatch):
-    from naruto_daily.secret_realm import enter
-
-    clock, device, requests = Clock(), Frames(), []
-    monkeypatch.setattr(enter, 'entry_candidates', lambda frame: (frame, {1: (int(frame) * 10, 20)}))
-
-    def complete(frame, prompt, *, timeout_seconds):
-        requests.append(frame)
-        if len(requests) <= 4:
-            raise temporary_failure()
-        return dict(page='main', name='忍者挑战', candidate_id=1)
-
-    action = dict(timeout_seconds=.1, multimodal={'max_calls': 2},
-                  pre_click_wait_seconds=1, post_click_wait_seconds=1, poll_seconds=1)
-    with execution_scope(120, clock=clock, sleep=clock.advance):
-        images = ImageRecognition(device, sleep=clock.advance)
-        enter._locate_and_tap(images, SimpleNamespace(complete_json=complete), action,
-                              'main', '忍者挑战', clock=clock)
-
-    assert requests == device.frames == [b'1', b'2', b'3', b'4', b'5', b'6']
-    assert device.taps == [(60, 20)]
 
 
 def test_ticket_retry_rechecks_guard_and_keeps_latest_deploy_coordinate():
@@ -150,7 +118,7 @@ def test_abundance_retry_observes_new_page_without_replaying_click():
         assert not device.taps
         if len(requests) <= 4:
             raise temporary_failure()
-        return {'page': 'service_popup'}
+        return {'page': 'result'}
 
     def matcher(frame, template, *args):
         if frame == b'7' and template.name == 'abundance_completed.png':
@@ -164,6 +132,31 @@ def test_abundance_retry_observes_new_page_without_replaying_click():
     assert requests == [b'2', b'3', b'4', b'5', b'6']
     assert device.frames == [b'1', *requests, b'7']
     assert device.taps == [(400, 540)]
+
+
+@pytest.mark.parametrize('page', ['unknown', 'service_popup'])
+def test_abundance_unconfirmed_response_retries_without_dismissing(page):
+    from naruto_daily.abundance.handler import finish_abundance_result
+
+    clock, device, requests = Clock(), Frames(), []
+
+    def complete(frame, *args, **kwargs):
+        requests.append(frame)
+        return {'page': page}
+
+    def matcher(frame, template, *args):
+        if frame in (b'3', b'4') and template.name == 'abundance_completed.png':
+            return (950, 800), .99
+        return None, .1
+
+    action = dict(timeout_seconds=.1, result_return=target('result'), post_click_wait_seconds=1)
+    with execution_scope(120, clock=clock, sleep=clock.advance):
+        finish_abundance_result(device, action, template_matcher=matcher,
+                                model=SimpleNamespace(complete_json=complete), clock=clock)
+
+    assert not device.taps
+    assert requests == [b'2']
+    assert device.frames == [b'1', b'2', b'3', b'4']
 
 
 @pytest.mark.parametrize('close_remains', [False, True])
@@ -252,7 +245,7 @@ def test_workflow_read_ignores_stage_cap_and_retries_new_frames(tmp_path):
     clock, device, requests = Clock(), Frames(), []
 
     def request(req, *, timeout):
-        requests.append(request_image(req))
+        requests.append(request_image(req, battle_choice=False))
         if len(requests) <= 4:
             clock.advance(timeout)
             raise TimeoutError('offline timeout')

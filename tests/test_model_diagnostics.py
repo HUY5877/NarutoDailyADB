@@ -6,7 +6,7 @@ from urllib.error import URLError
 import httpx2 as httpx
 import pytest
 
-from naruto_daily.multimodal.diagnostics import safe_exception_details
+from naruto_daily.llm.diagnostics import safe_exception_details
 
 
 @pytest.mark.parametrize('reason,expected_type,expected_errno,expected_kind', [

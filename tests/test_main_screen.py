@@ -1,5 +1,5 @@
 from copy import deepcopy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +10,6 @@ import pytest
 
 from naruto_daily.common import main_screen
 from naruto_daily.common.main_screen import parse_main_screen
-from naruto_daily.common.navigation import required_template_tap
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
 from naruto_daily.config import ConfigError, load_settings
@@ -26,7 +25,7 @@ def target(menu='equipment'):
 
 
 def action(menu='equipment'):
-    return dict(target(menu), type='main_menu_tap', timeout_seconds=60,
+    return dict(name=menu, main_menu=menu, type='main_menu_tap', timeout_seconds=60,
                 poll_seconds=1, pre_click_wait_seconds=1, post_click_wait_seconds=1)
 
 
@@ -118,119 +117,51 @@ def test_equipment_submenu_is_distinguished_from_main_icon():
     assert parse_main_screen(result, 'equipment_submenu', 1920, 1080, {1: (132, 835)})[0] == (132, 835)
 
 
-def test_runner_rechecks_latest_model_position_before_clicking(monkeypatch):
-    frames = iter([png(color=20), png(color=210)])
-    responses = iter([answer(), answer(candidate_id=4)])
-    fake_model(monkeypatch, lambda *a, **kw: next(responses))
+@pytest.mark.parametrize('menu,point', [
+    ('equipment_submenu', (132, 835)),
+    ('activities', (1845, 85)),
+])
+def test_direct_entry_leaves_page_recognition_to_the_next_action(menu, point):
     taps = []
-    client = SimpleNamespace(screenshot=lambda: next(frames), tap=lambda *xy: taps.append(xy))
-    ActionRunner(client, sleep=lambda _: None).run([action()])
-    assert taps == [(580, 995)]
+    client = SimpleNamespace(tap=lambda *xy: taps.append(xy),
+                             screenshot=lambda: pytest.fail('只点入口时不应另行截图'))
+    ActionRunner(client, asset_root=ROOT, sleep=lambda _: None).run([action(menu)])
+    assert taps == [point]
 
 
-def test_disappeared_button_does_not_click_cached_position_and_calls_are_bounded(monkeypatch):
-    calls, taps = [], []
-    def complete(*a, **kw):
-        calls.append(1)
-        return answer(found=len(calls) == 1)
-    fake_model(monkeypatch, complete)
-    client = SimpleNamespace(screenshot=lambda: png(), tap=lambda *xy: taps.append(xy))
-    with pytest.raises(VisualError, match='调用上限'):
-        required_template_tap(client, action(), sleep=lambda _: None)
-    # 查找最多4次，第一次找到后复查2次未确认；重新查找不能重置查找额度。
-    assert not taps and len(calls) == MODEL['max_calls'] + 2
+@pytest.mark.parametrize('confirmed_at', [1, 2, None], ids=['first_click', 'retry_click', 'still_missing'])
+def test_only_clicks_the_equipment_submenu_after_it_opens(monkeypatch, confirmed_at):
+    taps, observations = [], []
+    fixtures = ROOT / 'tests/fixtures'
+    home = (fixtures / 'daily_home.png').read_bytes()
+    submenu = (fixtures / 'equipment_submenu.png').read_bytes()
+    primary, secondary = (420, 995), (132, 835)
 
-
-@pytest.mark.parametrize('menu,page', [('equipment_submenu', 'equipment_menu'), ('rewards', 'main')])
-@pytest.mark.parametrize('max_calls,confirm_misses', [(3, 0), (2, 1)])
-def test_last_search_call_can_still_confirm_and_click(monkeypatch, menu, page, max_calls, confirm_misses):
-    first_id, last_id = (7, 7) if menu == 'rewards' else (1, 2)
-    responses = iter([answer(menu, found=False)] * (max_calls - 1)
-                     + [answer(menu, page=page, candidate_id=first_id)]
-                     + [answer(menu, found=False)] * confirm_misses
-                     + [answer(menu, page=page, candidate_id=last_id)])
-    calls, taps = [], []
-    def complete(*args, **kwargs):
-        calls.append(1)
-        return next(responses)
-    fake_model(monkeypatch, complete)
-    config = action(menu)
-    config['multimodal']['max_calls'] = max_calls
     def screenshot():
-        if menu != 'rewards':
-            return png()
-        fixture = 'reward_cards_stuck.png' if taps else 'main_rewards_right_hud.png'
-        return (ROOT / 'tests/fixtures' / fixture).read_bytes()
+        assert taps and taps[-1] == primary, '只应在点击一级装备后截图'
+        return submenu if len(taps) == confirmed_at else home
+
+    def check_submenu(frame, *, timeout_seconds, refresh_image, asset_root):
+        assert frame in (home, submenu)
+        assert refresh_image is screenshot
+        expanded = frame == submenu
+        observations.append(expanded)
+        return expanded
+
+    def no_template(*args):
+        pytest.fail('这两个入口不应使用图标或目标页模板')
+
+    monkeypatch.setattr('naruto_daily.common.navigation.equipment_menu_is_expanded', check_submenu)
+    fake_model(monkeypatch, lambda *args, **kwargs: pytest.fail('装备入口应使用固定坐标'))
+
     client = SimpleNamespace(screenshot=screenshot, tap=lambda *xy: taps.append(xy))
-    required_template_tap(client, config, sleep=lambda _: None)
-    expected = (282, 835) if menu == 'equipment_submenu' else (1845, 537)
-    # 奖励首次确认后复用坐标，装备菜单仍须模型复查最新位置。
-    expected_calls = max_calls if menu == 'rewards' else max_calls + confirm_misses + 1
-    assert taps == [expected] and len(calls) == expected_calls
+    runner = ActionRunner(client, asset_root=ROOT, template_matcher=no_template, sleep=lambda _: None)
+    with pytest.raises(VisualError) if confirmed_at is None else nullcontext():
+        runner.run([action('equipment'), action('equipment_submenu')])
 
-
-def test_confirmation_budget_survives_repeated_search_rounds(monkeypatch):
-    # 每轮重新找到后都复查失败，累计三次复查就停止，不能每轮刷新额度。
-    responses = iter([answer(), answer(found=False), answer(found=False),
-                      answer(), answer(found=False)])
-    calls, taps = [], []
-    def complete(*args, **kwargs):
-        calls.append(1)
-        return next(responses)
-    fake_model(monkeypatch, complete)
-    config = action()
-    config['multimodal']['max_calls'] = 3
-    client = SimpleNamespace(screenshot=lambda: png(), tap=lambda *xy: taps.append(xy))
-    with pytest.raises(VisualError, match='点击前复查.*调用上限'):
-        required_template_tap(client, config, sleep=lambda _: None)
-    assert not taps and len(calls) == 5
-
-
-def test_confirmation_keeps_original_total_deadline(monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(main_screen.time, 'monotonic', lambda: now[0])
-    delays = iter([20, 20, 17])
-    calls, taps = [], []
-    def complete(*args, **kwargs):
-        calls.append(1)
-        now[0] += next(delays)
-        return answer(found=len(calls) == 3)
-    def sleep(seconds): now[0] += seconds
-    fake_model(monkeypatch, complete)
-    config = action()
-    config['multimodal']['max_calls'] = 3
-    client = SimpleNamespace(screenshot=lambda: png(), tap=lambda *xy: taps.append(xy))
-    with pytest.raises(VisualError, match='超时'):
-        required_template_tap(client, config, sleep=sleep)
-    assert not taps and len(calls) == 3 and now[0] == 60
-
-
-def test_late_response_is_rejected_and_actual_model_time_counts(monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(main_screen.time, 'monotonic', lambda: now[0])
-    def complete(*a, **kw):
-        now[0] += 31
-        return answer()
-    fake_model(monkeypatch, complete)
-    taps = []
-    client = SimpleNamespace(screenshot=lambda: png(), tap=lambda *xy: taps.append(xy))
-    with pytest.raises(VisualError, match='超时'):
-        required_template_tap(client, action(), sleep=lambda s: None)
-    assert taps == []
-
-
-def test_screenshot_time_is_included_in_main_button_budget(monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(main_screen.time, 'monotonic', lambda: now[0])
-    calls = []
-    fake_model(monkeypatch, lambda *a, **kw: calls.append(1))
-    def screenshot():
-        now[0] += 61
-        return png()
-    client = SimpleNamespace(screenshot=screenshot, tap=lambda *xy: pytest.fail('过期截图不能点击'))
-    with pytest.raises(VisualError, match='超时'):
-        required_template_tap(client, action(), sleep=lambda _: None)
-    assert not calls
+    expected_attempts = confirmed_at or 2
+    assert taps == [primary] * expected_attempts + ([secondary] if confirmed_at else [])
+    assert observations == [False] * (expected_attempts - 1) + [confirmed_at is not None]
 
 
 def test_fixed_page_targets_still_only_use_templates(monkeypatch):
@@ -262,13 +193,14 @@ def test_default_configuration_migrates_every_main_entry_and_keeps_fixed_targets
     def walk(value):
         if isinstance(value, dict):
             if value.get('type') == 'main_menu_tap': targets.append(value['main_menu'])
-            if 'main_page_marker' in value: markers.append(value['main_page_marker'])
+            if value.get('type') == 'return_to_main': markers.append(value['main_page_marker'])
             for child in value.values(): walk(child)
         elif isinstance(value, list):
             for child in value: walk(child)
     walk(settings.tasks)
     assert sorted(targets) == ['activities', 'equipment', 'equipment_submenu'] + ['rewards'] * 7
-    assert len(markers) == 17 and all(m['main_menu'] == 'home' and 'template' not in m for m in markers)
+    assert len(markers) == 16
+    assert all(m['main_menu'] == 'home' and 'template' not in m for m in markers)
     assert settings.tasks['abundance'][2]['template'] == 'assets/abundance_label.png'
     assert any(action.get('type') == 'required_template_tap'
                and action.get('template') == 'assets/ichiraku_tab.png'
@@ -277,7 +209,7 @@ def test_default_configuration_migrates_every_main_entry_and_keeps_fixed_targets
 
 @pytest.mark.parametrize('change', [
     lambda a: a.update(main_menu='home'), lambda a: a.update(main_menu='unknown'),
-    lambda a: a['multimodal'].update(timeout_seconds=90),
+    lambda a: a.update(multimodal={'timeout_seconds': 90, 'max_calls': 2}),
     lambda a: a.update(template='unused.png'),
 ])
 def test_invalid_main_entry_configuration_is_rejected(tmp_path, change):

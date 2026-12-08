@@ -1,4 +1,4 @@
-# JEV 测试环境与扫码客户端协议
+# 测试环境与扫码客户端协议
 
 worker 与 `NarutoLoginClient` 使用同一套环境选择规则。各自的 `.env` 选择 `prod` 或 `test`，填写共用的 Cloudflare Token/account、对应 namespace ID 与本机参数；业务隔离值统一放在 Cloudflare，代码不按分支名生成 `test-jev` 后缀。
 
@@ -38,7 +38,6 @@ CLOUDFLARE_KV_NAMESPACE_ID_TEST=your-hyrz-test-namespace-id
 | `PORT` | 网站本机端口；两个 namespace 分开配置，必填 |
 | `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_ENABLED` | DeepSeek 生成渠道；key 支持 JSON 字符串列表并兼容旧单 key，`false` 关闭；启用且有 key 时模型名必填 |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_ENABLED` | OpenAI 官方生成渠道，规则与 DeepSeek 相同；首次配置为空列表、空模型名、`false`，填写并测试后启用 |
-| `JEV_API_KEY` / `JEV_MODEL` | worker JEV 选择判断渠道；JEV 场景需要有效 key/model |
 | `QQ_BOT_APP_ID` / `QQ_BOT_APP_SECRET` / `QQ_BOT_GROUP_OPENID` | 网站绑定回调与 worker 主动通知共用；三项同时填写或全部留空，启用前在测试 namespace 填写测试机器人和目标群 |
 | `QQ_BOT_ORIGINAL_GROUP_OPENID` | 保留的机器人原群标识；不代替运行时 `QQ_BOT_GROUP_OPENID` |
 
@@ -73,6 +72,8 @@ PostgreSQL 复用同一主机、端口和账号，仅 URL 中的数据库名不�
 | OSS 二维码 | `${OSS_KEY_PREFIX}/<taskId>/qr.png` |
 
 消息字段、状态机和保存期限沿用[worker 协议](../naruto_daily/login_service/README.md#redis-消息和状态)。客户端先创建带有 `id/taskId`、`tokenHash`、`simulation: true`、`queued` 状态、`userId` 和原时间戳的统一 `runs` 记录及用户活动索引，再 `LPUSH` 到所选队列。worker 原子领取，客户端不消费队列。扫码仍限领取后 10 分钟；记录与活动索引至少保留 7 天，已授权任务的占用持续到执行结束。两端须按 worker 协议中的升级顺序协调切换，不得混跑旧版 `sessions` worker。
+
+全站累计刷游戏次数由网站查询 PostgreSQL 中的日常和决斗场周胜申请记录并合计，部署网站即可更新此统计，worker 按现有协议处理任务。
 
 ```json
 {

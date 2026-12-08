@@ -1,6 +1,6 @@
 import pytest
 
-from naruto_daily.multimodal.agent import AgentError, Joystick, run_agent
+from naruto_daily.llm.agent import AgentError, Joystick, run_agent
 
 
 class Device:
@@ -284,7 +284,7 @@ def test_invalid_evidence_type_fails_before_device_read(evidence_type):
 
 @pytest.fixture
 def retry_waits(monkeypatch):
-    from naruto_daily.multimodal import transport
+    from naruto_daily.llm import transport
     waits = []
 
     async def wait(seconds):
