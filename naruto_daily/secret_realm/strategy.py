@@ -71,6 +71,7 @@ class Strategy:
         self.lane_step = 0
         self.last_pickup = -100.
         self.cursed_at = -100.
+        self.cleanse_until = -100.
         self.last_cue = None
         self.cue_at = -100.
 
@@ -164,11 +165,19 @@ class Strategy:
             if s.cursed or s.cue == 'fire':
                 self.cursed_at = t
             hit = s.hp is not None and self.last_hp is not None and self.last_hp - s.hp >= 4
+            if not s.scroll:
+                self.cleanse_until = -100.
             if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or hit):
+                if hit:
+                    self.cleanse_until = t + 4
                 return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
             if hit and s.substitute and t-self.last_escape > 3:
                 self.last_escape = self.last_dodge = t
                 return strike('烈炎受击，尝试替身离开火圈', '替身')
+            # 倒地时秘卷按不出去。起身后仍明确持有才补按一次，消失后新捡的卷不能沿用旧指令。
+            if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
+                self.cleanse_until = -100.
+                return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
         if s.danger and t - self.last_dodge > 1.2:
             player = s.player
             if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
@@ -214,6 +223,9 @@ class Strategy:
                               min(s.player[1], s.pickup[1])-65 <= s.danger <= max(s.player[1], s.pickup[1])+65)
             fire = self.realm == '烈炎秘境'
             close = fire and abs(dx) < 95 and abs(dy) < 85
+            if (close and not crosses_danger and self.last_move == self.last_pickup
+                    and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
+                return strike('已到秘卷落点，原地攻击等拾取生效')
             # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
             if (close and not crosses_danger and self.last_move == self.last_pickup
                     and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
@@ -507,6 +519,10 @@ class Strategy:
             if abs(dy) > 49:
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
+            if self.realm == '烈炎秘境' and 184 < abs(dx) <= 350 and t-self.progress_at < 6:
+                if _direction(dx) != self.facing:
+                    return walk('转向烈炎首领，先在火圈外攻击', _direction(dx), 0, 138)
+                return strike('烈炎先在火圈外攻击')
             if abs(dx) > 184:
                 return walk('接近首领', _direction(dx), 0, min(915, (abs(dx)-90)*3))
             if abs(dx) > 53 and _direction(dx) != self.facing:

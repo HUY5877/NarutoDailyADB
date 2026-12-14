@@ -552,6 +552,36 @@ def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_fe
     assert plan.decide(Scene(scroll=True, cue='fire'), 10).keys == ('特殊秘卷',)
 
 
+def test_fire_retries_a_missed_cleanse_once_and_forgets_it_after_consumption():
+    def staggered():
+        plan = Strategy('烈炎秘境')
+        for t in (10, 11, 12):
+            plan.decide(Scene(scroll=True, hp=69), t)
+        assert plan.decide(Scene(scroll=True, hp=64), 13).keys == ('特殊秘卷',)
+        return plan
+    held = Scene(scroll=True, hp=64)
+    plan = staggered()
+    assert plan.decide(held, 14).keys != ('特殊秘卷',)
+    assert plan.decide(held, 15).keys == ('特殊秘卷',)
+    assert plan.decide(held, 16.9).keys != ('特殊秘卷',)
+    consumed = staggered()
+    consumed.decide(Scene(hp=64), 13.8)
+    assert consumed.decide(held, 15).keys != ('特殊秘卷',)
+    assert staggered().decide(held, 17.1).keys != ('特殊秘卷',)
+
+
+def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling():
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(254, 350), pickup=(281, 417)), 15.17).move
+    scene = Scene(player=(266, 407), pickup=(281, 416), enemy=(508, 335))
+    assert plan.decide(scene, 16.47).keys
+    assert plan.decide(scene, 17.5).move
+    plan.progress_at = 19
+    ranged = Scene(player=(290, 325), enemy=(580, 327))
+    assert plan.decide(ranged, 22).keys
+    assert plan.decide(ranged, 27).move[0] == 1
+
+
 def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
     plan = Strategy('烈炎秘境')
     for t in (29, 30, 31):
