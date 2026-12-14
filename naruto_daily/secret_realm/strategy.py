@@ -40,6 +40,7 @@ class Strategy:
         self.arrow = None
         self.last_hp = None
         self.health = deque(maxlen=3)
+        self.ice_health = deque()
         self.recent_bars = deque(maxlen=3)
         self.bars = None
         self.fractions = deque(maxlen=3)
@@ -84,6 +85,10 @@ class Strategy:
             if self.last_hp and self.last_hp - hp >= 5:
                 self.under_attack_until = now + 2.5
             self.last_hp = hp
+            if self.realm == '罡体秘境' and scene.hp is not None:
+                self.ice_health.append((now, hp))
+                while now-self.ice_health[0][0] > 3:
+                    self.ice_health.popleft()
         if scene.cue:
             if (scene.cue == 'statues' and not scene.statues and now-self.stone_prompt_at > 8
                     and (self.last_cue != scene.cue or now-self.cue_at > 4)):
@@ -219,13 +224,17 @@ class Strategy:
                 return Command('水牢中等待解控机会')
             self.last_escape = t
             return strike('被水牢困住，尝试替身解控', '替身')
-        if (self.realm == '罡体秘境' and s.substitute and t-self.last_escape > 3
-                and s.hp is not None and self.last_hp is not None):
-            # 抓取时冰柱常被特效挡住，解除结界后首领也会连续攻击。
+        if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
+            # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
+            # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。
+            loss = max(hp for _, hp in self.ice_health) - self.last_hp
+            combo = loss >= 4 and s.hp < self.last_hp and t >= self.under_attack_until
             threshold = 2 if s.barrier or s.hp <= 20 else 3
-            if self.last_hp-s.hp >= threshold:
+            if s.substitute and t-self.last_escape > 3 and (combo or self.last_hp-s.hp >= threshold):
                 self.last_escape = self.last_dodge = t
                 return strike('罡体连续受击，尝试替身脱身', '替身')
+            if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
+                return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
         if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > 3:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':

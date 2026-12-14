@@ -1047,6 +1047,40 @@ def test_ice_can_escape_a_combo_after_the_barrier_disappears(hp, loss, escape):
     assert plan.decide(Scene(hp=hp-loss-4), 74).keys != ('替身',)
 
 
+def test_ice_accumulates_small_hits_and_dodges_instead_of_running_into_attackers():
+    plan = Strategy('罡体秘境')
+    for t, hp in [(0, 45), (.3, 45), (.6, 45), (1.1, 44), (2.1, 42), (2.4, 41)]:
+        plan.decide(Scene(hp=hp), t)
+    target = dict(player=(249, 318), enemy=(646, 320))
+    cmd = plan.decide(Scene(hp=40, **target), 2.7)
+    assert cmd.move and cmd.move[:2] == (0, 1)
+    assert '连击' in cmd.reason
+    assert not plan.decide(Scene(hp=39, **target), 3).move
+
+
+def test_ice_prefers_an_available_substitute_when_many_small_hits_add_up():
+    plan = Strategy('罡体秘境')
+    for i, hp in enumerate((81, 81, 81, 79, 78, 77)):
+        plan.decide(Scene(hp=hp, substitute=True), 32 + i*.3)
+    assert plan.decide(Scene(hp=76, substitute=True), 33.8).keys == ('替身',)
+    assert plan.decide(Scene(hp=74, substitute=True), 34.1).keys != ('替身',)
+
+
+@pytest.mark.parametrize('case', ['old', 'progress', 'barrier', 'unknown', 'other', 'single_glitch'])
+def test_small_hits_dont_force_a_move_out_of_an_attack_or_use_old_health(case):
+    plan = Strategy('雷霆秘境' if case == 'other' else '罡体秘境')
+    for i, hp in enumerate((61, 61, 61, 59, 58, 57)):
+        plan.decide(Scene(hp=hp), 25+i*.35)
+    if case == 'progress':
+        plan.progress_at = 26.8
+    if case == 'single_glitch':
+        plan.decide(Scene(hp=98), 26.9)
+    current = Scene(hp={'unknown': None, 'single_glitch': 57}.get(case, 56),
+                    barrier=(461, 400) if case == 'barrier' else None)
+    cmd = plan.decide(current, 32 if case == 'old' else 27.1)
+    assert '连击' not in cmd.reason
+
+
 def test_barrier_target_is_prioritized_only_while_stalled():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:244, 600:770] = PATCHES['barrier']
