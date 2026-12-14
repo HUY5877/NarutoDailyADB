@@ -47,6 +47,50 @@ def test_card_marker_in_both_layouts(tmp_path, name, y, legacy):
     assert ImageRecognition(None, asset_root=ROOT).match(encode(screen), marker)[0] is not None
 
 
+@pytest.mark.parametrize('solo', [True, False])
+def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatch, solo):
+    """只替换设备和读券服务。房间一直有券，首胜确认回房后必须停。"""
+    room, battle, cards, reward = [
+        (FIX / f'secret_{name}.png').read_bytes()
+        for name in ('reward_room', 'flame_battle', 'result', 'reward_overlay')
+    ]
+    if solo:
+        screen = cv2.imdecode(np.frombuffer(cards, np.uint8), cv2.IMREAD_GRAYSCALE)
+        screen[813:869, 301:775] = 0
+        with np.load(FIX / 'secret_settlements.npz') as parts:
+            screen[659:715, 301:775] = parts['solo']
+        cards = encode(screen)
+
+    class Replay:
+        page = room
+        reads = 0
+        taps = []
+        battle_frames = iter([battle, cards])
+
+        def screenshot(self):
+            return self.page
+
+        def battle_screenshot(self):
+            self.page = next(self.battle_frames)
+            return self.page
+
+        def tap(self, x, y):
+            self.taps.append((x, y))
+            self.page = {(1787, 921): battle, (209, 1010): reward, (960, 900): room}[x, y]
+
+        def complete_json(self, png, *args, **kwargs):
+            assert png == room and self.reads < 2
+            self.reads += 1
+            return {'page': 'room', 'tickets': 34}
+
+    replay = Replay()
+    monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: replay)
+    completed = handler.handle_secret_realm(replay, action(), asset_root=ROOT, sleep=lambda _: None,
+                                            secret_realm_once=True)
+    assert completed == 1 and replay.reads == 2 and replay.page == room
+    assert replay.taps == [(1787, 921), (209, 1010), (960, 900)]
+
+
 @pytest.mark.parametrize('name', ['deploy_warning', 'leave_team_dialog', 'exit_dialog', 'pause_menu'])
 def test_dialog_blocks_background_elements(name):
     png = (FIX / f'secret_{name}.png').read_bytes()
