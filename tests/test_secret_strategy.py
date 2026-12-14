@@ -770,6 +770,27 @@ def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
     assert plan.decide(s, 10).move[:2] == (-1, 1)
 
 
+def test_rock_saves_ultimate_for_first_statue_only_when_early_damage_is_low():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    scene = Scene(player=(266, 441), enemy=(395, 440), bars=12)
+    plan.decide(scene, 6)
+    assert plan.decide(scene, 7).keys == ('二技能', '一技能', '普攻')
+    assert '大招' not in plan.decide(scene, 14).keys
+    first = Scene(player=(266, 441), cue='statues', statues=((395, 439),), bars=10)
+    assert plan.decide(first, 23).keys[0] == '大招'
+    assert '大招' in plan.decide(scene, 25).keys
+
+
+@pytest.mark.parametrize('bars, time', [(8, 12), (None, 12), (10, 28)])
+def test_rock_does_not_hold_ultimate_on_a_fast_clear_or_when_statues_are_late(bars, time):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    scene = Scene(player=(266, 441), enemy=(395, 440), bars=bars)
+    plan.decide(scene, time-1)
+    assert '大招' in plan.decide(scene, time).keys
+
+
 def test_statue_hint_does_not_waste_skills_before_targets_appear():
     plan = Strategy('落岩秘境')
     soon = Scene(cue='statues', player=(270, 430), enemy=(370, 440))

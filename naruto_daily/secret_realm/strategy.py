@@ -105,6 +105,11 @@ class Strategy:
             self.last_position, self.position_at = scene.player, now
 
         cmd = self._choose(scene, now)
+        # 低战首轮技能后常剩十多管，提前交奥义会错过第一座石像。
+        # 能快速打到八管以下、看不清血条或迟迟没出石像时，不再扣招。
+        if (self.realm == '落岩秘境' and self.stone_seen < 0 and 5 <= now < 27
+                and self.bars and self.bars >= 9 and '大招' in cmd.keys):
+            cmd = strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
         self.arrow = scene.arrow
         if cmd.move:
             self.last_move = now
@@ -471,6 +476,8 @@ class Strategy:
                     return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
                 if abs(dx) > 45 and _direction(dx) != self.facing:
                     return walk('转向石像', _direction(dx), 0, 175)
+            if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
+                return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
             dx = self.rock_target[0] - player[0]
             if abs(dx) > 200:
