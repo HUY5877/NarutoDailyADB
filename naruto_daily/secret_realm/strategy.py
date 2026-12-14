@@ -137,9 +137,11 @@ class Strategy:
 
     def _choose(self, s, t):
         # 烈炎出生点已经在掉血。左侧两卷离出生点更近，沿左上撤出火圈再按落点校正。
-        if self.realm == '烈炎秘境' and not self.opening and s.player and t < 3:
-            self.opening = 1
-            return walk('烈炎开场先离开火圈', -1, -1, 1020)
+        if self.realm == '烈炎秘境' and not self.opening and not s.scroll and t < 3:
+            # 入场火光可能一直盖住脚环。此时用地火和已经受伤的血条同时确认。
+            if s.player or (s.danger is not None and s.hp is not None and s.hp < 100):
+                self.opening = 1
+                return walk('烈炎开场先离开火圈', -1, -1, 1020)
         if t < 1.5:
             return Command('等待开场')
         if self.realm == '毒风秘境':

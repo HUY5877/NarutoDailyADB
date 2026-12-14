@@ -456,6 +456,17 @@ def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band()
     assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
 
 
+def test_spawn_fire_can_hide_the_player_until_after_the_first_damage_ticks():
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(danger=393), .3).move is None
+    assert plan.decide(Scene(hp=97), .5).move is None
+    burning = Scene(danger=382, hp=94)
+    assert plan.decide(burning, .9).move == (-1, -1, 1020)
+    assert plan.decide(burning, 1.4).move is None
+    assert Strategy('烈炎秘境').decide(Scene(danger=390, hp=97, scroll=True), .6).move is None
+    assert Strategy('毒风秘境').decide(burning, .6).move is None
+
+
 def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_feet():
     from naruto_daily.secret_realm.vision import _fire_curse
     hsv = np.zeros((540, 960, 3), np.uint8)
