@@ -4,7 +4,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template
+from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template, is_memory_error
 
 
 # 模板来自 622x350 的用户截图；统一尺寸后可匹配实际 1920x1080 截图。
@@ -22,7 +22,9 @@ def _template(name):
     try:
         png = bundled_template(f'secret_ninja_{name}.png').read_bytes()
         return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
-    except (OSError, cv2.error, ValueError):
+    except (OSError, cv2.error, ValueError) as exc:
+        if is_memory_error(exc):
+            raise
         return None
 
 
@@ -63,5 +65,7 @@ def find_ninja_selection_return(png: bytes) -> tuple[int, int] | None:
             return None
         return (round(point[0] * width / _REFERENCE_SIZE[0]),
                 round(point[1] * height / _REFERENCE_SIZE[1]))
-    except (VisualError, cv2.error, ValueError):
+    except (VisualError, cv2.error, ValueError) as exc:
+        if is_memory_error(exc):
+            raise
         return None

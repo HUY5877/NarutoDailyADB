@@ -4,7 +4,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template
+from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template, is_memory_error
 from .hud import battle_cue
 
 
@@ -54,5 +54,7 @@ def secret_failure_visible(png: bytes) -> bool:
         region = screen[120:407, 285:895]
         return any(cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))[1] >= .84
                    for template in _failure_templates())
-    except (VisualError, cv2.error, ValueError):
+    except (VisualError, cv2.error, ValueError) as exc:
+        if is_memory_error(exc):
+            raise
         return False

@@ -4,7 +4,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import bundled_template
+from naruto_daily.common.visual import bundled_template, is_memory_error
 
 
 _MATCH_THRESHOLD = 0.82
@@ -91,5 +91,7 @@ def poison_boss_visible(png: bytes) -> bool:
             return False
         # 失败/暂停时底部 HUD 可能还在；结束提示优先于 BOSS 血条。
         return not _ended_or_covered(gray)
-    except (cv2.error, ValueError, TypeError):
+    except (cv2.error, ValueError, TypeError) as exc:
+        if is_memory_error(exc):
+            raise
         return False

@@ -9,10 +9,12 @@ import pytest
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
+from naruto_daily.runner import ActionRunner
+from naruto_daily.secret_realm.boss_detection import poison_boss_visible
 from naruto_daily.secret_realm.combat import DEFEAT, VICTORY, run_battle
 from naruto_daily.secret_realm.handler import _ninja_selection_end, finish_secret_result
 from naruto_daily.secret_realm.hud import gray_frame
-from naruto_daily.secret_realm.result_detection import reward_under_lightning
+from naruto_daily.secret_realm.result_detection import reward_under_lightning, secret_failure_visible
 from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
 from naruto_daily.secret_realm.strategy import Strategy
 from test_secret_realm import secret_action
@@ -94,6 +96,63 @@ class Device:
 def play(device, **kwargs):
     return run_battle(device, secret_action()['battle'], asset_root=ROOT, sleep=device.sleep,
                       clock=device.clock, end_detector=_ninja_selection_end, **kwargs)
+
+
+@pytest.mark.parametrize('detect', [gray_frame, _ninja_selection_end, secret_failure_visible, poison_boss_visible])
+def test_out_of_memory_is_not_a_missing_marker(monkeypatch, detect):
+    error = cv2.error('out of memory')
+    error.code = cv2.Error.StsNoMem
+
+    def fail(*args):
+        raise error
+
+    monkeypatch.setattr(cv2, 'imdecode', fail)
+    with pytest.raises(cv2.error) as caught:
+        detect(b'uncached frame for memory check')
+    assert caught.value is error
+
+
+def test_failed_allocation_during_defeat_check_stops_combat(monkeypatch):
+    device = Device(battle_frame(), battle_frame(victory=True))
+    match = cv2.matchTemplate
+
+    def detect(image, *args, **kwargs):
+        if image.shape == (287, 610):  # 失败字样所在区域
+            error = cv2.error('out of memory')
+            error.code = cv2.Error.StsNoMem
+            raise error
+        return match(image, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, 'matchTemplate', detect)
+    with pytest.raises(cv2.error, match='out of memory'):
+        play(device)
+    assert device.index == 1 and not device.sent
+
+
+def test_out_of_memory_releases_active_inputs_and_native_capture(monkeypatch):
+    frame = battle_frame('罡体秘境')
+    device = Device(*([frame] * 8), battle_frame('罡体秘境', victory=True))
+    closed = []
+
+    @contextmanager
+    def native(verify):
+        try:
+            yield
+        finally:
+            closed.append(device.index)
+
+    def capture():
+        if device.sent:
+            raise MemoryError()
+        return device.screenshot()
+
+    device.battle_capture = native
+    device.battle_screenshot = capture
+    monkeypatch.setattr('naruto_daily.runner.handle_secret_realm', lambda client, *a, **kw: play(client))
+    with pytest.raises(NonRetryableVisualError, match='内存不足'):
+        ActionRunner(device).run([secret_action()])
+    assert len(device.sent) == 1 and device.sent[0][1] == 'batch'
+    assert closed == [device.index] and device.closed == 1
 
 
 @pytest.mark.parametrize('frame, reason', [

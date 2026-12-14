@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,6 +20,22 @@ class TemplateConfigurationError(NonRetryableVisualError):
     """模板资源或检测区域配置无效，重新截图无法恢复。"""
 
 
+def is_memory_error(error: BaseException) -> bool:
+    return isinstance(error, MemoryError) or (isinstance(error, cv2.error) and error.code == cv2.Error.StsNoMem)
+
+
+@contextmanager
+def stop_on_memory_error():
+    """任务停止后清空截图缓存，明确报告内存不足，避免再当作画面未识别。"""
+    try:
+        yield
+    except (MemoryError, cv2.error) as exc:
+        if not is_memory_error(exc):
+            raise
+        _decode_frame.cache_clear()
+        raise NonRetryableVisualError("系统内存不足，已停止当前任务。请释放内存后重试") from exc
+
+
 def bundled_template(filename: str) -> Path:
     """内置模板在安装包内，源码运行时则在项目根目录的 assets 下。"""
     package = Path(__file__).resolve().parents[1]
@@ -31,6 +48,8 @@ def _decode_frame(data: bytes, mode: int) -> np.ndarray:
     try:
         image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), mode)
     except cv2.error as exc:
+        if is_memory_error(exc):
+            raise
         raise VisualError("无法解析 ADB 截图") from exc
     if image is None:
         raise VisualError("无法解析 ADB 截图")
@@ -64,6 +83,8 @@ def _read_template(path: Path, mtime_ns: int, size: int) -> np.ndarray:
     try:
         template = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
     except cv2.error as exc:
+        if is_memory_error(exc):
+            raise
         raise TemplateConfigurationError(f"无法解析模板图片：{path}") from exc
     if template is None:
         raise TemplateConfigurationError(f"无法解析模板图片：{path}")

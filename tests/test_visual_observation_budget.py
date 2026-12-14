@@ -14,7 +14,8 @@ from naruto_daily.common.navigation import navigate_to_card
 from naruto_daily.common.environment import EnvironmentConfigError
 from naruto_daily.llm.client import MultimodalError
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
+from naruto_daily.runner import ActionRunner
 from naruto_daily.return_to_main import return_to_main
 from test_execution import Clock
 from test_login_service_daily import session_for
@@ -34,6 +35,41 @@ class Frames:
 
     def tap(self, *point):
         self.taps.append(point)
+
+
+@pytest.mark.parametrize('native', [True, False])
+def test_allocation_failure_stops_after_one_frame(monkeypatch, native):
+    clock, device = Clock(), Frames()
+    runner = ActionRunner(device)
+    error = MemoryError()
+    if native:
+        error = cv2.error('image allocation')
+        error.code = cv2.Error.StsNoMem
+
+    def fail(*args):
+        raise error
+
+    monkeypatch.setattr(cv2, 'imdecode', fail)
+    monkeypatch.setattr(runner, '_run', lambda _: retry_observation(lambda: _decode_png(device.screenshot())))
+    with execution_scope(10, clock=clock, sleep=clock.sleep):
+        with pytest.raises(NonRetryableVisualError, match='内存不足') as caught:
+            runner.run([])
+    assert caught.value.__cause__ is error
+    assert device.frames == [b'1'] and not device.taps
+
+
+def test_non_memory_opencv_error_keeps_its_original_type(monkeypatch):
+    runner = ActionRunner(Frames())
+    error = cv2.error('bad argument')
+    error.code = cv2.Error.StsBadArg
+
+    def fail(actions):
+        raise error
+
+    monkeypatch.setattr(runner, '_run', fail)
+    with pytest.raises(cv2.error) as caught:
+        runner.run([])
+    assert caught.value is error
 
 
 def test_visual_misses_retry_fresh_observations_past_three_attempts():
