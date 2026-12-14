@@ -8,9 +8,10 @@ from pathlib import Path
 from naruto_daily.battle import BattleSummary, run_battle
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import current_execution, stage_timeout
-from naruto_daily.common.visual import VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.llm.client import MultimodalClient
-from .recognition import wait_for_tickets
+from .recognition import RoomState, room_button, wait_for_tickets
+from .hud import dialog_visible
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import secret_failure_visible
@@ -30,20 +31,31 @@ def _ninja_selection_end(png):
 def _enter_room(client, images, action):
     deadline = images.elapsed + stage_timeout(action['timeout_seconds'])
     round_number = 0
-    targets = [action['deploy_button'], action['create_room']]
+
+    def inspect(png):
+        if dialog_visible(png):
+            return None, None
+        if images.match(png, action['deploy_button'])[0] is not None:
+            return 'room', None
+        center = images.match(png, action['create_room'])[0]
+        return ('lobby', center) if center else (None, None)
+
+    def check():
+        return images.check(inspect, lambda state: state[0] is not None, '秘境房间或大厅', deadline=deadline)
+
     while images.elapsed < deadline:
         round_number += 1
         LOGGER.info('[秘境建房 第%d轮] 先确认是否已在房间，否则查找创建房间；未确认则继续等候', round_number)
-        index, _ = images.either(targets, deadline=deadline)
-        if index == 0:
+        page, _ = check()
+        if page == 'room':
             return
-        if index == 1:
+        if page == 'lobby':
             images.sleep(action['pre_click_wait_seconds'])
-            index, matches = images.either(targets, deadline=deadline)
-            if index == 0:
+            page, center = check()
+            if page == 'room':
                 return
-            if index == 1 and images.elapsed < deadline:
-                client.tap(*matches[1][0])
+            if page == 'lobby' and images.elapsed < deadline:
+                client.tap(*center)
                 LOGGER.info('已创建秘境房间，等待 %g 秒刷新', action['post_click_wait_seconds'])
                 images.sleep(action['post_click_wait_seconds'])
                 return
@@ -67,6 +79,8 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             success_reported = True
 
     def probe(png):
+        if dialog_visible(png):
+            return 'dialog', None
         center = find_ninja_selection_return(png)
         if center is not None:
             return 'ninja_selection', center
@@ -102,7 +116,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                     deadline-images.elapsed)
         state = check()
         if (round_number % SECRET_RESULT_FALLBACK_INTERVAL == 0
-                and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection'})):
+                and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection', 'dialog'})):
             LOGGER.info('[秘境结算 第%d轮] 仍未确认回到房间，每 %d 轮调用一次模型重新识别当前前景',
                         round_number, SECRET_RESULT_FALLBACK_INTERVAL)
             if model is None:
@@ -152,13 +166,40 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             dismiss_enabled = True
             if state[0] == 'failure':
                 LOGGER.info('已确认秘境失败结算，点击空白处回房间后重新核对挑战券')
-        if (dismiss_enabled and images.elapsed < deadline
-                and (not scoped or (state is not None and state[0] in ('result', 'reward', 'failure')))):
+        if state and state[0] in ('result', 'reward', 'failure') and images.elapsed < deadline:
             # 避开奖励物品所在的中间一排；此空白坐标已经实机验证可关闭奖励弹层。
             client.tap(960, 900)
             LOGGER.info('已点击屏幕下方空白处 (960, 900)，继续检查是否回到秘境房间')
         images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
     raise VisualError('秘境结算返回房间超时，未继续出战')
+
+
+def confirm_deploy(images, model, action, state):
+    """两次正数读数相同，且模型返回后房间仍在前景，才给出当下的点击坐标。"""
+    for _ in range(3):
+        images.sleep(action['pre_click_wait_seconds'])
+        latest = wait_for_tickets(images, model, action)
+        if latest.tickets == 0:
+            return latest
+        if latest.tickets == state.tickets:
+            center = room_button(images, images.client.screenshot(), action)
+            if center is None:
+                raise NonRetryableVisualError('出战前房间已变化或出现弹窗，未点击出战')
+            return RoomState(latest.tickets, center)
+        LOGGER.warning('两次读券不一致（%d → %d），不出战，重新核对', state.tickets, latest.tickets)
+        state = latest
+    raise NonRetryableVisualError('挑战券连续读数不一致，未点击出战')
+
+
+def _wait_for_room(images, action):
+    deadline = images.elapsed + stage_timeout(action['timeout_seconds'])
+    while images.elapsed < deadline:
+        center = images.check(lambda png: room_button(images, png, action), bool,
+                              '秘境房间出战', deadline=deadline)
+        if center is not None:
+            return
+        images.sleep(min(action['poll_seconds'], max(0, deadline - images.elapsed)))
+    raise VisualError('等待秘境房间出战按钮超时，未确认回房')
 
 
 def handle_secret_realm(client, action, *, template_matcher=find_template_in_png,
@@ -168,6 +209,8 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
     _enter_room(client, images, action)
     model = MultimodalClient(action['multimodal'], asset_root=asset_root)
     completed = 0
+    last_tickets = None
+    unchanged = 0
     first_success_reported = False
 
     def report_first_success():
@@ -184,11 +227,17 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         if state.tickets == 0:
             LOGGER.info('秘境挑战券已用完，共结束 %d 场战斗，直接结束本次任务', completed)
             return completed
-        images.sleep(action['pre_click_wait_seconds'])
-        confirmed = wait_for_tickets(images, model, action)
+        confirmed = confirm_deploy(images, model, action, state)
         if confirmed.tickets == 0:
             LOGGER.info('出战前复查挑战券已为0，直接结束本次任务')
             return completed
+        if last_tickets is not None:
+            delta = last_tickets - confirmed.tickets
+            unchanged = unchanged + 1 if delta <= 0 else 0
+            LOGGER.info('秘境回房核对挑战券 %d → %d，连续未减少 %d 场', last_tickets, confirmed.tickets, unchanged)
+            if unchanged >= 2:
+                raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
+        last_tickets = confirmed.tickets
         LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
         client.tap(*confirmed.deploy_center)
         LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
@@ -228,8 +277,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
             completed += 1
         if secret_realm_once and first_success_reported:
             # 结算返回大厅时可能只刚点击建房；退出前再确认实际已回房，不再读券或出战。
-            images.wait_for(action['deploy_button'], timeout_seconds=action['timeout_seconds'],
-                            poll_seconds=action['poll_seconds'])
+            _wait_for_room(images, action)
             LOGGER.info('已按用户设置完成首次秘境探险并确认回房，结束本次日常任务')
             return completed
         if preparation is not BattlePreparation.EXITED:

@@ -4,15 +4,32 @@ from __future__ import annotations
 import logging
 import time
 
+import cv2
+
 from naruto_daily.common.execution import current_execution, retry_observation, stage_timeout
 from naruto_daily.common.visual import VisualError
 from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import SECRET_RESULT_FALLBACK
+from .hud import gray_frame
 
 
 LOGGER = logging.getLogger('naruto_daily')
 SECRET_RESULT_FALLBACK_INTERVAL = 10
-_LOCAL_PRIORITY = {'room', 'lobby', 'ninja_selection'}
+_LOCAL_PRIORITY = {'room', 'lobby', 'ninja_selection', 'dialog'}
+
+
+def _same_foreground(before, after):
+    if before == after:
+        return True
+    first, last = gray_frame(before), gray_frame(after)
+    if first is None or last is None:
+        return False
+    # 允许倒计时和小范围粒子动画。中央提示与实际落点都必须基本不变。
+    for area in (cv2.absdiff(first[100:380, 200:760], last[100:380, 200:760]),
+                 cv2.absdiff(first[400:500, 400:560], last[400:500, 400:560])):
+        if (area > 28).mean() > .05:
+            return False
+    return True
 
 
 def observe_result_fallback(client, images, model, *, probe, deadline, clock=time.monotonic,
@@ -53,11 +70,13 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
             on_reward()
 
         # 请求可能耗时数秒；响应后重新检查，防止已回房或进入忍者页仍点旧奖励。
-        latest = probe(client.screenshot())
+        latest_png = client.screenshot()
+        latest = probe(latest_png)
         remaining()
         if latest is not None:
             LOGGER.info('[秘境结算兜底] 响应后本地复查为 %s，按最新页面处理', latest[0])
             return latest
-        return page, None
+        # 页面有变化且本地无法确认时，旧截图给出的判断不能给下一帧授权。
+        return (page, None) if _same_foreground(png, latest_png) else ('unknown', None)
 
     return retry_observation(observe, name='秘境结算兜底')

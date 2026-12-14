@@ -102,6 +102,7 @@ class Scenario:
         state = png.decode().split(':')[0]
         targets = {
             'room': {'secret_deploy': (1787, 920)},
+            'result': {'secret_reward_overlay': (960, 260)},
             'battle': {'secret_battle_pause': (1860, 50)},
             'pause': {'secret_exit_battle': (780, 680)},
             'confirm': {'secret_exit_question': (960, 480), 'secret_exit_confirm': (790, 690)},

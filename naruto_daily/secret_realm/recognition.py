@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from naruto_daily.llm.client import MultimodalError
 from naruto_daily.llm.prompts import SECRET_REALM_TICKETS
 from naruto_daily.common.execution import current_execution, stage_timeout
+from .hud import dialog_visible
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -30,13 +31,19 @@ def parse_tickets(result: dict) -> int | None:
     return count
 
 
+def room_button(images, png, action):
+    if dialog_visible(png):
+        return None
+    return images.match(png, action['deploy_button'])[0]
+
+
 def wait_for_tickets(images, model, action, *, clock=time.monotonic):
     deadline = images.elapsed + stage_timeout(action['timeout_seconds'])
     calls = 0
 
     def probe(png):
         nonlocal calls
-        center, _ = images.match(png, action['deploy_button'])
+        center = room_button(images, png, action)
         if center is None:
             return None
         if images.elapsed >= deadline:

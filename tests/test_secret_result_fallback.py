@@ -97,6 +97,8 @@ def local_probe(frame):
 @pytest.fixture(autouse=True)
 def local_scene_detection(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger='naruto_daily')
+    monkeypatch.setattr('naruto_daily.secret_realm.result_fallback._same_foreground',
+                        lambda first, last: first == last or page_of(first) == page_of(last))
     monkeypatch.setattr(handler, 'find_ninja_selection_return',
                         lambda frame: NINJA_RETURN if page_of(frame) == 'ninja_selection' else None)
     monkeypatch.setattr(handler, 'secret_failure_visible', lambda frame: page_of(frame) == 'failure')
@@ -191,8 +193,8 @@ def test_unknown_fallback_does_not_replay_standalone_blank_taps(caplog):
 
     finish(device, Model(caplog, unknown), clock, result_confirmed=True)
 
-    assert taps_at_model == [[BLANK] * 9]
-    assert device.taps == [BLANK] * 9
+    assert taps_at_model == [[]]
+    assert device.taps == []
 
 
 @pytest.mark.parametrize('new_page, expected_taps', [('room', []), ('ninja_selection', [NINJA_RETURN])])

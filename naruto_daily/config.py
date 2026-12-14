@@ -240,6 +240,14 @@ def _normalize_action(action: Any, task_name: str) -> Any:
 
     if not isinstance(action, dict):
         return action
+    if action.get('type') == 'handle_secret_realm':
+        # 旧示例只覆盖双人翻牌说明。同步迁移战斗、结算两处，保留自定义区域。
+        battle = action.get('battle')
+        if isinstance(battle, dict) and isinstance(battle.get('end_targets'), list):
+            for target in [action.get('result_marker'), *battle['end_targets']]:
+                if (isinstance(target, dict) and target.get('template') == 'assets/secret_result_marker.png'
+                        and target.get('top') == 790 and target.get('bottom') == 885):
+                    target['top'] = 630
     if task_name == "login" and action.get("type") == "required_template_tap":
         # 登录按钮保留较长等待；日常动作由执行器默认使用 1 秒。
         action = dict(action)

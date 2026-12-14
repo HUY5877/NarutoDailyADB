@@ -903,7 +903,7 @@
               "name": "秘境结算翻牌说明",
               "template": "assets/secret_result_marker.png",
               "left": 280,
-              "top": 790,
+              "top": 630,
               "right": 1120,
               "bottom": 885,
               "threshold": 0.9
@@ -945,7 +945,7 @@
           "name": "秘境结算翻牌说明",
           "template": "assets/secret_result_marker.png",
           "left": 280,
-          "top": 790,
+          "top": 630,
           "right": 1120,
           "bottom": 885,
           "threshold": 0.9

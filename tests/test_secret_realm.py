@@ -157,9 +157,8 @@ def test_failed_battle_does_not_repeat_deploy(monkeypatch):
 @pytest.mark.parametrize('counts, expected_battles', [
     ([31, 31, 31, 31, 0], 2),
     ([31, 31, 32, 32, 0], 2),
-    ([31] * 8 + [0], 4),
-], ids=['unchanged', 'increased', 'repeated-unchanged'])
-def test_positive_tickets_continue_without_requiring_a_decrease(monkeypatch, counts, expected_battles):
+], ids=['unchanged', 'increased'])
+def test_positive_tickets_allow_one_refresh_without_a_decrease(monkeypatch, counts, expected_battles):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     calls = fake_model(monkeypatch, counts)
@@ -170,6 +169,17 @@ def test_positive_tickets_continue_without_requiring_a_decrease(monkeypatch, cou
     assert len(battles) == expected_battles
     assert client.taps.count((1787, 920)) == expected_battles
     assert len(calls) == expected_battles * 2 + 1
+
+
+def test_no_progress_after_two_rounds_never_redeploys(monkeypatch):
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+    client = SecretClient()
+    fake_model(monkeypatch, [31] * 8 + [0])
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: fake_battle_after_prepare(a, kw, lambda: None))
+    with pytest.raises(NonRetryableVisualError, match='连续两场'):
+        handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == 2
 
 
 def test_unreadable_count_never_becomes_zero_or_deploys(monkeypatch):
@@ -231,7 +241,7 @@ def test_each_battle_result_returns_before_next_ticket_read(monkeypatch):
     assert client.taps == [(1443, 791), (1787, 920), (209, 1010), (1787, 920), (209, 1010)]
 
 
-def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_reads_tickets(monkeypatch):
+def test_finished_battle_with_unmatched_overlay_waits_for_fresh_result_evidence(monkeypatch):
     from types import SimpleNamespace
     from naruto_daily.secret_realm import handler
 
@@ -254,6 +264,9 @@ def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_re
     def complete(png, prompt, **kwargs):
         calls.append(png)
         if png == b'countdown-overlay':
+            from naruto_daily.llm.scene_choices import SECRET_RESULT_FALLBACK
+            if prompt is SECRET_RESULT_FALLBACK:
+                return {'page': 'reward'}
             return {'page': 'finished', 'finished': True, 'reason': '倒计时遮挡奖励标题，战斗已结束'}
         assert png == b'room', '必须先回到房间，再读取挑战券'
         return {'page': 'room', 'tickets': next(counts)}
@@ -262,13 +275,13 @@ def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_re
                         lambda *args, **kwargs: SimpleNamespace(complete_json=complete))
     monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *args, **kwargs: BattlePreparation.READY)
     config = secret_action()
-    config['timeout_seconds'] = 8
+    config['timeout_seconds'] = 60
 
     # 保留真实战斗检查、结算和读券链路；本地模板均不能识别倒计时遮挡的奖励弹层。
     assert handler.handle_secret_realm(client, config, template_matcher=secret_matcher,
                                        sleep=lambda _: None) == 1
     assert client.taps == [(1443, 791), (1787, 920), (960, 900)]
-    assert calls == [b'room', b'room', b'countdown-overlay', b'room']
+    assert calls == [b'room', b'room', b'countdown-overlay', b'countdown-overlay', b'room']
 
 
 def test_skipped_yinyang_does_not_require_ticket_decrease_or_count_as_completed(monkeypatch):

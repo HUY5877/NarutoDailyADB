@@ -132,10 +132,10 @@ def test_secret_confirmed_current_result_layer_can_still_be_dismissed(visible):
     assert device.taps == ([(960, 900)] if 'reward_overlay' in visible else [(200, 1000), (960, 900)])
 
 
-def test_secret_unknown_foreground_preserves_legacy_blank_rule_without_scope():
+def test_secret_unknown_foreground_never_taps_without_scope():
     clock, device = Clock(), Device()
     matcher = result_matcher({3: {'deploy_button'}})
     handler.finish_secret_result(device, ImageRecognition(device, matcher, sleep=clock.sleep),
                                  action(timeout_seconds=30), result_confirmed=True)
 
-    assert device.taps == [(960, 900)]
+    assert device.taps == []

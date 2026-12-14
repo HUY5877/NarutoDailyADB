@@ -30,6 +30,7 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
 ]
 "naruto_daily.llm" = ["README.md"]
 "naruto_daily.llm.agent" = ["README.md"]
+"naruto_daily.secret_realm" = ["markers.npz"]
 "naruto_daily.login_service" = ["README.md"]
 
 [tool.pytest.ini_options]
