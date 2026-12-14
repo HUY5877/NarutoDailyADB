@@ -49,6 +49,7 @@ ACTION_KEYS = {
     "handle_ichiraku_takeout": {"type", "timeout_seconds", "post_click_wait_seconds", "multimodal"},
     "handle_equipment_upgrade": {"type", "timeout_seconds", "post_click_wait_seconds", "multimodal",
                                   "max_rounds", "poll_seconds", "sweep_timeout_seconds",
+                                  "min_sweep_stamina", "max_sweep_batches",
                                   "one_click_sweep", "start_sweep", "sweep_done", "advance"},
     "enter_secret_realm": {"type", "method", "return_to_main", "reward_button", "card"},
     "handle_secret_realm": {
@@ -331,7 +332,8 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         optional_keys = {"limit_marker", "reward_one", "reward_two", "reward_suffix"}
     if action_type == "handle_equipment_upgrade":
         # 兼容旧配置；装备流程已全部使用模型判断，不再依赖这四个模板。
-        optional_keys = optional_keys | {"one_click_sweep", "start_sweep", "sweep_done", "advance"}
+        optional_keys |= {"one_click_sweep", "start_sweep", "sweep_done", "advance",
+                          "min_sweep_stamina", "max_sweep_batches"}
     _require_exact_keys(action, ACTION_KEYS[action_type], context, optional_keys)
     if action_type == "prepare_arena_matchmaking":
         if (width, height) != (1920, 1080):
@@ -585,6 +587,9 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
             raise ConfigError(f"{context}.timeout_seconds 必须在 10 到 {max_timeout} 之间")
         _validate_multimodal_config(action['multimodal'], f'{context}.multimodal')
         if action_type == 'handle_equipment_upgrade':
+            for key, lower in (('min_sweep_stamina', 6), ('max_sweep_batches', 0)):
+                if key in action and (type(action[key]) is not int or not lower <= action[key] <= 99999):
+                    raise ConfigError(f'{context}.{key} 必须是 {lower} 到 99999 的整数')
             for key, lower, upper in (('max_rounds', 1, 200), ('poll_seconds', .2, 5), ('sweep_timeout_seconds', 5, 300)):
                 value = action[key]
                 if type(value) not in (int, float) or not lower <= value <= upper or (key == 'max_rounds' and type(value) is not int):

@@ -176,6 +176,49 @@ def test_sweep_with_partial_materials_rechecks_stamina_on_same_slot_then_finishe
     assert model.prompts.count(prompts.EQUIPMENT_STAMINA) == 2
 
 
+def test_budget_applies_to_all_materials_and_survives_advancing():
+    client, _ = run(
+        overview(), material('sweep'), setup(60), sweep_result(50, runs=2), dict(page='material'),
+        material('equip'), dict(page='equipment'), *filled_slots(5), advance(True),
+        overview([85, 45, 23, 85, 50, 78]), material('sweep'), dict(page='equipment'),
+        config=dict(action(), max_sweep_batches=1, min_sweep_stamina=60))
+    assert client.taps.count(START_SWEEP) == 1
+    assert client.taps[-2:] == [MATERIAL_POINTS[0], BLANK]
+
+
+def test_zero_batches_only_visits_material_without_opening_sweep():
+    client, _ = run(overview(), material('sweep'), dict(page='equipment'),
+                    config=dict(action(), max_sweep_batches=0))
+    assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0], BLANK]
+
+
+@pytest.mark.parametrize('before', [[], [setup(60, False)]])
+def test_custom_minimum_applies_before_and_after_auto_stop_check(before):
+    client, _ = run(overview(), material('sweep'), *before, setup(59, False),
+                    dict(page='material'), dict(page='equipment'),
+                    config=dict(action(), min_sweep_stamina=60))
+    assert client.taps.count(AUTO_STOP) == len(before)
+    assert START_SWEEP not in client.taps
+
+
+@pytest.mark.parametrize('after', [50, 51])
+def test_stale_sweep_result_does_not_start_another_sweep(after):
+    client = Client()
+    model = Model(overview(), material('sweep'), setup(50), sweep_result(after),
+                  dict(page='material'), material('sweep'))
+    with pytest.raises(VisualError, match='体力未减少'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps.count(START_SWEEP) == 1
+
+
+def test_two_unconfirmed_advances_do_not_trigger_a_third_one():
+    client = Client()
+    model = Model(*([overview(), *filled_slots(), advance(True)]*3))
+    with pytest.raises(VisualError, match='两次进阶'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps.count(ADVANCE) == 2
+
+
 def test_partial_sweep_low_stamina_exits_without_skipping_to_next_slot_or_advancing():
     client, model = run(
         overview(), material('sweep'), setup(33), sweep_result(5, runs=6), dict(page='material'),
@@ -683,6 +726,8 @@ def test_templates_match_original_adb_resolution(template, frame):
 
 
 @pytest.mark.parametrize('field,value', [('max_rounds', True), ('max_rounds', 0),
+                                      ('max_sweep_batches', True), ('max_sweep_batches', -1),
+                                      ('min_sweep_stamina', 5), ('min_sweep_stamina', 10.1),
                                       ('sweep_timeout_seconds', -1), ('timeout_seconds', 0)])
 def test_equipment_rejects_invalid_limits(tmp_path, field, value):
     import json
