@@ -177,6 +177,19 @@ def _spot(hsv, low, high, *, min_area=140, max_width=92):
     return None
 
 
+def _rock_cast(hsv):
+    """后几轮召唤没有横幅。首领举起两团蓝光，位置比脚下的红圈高约 220 像素。"""
+    light = cv2.inRange(hsv[183:268], (82, 20, 223), (114, 185, 255))
+    _, _, stats, centers = cv2.connectedComponentsWithStats(light)
+    hands = [(int(x), int(y)+183) for (_, _, w, h, size), (x, y) in zip(stats[1:], centers[1:])
+             if 160 <= size <= 2600 and 13 <= w <= 72 and 12 <= h <= 73]
+    pairs = [((x+u)//2, (y+v)//2) for x, y in hands for u, v in hands
+             if 68 <= u-x <= 114 and abs(y-v) <= 30 and 207 <= (y+v)//2 <= 236]
+    if pairs:
+        return min(pairs, key=lambda p: abs(p[1]-226))[0], 444
+    return None
+
+
 def _enemy_arrow(hsv):
     """屏幕外敌人的指示箭头。两侧都有或被攻击特效盖住时不猜方向。"""
     def pointed(region):
@@ -440,8 +453,11 @@ def observe(screen, gray, realm):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False)
-    if not enemy and realm == '落岩秘境':
-        enemy = _rock_boss(mini)
+    if realm == '落岩秘境':
+        enemy = enemy or _rock_boss(mini)
+        cast = _rock_cast(hsv) if cue in (None, 'statues') else None
+        if cast:
+            cue, enemy = 'statues', enemy or cast
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
     log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))

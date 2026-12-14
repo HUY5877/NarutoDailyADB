@@ -836,6 +836,46 @@ def test_second_meteor_has_no_text_and_statues_can_face_either_way():
     assert not observe(im, g, '罡体秘境').statues
 
 
+@pytest.mark.parametrize('second, expected', [
+    ((417, 229), (375, 444)), (None, None), ((372, 224), None),
+    ((504, 224), None), ((418, 258), None),
+])
+def test_rock_cast_requires_two_raised_blue_lights_in_the_same_row(second, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for point in ((334, 222), second):
+        if point:
+            cv2.circle(hsv, point, 15, (100, 125, 248), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    frame = observe(screen, gray, '落岩秘境')
+    assert frame.enemy == expected
+    assert frame.cue == ('statues' if expected else None)
+    assert observe(screen, gray, '雷霆秘境').cue is None
+
+
+def test_next_statue_wave_keeps_skills_after_the_blue_lights_fade():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues'), 18.3)
+    plan.decide(Scene(cue='statues', statues=((390, 440),)), 23)
+    plan.decide(Scene(cue='statues', statues=((387, 440),)), 27.3)
+    left = Scene(cue='statues', player=(480, 430), enemy=(336, 444))
+    assert plan.decide(left, 32).move == (-1, 0, 175)
+    assert not plan.decide(Scene(player=(480, 430), enemy=(336, 444)), 34).keys
+    assert not plan.decide(Scene(), 35.8).keys
+    stone = Scene(player=(480, 430), statues=((336, 440),))
+    assert plan.decide(stone, 36.3).keys[0] == '大招'
+    assert '大招' in plan.decide(Scene(enemy=(336, 440)), 36.8).keys
+
+
+def test_statues_align_while_waiting_but_do_not_chase_a_high_blue_flash():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    assert plan.decide(Scene(cue='statues', player=(300, 238), enemy=(438, 444)), 47).move is None
+    assert plan.decide(Scene(player=(300, 351), enemy=(438, 444)), 47.5).move[:2] == (0, 1)
+    assert '大招' in plan.decide(Scene(player=(300, 440), enemy=(438, 444)), 54).keys
+
+
 def test_follow_rock_at_last_enemy_position_then_reacquire_when_lost():
     plan = Strategy('落岩秘境')
     plan.decide(Scene(player=(320, 432), enemy=(590, 429)), 3)

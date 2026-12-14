@@ -85,7 +85,8 @@ class Strategy:
                 self.under_attack_until = now + 2.5
             self.last_hp = hp
         if scene.cue:
-            if scene.cue == 'statues' and (self.last_cue != scene.cue or now-self.cue_at > 10):
+            if (scene.cue == 'statues' and not scene.statues and now-self.stone_prompt_at > 8
+                    and (self.last_cue != scene.cue or now-self.cue_at > 4)):
                 self.stone_prompt_at = now
             self.last_cue, self.cue_at = scene.cue, now
         if scene.enemy:
@@ -234,8 +235,9 @@ class Strategy:
                 return strike('陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
-            if s.cue == 'statues' or s.statues or (not s.enemy and t-self.stone_seen < 3.5):
-                return self._statues(s, t)
+            stone = self._statues(s, t)
+            if stone:
+                return stone
         if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
@@ -492,10 +494,19 @@ class Strategy:
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
         can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
         if not s.statues and self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6:
-            # 横幅比石像早约四秒，抢先交范围技能会让整段破招窗口处在冷却中。
-            if player and s.enemy and can_move and abs(s.enemy[0]-player[0]) > 235:
-                return walk('预先靠近即将变身的石像', _direction(s.enemy[0]-player[0]), 0, 500)
+            # 横幅或双手蓝光比石像早约四秒，蓝光消失到石像现身之间也要留招。
+            if player and s.enemy and can_move:
+                dx, dy = s.enemy[0]-player[0], s.enemy[1]-player[1]
+                if abs(dy) > 55 and player[1] >= 300:
+                    return walk('提前对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
+                                _direction(dy), min(700, 6*abs(dy)))
+                if abs(dx) > 235:
+                    return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
+                if dx*self.facing < -55:
+                    return walk('提前转向即将变身的石像', _direction(dx), 0, 175)
             return Command('保留范围技能，等待石像现身')
+        if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
+            return None
         if s.statues:
             self.stone_seen = t
             target = self._follow_stone(s.statues, player, t)
