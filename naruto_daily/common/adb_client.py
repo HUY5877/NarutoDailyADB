@@ -58,7 +58,13 @@ def _run_subprocess(command: Sequence[str]) -> CommandResult:
 
 
 def _run_subprocess_binary(command: Sequence[str]) -> tuple[int, bytes, bytes]:
-    completed = _bounded_subprocess(command)
+    # 本地直接运行时也给普通截图设上限。显式阶段使用自己的截止时间，
+    # 扫码服务注入的执行器则自行管理每条命令的超时和错误类型。
+    budget = current_execution()
+    if current_phase_execution() is None and (budget is None or budget.remaining() > 20):
+        completed = subprocess.run(command, capture_output=True, timeout=20)
+    else:
+        completed = _bounded_subprocess(command)
     return completed.returncode, completed.stdout, completed.stderr
 
 
@@ -182,8 +188,9 @@ class AdbClient:
     def back(self) -> None:
         self._command("shell", "input", "keyevent", "4")
 
-    def _capture(self, command, seconds):
+    def _capture_raw(self, command):
         """单次截图卡住不能占满日常总时限，也不能覆盖调用方更短的截止时间。"""
+        seconds = 3
         parent = current_execution()
         if parent is not None and parent.remaining() <= seconds:
             return self._run_binary(command)
@@ -206,7 +213,7 @@ class AdbClient:
         if self.serial:
             command.extend(["-s", self.serial])
         try:
-            returncode, raw, _ = self._capture([*command, 'exec-out', 'screencap'], 3)
+            returncode, raw, _ = self._capture_raw([*command, 'exec-out', 'screencap'])
         except subprocess.TimeoutExpired:
             check_execution()
             logging.getLogger(__name__).warning('秘境快速截图超时，丢弃旧数据，改取一张普通截图')
@@ -237,7 +244,7 @@ class AdbClient:
         # 只重取空帧，不重放输入，也不延长调用方的执行截止时间。
         for attempt in range(3):
             check_execution()
-            returncode, stdout, stderr = self._capture(command, 20)
+            returncode, stdout, stderr = self._run_binary(command)
             _check_command_deadline(returncode)
             if returncode != 0:
                 detail = stderr.decode("utf-8", errors="replace").strip() or f"退出码 {returncode}"
