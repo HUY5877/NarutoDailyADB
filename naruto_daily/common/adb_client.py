@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 from .execution import (
     DailyDeadlineExceeded, PhaseDeadlineExceeded, check_execution, current_execution, current_phase_execution,
+    execution_phase_scope,
 )
 from .input_logging import log_adb_input
 from .adb_server_lock import battle_server_lock
@@ -181,6 +182,18 @@ class AdbClient:
     def back(self) -> None:
         self._command("shell", "input", "keyevent", "4")
 
+    def _capture(self, command, seconds):
+        """单次截图卡住不能占满日常总时限，也不能覆盖调用方更短的截止时间。"""
+        parent = current_execution()
+        if parent is not None and parent.remaining() <= seconds:
+            return self._run_binary(command)
+        try:
+            with execution_phase_scope(seconds):
+                return self._run_binary(command)
+        except PhaseDeadlineExceeded as exc:
+            check_execution()
+            raise subprocess.TimeoutExpired(command, seconds) from exc
+
     def battle_screenshot(self) -> bytes:
         """秘境需要频繁观察。直接传原始帧，在主机编码；不兼容的设备沿用普通截图。"""
         if not self._raw_capture_available:
@@ -192,7 +205,12 @@ class AdbClient:
         command = [str(self.adb_path)]
         if self.serial:
             command.extend(["-s", self.serial])
-        returncode, raw, _ = self._run_binary([*command, 'exec-out', 'screencap'])
+        try:
+            returncode, raw, _ = self._capture([*command, 'exec-out', 'screencap'], 3)
+        except subprocess.TimeoutExpired:
+            check_execution()
+            logging.getLogger(__name__).warning('秘境快速截图超时，丢弃旧数据，改取一张普通截图')
+            return self.screenshot()
         _check_command_deadline(returncode)
         if returncode == 0 and len(raw) >= 12:
             width, height, pixel_format = struct.unpack_from('<3I', raw)
@@ -219,7 +237,7 @@ class AdbClient:
         # 只重取空帧，不重放输入，也不延长调用方的执行截止时间。
         for attempt in range(3):
             check_execution()
-            returncode, stdout, stderr = self._run_binary(command)
+            returncode, stdout, stderr = self._capture(command, 20)
             _check_command_deadline(returncode)
             if returncode != 0:
                 detail = stderr.decode("utf-8", errors="replace").strip() or f"退出码 {returncode}"

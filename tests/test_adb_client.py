@@ -1,9 +1,12 @@
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from naruto_daily.common.adb_client import AdbClient, AdbError, CommandResult
-from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.execution import (
+    DailyDeadlineExceeded, PhaseDeadlineExceeded, execution_phase_scope, execution_scope,
+)
 
 
 class FakeRunner:
@@ -129,6 +132,60 @@ class ScreenshotClock:
 
     def sleep(self, seconds):
         self.now += seconds
+
+
+def test_hung_raw_capture_falls_back_without_repeating_input(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs["timeout"]))
+        if command[-1] == 'screencap':
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=b'partial')
+        return subprocess.CompletedProcess(command, 0, b'fresh', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    client = AdbClient(Path('adb.exe'), serial='emulator-5554')
+    assert client.battle_screenshot() == b'fresh'
+    base = ['adb.exe', '-s', 'emulator-5554', 'exec-out', 'screencap']
+    assert [cmd for cmd, _ in calls] == [base, [*base, '-p']]
+    assert 0 < calls[0][1] <= 3
+    assert 0 < calls[1][1] <= 20
+
+
+def test_late_raw_frame_is_discarded_and_fallback_uses_only_remaining_time(monkeypatch):
+    clock = ScreenshotClock()
+    timeouts = []
+
+    def run(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        if command[-1] == 'screencap':
+            clock.sleep(3.1)
+            return subprocess.CompletedProcess(command, 0, b'late', b'')
+        return subprocess.CompletedProcess(command, 0, b'fresh', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    with execution_scope(4, clock=clock, sleep=clock.sleep):
+        assert AdbClient(Path('adb.exe')).battle_screenshot() == b'fresh'
+    assert timeouts == pytest.approx([3, .9])
+
+
+@pytest.mark.parametrize('phase', [False, True])
+def test_screenshot_cannot_restart_a_shorter_deadline(monkeypatch, phase):
+    clock = ScreenshotClock()
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(kwargs["timeout"])
+        clock.sleep(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    scope = execution_phase_scope if phase else execution_scope
+    with pytest.raises(DailyDeadlineExceeded) as exc:
+        with scope(1, clock=clock, sleep=clock.sleep):
+            AdbClient(Path('adb.exe')).battle_screenshot()
+    assert isinstance(exc.value, PhaseDeadlineExceeded) == phase
+    assert calls == [1]
 
 
 @pytest.mark.parametrize('empty_frames', [1, 2])
