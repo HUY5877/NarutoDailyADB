@@ -191,6 +191,11 @@ class Strategy:
                 return Command('水牢中等待解控机会')
             self.last_escape = t
             return strike('被水牢困住，尝试替身解控', '替身')
+        if (self.realm == '罡体秘境' and s.barrier and s.substitute and t-self.last_escape > 4
+                and s.hp is not None and self.last_hp is not None and self.last_hp-s.hp >= 2):
+            # 结界期间的抓取会连续小幅掉血，等单次伤害超过 5% 时往往已被打完。
+            self.last_escape = self.last_dodge = t
+            return strike('结界内受击，尝试替身脱离抓取', '替身')
         if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > 3:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
@@ -236,7 +241,7 @@ class Strategy:
                     return walk('转向结界偶忍', _direction(dx), 0, 150)
             if not player and t-self.last_move > 4:
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
-            return strike('先压制结界偶忍', '二技能', '一技能', '普攻')
+            return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
 
     def _dodge(self, s, t, reason):

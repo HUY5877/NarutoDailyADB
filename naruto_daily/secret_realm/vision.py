@@ -203,6 +203,29 @@ def _cyan_ring(hsv, candidate):
     return None
 
 
+def _ice_ring(hsv, candidate, barrier):
+    """冰面和脚环都发蓝。找饱和的下弧，排除上半部几乎全亮的结界和反光。"""
+    top = 240
+    cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
+    closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((6, 13), np.uint8))
+    points = [(int(x+w//2), int(top+y+h-18))
+              for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]
+              if 66 <= w <= 127 and 9 <= h <= 48 and 280 <= area <= 2600]
+    if candidate:
+        points.append(candidate)
+    best, highest = None, 120
+    for x, y in points:
+        if y < 274 or (barrier and abs(x-barrier[0]) < 70 and abs(y-barrier[1]) < 55):
+            continue
+        if (hsv[y-62:y-23, max(0, x-36):x+37, 2] > 215).mean() > .63:
+            continue
+        arc = hsv[y:y+25, max(0, x-38):x+39]
+        score = cv2.countNonZero(cv2.inRange(arc, (89, 180, 175), (98, 255, 255)))
+        if score > highest:
+            best, highest = (x, y), score
+    return best
+
+
 def _fire_lane(hsv):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
@@ -304,6 +327,8 @@ def observe(screen, gray, realm):
         mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
     player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier,
                    lightning=realm == '雷霆秘境')
+    if realm == '罡体秘境':
+        player = _ice_ring(hsv, player, barrier)
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
     if realm in ('落岩秘境', '烈炎秘境'):

@@ -370,6 +370,18 @@ def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     assert abs(x-370) < 5 and abs(y-380) < 5
 
 
+def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
+    from naruto_daily.secret_realm.vision import _ice_ring
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[316:395, 390:532] = (99, 140, 252)
+    cv2.ellipse(hsv, (461, 400), (52, 17), 0, 0, 360, (92, 202, 255), 7)
+    assert _ice_ring(hsv, (460, 394), (461, 400)) is None
+    assert _ice_ring(hsv, (895, 250), None) is None
+    cv2.ellipse(hsv, (898, 385), (52, 17), 0, 0, 360, (93, 220, 253), 6)
+    p = _ice_ring(hsv, (460, 394), (461, 400))
+    assert p and abs(p[0]-898) < 9 and abs(p[1]-385) < 9
+
+
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[343:489, :155] = PATCHES['blue_bottle']
@@ -480,6 +492,8 @@ def test_spawn_fire_can_hide_the_player_until_after_the_first_damage_ticks():
 
 def test_fire_can_find_the_cyan_arc_behind_the_skill_buttons():
     screen = np.zeros((540, 960, 3), np.uint8)
+    # 同样的下弧出现在大块强光下方时，冰面还要排除结界反光。
+    screen[354:421, 794:914] = 255
     cv2.ellipse(screen, (852, 438), (52, 16), 0, 0, 180, (232, 190, 31), 6)
     player = observe(screen, blank(), '烈炎秘境').player
     assert player and abs(player[0]-852) < 8 and abs(player[1]-438) < 8
@@ -701,6 +715,17 @@ def test_statue_hint_does_not_waste_skills_before_targets_appear():
     hidden = Strategy('落岩秘境')
     hidden.decide(soon, 19)
     assert '等待' not in hidden.decide(soon, 26).reason
+
+
+def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits():
+    plan = Strategy('罡体秘境')
+    def at_barrier(hp):
+        return Scene(player=(335, 390), barrier=(461, 400), hp=hp, substitute=True)
+    for t in (106, 107, 108):
+        assert '大招' in plan.decide(at_barrier(36), t).keys
+    assert plan.decide(at_barrier(34), 109).keys == ('替身',)
+    assert plan.decide(at_barrier(32), 110).keys != ('替身',)
+    assert plan.decide(Scene(hp=30, substitute=True), 114).keys != ('替身',)
 
 
 def test_barrier_target_is_prioritized_only_while_stalled():
