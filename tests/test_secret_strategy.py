@@ -189,8 +189,16 @@ def test_cool_scroll_and_critical_health():
 def test_bottom_edge_ring_below_the_usual_playfield_is_not_lost():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[246:, :49] = PATCHES['bottom']
+    for name in ('阴阳秘境', '雷霆秘境'):
+        player = observe(screen, blank(), name).player
+        assert player and 55 < player[0] < 78 and 480 < player[1] < 505
+
+
+def test_partial_ring_outside_right_controls_is_specific_to_yin_yang():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[246:, 910:959] = PATCHES['right_edge']
     player = observe(screen, blank(), '阴阳秘境').player
-    assert player and player[0] < 49 and player[1] > 476
+    assert player and player[0] > 910 and 365 < player[1] < 395
     assert observe(screen, blank(), '雷霆秘境').player is None
 
 
@@ -238,3 +246,38 @@ def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
     s.wall_since = None
     cmd = s.decide(Scene(player=(330, 280), danger=263, pickup=(450, 285)), 13)
     assert '红带' in cmd.reason and cmd.move[1] == 1
+
+
+@pytest.mark.parametrize('name, trapped', [('yellow', True), ('blue', True), ('damage', False), ('spray', False)])
+def test_water_prison_accepts_two_shapes_with_no_visible_feet(name, trapped):
+    from naruto_daily.secret_realm.vision import _bubble
+    colors = np.array([(0, 0, 0), (94, 146, 240), (35, 129, 223)], np.uint8)
+    assert _bubble(colors[PATCHES['bubble_' + name]]) is trapped
+
+
+@pytest.mark.parametrize('name, usable', [('ready', True), ('gray', False), ('cooldown', False)])
+def test_substitute_only_when_trapped_and_ready(name, usable):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[461:499, 633:668] = PATCHES['sub_' + name]
+    seen = observe(screen, blank(), '水牢秘境')
+    assert seen.substitute is usable
+    s = Strategy('水牢秘境')
+    assert '替身' not in s.decide(seen, 2).keys
+    trapped = Scene(trapped=True, substitute=usable)
+    assert s.decide(trapped, 3).keys == (('替身',) if usable else ())
+    assert not s.decide(trapped, 3.5).keys
+
+
+def test_lightning_needs_both_countdown_and_one_or_two_seconds():
+    g = blank()
+    g[105:149, 380:577] = PATCHES['bolt_warning']
+    assert battle_cue(g, '雷霆秘境') == 'countdown'
+    g[105:149, 380:577] = PATCHES['bolt_strike']
+    assert battle_cue(g, '雷霆秘境') == 'lightning'
+    g[:, :495] = 0
+    assert battle_cue(g, '雷霆秘境') is None
+    s = Strategy('雷霆秘境')
+    assert '避雷针' in s.decide(Scene(cue='needle'), 5).reason
+    assert '避雷针' not in s.decide(Scene(cue='needle'), 10).reason
+    assert '落雷' in s.decide(Scene(cue='lightning'), 18).reason
+    assert '落雷' not in s.decide(Scene(cue='lightning'), 19).reason

@@ -29,6 +29,7 @@ class Scene:
     danger: int | None = None
     pickup: Point | None = None
     trapped: bool = False
+    substitute: bool = False
     arrow: int | None = None
 
 
@@ -63,9 +64,9 @@ def _ring_filter(blue):
 @lru_cache(maxsize=1)
 def _playfield():
     mask = np.zeros((270, 480), np.uint8)
-    mask[112:243] = 1
+    mask[112:] = 1
     mask[:135, :83] = 0
-    # 右下技能、问号、秘卷、底部首领血条。
+    # 右下技能、问号、替身、底部首领血条。
     for x, y, radius in ((429, 222, 40), (383, 187, 27), (428, 160, 29), (433, 109, 21),
                          (374, 240, 24), (324, 237, 24), (281, 253, 20)):
         cv2.circle(mask, (x, y), radius, 0, -1)
@@ -78,6 +79,7 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False):
         mask = cv2.inRange(hsv, low, (114, 255, 255))
     else:
         mask = cv2.inRange(hsv, (0, 120, 190), (14, 255, 255)) | cv2.inRange(hsv, (173, 120, 190), (179, 255, 255))
+        mask[244:258, 60:288] = 0
     mask &= _playfield()
     if wall is not None and outside:
         # 毒风的墙外术阵也有蓝圈，只在墙内找玩家。
@@ -87,8 +89,11 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False):
             mask[:, wall // 2:] = 0
     kernel, radius = _ring_filter(blue)
     response = cv2.filter2D(mask, cv2.CV_32F, kernel, borderType=cv2.BORDER_CONSTANT)
-    response[:118] = response[236:] = 0
+    response *= _playfield()
+    response[:118] = response[266:] = 0
     response[:, :29] = response[:, -29:] = 0
+    # 角色贴住下边缘时，椭圆脚环最下方可能已经出画。
+    mask = cv2.copyMakeBorder(mask, 0, 14, 0, 0, cv2.BORDER_CONSTANT)
     for _ in range(5):
         _, score, _, (x, y) = cv2.minMaxLoc(response)
         if score < (57 if blue else 99):
@@ -193,12 +198,21 @@ def _bar_percent(hsv, bars):
     return round(float(filled.mean()) * 100)
 
 
-def _bubble(hsv, player):
-    if player is None:
-        return False
-    x, y = (v // 2 for v in player)
-    mask = cv2.inRange(hsv[max(0, y-152):y, max(0, x-60):x+60], (24, 36, 205), (59, 255, 255))
-    return cv2.countNonZero(mask) > 650 and (mask.any(axis=1)).sum() > 80
+def _bubble(hsv):
+    """蓝色水牢和黄绿色浮泡都能盖住脚底，按整片轮廓判断，排除漂字和散落的小泡。"""
+    def shapes(low, high):
+        mask = cv2.inRange(hsv, low, high)
+        mask[:40] = 0
+        closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        return cv2.connectedComponentsWithStats(closed)[2][1:]
+
+    for _, _, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
+        if 115 <= h <= 212 and .8*h < w < 1.48*h and area > max(9600, .44*w*h):
+            return True
+    for _, _, w, h, area in shapes((24, 36, 205), (59, 255, 255)):
+        if 127 <= h <= 222 and .45*h < w < .91*h and area > 3600:
+            return True
+    return False
 
 
 def observe(screen, gray, realm):
@@ -220,6 +234,8 @@ def observe(screen, gray, realm):
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     hp_pixels = cv2.inRange(hsv[28:35, 48:128], (0, 130, 125), (20, 255, 255))
     hp = int((hp_pixels > 0).sum(axis=1).max())
+    # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
+    log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))
     hotkey = hsv[202:236, 848:882]
     available = (not help_button_visible(gray) and (hotkey[:, :, 2] > 148).mean() > .18
                  and ((hotkey[:, :, 0] < 96) & (hotkey[:, :, 1] > 68)).mean() > .15)
@@ -236,5 +252,6 @@ def observe(screen, gray, realm):
         boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=_fire_lane(mini) if fire or poison else None, pickup=pickup,
-        trapped=realm == '水牢秘境' and _bubble(mini, player), arrow=_enemy_arrow(hsv),
+        trapped=realm == '水牢秘境' and _bubble(mini), substitute=cv2.countNonZero(log) > 460,
+        arrow=_enemy_arrow(hsv),
     )

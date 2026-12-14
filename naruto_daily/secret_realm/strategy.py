@@ -35,6 +35,7 @@ class Strategy:
         self.realm = realm
         self.facing = 1
         self.last_move = self.last_scroll = self.last_dodge = -100.
+        self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
         self.arrow = None
         self.last_hp = None
@@ -137,10 +138,16 @@ class Strategy:
                 self.last_dodge = t
                 reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
                 return walk(reason, 0, 1 if s.danger < 345 else -1, 610)
-        if self.realm == '雷霆秘境' and s.cue == 'needle' and t - self.last_dodge > 3.5:
-            return self._dodge(s, t, '纵向避雷针')
+        if self.realm == '雷霆秘境':
+            if s.cue == 'lightning' and t - self.last_dodge > 2.2:
+                return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
+            if s.cue == 'needle' and t - self.last_dodge > 10:
+                return self._dodge(s, t, '纵向避雷针')
         if self.realm == '水牢秘境' and s.trapped:
-            return strike('被水牢困住，尝试解控', '秘卷', '二技能', '普攻')
+            if not s.substitute or t - self.last_escape < 1.5:
+                return Command('水牢中等待解控机会')
+            self.last_escape = t
+            return strike('被水牢困住，尝试替身解控', '替身')
         if s.scroll and t - self.last_scroll > 3:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
@@ -157,6 +164,9 @@ class Strategy:
                 return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
                             _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
         if t < self.under_attack_until and t - self.last_dodge > 3.5 and s.cue != 'weak':
+            if s.substitute and self.last_hp is not None and self.last_hp <= 35 and t - self.last_escape > 3:
+                self.last_escape = t
+                return strike('生命偏低且持续受击，尝试替身', '替身')
             return self._dodge(s, t, '连续受伤，先脱离攻击线')
         return self._duel(s, t)
 
@@ -235,8 +245,12 @@ class Strategy:
                 return walk('贴近结界并朝墙外转身', outside, 0, 420)
             if s.player and abs(s.player[1]-target) > 24 and t-self.last_move > 2:
                 self.lane_step = 0
+            # 被旋风击飞时可用替身脱离，站稳瞄准时不消耗替身。
+            if s.substitute and t < self.under_attack_until and t - self.last_escape > 3:
+                self.last_escape = t
+                return strike('在结界边受击，替身后重新对准', '替身')
             return strike('隔墙打上排施术者' if self.lane == -1 else '隔墙打下排施术者',
-                          '二技能', '一技能', '秘卷', '普攻')
+                          '二技能', '一技能', '普攻')
         if self.wall_since is not None:
             self.wall_misses += 1
             if self.wall_misses < 3 or t - self.wall_seen < 2.4:

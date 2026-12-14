@@ -34,7 +34,7 @@ class Controls:
         self.fast = getattr(client, 'battle_taps', None) if fast else None
         self.channels = {}
         self.points = {button['name']: (button['x'], button['y']) for button in battle['buttons']}
-        self.points.update({'特殊秘卷': (1730, 442), '秘卷': (1302, 965)})
+        self.points.update({'特殊秘卷': (1730, 442), '替身': (1302, 965)})
         self.offset = 0
 
     def send(self, command: Command, fresh):

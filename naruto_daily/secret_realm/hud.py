@@ -11,7 +11,7 @@ from naruto_daily.common.visual import TemplateConfigurationError, VisualError, 
 
 REALMS = ('雷霆', '罡体', '阴阳', '水牢', '毒风', '落岩', '烈炎')
 _CUES = {'毒风秘境': ('seal', 'wall', 'venom'), '落岩秘境': ('statues', 'pillars'),
-         '雷霆秘境': ('needle', 'weak'), '烈炎秘境': ('fire',), '罡体秘境': ('wind',)}
+         '雷霆秘境': ('needle', 'weak', 'countdown'), '烈炎秘境': ('fire',), '罡体秘境': ('wind',)}
 
 
 @lru_cache(maxsize=1)
@@ -19,7 +19,7 @@ def _templates():
     try:
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
-                                                'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer',
+                                                'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -70,6 +70,9 @@ def battle_cue(gray, realm):
     """只看本图机制提示。阴阳两行文案几乎相同，单独读颜色。"""
     for name in _CUES.get(realm, ()):
         if _score(gray[105:149, 250:695], _templates()[name]) >= .745:
+            if name == 'countdown' and any(_score(gray[111:142, 493:516], n) >= .87
+                                            for n in _templates()['imminent']):
+                return 'lightning'
             return name
     return None
 
