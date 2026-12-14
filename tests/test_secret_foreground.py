@@ -10,7 +10,7 @@ from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from naruto_daily.config import load_settings
 from naruto_daily.secret_realm import handler
-from naruto_daily.secret_realm.hud import dialog_visible
+from naruto_daily.secret_realm.hud import dialog_visible, zero_tickets_visible
 from naruto_daily.secret_realm.recognition import RoomState, room_button
 from naruto_daily.secret_realm.result_fallback import _same_foreground
 
@@ -58,6 +58,39 @@ def test_dialog_blocks_background_elements(name):
 @pytest.mark.parametrize('name', ['reward_room', 'ninja_room', 'result', 'flame_battle', 'reward_overlay'])
 def test_other_pages_do_not_match_dialog(name):
     assert not dialog_visible((FIX / f'secret_{name}.png').read_bytes())
+
+
+def zero_room():
+    sample = (FIX / 'secret_reward_room.png').read_bytes()
+    room = cv2.imdecode(np.frombuffer(sample, np.uint8), cv2.IMREAD_GRAYSCALE)
+    with np.load(FIX / 'secret_settlements.npz') as parts:
+        room[942:1014, 470:832] = cv2.resize(parts['zero_tickets'], (362, 72), interpolation=cv2.INTER_NEAREST)
+    return room
+
+
+def test_confirmed_zero_needs_no_model_and_overrules_an_old_positive(monkeypatch):
+    room = encode(zero_room())
+    assert zero_tickets_visible(room)
+
+    class Device:
+        def screenshot(self):
+            return room
+
+    images = ImageRecognition(Device(), asset_root=ROOT, sleep=lambda _: None)
+    state = handler.wait_for_tickets(images, None, action())
+    assert state.tickets == 0
+    old = RoomState(1, state.deploy_center)
+    monkeypatch.setattr(handler, 'wait_for_tickets', lambda *args: old)
+    assert handler.confirm_deploy(images, None, action(), old).tickets == 0
+
+
+def test_expiry_count_and_other_room_numbers_cannot_authorize_zero():
+    for name in ('ninja_room', 'reward_room', 'deploy_warning'):
+        assert not zero_tickets_visible((FIX / f'secret_{name}.png').read_bytes())
+    for y, x in ((485, 379), (481, 391)):
+        room = zero_room()
+        room[y*2:y*2+5, x*2:x*2+5] = 180
+        assert not zero_tickets_visible(encode(room))
 
 
 def test_model_response_during_dialog_does_not_authorize_deploy(monkeypatch):

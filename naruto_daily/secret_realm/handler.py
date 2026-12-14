@@ -13,7 +13,7 @@ from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
 from .combat import run_battle
 from .strategy import Strategy
-from .hud import can_close_victory, dialog_visible, gray_frame
+from .hud import can_close_victory, dialog_visible, gray_frame, zero_tickets_visible
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import secret_failure_visible
@@ -186,9 +186,12 @@ def confirm_deploy(images, model, action, state):
         if latest.tickets == 0:
             return latest
         if latest.tickets == state.tickets:
-            center = room_button(images, images.client.screenshot(), action)
+            png = images.client.screenshot()
+            center = room_button(images, png, action)
             if center is None:
                 raise NonRetryableVisualError('出战前房间已变化或出现弹窗，未点击出战')
+            if zero_tickets_visible(png):
+                return RoomState(0, center)
             return RoomState(latest.tickets, center)
         LOGGER.warning('两次读券不一致（%d → %d），不出战，重新核对', state.tickets, latest.tickets)
         state = latest
