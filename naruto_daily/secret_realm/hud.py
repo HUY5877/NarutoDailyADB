@@ -20,7 +20,7 @@ def _templates():
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
-                                                'stone', 'barrier', 'zero_tickets', 'armor_drop',
+                                                'stone', 'barrier', 'zero_tickets', 'armor_drop', 'rock_mask',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -168,6 +168,18 @@ def caster_drop(gray):
     center = y + 216 + icon.shape[0]//2
     if score >= .80 and not 310 <= center < 330:
         return -1 if center < 310 else 1
+    return None
+
+
+def rock_mask_target(gray):
+    """盘坐时面具中心比红圈高约 179 像素。摇杆或技能键遮住红圈时仍能找到面具。"""
+    mask = _templates()['rock_mask']
+    field = gray[210:296]
+    scores = np.maximum(*(cv2.matchTemplate(field, face, cv2.TM_CCOEFF_NORMED)
+                          for face in (mask, cv2.flip(mask, 1))))
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score >= .80:
+        return x + mask.shape[1]//2, y + 210 + mask.shape[0]//2 + 179
     return None
 
 

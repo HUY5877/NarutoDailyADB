@@ -9,7 +9,7 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, statue_targets,
+    help_button_visible, rock_mask_target, statue_targets,
 )
 
 Point = tuple[int, int]
@@ -470,9 +470,11 @@ def observe(screen, gray, realm):
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False)
     if realm == '落岩秘境':
-        enemy = enemy or _rock_boss(mini)
+        mask = rock_mask_target(gray)
+        enemy = mask or enemy or _rock_boss(mini)
         cast = _rock_cast(hsv) if cue in (None, 'statues') else None
-        if cast:
+        # 奥义闪光也可能分成两团。首领面具清晰可见时，蓝光应在他身旁。
+        if cast and (not mask or abs(cast[0]-mask[0]) < 90):
             cue, enemy = 'statues', enemy or cast
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。

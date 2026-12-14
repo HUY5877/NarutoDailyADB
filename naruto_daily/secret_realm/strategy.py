@@ -83,7 +83,7 @@ class Strategy:
         self.last_position = self.rock_target = None
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
-        self.stone_prompt_at = -100.
+        self.stone_prompt_at = self.last_detour = -100.
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -597,11 +597,12 @@ class Strategy:
                     return walk('沿场外箭头绕过下排石柱', s.arrow, -1, 1090)
             return walk('沿场外箭头追敌', s.arrow, 0, 1150)
         if (self.realm == '落岩秘境' and s.enemy and t - self.progress_at > 6
-                and t - self.last_move > 3 and abs(s.enemy[0]-480) > 245):
-            # 只看到远端首领时不能因每帧都看得见敌人而在另一侧一直空打。
+                and t - self.last_detour > 3 and t - self.last_move > 1 and abs(s.enemy[0]-480) > 245):
+            # 对准首领的短步也会卡在石柱上，不能用短步反复重置绕路的等待时间。
             player = s.player or (self.last_position if t-self.position_at < 2 else None)
             if not player or abs(s.enemy[0]-player[0]) > 380:
-                dy = -1 if player and player[1] > 450 else 0
+                self.last_detour = t
+                dy = -1 if player and player[1] >= 370 else 0
                 return walk('落岩长时间没打中，绕过石柱追到远端', _direction(s.enemy[0]-480), dy, 1520)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]

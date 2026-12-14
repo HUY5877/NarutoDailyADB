@@ -548,6 +548,25 @@ def test_rock_recovers_boss_when_a_pillar_covers_the_center_of_the_red_ring():
     assert observe(screen, blank(), '落岩秘境').enemy is None
 
 
+@pytest.mark.parametrize('x', [105, 864])
+def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    # 角色奥义的两束蓝光不能抢走另一侧清晰可见的首领。
+    for point in ((334, 222), (417, 229)):
+        cv2.circle(hsv, point, 15, (100, 125, 248), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    left, top = x - w//2, 266 - h//2
+    screen[top:top+h, left:left+w] = (mask if x < 480 else cv2.flip(mask, 1))[:, :, None]
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    seen = observe(screen, gray, '落岩秘境')
+    assert seen.enemy == (x, 445) and seen.cue is None
+    assert observe(screen, gray, '水牢秘境').enemy is None
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):
@@ -557,8 +576,8 @@ def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     assert plan.decide(Scene(hp=53, substitute=True), 71).keys != ('替身',)
 
 
-@pytest.mark.parametrize('player', [None, (934, 473)])
-def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
+@pytest.mark.parametrize('player, vertical', [(None, 0), ((934, 473), -1), ((693, 385), -1), ((692, 339), 0)])
+def test_rock_pursues_a_distant_visible_boss_after_a_stall(player, vertical):
     plan = Strategy('落岩秘境')
     plan.opening = 2
     far = Scene(player=player, enemy=(116, 446))
@@ -566,10 +585,23 @@ def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
         plan.decide(Scene(player=player), t)
     cmd = plan.decide(far, 86)
     assert cmd.move[0] == -1 and cmd.move[2] > 1200
+    assert cmd.move[1] == vertical
     assert '远端' not in plan.decide(far, 88).reason
     plan.progress_at = 89
     assert not plan.decide(far, 90).move
     assert '远端' not in plan.decide(Scene(player=(160, 446), enemy=(116, 446)), 98).reason
+
+
+def test_rock_short_steps_blocked_by_a_pillar_do_not_delay_detour_forever():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.progress_at = 62.5
+    blocked = Scene(player=(266, 386), enemy=(859, 445))
+    for t in (65, 66.3, 67.6):
+        assert plan.decide(blocked, t).move[:2] == (1, 1)
+    assert plan.decide(blocked, 69).move == (1, -1, 1520)
+    assert '远端' not in plan.decide(blocked, 71).reason
+    assert plan.decide(blocked, 72.5).move == (1, -1, 1520)
 
 
 def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
