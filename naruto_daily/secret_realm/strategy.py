@@ -524,6 +524,13 @@ class Strategy:
 
         target = min(candidates, key=distance)
         self.rock_velocity = (0., 0.)
+        if (anchor and self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6
+                and self.last_move < self.rock_at and abs(target[1]-y) < 25):
+            # 刚出土的三座石像相隔约 270 像素。中间一座被人物挡住时，
+            # 从可见的分身倒推落点。只在第一帧用，之后石像会交叉移动。
+            dx = target[0]-x
+            if 170 < abs(dx) < 370:
+                target = target[0]-270*_direction(dx), target[1]
         if tracking and distance(target) > 220 and self.last_attack >= self.rock_at:
             # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
             return None
@@ -551,8 +558,8 @@ class Strategy:
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None
         if s.statues:
-            self.stone_seen = t
             target = self._follow_stone(s.statues, player, t)
+            self.stone_seen = t
             if target is None:
                 return strike('目标短暂消失，保持朝向补招', '二技能', '一技能', '普攻')
             if player and can_move:

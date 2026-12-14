@@ -1103,6 +1103,32 @@ def test_white_hit_flash_does_not_switch_to_a_distant_clone_or_hold_forever():
     assert plan.rock_target in sides.statues
 
 
+@pytest.mark.parametrize('boss, visible, center', [(380, 567, 297), (580, 393, 663)])
+def test_first_visible_stone_can_be_the_side_copy(boss, visible, center):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues', enemy=(boss, 444)), 34)
+    plan.decide(Scene(enemy=(boss, 444)), 37.2)
+    plan.decide(Scene(player=(center-48, 446)), 37.5)
+    side = Scene(statues=((visible, 440),))
+    cmd = plan.decide(side, 38.9)
+    assert plan.rock_target == (center, 440)
+    assert cmd.keys[0] == '大招'
+    assert plan.decide(side, 39.2).move is None
+    plan.decide(Scene(statues=((visible, 440), (center+5, 439))), 39.5)
+    assert plan.rock_target == (center+5, 439)
+
+
+@pytest.mark.parametrize('when, point', [(41, (567, 440)), (38.9, (567, 353)), (38.9, (391, 445))])
+def test_rock_never_projects_a_copy_after_the_opening_or_outside_the_row(when, point):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues', enemy=(380, 444)), 34)
+    plan.decide(Scene(enemy=(380, 444)), 37.2)
+    plan.decide(Scene(statues=(point,)), when)
+    assert plan.rock_target == point
+
+
 def test_rock_does_not_walk_away_when_both_target_and_feet_flash_white():
     plan = Strategy('落岩秘境')
     stone = Scene(statues=((358, 439),))
