@@ -9,7 +9,7 @@ import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import TemplateConfigurationError, VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, TemplateConfigurationError, VisualError, find_template_in_png
 from naruto_daily.llm.transport import MultimodalError
 from naruto_daily.squad_assault import SquadAssaultSummary, handle_squad_assault
 from naruto_daily.squad_assault import handler as squad_handler
@@ -172,6 +172,31 @@ def test_same_count_visible_for_only_one_recheck_does_not_repeat_match(setup):
     _, _, _, run = setup
     client, _, summary = run([READY, READY, READY, CAP])
     assert summary.matches == 1
+    assert client.taps == [POINTS["match_button"]]
+
+
+def test_unchanged_count_waits_for_settlement_without_a_third_match(setup):
+    root, template, action, _ = setup
+    client = SceneClient([READY], template)
+    waits = []
+    with pytest.raises(NonRetryableVisualError, match='两次操作后收益次数仍为 2/2'):
+        handle_squad_assault(client, action, template_matcher=client.matcher, asset_root=root, sleep=waits.append)
+    assert client.taps == [POINTS["match_button"]] * 2
+    assert sum(waits) >= squad_handler.TRANSITION_WAIT_SECONDS
+
+
+def test_delayed_decrease_resets_attempts_for_remaining_reward(setup):
+    _, _, _, run = setup
+    client, _, summary = run([READY]*8 + [READY_ONE]*4 + [CAP, CAP])
+    assert summary.matches == 4
+    assert client.taps == [POINTS["match_button"]] * 4
+
+
+def test_increased_reward_never_starts_another_match(setup):
+    root, template, action, _ = setup
+    client = SceneClient([READY_ONE, READY], template)
+    with pytest.raises(NonRetryableVisualError, match='可收益次数增加'):
+        handle_squad_assault(client, action, template_matcher=client.matcher, asset_root=root, sleep=lambda _: None)
     assert client.taps == [POINTS["match_button"]]
 
 
