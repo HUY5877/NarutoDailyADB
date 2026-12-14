@@ -175,6 +175,9 @@ class Strategy:
             if s.cursed or s.cue == 'fire':
                 self.cursed_at = t
             hit = s.hp is not None and self.last_hp is not None and self.last_hp - s.hp >= 4
+            if self.opening and t < 4 and s.hp is not None and s.hp >= 90:
+                # 出生点持续扣血。刚拿到赤炎散时，不能把入场时的掉血当作黑祸。
+                hit = False
             if not s.scroll:
                 self.cleanse_until = -100.
             if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or hit):
@@ -188,6 +191,11 @@ class Strategy:
             if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
                 self.cleanse_until = -100.
                 return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
+            if (self.opening == 1 and t < 4.5 and self.last_attack < 0 and s.scroll
+                    and s.player and s.player[1] < 303 and not s.enemy and not s.danger):
+                # 左上拾卷后常与首领错开一整排，先向下错开出生点，留技能给追来的首领。
+                self.opening = 2
+                return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
         if s.danger and t - self.last_dodge > 1.2:
             player = s.player
             if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at

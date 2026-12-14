@@ -609,6 +609,22 @@ def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band()
     assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
 
 
+def test_fire_saves_the_first_scroll_and_skills_until_the_boss_catches_up():
+    def opener():
+        plan = Strategy('烈炎秘境')
+        plan.decide(Scene(hp=100), .4)
+        plan.decide(Scene(hp=100, player=(268, 312)), .92)
+        return plan
+    ready = dict(hp=96, scroll=True, player=(380, 278))
+    plan = opener()
+    assert plan.decide(Scene(**ready), 2.76).move == (0, 1, 560)
+    assert not plan.decide(Scene(**ready), 3.8).move
+    assert plan.decide(Scene(hp=88, scroll=True), 5.1).keys == ('特殊秘卷',)
+    assert opener().decide(Scene(**ready, cursed=True), 2.8).keys == ('特殊秘卷',)
+    assert opener().decide(Scene(**ready, enemy=(490, 301)), 2.8).move[:2] == (1, 0)
+    assert '地火' in opener().decide(Scene(**ready, danger=308), 2.8).reason
+
+
 def test_spawn_fire_can_hide_the_player_until_after_the_first_damage_ticks():
     plan = Strategy('烈炎秘境')
     assert plan.decide(Scene(danger=393), .3).move is None
