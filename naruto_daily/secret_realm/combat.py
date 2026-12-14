@@ -16,7 +16,7 @@ from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from .hud import battle_controls_visible, gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
 from .pre_battle import UnconfirmedRealm
-from .result_detection import secret_failure_visible
+from .result_detection import reward_under_lightning, secret_failure_visible
 from .strategy import Command, Strategy
 from .vision import observe
 
@@ -109,7 +109,8 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         if secret_failure_visible(png):
             return 'end', DEFEAT, taken
         for target in battle['end_targets']:
-            if images.match(png, target)[0] is not None:
+            if (images.match(png, target)[0] is not None
+                    or (target.get('template') == 'assets/secret_reward_overlay.png' and reward_under_lightning(gray))):
                 return 'end', target['name'], taken
         if waiting_for_result(gray):
             return 'hold', '等待服务器结算', taken

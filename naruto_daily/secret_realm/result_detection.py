@@ -1,10 +1,30 @@
-"""秘境失败结算字样的本地识别，不把其他弹窗或未知画面当成可关闭结算。"""
+"""秘境结算识别，不把其他弹窗或未知画面当成可关闭结算。"""
 from functools import lru_cache
 
 import cv2
 import numpy as np
 
 from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template
+from .hud import battle_cue
+
+
+@lru_cache(maxsize=1)
+def _reward_title():
+    source = _decode_gray_png(bundled_template('secret_reward_overlay.png').read_bytes())
+    return cv2.resize(source, (225, 56), interpolation=cv2.INTER_AREA)
+
+
+def reward_under_lightning(gray) -> bool:
+    """落雷倒计时有时盖住奖励标题中间。左右两端必须同时看到「恭」和「得」。"""
+    if gray is None or battle_cue(gray, '雷霆秘境') not in ('countdown', 'lightning'):
+        return False
+    title = _reward_title()
+    for offset in (0, 190):
+        letter = title[5:50, offset:offset+35]
+        region = gray[104:155, 364+offset:405+offset]
+        if cv2.matchTemplate(region, letter, cv2.TM_CCOEFF_NORMED).max() < .77:
+            return False
+    return True
 
 
 @lru_cache(maxsize=1)

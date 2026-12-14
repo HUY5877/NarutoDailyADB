@@ -16,7 +16,7 @@ from .strategy import Strategy
 from .hud import can_close_victory, dialog_visible, gray_frame, zero_tickets_visible
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
-from .result_detection import secret_failure_visible
+from .result_detection import reward_under_lightning, secret_failure_visible
 from .result_fallback import SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
 from .ninja_selection import find_ninja_selection_return
 
@@ -92,10 +92,11 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             return 'lobby', None
         if secret_failure_visible(png):
             return 'failure', None
-        if can_close_victory(gray_frame(png)):
+        gray = gray_frame(png)
+        if can_close_victory(gray):
             return 'victory', None
         result_visible = images.match(png, action['result_marker'])[0] is not None
-        reward_visible = images.match(png, action['reward_overlay'])[0] is not None
+        reward_visible = images.match(png, action['reward_overlay'])[0] is not None or reward_under_lightning(gray)
         if result_visible or reward_visible:
             report_success()
         # 战斗层已经确认结束后，返回键无需再依赖可能被倒计时遮挡的结算标题。

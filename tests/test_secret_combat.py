@@ -7,9 +7,12 @@ import numpy as np
 import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from naruto_daily.secret_realm.combat import DEFEAT, VICTORY, run_battle
-from naruto_daily.secret_realm.handler import _ninja_selection_end
+from naruto_daily.secret_realm.handler import _ninja_selection_end, finish_secret_result
+from naruto_daily.secret_realm.hud import gray_frame
+from naruto_daily.secret_realm.result_detection import reward_under_lightning
 from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
 from naruto_daily.secret_realm.strategy import Strategy
 from test_secret_realm import secret_action
@@ -104,13 +107,31 @@ def test_first_frame_ended_never_prepares_or_sends_inputs(frame, reason):
     assert not device.sent and end.taps == 0 and end.end_target == reason
 
 
+@pytest.mark.parametrize('cue', ['bolt_warning', 'bolt_strike'])
+def test_lightning_over_reward_stops_combat_and_dismisses_locally(cue):
+    # 实测倒计时盖住标题中段，两端仍可见。仅出现倒计时或仅剩一个字时不能领奖。
+    gray = gray_frame(fixture('reward_overlay'))
+    gray[105:149, 405:553] = PATCHES[cue][:, 25:173]
+    for left, right in ((360, 405), (553, 600), (360, 600)):
+        partial = gray.copy()
+        partial[100:160, left:right] = 0
+        assert not reward_under_lightning(partial)
+    screen = png(cv2.resize(gray, (1920, 1080), interpolation=cv2.INTER_NEAREST))
+    device = Device(screen, screen, fixture('reward_room'))
+    end = play(device, before_attack=lambda _: pytest.fail('已在领奖页'))
+    assert end.end_target == '秘境恭喜你获得奖励弹层' and not device.sent
+    success = []
+    images = ImageRecognition(device, asset_root=ROOT, sleep=device.sleep)
+    finish_secret_result(device, images, secret_action(), on_success=lambda: success.append(device.index))
+    assert success == [2] and device.sent == [(2, 'tap', (960, 900))]
+
+
 @pytest.mark.parametrize('realm', ['落岩秘境', '阴阳秘境', '毒风秘境'])
 def test_prior_skips_use_joystick_and_stop_immediately_on_win(realm):
     frame = battle_frame(realm)
     device = Device(frame, frame, frame, frame, battle_frame(realm, victory=True))
     plan = Strategy(None)
     def prepare(png):
-        from naruto_daily.common.recognition import ImageRecognition
         prepare_secret_battle(ImageRecognition(device, asset_root=ROOT), None, secret_action(),
                               png=png, strategy=plan)
     result = play(device, before_attack=prepare, strategy=plan)

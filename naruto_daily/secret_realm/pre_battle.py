@@ -12,7 +12,7 @@ from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.common.execution import current_execution, stage_timeout
 from .navigation import navigate_to_poison_seal
 from .hud import gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
-from .result_detection import secret_failure_visible
+from .result_detection import reward_under_lightning, secret_failure_visible
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -37,7 +37,7 @@ def identify_battle_realm(images, model, action, *, clock=time.monotonic, png=No
         gray = gray_frame(png)
         if has_dialog(gray) or waiting_for_result(gray):
             return None
-        if victory_animation(gray) or secret_failure_visible(png):
+        if victory_animation(gray) or secret_failure_visible(png) or reward_under_lightning(gray):
             return '已结束'
         if any(images.match(png, target)[0] is not None for target in action['battle']['end_targets']):
             return '已结束'
