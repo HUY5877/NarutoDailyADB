@@ -156,6 +156,11 @@ class Strategy:
             if s.player or (s.danger is not None and s.hp is not None and s.hp < 100):
                 self.opening = 1
                 return walk('烈炎开场先离开火圈', -1, -1, 1020)
+        # 阴阳的首轮冲刺很早。看见出生点就先到下沿，仍等属性提示决定横向走哪边。
+        if (self.realm == '阴阳秘境' and not self.opening and t < 1.5
+                and s.player and s.player[1] < 395):
+            self.opening = 1
+            return walk('阴阳开场先避开中间的冲刺', 0, 1, 1400)
         if t < 1.5:
             return Command('等待开场')
         if self.realm == '毒风秘境':
@@ -368,7 +373,8 @@ class Strategy:
 
     def _yin_yang(self, s, t):
         if s.cue in ('white', 'black') and self.color != s.cue:
-            self.color, self.color_step, self.color_at = s.cue, 0, t
+            at_bottom = not self.color and self.opening == 1 and s.player and s.player[1] >= 435
+            self.color, self.color_step, self.color_at = s.cue, 1 if at_bottom else 0, t
         if not self.color:
             if t < 7:
                 return Command('等待阴阳属性提示')

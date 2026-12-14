@@ -73,6 +73,22 @@ def test_banner_must_be_complete_to_switch_color(color):
     assert yin_yang(hsv) is None
 
 
+@pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
+def test_yin_yang_leaves_the_middle_before_the_first_charge_but_waits_for_the_side(color, side):
+    start = Scene(player=(272, 324))
+    plan = Strategy('阴阳秘境')
+    assert not plan.decide(Scene(), .3).move
+    assert plan.decide(start, .65).move == (0, 1, 1400)
+    assert not plan.decide(start, 1.15).move
+    assert not plan.decide(Scene(player=(270, 472)), 2.3).move
+    assert plan.decide(Scene(player=(270, 473), cue=color), 3).move[:2] == (side, 0)
+    switched = 'white' if color == 'black' else 'black'
+    assert plan.decide(Scene(player=(270, 473), cue=switched), 65).move[:2] == (0, 1)
+    interrupted = Strategy('阴阳秘境')
+    interrupted.decide(start, .6)
+    assert interrupted.decide(Scene(player=(274, 328), cue=color), 2.6).move[:2] == (0, 1)
+
+
 def test_yin_yang_resets_immediately_on_color_switch():
     s = Strategy('阴阳秘境')
     white, black = Scene(cue='white'), Scene(cue='black')
