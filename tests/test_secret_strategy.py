@@ -385,6 +385,32 @@ def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     assert scene().pickup is None
 
 
+def test_rock_tracks_the_bottom_arc_and_the_sliver_outside_the_buttons():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (850, 518), (55, 13), 0, 0, 180, (230, 196, 45), 7)
+    p = observe(screen, blank(), '落岩秘境').player
+    assert p and abs(p[0]-850) < 8 and abs(p[1]-518) < 8
+    screen[:] = 0
+    screen[246:, 910:959] = PATCHES['right_edge']
+    p = observe(screen, blank(), '落岩秘境').player
+    assert p and p[0] > 900
+
+
+@pytest.mark.parametrize('player', [None, (934, 473)])
+def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    far = Scene(player=player, enemy=(116, 446))
+    for t in (80, 81, 82):
+        plan.decide(Scene(player=player), t)
+    cmd = plan.decide(far, 86)
+    assert cmd.move[0] == -1 and cmd.move[2] > 1200
+    assert '远端' not in plan.decide(far, 88).reason
+    plan.progress_at = 89
+    assert not plan.decide(far, 90).move
+    assert '远端' not in plan.decide(Scene(player=(160, 446), enemy=(116, 446)), 98).reason
+
+
 def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():
     screen = np.zeros((540, 960, 3), np.uint8)
     for x in (200, 620):

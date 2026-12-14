@@ -184,6 +184,16 @@ def _edge_ring(hsv):
     return None
 
 
+def _rock_corner(hsv):
+    # 落岩场地下沿能走到血条和技能键后面，常只露出一道扁长的青色下弧。
+    cyan = cv2.inRange(hsv[477:, 500:], (84, 110, 141), (102, 255, 255))
+    closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]:
+        if 72 <= w <= 130 and 12 <= h <= 39 and 440 <= area < 1900:
+            return int(500+x+w//2), int(477+y+h-14)
+    return _edge_ring(hsv)
+
+
 def _fire_lane(hsv):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
@@ -275,6 +285,10 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
+    if player is None and realm == '落岩秘境':
+        player = _rock_corner(hsv)
+        if player and armor and abs(player[0]-armor[0]) < 60 and abs(player[1]-armor[1]) < 95:
+            player = None
     if player is None and wall is not None:
         # 位移技能也可能带玩家穿过结界。先找内侧，找不到时才查外侧。
         player = _ring(mini, True)

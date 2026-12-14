@@ -447,6 +447,13 @@ class Strategy:
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
                 and t - self.last_move > 2.5 and t - self.progress_at > 3):
             return walk('沿场外箭头追敌', s.arrow, 0, 1150)
+        if (self.realm == '落岩秘境' and s.enemy and t - self.progress_at > 6
+                and t - self.last_move > 3 and abs(s.enemy[0]-480) > 245):
+            # 只看到远端首领时不能因每帧都看得见敌人而在另一侧一直空打。
+            player = s.player or (self.last_position if t-self.position_at < 2 else None)
+            if not player or abs(s.enemy[0]-player[0]) > 380:
+                dy = -1 if player and player[1] > 450 else 0
+                return walk('落岩长时间没打中，绕过石柱追到远端', _direction(s.enemy[0]-480), dy, 1520)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
