@@ -703,6 +703,30 @@ def test_fire_retries_a_missed_cleanse_once_and_forgets_it_after_consumption():
     assert staggered().decide(held, 17.1).keys != ('特殊秘卷',)
 
 
+def test_new_scroll_does_not_cleanse_a_curse_that_just_ended():
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(scroll=True, cursed=True), 9.02).keys == ('特殊秘卷',)
+    plan.decide(Scene(cursed=True), 9.48)
+    plan.decide(Scene(), 9.72)
+    assert plan.decide(Scene(scroll=True), 10.42).keys != ('特殊秘卷',)
+    assert plan.decide(Scene(scroll=True, cursed=True), 11).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('dx,dy', [(-124, 114), (-56, 110), (180, 109), (71, 73), (210, 28), (-165, 54)])
+def test_fire_two_steps_account_for_different_horizontal_and_vertical_speeds(dx, dy):
+    plan = Strategy('烈炎秘境')
+    # 仅模拟无受击时的位移。镜头跟随玩家，第二帧根据新画面修正。
+    for t in (8.5, 10.1):
+        if abs(dx) <= 20 and abs(dy) <= 16:
+            break
+        cmd = plan.decide(Scene(player=(320, 312), pickup=(320+dx, 312+dy)), t)
+        assert cmd.move and '卷' in cmd.reason
+        x, y, ms = cmd.move
+        dx -= round(x * ms * (.328 if y else .290))
+        dy -= round(y * ms * (.085 if x else .105))
+    assert abs(dx) <= 21 and abs(dy) <= 18
+
+
 def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling():
     plan = Strategy('烈炎秘境')
     assert plan.decide(Scene(player=(254, 350), pickup=(281, 417)), 15.17).move

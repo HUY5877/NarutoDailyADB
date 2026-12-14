@@ -28,6 +28,20 @@ def _direction(value):
     return int(copysign(1, value))
 
 
+def _fire_pickup(dx, dy, *, correction=False):
+    # 斜走时横向速度约为纵向的四倍。按高度一直斜走会越过近处的卷轴。
+    # 横向距离很短时先调高度，否则到卷轴所在列就停，再按新画面修正一次。
+    horizontal = abs(dx) > 20 and (correction or abs(dx) >= 95 or abs(dx) >= 2*abs(dy))
+    vertical = abs(dy) > 16 and (not horizontal or 8*abs(dy) > abs(dx))
+    if horizontal:
+        duration = abs(dx) * (3 if vertical else 3.4)
+    else:
+        duration = abs(dy) * 9
+    return walk('按落脚位置补走到烈炎秘卷' if correction else '靠近掉落秘卷',
+                _direction(dx) if horizontal else 0, _direction(dy) if vertical else 0,
+                min(930, max(140, duration)))
+
+
 class Strategy:
     """状态仅在本场有效。时间单位为秒，走位为毫秒。"""
 
@@ -186,6 +200,9 @@ class Strategy:
                 hit = False
             if not s.scroll:
                 self.cleanse_until = -100.
+                # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
+                if t-self.last_scroll < 2 and not s.cursed and s.cue != 'fire':
+                    self.cursed_at = -100.
             if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or hit):
                 if hit:
                     self.cleanse_until = t + 4
@@ -253,15 +270,14 @@ class Strategy:
             crosses_danger = (s.danger is not None and
                               min(s.player[1], s.pickup[1])-65 <= s.danger <= max(s.player[1], s.pickup[1])+65)
             fire = self.realm == '烈炎秘境'
-            close = fire and abs(dx) < 95 and abs(dy) < 85
+            close = fire and abs(dx) < 95 and abs(dy) < 100
             if (close and not crosses_danger and self.last_move == self.last_pickup
                     and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
                 return strike('已到秘卷落点，原地攻击等拾取生效')
             # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
             if (close and not crosses_danger and self.last_move == self.last_pickup
                     and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
-                return walk('按落脚位置补走到烈炎秘卷', _direction(dx) if abs(dx) > 20 else 0,
-                            _direction(dy) if abs(dy) > 16 else 0, min(590, max(240, abs(dx)*3, abs(dy)*7)))
+                return _fire_pickup(dx, dy, correction=True)
             # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
             if (fire and not s.danger and s.hp is not None and s.hp <= 65
                     and 370 <= abs(dx) <= 570 and abs(dy) <= 73 and t-self.progress_at > 4
@@ -271,6 +287,8 @@ class Strategy:
             if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
                     and abs(dx) < (370 if fire else 280) and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25)):
                 self.last_pickup = t
+                if fire:
+                    return _fire_pickup(dx, dy)
                 return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
                             _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
         if t < self.under_attack_until and t - self.last_dodge > 3.5 and s.cue != 'weak':
