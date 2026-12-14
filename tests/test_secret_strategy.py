@@ -478,6 +478,25 @@ def test_spawn_fire_can_hide_the_player_until_after_the_first_damage_ticks():
     assert Strategy('毒风秘境').decide(burning, .6).move is None
 
 
+def test_fire_can_find_the_cyan_arc_behind_the_skill_buttons():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (852, 438), (52, 16), 0, 0, 180, (232, 190, 31), 6)
+    player = observe(screen, blank(), '烈炎秘境').player
+    assert player and abs(player[0]-852) < 8 and abs(player[1]-438) < 8
+    assert observe(screen, blank(), '罡体秘境').player is None
+
+
+def test_fire_uses_last_feet_only_until_a_move_or_the_position_expires():
+    plan = Strategy('烈炎秘境')
+    plan.opening = 1
+    plan.decide(Scene(player=(394, 272), enemy=(478, 272)), 8.17)
+    assert plan.decide(Scene(danger=257), 8.66).move[:2] == (0, 1)
+    plan.decide(Scene(player=(300, 330), enemy=(500, 430)), 12)
+    assert '地火' not in plan.decide(Scene(danger=330), 12.5).reason
+    plan.decide(Scene(player=(394, 272), enemy=(478, 272)), 14)
+    assert '地火' not in plan.decide(Scene(danger=257), 15.7).reason
+
+
 def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_feet():
     from naruto_daily.secret_realm.vision import _fire_curse
     hsv = np.zeros((540, 960, 3), np.uint8)

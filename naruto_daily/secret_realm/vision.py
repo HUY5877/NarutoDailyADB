@@ -185,7 +185,7 @@ def _edge_ring(hsv):
     return None
 
 
-def _rock_ring(hsv, candidate=None):
+def _cyan_ring(hsv, candidate):
     # 角色能走到血条和技能键后面。优先找扁长的青色下弧，再查两侧，过滤蓝瓶和石像特效。
     top = 239
     cyan = cv2.inRange(hsv[top:], (84, 110, 141), (102, 255, 255))
@@ -306,8 +306,9 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
-    if realm == '落岩秘境':
-        player = _rock_ring(hsv, player)
+    if realm in ('落岩秘境', '烈炎秘境'):
+        # 两张图的地面都偏暖，技能键旁被遮住的青色下弧仍能用。冰面不能用这个判据。
+        player = _cyan_ring(hsv, player)
         if player and armor and abs(player[0]-armor[0]) < 60 and abs(player[1]-armor[1]) < 95:
             player = None
     if player is None and wall is not None:

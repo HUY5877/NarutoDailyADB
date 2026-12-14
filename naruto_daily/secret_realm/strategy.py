@@ -169,13 +169,17 @@ class Strategy:
             if hit and s.substitute and t-self.last_escape > 3:
                 self.last_escape = self.last_dodge = t
                 return strike('烈炎受击，尝试替身离开火圈', '替身')
-        if s.danger and s.player and t - self.last_dodge > 1.2:
-            if abs(s.player[1] - s.danger) < 75:
+        if s.danger and t - self.last_dodge > 1.2:
+            player = s.player
+            if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
+                    and t-self.position_at < 1.2):
+                player = self.last_position
+            if player and abs(player[1] - s.danger) < 75:
                 self.last_dodge = t
                 reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
                 direction = 1 if s.danger < 345 else -1
-                if 285 < s.player[1] < 408 and abs(s.player[1]-s.danger) > 12:
-                    direction = _direction(s.player[1]-s.danger)
+                if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
+                    direction = _direction(player[1]-s.danger)
                 return walk(reason, 0, direction, 610)
         if self.realm == '雷霆秘境':
             if s.cue == 'lightning' and t - self.last_dodge > 2.2:
