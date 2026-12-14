@@ -18,6 +18,7 @@ import numpy as np
 
 from .login_types import DEFAULT_LOGIN_TYPE, parse_login_type
 from naruto_daily.common.input_logging import log_adb_input
+from naruto_daily.common.visual import bundled_template
 
 
 class QRNavigationError(RuntimeError):
@@ -123,12 +124,7 @@ def _template(name: str) -> np.ndarray:
         "start_game": "start_game_button.png",
     }
     filename = shared.get(name, f"login_{name}.png")
-    # All source images live in assets/; wheels install them as naruto_daily.assets.
-    package_root = Path(__file__).resolve().parents[1]
-    path = package_root / "assets" / filename
-    if not path.is_file():
-        path = package_root.parent / "assets" / filename
-    data = path.read_bytes()
+    data = bundled_template(filename).read_bytes()
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
 
 

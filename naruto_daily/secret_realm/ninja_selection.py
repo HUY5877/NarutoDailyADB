@@ -1,14 +1,12 @@
 """本地确认秘境更换忍者页，再定位返回按钮，避免误点房间的同款返回。"""
 from functools import lru_cache
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import VisualError, _decode_gray_png
+from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template
 
 
-_ASSET_ROOT = Path(__file__).resolve().parents[2] / 'assets'
 # 模板来自 622x350 的用户截图；统一尺寸后可匹配实际 1920x1080 截图。
 _REFERENCE_SIZE = (622, 350)
 _TARGETS = {
@@ -22,7 +20,7 @@ _TARGETS = {
 @lru_cache(maxsize=4)
 def _template(name):
     try:
-        png = (_ASSET_ROOT / f'secret_ninja_{name}.png').read_bytes()
+        png = bundled_template(f'secret_ninja_{name}.png').read_bytes()
         return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
     except (OSError, cv2.error, ValueError):
         return None

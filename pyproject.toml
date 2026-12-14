@@ -27,6 +27,10 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
     "login_qr_heading.png", "login_scan_login.png", "login_web_qr_heading.png",
     "login_web_qr_instruction.png", "login_web_qr_expired.png",
     "login_qq_ios.png", "login_wechat_android.png", "login_wechat_ios.png", "login_wechat_qr_instruction.png", "login_wechat_qr_cancel.png",
+    "secret_ninja_confirm.png", "secret_ninja_info.png", "secret_ninja_outfit.png", "secret_ninja_return.png",
+    "secret_poison_failure.png", "secret_poison_boss_name.png", "secret_poison_boss_wind.png",
+    "secret_exit_battle.png", "secret_exit_question.png", "secret_result_marker.png",
+    "secret_reward_overlay.png", "abundance_result_dismiss.png",
 ]
 "naruto_daily.llm" = ["README.md"]
 "naruto_daily.llm.agent" = ["README.md"]

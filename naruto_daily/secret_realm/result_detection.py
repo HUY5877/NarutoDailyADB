@@ -1,20 +1,16 @@
 """秘境失败结算字样的本地识别，不把其他弹窗或未知画面当成可关闭结算。"""
 from functools import lru_cache
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import VisualError, _decode_gray_png
-
-
-_FAILURE_TEMPLATE = Path(__file__).resolve().parents[2] / 'assets/secret_poison_failure.png'
+from naruto_daily.common.visual import VisualError, _decode_gray_png, bundled_template
 
 
 @lru_cache(maxsize=1)
 def _failure_templates():
     try:
-        data = _FAILURE_TEMPLATE.read_bytes()
+        data = bundled_template('secret_poison_failure.png').read_bytes()
     except OSError:
         return ()
     source = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)

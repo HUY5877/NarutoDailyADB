@@ -1,19 +1,19 @@
 """毒风 BOSS 的本地 HUD 快检；不确定时交回原导航模型。"""
 from functools import lru_cache
-from pathlib import Path
 
 import cv2
 import numpy as np
 
+from naruto_daily.common.visual import bundled_template
 
-_ASSETS = Path(__file__).resolve().parents[2] / 'assets'
+
 _MATCH_THRESHOLD = 0.82
 
 
 @lru_cache(maxsize=16)
 def _template(name: str) -> np.ndarray | None:
     try:
-        data = (_ASSETS / name).read_bytes()
+        data = bundled_template(name).read_bytes()
     except OSError:
         return None
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)

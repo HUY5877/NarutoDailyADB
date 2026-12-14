@@ -19,6 +19,13 @@ class TemplateConfigurationError(NonRetryableVisualError):
     """模板资源或检测区域配置无效，重新截图无法恢复。"""
 
 
+def bundled_template(filename: str) -> Path:
+    """内置模板在安装包内，源码运行时则在项目根目录的 assets 下。"""
+    package = Path(__file__).resolve().parents[1]
+    installed = package / "assets" / filename
+    return installed if installed.is_file() else package.parent / "assets" / filename
+
+
 @lru_cache(maxsize=4)
 def _decode_frame(data: bytes, mode: int) -> np.ndarray:
     try:
