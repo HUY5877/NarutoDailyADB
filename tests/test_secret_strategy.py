@@ -126,6 +126,19 @@ def test_yin_yang_corrects_an_interrupted_crossing_using_actual_feet(color, side
     assert plan.decide(frame(835, 390), 15).move is None
 
 
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_clears_nearby_enemies_without_interrupting_a_hit(color, side):
+    plan = Strategy('阴阳秘境')
+    entered = Scene(player=(480+side*347, 390), cue=color, bars=12, bar_percent=100)
+    for t in (2, 3, 4, 5):
+        plan.decide(entered, t)
+    assert '大招' in plan.decide(entered, 6).keys
+    away = Scene(player=(480-side*220, 390), cue=color, bars=12, bar_percent=9)
+    assert plan.decide(away, 9).keys
+    assert plan.decide(away, 10).keys
+    assert plan.decide(away, 17).move[0] == side
+
+
 def test_yin_yang_does_not_walk_forever_when_pinned_or_overshoot_at_the_circle():
     plan = Strategy('阴阳秘境')
     commands = [plan.decide(Scene(cue='white', player=(240, 390)), t) for t in range(2, 11)]

@@ -362,6 +362,11 @@ class Strategy:
         offset = (s.player[0]-480)*side-347 if s.player else None
         if (self.color_step == 6 and s.cue == self.color and offset is not None and offset < -110
                 and t - max(self.color_at, self.progress_at) > 6):
+            # 首领血条刚发生大幅变化时多看一帧，避免平滑读数尚未更新就打断连招。
+            if self.bars and s.bars and (s.bars < self.bars or (
+                    s.bars == self.bars and s.bar_percent is not None and self.bar_percent is not None
+                    and s.bar_percent < self.bar_percent-10)):
+                return strike('刚打中首领，复查掉血再决定是否回圈')
             self.color_at, self.color_step = t, 4
             self.alignments = self.crossings = 0
             return walk('被打离属性圈且伤害停滞，沿原侧回圈', side, 0, min(1450, -offset*3+90))
@@ -398,6 +403,9 @@ class Strategy:
             return strike('尝试从围攻中脱身' if offset < -40 else '已站到属性圈内，试探伤害',
                           '二技能', '一技能', '普攻')
         if t - self.color_at < 11 and self.progress_at <= self.color_at:
+            # 连续被击退会反复重置试探时间。已看到血条且落在目标圈旁时不再一直扣着奥义。
+            if s.bars and offset is not None and abs(offset) < 100 and abs(s.player[1]-390) < 50:
+                return strike('已贴近属性圈，用范围技能清理围攻的忍偶', '大招', '二技能', '一技能', '普攻')
             return strike('在属性圈边缘试探', '二技能', '一技能', '普攻')
         if s.cue == self.color and t - max(self.color_at, self.progress_at) > 16:
             self.color_at, self.color_step = t, 0
