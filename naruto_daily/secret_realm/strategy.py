@@ -236,6 +236,12 @@ class Strategy:
                     and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
                 return walk('按落脚位置补走到烈炎秘卷', _direction(dx) if abs(dx) > 20 else 0,
                             _direction(dy) if abs(dy) > 16 else 0, min(590, max(240, abs(dx)*3, abs(dy)*7)))
+            # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
+            if (fire and not s.danger and s.hp is not None and s.hp <= 65
+                    and 370 <= abs(dx) <= 570 and abs(dy) <= 73 and t-self.progress_at > 4
+                    and t-self.last_pickup > 6):
+                self.last_pickup = t
+                return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
             if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
                     and abs(dx) < (370 if fire else 280) and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25)):
                 self.last_pickup = t

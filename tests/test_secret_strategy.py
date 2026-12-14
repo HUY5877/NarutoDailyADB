@@ -489,6 +489,30 @@ def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
     assert '远端' not in plan.decide(Scene(player=(160, 446), enemy=(116, 446)), 98).reason
 
 
+def test_fire_targets_the_feet_and_ignores_flame_columns_and_hotkeys():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    for pos in [(420, 305), (854, 442)]:
+        cv2.ellipse(screen, pos, (50, 18), 0, 0, 360, (32, 66, 248), -1)
+        cv2.ellipse(screen, pos, (21, 8), 0, 0, 360, (117, 222, 253), -1)
+    screen[325:350, 365:475] = (51, 133, 239)
+    assert observe(screen, blank(), '烈炎秘境').enemy is None
+    screen[325:350] = 0
+    boss = observe(screen, blank(), '烈炎秘境').enemy
+    assert boss and abs(boss[0]-420) < 8 and abs(boss[1]-305) < 8
+
+
+def test_fire_moves_across_one_lane_for_a_distant_scroll_only_after_stalling():
+    def act(progress=53, **changes):
+        plan = Strategy('烈炎秘境')
+        plan.opening = 1
+        plan.progress_at = progress
+        state = dict(hp=53, player=(270, 289), pickup=(734, 263))
+        return plan.decide(Scene(**(state | changes)), 59)
+    assert act().move == (1, 0, 1392)
+    for command in (act(hp=95), act(danger=420), act(progress=58), act(pickup=(730, 427)), act(scroll=True)):
+        assert '对侧赤炎散' not in command.reason
+
+
 def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():
     screen = np.zeros((540, 960, 3), np.uint8)
     for x in (200, 620):

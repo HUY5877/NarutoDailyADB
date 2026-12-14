@@ -245,6 +245,26 @@ def _ice_ring(hsv, candidate, barrier):
     return best
 
 
+def _fire_boss(hsv):
+    # 地火和首领身上的火焰也会形成红弧。瞄准脚底偏白的黄心，确认外圈发亮、下方已经是地面。
+    yellow = cv2.inRange(hsv, (17, 80, 225), (35, 177, 255))
+    score = cv2.boxFilter(yellow, cv2.CV_32F, (20, 10)) / 255
+    score[_playfield() == 0] = 0
+    score[:131] = score[238:] = 0
+    score[:, :15] = score[:, 467:] = 0
+    for _ in range(4):
+        _, density, _, (x, y) = cv2.minMaxLoc(score)
+        if density < .33:
+            break
+        score[y-12:y+13, max(0, x-32):x+33] = 0
+        base = hsv[y-5:y+9, max(0, x-25):x+26]
+        glow = cv2.inRange(base, (0, 102, 215), (36, 255, 255))
+        ground = hsv[y+11:y+21, max(0, x-16):x+17, 2]
+        if density < .99 and (ground < 177).mean() > .44 and glow.mean() > 80:
+            return 2*x, 2*y
+    return None
+
+
 def _fire_lane(hsv):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
@@ -387,7 +407,8 @@ def observe(screen, gray, realm):
         if (player and outside and abs(player[0]-wall-outside*320) < 76
                 and min(abs(player[1]-290), abs(player[1]-390)) < 42):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
-    enemy = _ring(mini, False)
+    fire = realm == '烈炎秘境'
+    enemy = _fire_boss(mini) if fire else _ring(mini, False)
     if not enemy and realm == '落岩秘境':
         enemy = _rock_boss(mini)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
@@ -396,7 +417,6 @@ def observe(screen, gray, realm):
     hotkey = hsv[202:236, 848:882]
     available = (not help_button_visible(gray) and (hotkey[:, :, 2] > 148).mean() > .18
                  and ((hotkey[:, :, 0] < 96) & (hotkey[:, :, 1] > 68)).mean() > .15)
-    fire = realm == '烈炎秘境'
     if fire and cool_scroll_visible(gray):
         available = True
     pickup = None
