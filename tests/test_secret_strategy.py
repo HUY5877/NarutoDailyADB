@@ -378,6 +378,33 @@ def test_follow_rock_at_last_enemy_position_then_reacquire_when_lost():
     assert plan.decide(Scene(player=(320, 420), statues=((390, 520),)), 12).move[1] == 1
 
 
+def test_stone_crossing_uses_motion_until_camera_moves():
+    plan = Strategy('落岩秘境')
+    def frame(*xs):
+        return Scene(player=(270, 435), statues=tuple((x, 440) for x in xs))
+    plan.decide(frame(310, 610), 12)
+    plan.decide(frame(400, 520), 12.6)
+    plan.decide(frame(422, 490), 13.2)
+    assert plan.rock_target == (490, 440)
+    assert plan.decide(frame(563), 13.8).move
+    plan.decide(frame(550, 636), 14.5)
+    assert plan.rock_target == (550, 440)
+
+
+def test_white_hit_flash_does_not_switch_to_a_distant_clone_or_hold_forever():
+    # 实战中间石像闪白，左右两座仍可见。持续看不到原目标才重新选择。
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(cue='statues', player=(266, 426), enemy=(370, 444)), 21)
+    plan.decide(Scene(cue='statues', statues=((370, 440),)), 23)
+    sides = Scene(cue='statues', statues=((640, 440), (100, 440)))
+    assert plan.decide(sides, 23.5).keys
+    assert plan.rock_target == (370, 440)
+    assert plan.decide(sides, 24).keys
+    assert plan.rock_at == 23
+    plan.decide(sides, 24.5)
+    assert plan.rock_target in sides.statues
+
+
 def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position():
     plan = Strategy('落岩秘境')
     left = Scene(player=(710, 420), statues=((130, 438),))

@@ -63,6 +63,7 @@ class Strategy:
         self.defeated = set()
         self.dueling_boss = False
         self.last_position = self.rock_target = None
+        self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = -100.
         self.lane = -1
@@ -89,6 +90,7 @@ class Strategy:
             self.last_enemy = now
             if self.realm == '落岩秘境' and not scene.statues:
                 self.rock_target, self.rock_at = scene.enemy, now
+                self.rock_velocity = (0., 0.)
         if scene.player:
             self.last_position, self.position_at = scene.player, now
 
@@ -338,6 +340,31 @@ class Strategy:
             return Command('未见首领掉血，再次核对属性')
         return None
 
+    def _follow_stone(self, candidates, player, t):
+        """短时间内按前两帧估计交叉方向。走位后镜头会移动，不能沿用旧速度。"""
+        age = t - self.rock_at
+        anchor = self.rock_target if age < 2.8 else None
+        x, y = anchor or player or (480, 390)
+        tracking = anchor is not None and .2 <= age < 1.3 and self.last_move < self.rock_at
+        if tracking:
+            vx, vy = self.rock_velocity
+            x += vx * min(age, .65)
+            y += vy * min(age, .65)
+
+        def distance(point):
+            return abs(point[0]-x) + 2*abs(point[1]-y)
+
+        target = min(candidates, key=distance)
+        self.rock_velocity = (0., 0.)
+        if tracking and distance(target) > 220 and self.last_attack >= self.rock_at:
+            # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
+            return None
+        if tracking and distance(target) < 180:
+            dx, dy = target[0]-anchor[0], target[1]-anchor[1]
+            self.rock_velocity = (dx / max(age, .5), dy / max(age, .5))
+        self.rock_target, self.rock_at = target, t
+        return target
+
     def _statues(self, s, t):
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
         can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
@@ -347,11 +374,10 @@ class Strategy:
                 return walk('预先靠近即将变身的石像', _direction(s.enemy[0]-player[0]), 0, 500)
             return Command('保留范围技能，等待石像现身')
         if s.statues:
-            # 刚变身时优先跟随原红圈。交叉或出画后重新按距离选，不把候选当作已确认真身。
-            anchor = self.rock_target if t-self.rock_at < 2.8 else None
-            x, y = anchor or player or (480, 390)
-            target = min(s.statues, key=lambda p: abs(p[0]-x) + 2*abs(p[1]-y))
-            self.rock_target, self.rock_at, self.stone_seen = target, t, t
+            self.stone_seen = t
+            target = self._follow_stone(s.statues, player, t)
+            if target is None:
+                return strike('目标短暂消失，保持朝向补招', '二技能', '一技能', '普攻')
             if player and can_move:
                 dx, dy = target[0]-player[0], target[1]-player[1]
                 if abs(dy) > 55:
