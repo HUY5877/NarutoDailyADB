@@ -214,6 +214,16 @@ def test_flash_over_hp_is_unknown_not_a_reason_to_dodge(a, b):
     assert _player_hp(hsv) is None
 
 
+def test_black_outline_of_ultimate_is_not_31_percent_health():
+    hsv = np.zeros((60, 220, 3), np.uint8)
+    hsv[30:34, 55:79] = (8, 225, 250)
+    hsv[15:48, 162:186] = (0, 0, 245)
+    assert _player_hp(hsv) is None
+    # 同一位置若能看清暗红血槽，即便右侧有白光也应读出真实的低血量。
+    hsv[30:34, 79:133] = (175, 150, 42)
+    assert _player_hp(hsv) == 31
+
+
 def test_cool_scroll_and_critical_health():
     g = blank()
     g[182:256, 824:911] = PATCHES['cool']

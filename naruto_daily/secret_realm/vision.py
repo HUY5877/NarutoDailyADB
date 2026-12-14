@@ -189,7 +189,12 @@ def _player_hp(hsv):
     length = int(filled.sum())
     if length < 2 or not filled[0] or not filled[:length].all():
         return None
-    if np.count_nonzero(strip[:, length:, 2] > 146) > 8:
+    tail = strip[:, length:, 2]
+    if np.count_nonzero(tail > 146) > 8:
+        return None
+    # 奥义大字的黑边可能正好截断满血条。空血槽是暗红色，右侧也没有大片白色笔画。
+    if (np.count_nonzero(tail < 14) > 48
+            and cv2.countNonZero(cv2.inRange(hsv[10:50, 133:210], (0, 0, 222), (180, 44, 255))) > 100):
         return None
     return round(100 * length / len(filled))
 
