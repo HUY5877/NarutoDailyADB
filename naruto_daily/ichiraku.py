@@ -10,8 +10,8 @@ from .common.visual import NonRetryableVisualError, VisualError, _decode_png, fi
 from .llm.scene_choices import TAKEOUT_PROMPT
 
 LOGGER = logging.getLogger('naruto_daily')
-# 有无「体力追回」各三个位置。只在框内找盒子，不点击没有命中的固定坐标。
-SLOT_CENTERS = (450, 550, 880, 1100, 1310, 1650)
+# 每份外卖在有、无「体力追回」两种布局中的位置共用一个领取记录。
+SLOT_CENTERS = ((450, 550), (880, 1100), (1310, 1650))
 TAB = dict(name='一乐外卖', template='assets/ichiraku_tab.png',
            left=0, top=140, right=300, bottom=300, threshold=.90)
 
@@ -33,13 +33,15 @@ def _free_box(images, png, claimed):
     screen = _decode_png(png)
     if screen.shape[:2] != (1080, 1920):
         raise NonRetryableVisualError('一乐外卖画面尺寸已变化，未领取')
-    for slot in SLOT_CENTERS:
+    for slot, positions in enumerate(SLOT_CENTERS, 1):
         if slot in claimed:
             continue
-        target = dict(name='免费外卖盒', template='assets/ichiraku_free_box.png',
-                      left=slot-145, top=345, right=slot+145, bottom=695, threshold=.88)
-        center = images.match(png, target)[0]
-        if center:
+        for position in positions:
+            target = dict(name='免费外卖盒', template='assets/ichiraku_free_box.png',
+                          left=position-145, top=345, right=position+145, bottom=695, threshold=.88)
+            center = images.match(png, target)[0]
+            if center is None:
+                continue
             # 半透明奖励层后也可能命中盒子。必须同时见到盒子上方明亮的橙色感叹号。
             x, _ = center
             tip = cv2.cvtColor(screen[177:318, x-70:x+70], cv2.COLOR_BGR2HSV)
@@ -73,6 +75,6 @@ def handle_ichiraku_takeout(client, action, *, model=None, template_matcher=find
             continue
         slot, center = box
         misses = 0
-        LOGGER.info('已复核免费外卖盒，领取后重新判断前景')
+        LOGGER.info('已复核第 %d 份免费外卖，领取后重新判断前景', slot)
         flow.tap(center)
         claimed.add(slot)

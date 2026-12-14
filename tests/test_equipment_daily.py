@@ -649,6 +649,26 @@ def test_takeout_recognizes_the_three_centers_without_recovery_column():
     assert client.taps == [(549, 520), (1099, 520), (1649, 520)]
 
 
+@pytest.mark.parametrize('first, shifted', [(500, 500), (450, 550), (880, 1100), (1310, 1650)])
+def test_takeout_rechecks_cannot_duplicate_one_meal_across_layouts(first, shifted):
+    import cv2
+    import numpy as np
+    client = TakeoutClient()
+    screen = cv2.imdecode(np.frombuffer(client.screenshot(), np.uint8), cv2.IMREAD_COLOR)
+    crop = screen[165:715, 740:1040].copy()
+
+    def frame(x):
+        screen[165:715, 310:] = 0
+        screen[165:715, x-150:x+150] = crop
+        return cv2.imencode('.png', screen)[1].tobytes()
+
+    original, later = frame(first), frame(shifted)
+    client.screenshot = lambda: later if client.taps else original
+    model = Model(*[dict(page='takeout', can_claim=True)]*2, dict(page='takeout', can_claim=False))
+    handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [(first-1, 520)]
+
+
 def test_takeout_never_reclicks_the_same_boxes_after_stale_model_replies():
     client = TakeoutClient()
     model = Model(*[dict(page='takeout', can_claim=True)]*5)
