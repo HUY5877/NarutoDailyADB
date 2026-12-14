@@ -209,6 +209,58 @@ def test_two_confirmed_defeats_explain_the_stop_without_counting_an_unknown_resu
     assert client.taps.count((1787, 920)) == 2
 
 
+@pytest.mark.parametrize('limit', [1, 4, 10])
+def test_secret_stops_exactly_at_configured_defeat_limit(monkeypatch, limit):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [8] * (2 * (limit + 1)))
+    action = dict(secret_action(), max_consecutive_defeats=limit)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, handler.DEFEAT))
+    with pytest.raises(NonRetryableVisualError, match=f'连续{limit}场秘境挑战失败'):
+        handler.handle_secret_realm(client, action, template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == limit
+
+
+@pytest.mark.parametrize('counts, first, reward', [
+    ([8, 8, 8], None, False), ([8, 8, 8], '秘境胜利动画', False),
+    ([8, 8, 8], '秘境失败结算', True), ([8, 9, 9], '秘境失败结算', False),
+    ([8, 8, 9], '秘境失败结算', False),
+])
+def test_extra_retries_require_consistent_tickets_and_only_losses(monkeypatch, counts, first, reward):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [n for n in counts for _ in range(2)])
+    targets = iter([first, handler.DEFEAT])
+    action = dict(secret_action(), max_consecutive_defeats=4)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, next(targets)))
+    if reward:
+        monkeypatch.setattr(handler, 'finish_secret_result', lambda *a, **kw: kw['on_success']())
+    with pytest.raises(NonRetryableVisualError, match='请检查战斗结果和券数'):
+        handler.handle_secret_realm(client, action, template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == 2
+
+
+@pytest.mark.parametrize('once', [False, True])
+def test_three_defeats_then_a_reward_resets_the_streak_or_completes_once(monkeypatch, once):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    action = dict(secret_action(), max_consecutive_defeats=4)
+    fake_model(monkeypatch, [2] * 8 + ([] if once else [1] * 8 + [0]))
+    targets = iter(([handler.DEFEAT] * 3 + [action['reward_overlay']['name']]) * 2)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, next(targets)))
+    count = handler.handle_secret_realm(client, action, template_matcher=secret_matcher,
+                                        sleep=lambda _: None, secret_realm_once=once)
+    assert count == client.taps.count((1787, 920)) == (4 if once else 8)
+
+
 def test_unreadable_count_never_becomes_zero_or_deploys(monkeypatch):
     from naruto_daily import runner
     client = SecretClient()

@@ -219,6 +219,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
     completed = 0
     last_tickets = None
     unchanged = 0
+    defeat_limit = action.get('max_consecutive_defeats', 2)
     defeats = []
     first_success_reported = False
 
@@ -244,14 +245,16 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
             delta = last_tickets - confirmed.tickets
             unchanged = unchanged + 1 if delta <= 0 else 0
             LOGGER.info('秘境回房核对挑战券 %d → %d，连续未减少 %d 场', last_tickets, confirmed.tickets, unchanged)
-            if unchanged >= 2:
-                if len(defeats) == 2:
-                    raise NonRetryableVisualError(
-                        f'连续两场秘境挑战失败（{"、".join(defeats)}），挑战券未减少，剩余 {confirmed.tickets} 张。'
-                        '已停止出战，可在秘境房间更换忍者后重试。')
-                raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
-            if not unchanged:
+            # 只对每场都明确判负、没有奖励且券数完全不变的情况放宽重试。
+            if delta != 0:
                 defeats.clear()
+            if unchanged >= 2 and len(defeats) != unchanged:
+                raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
+            if len(defeats) >= defeat_limit:
+                count = '两' if len(defeats) == 2 else str(len(defeats))
+                raise NonRetryableVisualError(
+                    f'连续{count}场秘境挑战失败（{"、".join(defeats)}），挑战券未减少，剩余 {confirmed.tickets} 张。'
+                    '已停止出战，可在秘境房间更换忍者后重试。')
         last_tickets = confirmed.tickets
         LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
         client.tap(*confirmed.deploy_center)

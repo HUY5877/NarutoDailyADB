@@ -850,6 +850,7 @@
       },
       {
         "type": "handle_secret_realm",
+        "max_consecutive_defeats": 2,
         "timeout_seconds": 90,
         "poll_seconds": 3,
         "pre_click_wait_seconds": 3,

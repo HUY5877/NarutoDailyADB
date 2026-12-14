@@ -137,6 +137,28 @@ def test_legacy_farm_section_is_ignored_when_loading_daily_tasks(tmp_path):
     assert settings.tasks['secret_realm'][0]['method'] == 'rewards'
 
 
+@pytest.mark.parametrize('limit', [0, 11, 2.5, '4', True, None])
+def test_secret_rejects_an_invalid_defeat_limit(tmp_path, limit):
+    payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
+    action = next(a for a in payload['tasks']['secret_realm'] if a['type'] == 'handle_secret_realm')
+    action['max_consecutive_defeats'] = limit
+    with pytest.raises(ConfigError, match='max_consecutive_defeats'):
+        load_settings(write_config(tmp_path, payload))
+
+
+@pytest.mark.parametrize('limit', [None, 1, 4, 10])
+def test_secret_accepts_a_bounded_limit_or_a_legacy_action(tmp_path, limit):
+    payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
+    action = next(a for a in payload['tasks']['secret_realm'] if a['type'] == 'handle_secret_realm')
+    if limit is None:
+        del action['max_consecutive_defeats']
+    else:
+        action['max_consecutive_defeats'] = limit
+    settings = load_settings(write_config(tmp_path, payload))
+    loaded = next(a for a in settings.tasks['secret_realm'] if a['type'] == 'handle_secret_realm')
+    assert loaded.get('max_consecutive_defeats') == limit
+
+
 def test_daily_secret_entry_rejects_removed_map_route(tmp_path):
     payload = json.loads((Path(__file__).parents[1] / 'config.example.json').read_text(encoding='utf-8'))
     payload['tasks']['secret_realm'][0]['method'] = 'ninja_challenge'

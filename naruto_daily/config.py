@@ -54,7 +54,8 @@ ACTION_KEYS = {
     "enter_secret_realm": {"type", "method", "return_to_main", "reward_button", "card"},
     "handle_secret_realm": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
-        "load_wait_seconds", "create_room", "deploy_button", "result_marker", "result_return", "reward_overlay", "multimodal", "battle",
+        "load_wait_seconds", "max_consecutive_defeats", "create_room", "deploy_button",
+        "result_marker", "result_return", "reward_overlay", "multimodal", "battle",
     },
     "handle_abundance": {
         "type", "timeout_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
@@ -326,6 +327,8 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         optional_keys = optional_keys | {"dismiss_popup"}
     if action_type == "handle_survival_challenge":
         optional_keys = optional_keys | {"sweep_prompt"}
+    if action_type == "handle_secret_realm":
+        optional_keys = optional_keys | {"max_consecutive_defeats"}
     if action_type == "handle_free_recruit":
         optional_keys = optional_keys | {"ninja_result_confirm"}
     if action_type == "handle_squad_assault":
@@ -537,6 +540,9 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
     elif action_type == "handle_secret_realm":
         if (width, height) != (1920, 1080):
             raise ConfigError(f"{context} 的秘境探险只支持 1920×1080")
+        limit = action.get("max_consecutive_defeats", 2)
+        if type(limit) is not int or not 1 <= limit <= 10:
+            raise ConfigError(f"{context}.max_consecutive_defeats 必须是 1 到 10 之间的整数")
         for key, lower, upper in (("timeout_seconds", 1, 120), ("poll_seconds", 1, 10), ("load_wait_seconds", 5, 60)):
             value = action[key]
             if type(value) not in (int, float) or not lower <= value <= upper:
