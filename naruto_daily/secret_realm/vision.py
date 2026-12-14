@@ -287,6 +287,13 @@ def _bar_percent(hsv, bars):
     return round(float(filled.mean()) * 100)
 
 
+@lru_cache(maxsize=1)
+def _bubble_rim():
+    # 480 × 270 画面中升空的水泡半径约 50 像素，中央可以看见角色和背景。
+    axis = np.arange(-54, 55)
+    return (np.abs(np.hypot(axis[:, None], axis) - 46.5) < 4).astype(np.uint8)
+
+
 def _bubble(hsv):
     """蓝色水牢和黄绿色浮泡都能盖住脚底，按整片轮廓判断，排除漂字和散落的小泡。"""
     def shapes(low, high):
@@ -315,7 +322,10 @@ def _bubble(hsv):
             top = hsv[y:y+h//2, x:x+w]
             if cv2.countNonZero(cv2.inRange(top, (0, 0, 228), (179, 60, 255))) < 1600:
                 return True
-    return False
+    # 吸血时的浮泡比水牢小，边缘也薄，按整圈弧线核对以排除零散泡沫。
+    rim = cv2.inRange(hsv, (24, 22, 194), (94, 255, 255))
+    rim |= cv2.inRange(hsv, (0, 0, 229), (179, 55, 255))
+    return cv2.minMaxLoc(cv2.matchTemplate(rim, _bubble_rim(), cv2.TM_CCOEFF_NORMED))[1] > .40
 
 
 def observe(screen, gray, realm):

@@ -630,6 +630,17 @@ def test_water_prison_accepts_two_shapes_with_no_visible_feet(name, trapped):
     assert _bubble(colors[PATCHES['bubble_' + name]]) is trapped
 
 
+def test_water_siphon_recognizes_the_thin_rim_around_a_lifted_player():
+    from naruto_daily.secret_realm.vision import _bubble
+    screen = np.zeros((270, 480, 3), np.uint8)
+    for x in range(30, 390, 60):
+        cv2.circle(screen, (x, 150), 9, (42, 75, 235), 2)
+    assert not _bubble(screen)
+    cv2.ellipse(screen, (121, 106), (47, 46), 0, 16, 236, (42, 75, 235), 6)
+    cv2.ellipse(screen, (121, 106), (47, 46), 0, 247, 359, (10, 10, 251), 6)
+    assert _bubble(screen)
+
+
 def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     from naruto_daily.secret_realm.vision import _bubble
     screen = np.zeros((270, 480, 3), np.uint8)
