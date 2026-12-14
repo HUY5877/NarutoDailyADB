@@ -188,17 +188,28 @@ def test_unconfigured_task_does_not_claim_completion(tmp_path, capsys):
     assert client.inputs == []
 
 
-def test_serial_overrides_config_for_daily_secret_realm(tmp_path):
+@pytest.mark.parametrize('command', [['check'], ['run', 'secret_realm', '--dry-run']])
+def test_device_and_executable_overrides_apply_only_to_this_command(tmp_path, command):
     path = config_path(tmp_path, serial='emulator-5554')
+    original = path.read_bytes()
+    exe = tmp_path / '模拟器 9' / 'adb.exe'
     selected = []
 
     def factory(adb_path, serial=None):
+        assert adb_path == exe
         selected.append(serial)
         return FakeClient(['emulator-5554', 'emulator-5556'])
 
-    argv = ['run', 'secret_realm', '--dry-run', '--config', str(path), '--serial', 'emulator-5556']
+    argv = [*command, '--config', str(path), '--serial', 'emulator-5556', '--adb-path', str(exe)]
     assert main(argv, client_factory=factory) == 0
     assert selected == [None, 'emulator-5556']
+    assert path.read_bytes() == original
+
+
+def test_unavailable_adb_reports_the_override_option(tmp_path, capsys):
+    missing = tmp_path / 'missing' / 'adb.exe'
+    assert main(['check', '--config', str(config_path(tmp_path)), '--adb-path', str(missing)]) == 2
+    assert '--adb-path' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('args', [['secret_realm_farm'], ['secret_realm', '--qr-login']])

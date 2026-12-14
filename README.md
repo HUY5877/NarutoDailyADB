@@ -46,6 +46,12 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 ### 预演与资源选项
 
+`check` 和 `run` 都可以用 `--adb-path` 与 `--serial` 临时覆盖配置，只影响本次命令。将下面的路径和设备号换成自己的。多台模拟器在线时必须明确指定目标实例。
+
+```powershell
+.\.venv\Scripts\python.exe -m naruto_daily.cli check --config config.example.json --adb-path "D:\LDPlayer9\adb.exe" --serial emulator-5554
+```
+
 `run login` 和 `run all` 都会启动日常，执行前显示任务组并倒计时 5 秒。`run login_only` 只做开始游戏、登录弹窗和回主界面的收尾。登录本身仍可能收到游戏奖励。使用 `--dry-run` 可先查看设备和任务范围，不会向设备发送操作。
 
 ```powershell

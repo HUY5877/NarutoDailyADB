@@ -20,16 +20,17 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="naruto-daily", description="雷电模拟器固定坐标 ADB 自动化")
     subparsers = parser.add_subparsers(dest="command", required=True)
     check = subparsers.add_parser("check", help="检查配置和设备")
-    check.add_argument("--config", type=Path, required=True)
     run = subparsers.add_parser("run", help="执行一个已配置任务")
     run.add_argument("task", choices=(*TASK_ORDER, "login_only", "all"),
                      help="login 包含登录后的日常，login_only 仅做登录收尾")
-    run.add_argument("--config", type=Path, required=True)
+    for command in (check, run):
+        command.add_argument("--config", type=Path, required=True)
+        command.add_argument("--adb-path", type=Path, help="本次使用的 adb.exe 路径，覆盖配置的 adb_path")
+        command.add_argument("--serial", help="指定要操作的 ADB 设备，覆盖配置文件的 serial")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--secret-mode", choices=("all", "once", "skip"), default="all",
                      help="有券逐场挑战、只完成今日首胜或不进秘境")
     run.add_argument("--skip-equipment", action="store_true", help="跳过装备养成和材料扫荡")
-    run.add_argument("--serial", help="指定要操作的 ADB 设备，覆盖配置文件的 serial")
     return parser
 
 
@@ -53,7 +54,10 @@ def _plan(settings: Settings, args) -> list[dict]:
 
 def _preflight(settings: Settings, client_factory: Callable[..., AdbClient]) -> AdbClient:
     discovery = client_factory(settings.adb_path, serial=None)
-    devices = discovery.devices()
+    try:
+        devices = discovery.devices()
+    except FileNotFoundError as exc:
+        raise AdbError(f"找不到 ADB 程序 {settings.adb_path}，请检查 adb_path 或指定 --adb-path") from exc
     if settings.serial:
         if settings.serial not in devices:
             raise AdbError(f"配置的 ADB 设备不在线：{settings.serial}")
@@ -89,8 +93,7 @@ def main(
                 initialize_gateway()
             except EnvironmentConfigError as error:
                 raise ConfigError(str(error)) from None
-        if getattr(args, "serial", None):
-            settings = replace(settings, serial=args.serial)
+        settings = replace(settings, adb_path=args.adb_path or settings.adb_path, serial=args.serial or settings.serial)
         client = _preflight(settings, client_factory)
         if args.command == "check":
             print(f"ADB 设备已就绪，分辨率 {settings.screen_width}x{settings.screen_height}")
