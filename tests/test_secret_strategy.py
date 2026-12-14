@@ -10,7 +10,7 @@ from naruto_daily.secret_realm.hud import (
     fire_scroll, realm_title, victory_animation, waiting_for_result,
 )
 from naruto_daily.secret_realm.strategy import Strategy
-from naruto_daily.secret_realm.vision import Scene, _player_hp, observe, yin_yang
+from naruto_daily.secret_realm.vision import Scene, _player_hp, _ring, observe, yin_yang
 
 ROOT = Path(__file__).parents[1]
 with np.load(ROOT / 'tests/fixtures/secret_hud.npz', allow_pickle=False) as data:
@@ -279,6 +279,17 @@ def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
     assert '掉落' not in strategy.decide(seen, 6).reason
     strategy.progress_at = 11
     assert '掉落' not in strategy.decide(seen, 12).reason
+
+
+def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    arc = (102, 200, 249)
+    cv2.ellipse(hsv, (185, 190), (22, 8), 0, 321, 420, arc, 4)
+    assert _ring(hsv, True, icy=True) is not None
+    assert _ring(hsv, True, icy=True, barrier=(460, 400)) is None
+    cv2.ellipse(hsv, (185, 190), (22, 8), 0, 0, 360, arc, 4)
+    x, y = _ring(hsv, True, icy=True, barrier=(460, 400))
+    assert abs(x-370) < 5 and abs(y-380) < 5
 
 
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
