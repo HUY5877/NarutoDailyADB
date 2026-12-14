@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import socket
+import struct
 import subprocess
 import time
 from dataclasses import dataclass
@@ -90,6 +91,7 @@ class AdbClient:
         self._run_command = run_command
         self._run_binary = run_binary
         self._screen_size: tuple[int, int] | None = None
+        self._raw_capture_available = True
 
     def _command(self, *arguments: str, use_serial: bool = True,
                  server_host: str | None = None) -> CommandResult:
@@ -178,6 +180,34 @@ class AdbClient:
 
     def back(self) -> None:
         self._command("shell", "input", "keyevent", "4")
+
+    def battle_screenshot(self) -> bytes:
+        """秘境需要频繁观察。直接传原始帧，在主机编码；不兼容的设备沿用普通截图。"""
+        if not self._raw_capture_available:
+            return self.screenshot()
+        import cv2
+        import numpy as np
+
+        check_execution()
+        command = [str(self.adb_path)]
+        if self.serial:
+            command.extend(["-s", self.serial])
+        returncode, raw, _ = self._run_binary([*command, 'exec-out', 'screencap'])
+        _check_command_deadline(returncode)
+        if returncode == 0 and len(raw) >= 12:
+            width, height, pixel_format = struct.unpack_from('<3I', raw)
+            header = len(raw) - width * height * 4
+            # Android 版本不同，颜色空间字段可能缺失。只接受 RGBA/RGBX 的完整帧。
+            if (width, height) == (1920, 1080) and header in (12, 16) and pixel_format in (1, 2):
+                rgba = np.frombuffer(raw, np.uint8, offset=header).reshape(height, width, 4)
+                bgr = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+                ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+                if ok:
+                    check_execution()
+                    return encoded.tobytes()
+        self._raw_capture_available = False
+        logging.getLogger(__name__).info('原始截图格式不适用，后续使用普通截图')
+        return self.screenshot()
 
     def screenshot(self) -> bytes:
         check_execution()

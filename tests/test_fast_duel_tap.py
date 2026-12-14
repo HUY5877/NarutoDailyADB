@@ -146,6 +146,20 @@ def test_persistent_connection_reuses_one_process():
     assert not process.killed
 
 
+def test_click_logs_are_summarized_without_losing_batches(caplog):
+    caplog.set_level(logging.INFO)
+    process = FakeProcess()
+    with fast.DuelTapChannel('adb.exe', 'device', fast.TouchDevice('/dev/input/event2', 64, 15),
+                             POINTS, popen=lambda *args, **kwargs: process) as channel:
+        for _ in range(209):
+            assert channel.tap()
+    assert len(process.lines) == 210
+    summaries = [r for r in caplog.records if '高速战斗点击完成' in r.getMessage()]
+    assert len(summaries) == 4
+    assert 'batches=209' in summaries[-1].getMessage()
+    assert all(r.file_only and r.backend_only for r in summaries)
+
+
 def test_batch_details_are_written_to_file_without_terminal_output(tmp_path, caplog):
     caplog.set_level(logging.INFO)
     terminal = io.StringIO()

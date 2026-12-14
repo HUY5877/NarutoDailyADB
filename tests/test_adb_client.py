@@ -16,6 +16,29 @@ class FakeRunner:
         return self.results.pop(0)
 
 
+@pytest.mark.parametrize('extra, fmt', [(b'', 1), (bytes(4), 2)])
+def test_battle_capture_checks_layout_and_converts_rgba(extra, fmt):
+    import struct
+    import cv2
+    import numpy as np
+    frame = struct.pack('<3I', 1920, 1080, fmt) + extra + bytes([11, 22, 33, 255]) * (1920 * 1080)
+    runner = FakeRunner([(0, frame, b'')])
+    client = AdbClient(Path('adb.exe'), 'emulator-5554', run_binary=runner)
+    png = client.battle_screenshot()
+    im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    assert im.shape == (1080, 1920, 3) and list(im[0, 0]) == [33, 22, 11]
+    assert runner.commands == [['adb.exe', '-s', 'emulator-5554', 'exec-out', 'screencap']]
+
+
+@pytest.mark.parametrize('raw', [b'', b'truncated', bytes(16), b'unsupported' * 32])
+def test_unsupported_raw_capture_stays_on_normal_screenshot(raw):
+    runner = FakeRunner([(0, raw, b''), (0, b'png1', b''), (0, b'png2', b'')])
+    client = AdbClient(Path('adb.exe'), run_binary=runner)
+    assert client.battle_screenshot() == b'png1'
+    assert client.battle_screenshot() == b'png2'
+    assert [cmd[-1] for cmd in runner.commands] == ['screencap', '-p', '-p']
+
+
 def test_devices_returns_only_online_serials():
     runner = FakeRunner([CommandResult(0, "List of devices attached\nemulator-5554\tdevice\noffline-1\toffline\n", "")])
     client = AdbClient(Path("adb.exe"), run_command=runner)
