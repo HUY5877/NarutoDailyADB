@@ -217,6 +217,14 @@ def test_reward_overlay_before_card_result_still_clicks_return_button():
     assert client.taps == [(960, 900), (209, 1010)]
 
 
+def test_rechecked_return_resets_throttling_for_next_reward():
+    from naruto_daily.secret_realm.handler import finish_secret_result
+    reward = {'secret_reward_overlay'}
+    client = Client([reward] * 4 + [RESULT, RESULT, reward, ROOM])
+    finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None), action())
+    assert client.taps == [(960, 900)] * 3 + [(209, 1010), (960, 900)]
+
+
 def test_reward_overlay_after_card_result_closes_without_second_return():
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([RESULT, RESULT, {'secret_reward_overlay'}, ROOM])

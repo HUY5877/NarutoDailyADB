@@ -345,6 +345,38 @@ def test_standalone_fallback_supplies_fresh_image_and_accounts_for_model_time(ca
     assert device.taps == []
 
 
+@pytest.mark.parametrize('layer', ['reward', 'failure'])
+def test_persistent_overlay_polls_every_round_but_limits_blank_taps(caplog, layer):
+    pages, attempts, successes = [], [], []
+
+    def page(device):
+        round_number = latest_round(caplog)
+        pages.append(round_number)
+        return layer if round_number < 20 else 'room'
+
+    device = Device(page_for_frame=page, return_on_tap=False)
+    device.tap = lambda *point: attempts.append((latest_round(caplog), point))
+    model = Model(caplog)
+    finish(device, model, Clock(), on_success=lambda: successes.append(True))
+
+    assert set(pages) == set(range(1, 21))
+    assert attempts == [(n, BLANK) for n in (1, 2, 3, 10)]
+    assert [call['round'] for call in model.calls] == [10]
+    assert len(successes) == int(layer == 'reward')
+
+
+def test_change_from_result_to_reward_allows_immediate_dismissal(caplog):
+    def page(device):
+        current = latest_round(caplog)
+        if current < 7:
+            return 'result'
+        return 'reward' if current == 7 else 'room'
+
+    device = Device(page_for_frame=page, return_on_tap=False)
+    finish(device, Model(caplog), Clock())
+    assert device.taps == [RETURN] + [BLANK] * 4
+
+
 def test_result_return_button_is_not_replayed_after_model_fallback(caplog):
     clock = Clock()
 

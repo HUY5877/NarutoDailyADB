@@ -73,6 +73,8 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
     return_clicked = False
     dismiss_enabled = exited_battle or result_confirmed
     success_reported = False
+    last_layer = None
+    blank_taps = 0
 
     def report_success():
         nonlocal success_reported
@@ -120,8 +122,8 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                     '先确认房间，返回键复查后点击一次；确认结算或奖励弹层才点击空白处' if dismiss_enabled else '先确认房间，否则识别奖励弹层或结算返回',
                     deadline-images.elapsed)
         state = check()
-        if (round_number % SECRET_RESULT_FALLBACK_INTERVAL == 0
-                and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection', 'dialog'})):
+        recheck = round_number % SECRET_RESULT_FALLBACK_INTERVAL == 0
+        if recheck and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection', 'dialog'}):
             LOGGER.info('[秘境结算 第%d轮] 仍未确认回到房间，每 %d 轮调用一次模型重新识别当前前景',
                         round_number, SECRET_RESULT_FALLBACK_INTERVAL)
             if model is None:
@@ -143,6 +145,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             if state and state[0] == 'ninja_selection' and images.elapsed < deadline:
                 LOGGER.info('再次确认秘境更换忍者页，点击左下角返回 (%d, %d)，回房间后重新核对挑战券', *state[1])
                 client.tap(*state[1])
+                last_layer = None
                 images.sleep(action['post_click_wait_seconds'])
                 continue
         if state and state[0] == 'result' and not return_clicked:
@@ -156,6 +159,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             if state and state[0] == 'result' and images.elapsed < deadline:
                 LOGGER.info('再次确认秘境结算页，点击左下角返回 (%d, %d)', *state[1])
                 client.tap(*state[1])
+                last_layer = None
                 return_clicked = True
                 dismiss_enabled = True
                 images.sleep(action['post_click_wait_seconds'])
@@ -167,14 +171,20 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             LOGGER.info('返回到秘境大厅，重新创建房间后继续核对挑战券')
             _enter_room(client, images, action)
             return
-        if state and state[0] in ('reward', 'failure'):
-            dismiss_enabled = True
-            if state[0] == 'failure':
-                LOGGER.info('已确认秘境失败结算，点击空白处回房间后重新核对挑战券')
         if state and state[0] in ('result', 'reward', 'failure', 'victory') and images.elapsed < deadline:
-            # 避开奖励物品所在的中间一排；此空白坐标已经实机验证可关闭奖励弹层。
-            client.tap(960, 900)
-            LOGGER.info('已点击屏幕下方空白处 (960, 900)，继续检查是否回到秘境房间')
+            if state[0] in ('reward', 'failure'):
+                dismiss_enabled = True
+            if state[0] != last_layer:
+                last_layer, blank_taps = state[0], 0
+                if last_layer == 'failure':
+                    LOGGER.info('已确认秘境失败结算，点击空白处回房间后重新核对挑战券')
+            # 同一类结算连续三次未关掉，仍逐轮检查房间，只在复核前景后再试。
+            if blank_taps < 3 or recheck:
+                client.tap(960, 900)  # 下方空白处，避开奖励物品一排。
+                blank_taps += 1
+                LOGGER.info('已点击屏幕下方空白处 (960, 900)，继续检查是否回到秘境房间')
+                if blank_taps == 3:
+                    LOGGER.info('已连续点击三次，若同一类弹层仍在，等下次前景复核后再试')
         images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
     raise VisualError('秘境结算返回房间超时，未继续出战')
 

@@ -63,8 +63,8 @@ def zero_tickets_visible(png: bytes) -> bool:
     if score < .92:
         return False
     row = area[y:y+23, x:]
-    return (_score(row[:, 133:154], label[:23, 133:154]) > .95
-            and row[8:13, 138:142].max() < 125 and row[3:18, 147:164].max() < 128)
+    return bool(_score(row[:, 133:154], label[:23, 133:154]) > .95
+                and row[8:13, 138:142].max() < 125 and row[3:18, 147:164].max() < 128)
 
 
 def realm_title(gray) -> str | None:

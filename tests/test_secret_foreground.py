@@ -114,7 +114,7 @@ def zero_room():
 
 def test_confirmed_zero_needs_no_model_and_overrules_an_old_positive(monkeypatch):
     room = encode(zero_room())
-    assert zero_tickets_visible(room)
+    assert zero_tickets_visible(room) is True
 
     class Device:
         def screenshot(self):
@@ -134,7 +134,7 @@ def test_expiry_count_and_other_room_numbers_cannot_authorize_zero():
     for y, x in ((485, 379), (481, 391)):
         room = zero_room()
         room[y*2:y*2+5, x*2:x*2+5] = 180
-        assert not zero_tickets_visible(encode(room))
+        assert zero_tickets_visible(encode(room)) is False
 
 
 def test_model_response_during_dialog_does_not_authorize_deploy(monkeypatch):
