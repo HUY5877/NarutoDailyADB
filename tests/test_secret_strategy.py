@@ -86,6 +86,30 @@ def test_yin_yang_resets_immediately_on_color_switch():
     assert '大招' not in s.decide(black, 12).keys
 
 
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_corrects_an_interrupted_crossing_using_actual_feet(color, side):
+    # 实测白圈时，三次向右的滑动被打断，脚底仍在 x=276。黑圈做对称回放。
+    plan = Strategy('阴阳秘境')
+    def frame(x, y):
+        return Scene(cue=color, player=(480 + (x-480)*side, y))
+
+    for t, x, y in [(2, 268, 318), (3, 244, 336), (5, 230, 336), (8, 214, 336), (10, 328, 334)]:
+        plan.decide(frame(x, y), t)
+    assert plan.decide(frame(276, 374), 11).move[0] == side
+    assert plan.decide(frame(642, 391), 13).move[0] == side
+    assert plan.decide(frame(827, 390), 14).keys == ('二技能', '一技能', '普攻')
+    assert plan.decide(frame(835, 390), 15).move is None
+
+
+def test_yin_yang_does_not_walk_forever_when_pinned_or_overshoot_at_the_circle():
+    plan = Strategy('阴阳秘境')
+    commands = [plan.decide(Scene(cue='white', player=(240, 390)), t) for t in range(2, 11)]
+    assert any(cmd.keys for cmd in commands)
+    assert all(not cmd.move or cmd.move[0] >= 0 for cmd in commands)
+    assert plan.decide(Scene(cue='black', player=(130, 392)), 12).move[1] == 1
+    assert plan.decide(Scene(cue='black', player=(130, 392)), 13).keys
+
+
 def test_bar_noise_does_not_trigger_a_new_attack_window():
     strategy = Strategy('阴阳秘境')
     for t, n in enumerate([12, 12, 8, None, 12], 2):

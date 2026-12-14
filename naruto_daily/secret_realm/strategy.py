@@ -51,6 +51,7 @@ class Strategy:
         self.color = None
         self.color_step = 0
         self.alignments = 0
+        self.crossings = 0
         self.color_at = 0.
         self.seal_step = 0
         self.unsealed = False
@@ -294,15 +295,19 @@ class Strategy:
         side = 1 if self.color == 'white' else -1
         if self.color_step == 0:
             self.color_step = 1
-            self.alignments = 0
+            self.alignments = self.crossings = 0
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
+        # 白圈中心约在 x=827，黑圈约在 x=133。受击后即便滑动结束也可能仍在另一侧。
+        offset = (s.player[0]-480)*side-347 if s.player else None
+        if self.color_step < 4 and offset is not None and offset >= -49:
+            self.color_step = 4
         if self.color_step in (1, 2):
             self.color_step += 1
             return walk('右下找白圈' if side == 1 else '左下找黑圈', side, 0, 1630)
         if self.color_step == 3:
             self.color_step = 4
-            if s.player and (s.player[0] - 480)*side < 298:
-                return walk('途中被打断，继续贴近属性圈', side, 0, 1370)
+            if offset is not None and offset < -49:
+                return walk('途中被打断，继续贴近属性圈', side, 0, min(1370, -offset*3+90))
         if self.color_step == 4:
             if self.alignments < 3:
                 self.alignments += 1
@@ -316,11 +321,16 @@ class Strategy:
                     return walk('从下沿回到属性圈', 0, -1, 495)
             self.color_step = 5
         if self.color_step == 5:
+            if offset is not None and offset < -40 and self.crossings < 2:
+                self.crossings += 1
+                self.color_step = 4
+                return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
             self.color_step = 6
             self.opening = 3
-            # 贴墙时脚底通常在 x=66/894，离属性圈中心还差约 65 像素。
-            distance = (s.player[0]-480)*side-347 if s.player else 65
-            return walk('向场内走到属性圈中心', -side, 0, min(370, max(135, distance*3+90)))
+            if offset is None or offset > 35:
+                return walk('向场内走到属性圈中心', -side, 0, 285 if offset is None else min(370, offset*3+90))
+            return strike('尝试从围攻中脱身' if offset < -40 else '已站到属性圈内，试探伤害',
+                          '二技能', '一技能', '普攻')
         if t - self.color_at < 11 and self.progress_at <= self.color_at:
             return strike('在属性圈边缘试探', '二技能', '一技能', '普攻')
         if s.cue == self.color and t - max(self.color_at, self.progress_at) > 16:
