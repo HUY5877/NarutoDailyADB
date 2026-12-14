@@ -506,6 +506,19 @@ def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
     assert '远端' not in plan.decide(Scene(player=(160, 446), enemy=(116, 446)), 98).reason
 
 
+def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (400, 412), (183, 53), 0, 0, 360, (12, 29, 93), 22)
+    def seen(x):
+        frame = screen.copy()
+        cv2.ellipse(frame, (x, 420), (52, 16), 0, 0, 360, (235, 196, 33), 6)
+        return observe(frame, blank(), '烈炎秘境')
+    assert seen(624).danger is None
+    inside = seen(320)
+    assert inside.danger and abs(inside.danger-412) < 7
+    assert Strategy('烈炎秘境').decide(inside, 20).move[:2] == (0, -1)
+
+
 def test_fire_targets_the_feet_and_ignores_flame_columns_and_hotkeys():
     screen = np.zeros((540, 960, 3), np.uint8)
     for pos in [(420, 305), (854, 442)]:

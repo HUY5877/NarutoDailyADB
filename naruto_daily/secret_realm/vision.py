@@ -265,6 +265,25 @@ def _fire_boss(hsv):
     return None
 
 
+@lru_cache(maxsize=1)
+def _fire_rim():
+    y, x = np.mgrid[-38:39, -119:120]
+    radius = np.hypot(x / 99, y / 29)
+    return ((radius > .77) & (radius <= 1.066)).astype(np.uint8)
+
+
+def _fire_circle(hsv, player):
+    """砸地之前的暗红椭圆只威胁圈内角色，贴着外沿输出时不打断技能。"""
+    red = cv2.inRange(hsv[87:], (0, 185, 66), (9, 255, 190))
+    field = cv2.copyMakeBorder(red, 0, 26, 100, 100, cv2.BORDER_CONSTANT)
+    rim = _fire_rim()
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(field, rim, cv2.TM_CCOEFF_NORMED))
+    x, y = 2*(x+rim.shape[1]//2-100), 2*(y+rim.shape[0]//2+87)
+    if score >= .40 and np.hypot((player[0]-x) / 180, (player[1]-y) / 68) < 1:
+        return y
+    return None
+
+
 def _fire_lane(hsv):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
@@ -428,6 +447,9 @@ def observe(screen, gray, realm):
             pickup = armor
         elif realm in ('罡体秘境', '毒风秘境'):
             pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
+    danger = _fire_lane(mini) if fire or poison else None
+    if fire and player and danger is None:
+        danger = _fire_circle(mini, player)
     bars = boss_bars(gray)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
@@ -435,7 +457,7 @@ def observe(screen, gray, realm):
         boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
         cursed=fire and _fire_curse(hsv, player),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
-        danger=_fire_lane(mini) if fire or poison else None, pickup=pickup,
+        danger=danger, pickup=pickup,
         trapped=realm == '水牢秘境' and _bubble(mini), substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=_enemy_arrow(hsv), barrier=barrier,
