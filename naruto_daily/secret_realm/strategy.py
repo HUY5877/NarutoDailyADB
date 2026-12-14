@@ -205,11 +205,13 @@ class Strategy:
                 return Command('水牢中等待解控机会')
             self.last_escape = t
             return strike('被水牢困住，尝试替身解控', '替身')
-        if (self.realm == '罡体秘境' and s.barrier and s.substitute and t-self.last_escape > 4
-                and s.hp is not None and self.last_hp is not None and self.last_hp-s.hp >= 2):
-            # 结界期间的抓取会连续小幅掉血，等单次伤害超过 5% 时往往已被打完。
-            self.last_escape = self.last_dodge = t
-            return strike('结界内受击，尝试替身脱离抓取', '替身')
+        if (self.realm == '罡体秘境' and s.substitute and t-self.last_escape > 3
+                and s.hp is not None and self.last_hp is not None):
+            # 抓取时冰柱常被特效挡住，解除结界后首领也会连续攻击。
+            threshold = 2 if s.barrier or s.hp <= 20 else 3
+            if self.last_hp-s.hp >= threshold:
+                self.last_escape = self.last_dodge = t
+                return strike('罡体连续受击，尝试替身脱身', '替身')
         if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > 3:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':

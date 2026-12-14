@@ -864,6 +864,16 @@ def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits(
     assert plan.decide(Scene(hp=30, substitute=True), 114).keys != ('替身',)
 
 
+@pytest.mark.parametrize('hp,loss,escape', [(70, 3, True), (19, 2, True), (61, 2, False), (16, 1, False)])
+def test_ice_can_escape_a_combo_after_the_barrier_disappears(hp, loss, escape):
+    plan = Strategy('罡体秘境')
+    for t in (70, 71, 72):
+        plan.decide(Scene(hp=hp, substitute=True), t)
+    cmd = plan.decide(Scene(hp=hp-loss, substitute=True), 73)
+    assert (cmd.keys == ('替身',)) is escape
+    assert plan.decide(Scene(hp=hp-loss-4), 74).keys != ('替身',)
+
+
 def test_barrier_target_is_prioritized_only_while_stalled():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:244, 600:770] = PATCHES['barrier']
