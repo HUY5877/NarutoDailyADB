@@ -76,6 +76,8 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
     started = None
     last_reason = None
     last_logged = -100.
+    next_progress = 30.
+    stale_frames = 0
     taps = 0
     unknown_since = None
     model_at = -100.
@@ -182,15 +184,30 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
                 return remaining() > 0 and clock() - taken <= MAX_FRAME_AGE
 
             if not fresh():
-                LOGGER.info('秘境截图处理超过 %.1f 秒，丢弃本帧', MAX_FRAME_AGE)
+                stale_frames += 1
+                if stale_frames == 2 and capture != client.screenshot:
+                    # 远程设备传输整张原始帧可能比设备端压缩更慢。换通道后必须重新取图。
+                    capture = client.screenshot
+                    LOGGER.warning('秘境连续两帧超过 %.1f 秒，本场改用普通截图', MAX_FRAME_AGE)
+                elif stale_frames == 1 or stale_frames % 20 == 0:
+                    LOGGER.info('秘境截图处理超过 %.1f 秒，已连续丢弃 %d 帧', MAX_FRAME_AGE, stale_frames,
+                                extra={'backend_only': True})
                 images.sleep(.1)
                 continue
-            command = strategy.decide(scene, now-started)
+            stale_frames = 0
+            battle_time = now - started
+            command = strategy.decide(scene, battle_time)
             if command.reason != last_reason or now - last_logged > 8:
                 LOGGER.info('【%s %.1f 秒】%s，生命估计 %s，首领剩余管数 %s，当前管百分比 %s，位置 %s，目标 %s',
-                            strategy.realm, now-started, command.reason, strategy.last_hp, strategy.bars,
-                            strategy.bar_percent, scene.player, scene.enemy)
+                            strategy.realm, battle_time, command.reason, strategy.last_hp, strategy.bars,
+                            strategy.bar_percent, scene.player, scene.enemy,
+                            extra={'backend_only': True, 'file_only': True})
                 last_reason, last_logged = command.reason, now
+            if battle_time >= next_progress:
+                hp = f'约 {strategy.last_hp}%' if scene.hp is not None and strategy.last_hp is not None else '未确认'
+                bars = f'约 {strategy.bars} 管' if strategy.bars and scene.bars == strategy.bars else '未确认'
+                LOGGER.info('【%s %.0f 秒】%s，生命%s，首领剩余%s', strategy.realm, battle_time, command.reason, hp, bars)
+                next_progress = battle_time + 30
             taps += controls.send(command, fresh)
             delay = max(float(battle['tap_interval_seconds']), .06 if command.keys else .12)
             images.sleep(min(delay, max(0, remaining())))

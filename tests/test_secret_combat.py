@@ -158,6 +158,31 @@ def test_slow_screenshots_cannot_send_delayed_skills():
     assert play(device).taps == 0 and not device.sent
 
 
+def test_slow_raw_frames_switch_to_png_before_next_command():
+    class Remote(Device):
+        direct = 0
+
+        def battle_screenshot(self):
+            self.direct += 1
+            self.sleep(1.6)
+            return self.screenshot()
+
+    device = Remote(*([battle_frame('罡体秘境')]*5), fixture('result'))
+    assert play(device).taps > 0
+    # 第一帧用于入场。其后两帧都过期，普通截图重新确认后才首次输入。
+    assert device.direct == 3 and device.sent[0][0] == 4
+
+
+def test_local_decisions_do_not_flood_client_progress(caplog):
+    caplog.set_level('INFO', logger='naruto_daily')
+    device = Device(*([battle_frame('罡体秘境')]*32), fixture('result'), latency=1.05)
+    play(device)
+    details = [r for r in caplog.records if '当前管百分比' in r.getMessage()]
+    assert details and all(r.backend_only and r.file_only for r in details)
+    progress = [r for r in caplog.records if '首领剩余' in r.getMessage() and not getattr(r, 'backend_only', False)]
+    assert len(progress) == 1 and '未确认' in progress[0].getMessage()
+
+
 def test_limits_include_time_spent_opening_tap_channel():
     class Slow(Device):
         @contextmanager
