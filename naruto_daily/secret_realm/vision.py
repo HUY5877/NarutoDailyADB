@@ -320,6 +320,10 @@ def _player_hp(hsv):
     length = int(filled.sum())
     if length < 2 or not filled[0] or not filled[:length].all():
         return None
+    # 查克拉点亮时的橙光会和残血连成一条，甚至把 5% 读成 53%。
+    # 血条下沿本应是暗边，整段被照亮时等下一帧。
+    if np.count_nonzero(hsv[36, 55:100, 2] > 165) >= 24:
+        return None
     tail = strip[:, length:, 2]
     if np.count_nonzero(tail > 146) > 8:
         return None

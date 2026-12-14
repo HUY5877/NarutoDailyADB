@@ -324,6 +324,16 @@ def test_flash_over_hp_is_unknown_not_a_reason_to_dodge(a, b):
     assert _player_hp(hsv) is None
 
 
+def test_chakra_flash_touching_the_health_bar_does_not_look_like_healing():
+    hsv = np.zeros((60, 220, 3), np.uint8)
+    hsv[30:34, 55:59] = (8, 225, 250)
+    hsv[30:34, 59:133] = (175, 150, 42)
+    hsv[39:45, 55:95] = (15, 220, 240)
+    assert _player_hp(hsv) == 5
+    hsv[30:40, 59:96] = (15, 220, 240)
+    assert _player_hp(hsv) is None
+
+
 def test_black_outline_of_ultimate_is_not_31_percent_health():
     hsv = np.zeros((60, 220, 3), np.uint8)
     hsv[30:34, 55:79] = (8, 225, 250)
