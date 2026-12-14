@@ -451,6 +451,20 @@ def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     assert p and abs(p[0]-686) < 9 and abs(p[1]-436) < 10
 
 
+def test_rock_recovers_boss_when_a_pillar_covers_the_center_of_the_red_ring():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (78, 446), (56, 21), 0, 0, 360, (13, 34, 153), -1)
+    cv2.rectangle(screen, (56, 379), (100, 450), (38, 51, 68), -1)
+    cv2.rectangle(screen, (57, 451), (98, 458), (48, 145, 231), -1)
+    assert observe(screen, blank(), '落岩秘境').enemy is None
+    cv2.ellipse(screen, (78, 362), (37, 17), 0, 0, 360, (192, 191, 204), -1)
+    assert observe(screen, blank(), '烈炎秘境').enemy is None
+    boss = observe(screen, blank(), '落岩秘境').enemy
+    assert boss and abs(boss[0]-78) < 5 and abs(boss[1]-446) < 5
+    screen[423:469, 15:49] = 0
+    assert observe(screen, blank(), '落岩秘境').enemy is None
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):

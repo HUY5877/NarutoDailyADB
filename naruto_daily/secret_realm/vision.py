@@ -130,6 +130,25 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
     return None
 
 
+def _rock_boss(hsv):
+    """石柱或摇杆遮住红圈中心时，核对两侧红弧、下缘黄光和盘坐时的白雾。"""
+    red = cv2.inRange(hsv, (0, 126, 106), (10, 255, 255)) | cv2.inRange(hsv, (173, 126, 106), (179, 255, 255))
+    red[:134] = red[244:] = 0
+    joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((7, 13), np.uint8))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if not (46 <= w <= 74 and 15 <= h <= 28 and 280 <= area <= 1350):
+            continue
+        x, y = int(x+w//2), int(y+h//2)
+        if not 26 <= x < 454 or cv2.countNonZero(red[y-11:y+1, x-7:x+8]) >= 18:
+            continue
+        sides = min(cv2.countNonZero(red[y-7:y+8, x-22:x-11]), cv2.countNonZero(red[y-7:y+8, x+12:x+23]))
+        warm = cv2.inRange(hsv[y+1:y+11, x-11:x+12], (9, 65, 151), (39, 255, 255))
+        mist = cv2.inRange(hsv[y-64:y-26, x-24:x+25], (0, 0, 163), (179, 85, 255))
+        if sides >= 43 and cv2.countNonZero(warm) >= 32 and cv2.countNonZero(mist) >= 120:
+            return 2*x, 2*y
+    return None
+
+
 def _wall(screen):
     """只认细长的紫色竖线。结界内偏紫，墙外为土黄色，镜头移动不改变内外。"""
     b, g, r = cv2.split(screen.astype(np.int16))
@@ -369,6 +388,8 @@ def observe(screen, gray, realm):
                 and min(abs(player[1]-290), abs(player[1]-390)) < 42):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     enemy = _ring(mini, False)
+    if not enemy and realm == '落岩秘境':
+        enemy = _rock_boss(mini)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
     log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))
