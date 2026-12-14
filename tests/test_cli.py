@@ -155,6 +155,39 @@ def test_login_finishes_an_existing_scan_as_an_independently_runnable_command(tm
     assert client.inputs == [("tap", 158, 924)]
 
 
+@pytest.mark.parametrize("args, points, delay", [
+    (["login_only"], [10], 0),
+    (["login"], [10, 20, 30], 5),
+    (["all", "--skip-equipment", "--secret-mode", "skip"], [10], 5),
+    (["all", "--skip-equipment", "--secret-mode", "once"], [10, 30], 5),
+])
+def test_scope_preview_matches_selected_groups(args, points, delay, tmp_path, template_click, capsys):
+    client = FakeClient(["a"])
+    path = config_path(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["tasks"].update(login=[template_action()], equipment_upgrade=[template_action(20)],
+                            secret_realm=[template_action(30)])
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    waits = []
+    assert main(["run", *args, "--config", str(path)], client_factory=factory_for(client),
+                sleep=waits.append) == 0
+    assert client.inputs == [("tap", x, 20) for x in points]
+    assert waits == [1] * delay
+    output = capsys.readouterr().out
+    assert ("消耗体力" in output) == (20 in points)
+    assert ("消耗挑战券" in output) == (30 in points)
+    assert ("今日首胜" in output) == ("once" in args)
+
+
+def test_unconfigured_task_does_not_claim_completion(tmp_path, capsys):
+    client = FakeClient(["a"])
+    assert main(["run", "stamina", "--config", str(config_path(tmp_path))],
+                client_factory=factory_for(client)) == 0
+    output = capsys.readouterr().out
+    assert "未配置" in output and "执行完成" not in output
+    assert client.inputs == []
+
+
 def test_serial_overrides_config_for_daily_secret_realm(tmp_path):
     path = config_path(tmp_path, serial='emulator-5554')
     selected = []

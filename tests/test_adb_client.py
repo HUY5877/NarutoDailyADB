@@ -24,12 +24,12 @@ def test_devices_returns_only_online_serials():
     assert runner.commands == [["adb.exe", "devices"]]
 
 
-def test_screen_size_prefers_physical_size_and_caches_success():
+def test_screen_size_uses_effective_size_and_caches_success():
     runner = FakeRunner([CommandResult(0, "Physical size: 1280x720\nOverride size: 960x540\n", "")])
     client = AdbClient(Path("adb.exe"), serial="emulator-5554", run_command=runner)
 
-    assert client.screen_size() == (1280, 720)
-    assert client.screen_size() == (1280, 720)
+    assert client.screen_size() == (960, 540)
+    assert client.screen_size() == (960, 540)
     assert runner.commands == [["adb.exe", "-s", "emulator-5554", "shell", "wm", "size"]]
 
 
@@ -70,6 +70,7 @@ def test_nonzero_exit_raises_adb_error():
 
 @pytest.mark.parametrize(('failure', 'message'), [
     (CommandResult(0, "unknown", ""), "屏幕尺寸"),
+    (CommandResult(0, "Physical size: 1920x1080\nOverride size: 0x0", ""), "屏幕尺寸"),
     (CommandResult(1, "", "device unavailable"), "device unavailable"),
 ])
 def test_failed_screen_size_query_can_retry(failure, message):

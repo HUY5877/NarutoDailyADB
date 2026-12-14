@@ -12,7 +12,7 @@ from naruto_daily.common.adb_client import AdbClient, AdbError
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded, execution_scope
 from .config import ConfigError, Settings, load_settings
 from .runner import ActionRunner
-from .tasks import TASK_ORDER, TaskError, build_all, build_task
+from .tasks import TASK_ORDER, TaskError, build_task, task_groups
 from naruto_daily.common.visual import VisualError
 
 
@@ -22,11 +22,33 @@ def _parser() -> argparse.ArgumentParser:
     check = subparsers.add_parser("check", help="检查配置和设备")
     check.add_argument("--config", type=Path, required=True)
     run = subparsers.add_parser("run", help="执行一个已配置任务")
-    run.add_argument("task", choices=(*TASK_ORDER, "all"))
+    run.add_argument("task", choices=(*TASK_ORDER, "login_only", "all"),
+                     help="login 包含登录后的日常，login_only 仅做登录收尾")
     run.add_argument("--config", type=Path, required=True)
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--secret-mode", choices=("all", "once", "skip"), default="all",
+                     help="有券逐场挑战、只完成今日首胜或不进秘境")
+    run.add_argument("--skip-equipment", action="store_true", help="跳过装备养成和材料扫荡")
     run.add_argument("--serial", help="指定要操作的 ADB 设备，覆盖配置文件的 serial")
     return parser
+
+
+def _plan(settings: Settings, args) -> list[dict]:
+    tasks = dict(settings.tasks)
+    if args.skip_equipment:
+        tasks.pop("equipment_upgrade", None)
+    if args.secret_mode == "skip":
+        tasks.pop("secret_realm", None)
+    groups = [name for name in task_groups(args.task) if tasks.get(name)]
+    print("计划执行 " + (" → ".join(groups) or "无"))
+    if args.task == "login" and len(groups) > 1:
+        print("login 包含登录后的日常。仅登录请使用 login_only。")
+    if "equipment_upgrade" in groups:
+        print("装备材料扫荡可能消耗体力，可用 --skip-equipment 跳过。")
+    if "secret_realm" in groups:
+        target = "今日首胜" if args.secret_mode == "once" else "按剩余挑战券逐场挑战"
+        print(f"秘境目标为{target}，可能消耗挑战券。可用 --secret-mode skip 跳过。")
+    return build_task(replace(settings, tasks=tasks), args.task)
 
 
 def _preflight(settings: Settings, client_factory: Callable[..., AdbClient]) -> AdbClient:
@@ -73,17 +95,21 @@ def main(
         if args.command == "check":
             print(f"ADB 设备已就绪，分辨率 {settings.screen_width}x{settings.screen_height}")
             return 0
-        actions = build_all(settings) if args.task == "all" else build_task(settings, args.task)
-        if args.task == "all" and not args.dry_run:
+        actions = _plan(settings, args)
+        if args.task in ("all", "login") and not args.dry_run:
             print("完整流程将在 5 秒后开始，按 Ctrl+C 可取消。")
             for _ in range(5):
                 sleep(1)
+        if not actions:
+            print("没有可执行动作，任务未配置或已按选项跳过。")
+            return 0
         with execution_scope(time.monotonic() + DAILY_TIMEOUT_SECONDS, sleep=sleep):
             summary = ActionRunner(
                 client,
                 sleep=sleep,
                 dry_run=args.dry_run,
                 asset_root=args.config.parent,
+                user_options={"secretRealmMode": args.secret_mode, "equipmentStamina": not args.skip_equipment},
             ).run(actions)
         mode = "模拟运行" if args.dry_run else "执行完成"
         print(f"{mode}：{summary.action_count} 个动作")

@@ -9,6 +9,7 @@ import re
 from typing import Mapping
 from urllib.parse import urlsplit
 
+from naruto_daily.common import environment
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS
 from naruto_daily.common.environment import EnvironmentConfigError, require_environment, resolve_app_env
 from naruto_daily.common.namespace import (
@@ -37,7 +38,8 @@ class ServiceConfig:
     ldplayer_console_path: Path | None = None
     ldplayer_template: str = ""
     ldplayer_pool_indices: tuple[int, ...] = ()
-    ldplayer_state_dir: Path = PROJECT_ROOT / ".data/login-service/ldplayer"
+    ldplayer_state_dir: Path = field(
+        default_factory=lambda: environment.PROJECT_ROOT / ".data/login-service/ldplayer")
     ldplayer_package: str = "com.tencent.KiHan"
     ldplayer_command_timeout_seconds: int = 20
     daily_config_path: Path = PROJECT_ROOT / "config.example.json"
@@ -152,7 +154,7 @@ def load_config(env: Mapping[str, str] | None = None) -> ServiceConfig:
         ldplayer_pool_indices = ()
     state_dir = Path(require_environment(env, "LDPLAYER_STATE_DIR"))
     if not state_dir.is_absolute():
-        state_dir = PROJECT_ROOT / state_dir
+        state_dir = environment.PROJECT_ROOT / state_dir
     state_dir = state_dir.resolve()
     ldplayer_package = env.get("LDPLAYER_PACKAGE", "com.tencent.KiHan").strip()
     daily_value = env.get("DAILY_CONFIG_PATH", str(ServiceConfig.daily_config_path)).strip()

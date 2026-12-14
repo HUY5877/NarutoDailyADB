@@ -44,6 +44,16 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 登录后依次处理公告和领取按钮，再检查通用关闭按钮；未发现关闭按钮时，使用本地图片模板识别“组织争霸赛”弹窗。确认弹窗仍在后，点击底部空白位置 `(1220,975)` 关闭，继续原有主界面检查。未识别到该弹窗时沿用原流程；此规则仅在登录收尾的 `return_to_main.dismiss_popup` 中配置。
 
+### 预演与资源选项
+
+`run login` 和 `run all` 都会启动日常，执行前显示任务组并倒计时 5 秒。`run login_only` 只做开始游戏、登录弹窗和回主界面的收尾。登录本身仍可能收到游戏奖励。使用 `--dry-run` 可先查看设备和任务范围，不会向设备发送操作。
+
+```powershell
+.\.venv\Scripts\python.exe -m naruto_daily.cli run all --config config.example.json --skip-equipment --secret-mode once --dry-run
+```
+
+`--skip-equipment` 跳过整个装备组。`--secret-mode` 支持 `all`（默认）、`once`（今日首胜后停止）和 `skip`（整组跳过）。这些开关只缩小本次命令选择的任务范围，不会自动加入其它任务。
+
 ### 战斗区域点击
 
 丰饶之间通过 `run_battle_without_first_skill` 使用普通 ADB 命令并发点击二技能、大招、普攻，按配置中的点击间隔执行，默认不额外等待，每 30 秒暂停检查。秘境探险和决斗场在兼容的雷电设备上优先使用高速 ADB 点击通道；秘境通过 `run_battle(..., prefer_fast_taps=True)` 点击一技能、二技能、大招、普攻，每 18 秒暂停检查。丰饶和秘境使用各自配置中的坐标，保留原有战前检查和结束判断。共享配置保持原来的四按钮结构，不需要新增配置。

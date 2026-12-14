@@ -125,10 +125,13 @@ class AdbClient:
             check_execution()
             return self._screen_size
         output = self._command("shell", "wm", "size").stdout
-        match = re.search(r"Physical size:\s*(\d+)x(\d+)", output)
+        # 安卓设置了覆盖分辨率时，截图和 input 的坐标系使用覆盖值。
+        match = re.search(r"Override size:\s*(\d+)x(\d+)", output)
+        if not match:
+            match = re.search(r"Physical size:\s*(\d+)x(\d+)", output)
         if not match:
             match = re.search(r"(\d+)x(\d+)", output)
-        if not match:
+        if not match or min(int(match[1]), int(match[2])) <= 0:
             raise AdbError(f"无法解析屏幕尺寸：{output.strip()!r}")
         self._screen_size = int(match.group(1)), int(match.group(2))
         return self._screen_size
