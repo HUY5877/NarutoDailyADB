@@ -239,11 +239,19 @@ class Strategy:
                 return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
             if s.cue == 'needle' and t - self.last_dodge > 10:
                 return self._dodge(s, t, '纵向避雷针')
-        if self.realm == '水牢秘境' and s.trapped:
-            if not s.substitute or t - self.last_escape < 1.5:
-                return Command('水牢中等待解控机会')
-            self.last_escape = t
-            return strike('被水牢困住，尝试替身解控', '替身')
+        if self.realm == '水牢秘境':
+            if s.trapped:
+                if not s.substitute or t - self.last_escape < 1.5:
+                    return Command('水牢中等待解控机会')
+                self.last_escape = t
+                return strike('被水牢困住，尝试替身解控', '替身')
+            if s.bubbles_x is not None and t-self.last_dodge > 5:
+                player = s.player
+                if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
+                    player = self.last_position
+                if player and player[1] >= 370 and abs(player[0]-s.bubbles_x) < 320:
+                    self.last_dodge = t
+                    return walk('上移避开下排小气泡', 0, -1, min(1400, max(600, (player[1]-310)*9)))
         if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
             # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
             # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。

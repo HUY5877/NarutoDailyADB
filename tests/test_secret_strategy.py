@@ -869,6 +869,39 @@ def test_water_siphon_recognizes_the_thin_rim_around_a_lifted_player():
     assert _bubble(screen)
 
 
+@pytest.mark.parametrize('count, height, near', [(6, 385, True), (3, 385, False), (6, 160, False)])
+def test_water_reads_a_group_of_small_bubbles_in_the_lower_lane(count, height, near):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for i in range(count):
+        cv2.circle(hsv, (410 + i*31, height + 20*(i%2)), 9, (32, 126, 247), 3)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(screen, blank(), '水牢秘境')
+    assert (scene.bubbles_x is not None) == near
+    assert not scene.trapped
+    assert observe(screen, blank(), '雷霆秘境').bubbles_x is None
+
+
+def test_water_steps_away_from_approaching_bubbles_before_the_grab():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    danger = Scene(player=(350, 409), bubbles_x=636)
+    assert plan.decide(danger, 28).move == (0, -1, 891)
+    assert '小气泡' not in plan.decide(danger, 29).reason
+    assert '小气泡' not in plan.decide(Scene(player=(350, 310), bubbles_x=335), 34).reason
+    plan.progress_at = 38.5
+    assert '小气泡' not in plan.decide(Scene(player=(350, 410), bubbles_x=812), 39).reason
+    assert plan.decide(Scene(bubbles_x=481), 39.7).move[:2] == (0, -1)
+    assert '小气泡' not in plan.decide(Scene(bubbles_x=481), 45).reason
+    held = Scene(player=(350, 424), bubbles_x=405, trapped=True, substitute=True)
+    assert plan.decide(held, 46).keys == ('替身',)
+
+
+def test_water_does_not_dodge_using_feet_from_before_a_move():
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(310, 445)), 2).move
+    assert '小气泡' not in plan.decide(Scene(bubbles_x=475), 3.1).reason
+
+
 def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     from naruto_daily.secret_realm.vision import _bubble
     screen = np.zeros((270, 480, 3), np.uint8)

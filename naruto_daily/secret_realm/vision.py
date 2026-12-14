@@ -37,6 +37,7 @@ class Scene:
     statues: tuple[Point, ...] = ()
     barrier: Point | None = None
     arrow: int | None = None
+    bubbles_x: int | None = None
 
 
 def yin_yang(hsv):
@@ -369,6 +370,21 @@ def _bar_percent(hsv, bars):
     return round(float(filled.mean()) * 100)
 
 
+def _lower_bubbles(hsv):
+    """下排飘来的黄绿色小泡会把角色抓起来吸血。用成群的小圆环定位，排除零星水花。"""
+    bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
+    closed = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    centers = []
+    for contour in cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, _, w, h = cv2.boundingRect(contour)
+        if (12 <= w <= 29 and 12 <= h <= 27 and .76 <= w/h <= 1.32
+                and cv2.contourArea(contour) > .46*w*h):
+            centers.append(x + w//2)
+    if len(centers) >= 5 and 60 < max(centers)-min(centers) < 480:
+        return sorted(centers)[len(centers)//2]
+    return None
+
+
 @lru_cache(maxsize=1)
 def _bubble_rim():
     # 480 × 270 画面中升空的水泡半径约 50 像素，中央可以看见角色和背景。
@@ -510,4 +526,5 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=_enemy_arrow(hsv), barrier=barrier,
+        bubbles_x=_lower_bubbles(hsv) if realm == '水牢秘境' and not trapped else None,
     )
