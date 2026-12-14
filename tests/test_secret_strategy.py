@@ -271,6 +271,21 @@ def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
     assert '掉落' not in strategy.decide(seen, 12).reason
 
 
+def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[343:489, :155] = PATCHES['blue_bottle']
+    def scene():
+        return observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert scene().player is None
+    cv2.ellipse(screen, (236, 410), (44, 15), 0, 0, 360, (255, 196, 18), 6)
+    seen = scene()
+    assert seen.player and abs(seen.player[0] - 236) < 10
+    assert seen.pickup and abs(seen.pickup[0] - 59) < 6 and abs(seen.pickup[1] - 450) < 6
+    assert Strategy('落岩秘境').decide(seen, 8).move[0] == -1
+    screen[436:490, :155] = 0
+    assert scene().pickup is None
+
+
 def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():
     screen = np.zeros((540, 960, 3), np.uint8)
     for x in (200, 620):

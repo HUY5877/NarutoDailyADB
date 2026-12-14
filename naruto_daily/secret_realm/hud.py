@@ -20,7 +20,7 @@ def _templates():
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
-                                                'stone', 'barrier', 'zero_tickets',
+                                                'stone', 'barrier', 'zero_tickets', 'armor_drop',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -145,6 +145,19 @@ def fire_scroll(gray, hsv, player):
             dx, dy = cx-player[0], cy+45-player[1]
             candidates.append((dx*dx + 4*dy*dy, (cx, cy+45)))
     return min(candidates)[1] if candidates else None
+
+
+def armor_drop(gray, hsv):
+    """用问号瓶身定位落岩道具，底座必须是深蓝色，排除角色的冰特效。"""
+    icon = _templates()['armor_drop']
+    scores = cv2.matchTemplate(gray[152:450], icon, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < .66:
+        return None
+    cx, cy = x + icon.shape[1]//2, y + 152 + icon.shape[0]//2 + 36
+    base = hsv[cy-18:cy+22, max(0, cx-40):cx+40]
+    blue = cv2.inRange(base, (111, 91, 123), (135, 255, 255))
+    return (cx, cy) if cv2.countNonZero(blue) > 590 else None
 
 
 def caster_drop(gray):

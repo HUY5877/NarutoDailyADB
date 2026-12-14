@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .hud import (
-    barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
+    armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
     help_button_visible, statue_targets,
 )
 
@@ -240,6 +240,11 @@ def observe(screen, gray, realm):
     poison = realm == '毒风秘境'
     wall, outside = _wall(screen) if poison else (None, None)
     barrier = barrier_target(screen) if realm == '罡体秘境' else None
+    armor = armor_drop(gray, hsv) if realm == '落岩秘境' else None
+    if armor:
+        # 蓝色底座也有光圈。先遮掉道具再找人物，避免追着掉落物的坐标反向走。
+        x, y = armor[0]//2, armor[1]//2
+        mini[y-34:y+13, max(0, x-25):x+26] = 0
     if barrier:
         x, y = barrier[0]//2, barrier[1]//2
         mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
@@ -266,7 +271,9 @@ def observe(screen, gray, realm):
     if not available and player:
         if fire:
             pickup = fire_scroll(gray, hsv, player)
-        elif realm in ('罡体秘境', '落岩秘境', '毒风秘境'):
+        elif realm == '落岩秘境':
+            pickup = armor
+        elif realm in ('罡体秘境', '毒风秘境'):
             pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
     bars = boss_bars(gray)
     return Scene(
