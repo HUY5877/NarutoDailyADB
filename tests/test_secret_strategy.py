@@ -451,14 +451,14 @@ def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
 
 
 def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
-    from naruto_daily.secret_realm.vision import _ice_ring
+    from naruto_daily.secret_realm.vision import _saturated_ring
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[316:395, 390:532] = (99, 140, 252)
     cv2.ellipse(hsv, (461, 400), (52, 17), 0, 0, 360, (92, 202, 255), 7)
-    assert _ice_ring(hsv, (460, 394), (461, 400)) is None
-    assert _ice_ring(hsv, (895, 250), None) is None
+    assert _saturated_ring(hsv, (460, 394), (461, 400)) is None
+    assert _saturated_ring(hsv, (895, 250)) is None
     cv2.ellipse(hsv, (898, 385), (52, 17), 0, 0, 360, (93, 220, 253), 6)
-    p = _ice_ring(hsv, (460, 394), (461, 400))
+    p = _saturated_ring(hsv, (460, 394), (461, 400))
     assert p and abs(p[0]-898) < 9 and abs(p[1]-385) < 9
 
 
@@ -795,6 +795,44 @@ def test_water_prison_partly_behind_controls_needs_the_bright_whirlpool():
     assert not _bubble(screen)
     cv2.circle(screen, (343, 152), 32, (0, 10, 248), -1)
     assert _bubble(screen)
+
+
+def test_water_blast_away_from_player_is_not_a_prison():
+    from naruto_daily.secret_realm.vision import _bubble
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    cv2.ellipse(hsv, (154, 162), (91, 95), 0, 0, 360, (94, 146, 240), -1)
+    cv2.circle(hsv, (148, 141), 48, (0, 10, 253), -1)
+    assert _bubble(hsv) and _bubble(hsv, (312, 421))
+    assert not _bubble(hsv, (702, 522))
+
+
+def test_water_finds_feet_under_buttons_instead_of_the_blast_and_bubbles():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (306, 331), (172, 178), 0, 0, 360, (94, 146, 240), -1)
+    cv2.circle(screen, (291, 274), 89, (0, 10, 253), -1)
+    cv2.ellipse(screen, (704, 520), (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    seen = observe(cv2.cvtColor(screen, cv2.COLOR_HSV2BGR), blank(), '水牢秘境')
+    assert seen.player and abs(seen.player[0]-704) < 8 and abs(seen.player[1]-520) < 8
+    assert not seen.trapped
+    # 水花消失后，附近有一圈较淡的水泡。
+    screen[:, :500] = 0
+    cv2.ellipse(screen, (218, 308), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    assert observe(cv2.cvtColor(screen, cv2.COLOR_HSV2BGR), blank(), '水牢秘境').player == seen.player
+
+
+def test_water_still_uses_faint_feet_when_no_saturated_ring_is_visible():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (282, 358), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    player = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '水牢秘境').player
+    assert player and abs(player[0]-282) < 9 and abs(player[1]-358) < 8
+
+
+def test_water_ignores_a_blue_skill_flash_above_the_ring():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    blue = (93, 210, 240)
+    cv2.ellipse(hsv, (670, 397), (45, 15), 0, 0, 180, blue, 6)
+    cv2.rectangle(hsv, (635, 373), (705, 391), blue, -1)
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '水牢秘境').player is None
 
 
 @pytest.mark.parametrize('name, usable', [('ready', True), ('gray', False), ('cooldown', False)])

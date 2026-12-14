@@ -242,8 +242,8 @@ def _cyan_ring(hsv, candidate):
     return None
 
 
-def _ice_ring(hsv, candidate, barrier):
-    """冰面和脚环都发蓝。找饱和的下弧，排除上半部几乎全亮的结界和反光。"""
+def _saturated_ring(hsv, candidate, barrier=None):
+    """在冰面和水花中找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
     cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
     closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((6, 13), np.uint8))
@@ -376,7 +376,7 @@ def _bubble_rim():
     return (np.abs(np.hypot(axis[:, None], axis) - 46.5) < 4).astype(np.uint8)
 
 
-def _bubble(hsv):
+def _bubble(hsv, feet=None):
     """蓝色水牢和黄绿色浮泡都能盖住脚底，按整片轮廓判断，排除漂字和散落的小泡。"""
     def shapes(low, high):
         mask = cv2.inRange(hsv, low, high)
@@ -386,6 +386,10 @@ def _bubble(hsv):
 
     for x, y, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
         if not (115 <= h <= 212 and .8*h < w < 1.5*h and area > 7600):
+            continue
+        # 水龙弹炸开也会出现圆顶。脚环明确在水花另一侧时，不用替身。
+        # 画面宽 480，脚环坐标按 960 计，给两侧各留半个脚环的余量。
+        if feet and not x-22 <= feet[0]//2 <= x+w+22:
             continue
         # 水龙弹有大片蓝光，但没有水牢上半部连续的青白色漩涡。
         # 只查上部，避免技能按钮挡住下缘时漏掉真水牢。
@@ -427,8 +431,20 @@ def observe(screen, gray, realm):
         mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
     player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier,
                    lightning=realm == '雷霆秘境')
+    trapped = False
     if realm == '罡体秘境':
-        player = _ice_ring(hsv, player, barrier)
+        player = _saturated_ring(hsv, player, barrier)
+    if realm == '水牢秘境':
+        # 技能键旁的脚环可能只露出下弧。淡色脚环仍可用于走位，不用它排除水牢。
+        feet = _saturated_ring(hsv, player)
+        player = feet or player
+        if player:
+            # 开奥义的放射蓝光会一直延伸到人物身上，脚下的细环不会。
+            x, y = player
+            patch = hsv[y-38:y+6, max(0, x-38):x+39]
+            if cv2.inRange(patch, (89, 180, 175), (98, 255, 255)).mean() > .15*255:
+                feet = player = None
+        trapped = _bubble(mini, feet)
     if realm == '雷霆秘境' and not player:
         # 贴近右下角时脚环会落在技能键和首领血条下方。过滤偏紫、偏白的闪电。
         arc = _cyan_ring(hsv, None)
@@ -485,7 +501,7 @@ def observe(screen, gray, realm):
         cursed=fire and _fire_curse(hsv, player),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, pickup=pickup,
-        trapped=realm == '水牢秘境' and _bubble(mini), substitute=cv2.countNonZero(log) > 460,
+        trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=_enemy_arrow(hsv), barrier=barrier,
     )
