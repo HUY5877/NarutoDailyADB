@@ -243,7 +243,7 @@ def _cyan_ring(hsv, candidate):
 
 
 def _saturated_ring(hsv, candidate, barrier=None):
-    """在冰面和水花中找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
+    """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
     cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
     closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((6, 13), np.uint8))
@@ -490,6 +490,10 @@ def observe(screen, gray, realm):
             pickup = armor
         elif realm in ('罡体秘境', '毒风秘境'):
             pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
+            # 毒风两名施术者掉落的卷轴上下相邻。蓝光像脚环，只用清晰的下弧重新定位。
+            if (poison and wall is None and pickup and abs(player[0]-pickup[0]) < 65
+                    and abs(player[1]-pickup[1]) < 150):
+                player = _saturated_ring(hsv, None)
     danger = _fire_lane(mini) if fire or poison else None
     if fire and player and danger is None:
         danger = _fire_circle(mini, player)

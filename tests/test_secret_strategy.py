@@ -781,6 +781,28 @@ def test_fire_abandons_correction_if_the_scene_changed(change):
     assert '补走' not in plan.decide(Scene(**(current | change)), 26.9).reason
 
 
+@pytest.mark.parametrize('feet', [None, (770, 365), (181, 324)])
+def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    # 两名施术者在同一列。下面的卷轴仍然可见，上面只剩一圈淡蓝色光效。
+    cv2.ellipse(hsv, (196, 284), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    if feet:
+        cv2.ellipse(hsv, feet, (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    icon = _templates()['caster_drop']
+    h, w = icon.shape
+    x, y = 169-w//2, 385-h//2
+    screen[y:y+h, x:x+w] = icon[:, :, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.pickup == (169, 430)
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=6)
+    else:
+        assert seen.player is None
+
+
 def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
     screen[:, 525:] = (90, 51, 76)
