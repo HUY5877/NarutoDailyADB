@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 from threading import Lock
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from dotenv import dotenv_values
 
@@ -132,7 +132,9 @@ def require_environment(values: Mapping[str, str | None], name: str) -> str:
     return value.strip()
 
 
-def resolve_environment(value: Any, values: Mapping[str, str | None]) -> Any:
+def resolve_environment(
+    value: Any, values: Mapping[str, str | None] | Callable[[], Mapping[str, str | None]],
+) -> Any:
     """将 JSON 中完整的 ${变量名} 引用替换为环境值，其余字段保持原样。"""
     if isinstance(value, dict):
         return {key: resolve_environment(item, values) for key, item in value.items()}
@@ -141,5 +143,5 @@ def resolve_environment(value: Any, values: Mapping[str, str | None]) -> Any:
     if isinstance(value, str):
         match = re.fullmatch(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}', value)
         if match:
-            return require_environment(values, match[1])
+            return require_environment(values() if callable(values) else values, match[1])
     return value

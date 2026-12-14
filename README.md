@@ -58,6 +58,8 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 `run login` 和 `run all` 都会启动日常，执行前显示任务组并倒计时 5 秒。`run login_only` 只做开始游戏、登录弹窗和回主界面的收尾。登录本身仍可能收到游戏奖励。使用 `--dry-run` 可先查看设备和任务范围，不会向设备发送操作。
 
+`check` 和 `--dry-run` 仍会核对设备与分辨率。使用不含环境变量引用的配置（如 `config.example.json`）时，两者无需读取 Cloudflare KV。配置里有 `${变量名}` 时仍按原规则读取并校验，实际运行任务前也仍会加载云配置。
+
 ```powershell
 .\.venv\Scripts\python.exe -m naruto_daily.cli run all --config config.example.json --skip-equipment --secret-mode once --dry-run
 ```

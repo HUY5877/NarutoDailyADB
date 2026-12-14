@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -804,7 +805,7 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
     return
 
 
-def load_settings(path: Path) -> Settings:
+def load_settings(path: Path, *, preview: bool = False) -> Settings:
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -819,7 +820,9 @@ def load_settings(path: Path) -> Settings:
                 for index, action in enumerate(actions):
                     _validate_action_type(action, f'{task_name}[{index}]')
     try:
-        payload = resolve_environment(payload, read_environment())
+        # 只读命令遇到第一个变量才取配置，且本次解析只读一次。实际运行仍先校验环境。
+        values = cache(read_environment) if preview else read_environment()
+        payload = resolve_environment(payload, values)
     except EnvironmentConfigError as exc:
         raise ConfigError(str(exc)) from None
     if not isinstance(payload, dict):

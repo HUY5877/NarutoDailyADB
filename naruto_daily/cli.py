@@ -85,8 +85,9 @@ def main(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args = _parser().parse_args(argv)
     try:
-        settings = load_settings(args.config)
-        if args.command == 'run' and not args.dry_run:
+        preview = args.command == 'check' or args.dry_run
+        settings = load_settings(args.config, preview=preview)
+        if not preview:
             from naruto_daily.llm.gateway import initialize_gateway
             from naruto_daily.common.environment import EnvironmentConfigError
             try:

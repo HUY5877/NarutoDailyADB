@@ -98,6 +98,50 @@ def test_dry_run_never_sends_input_or_sleeps(tmp_path):
     assert sleeps == []
 
 
+@pytest.mark.parametrize('command', [['check'], ['run', 'all', '--dry-run']])
+def test_static_preview_does_not_require_cloud_credentials(tmp_path, monkeypatch, command):
+    def unexpected():
+        pytest.fail('静态配置预览不应访问云端')
+
+    monkeypatch.setattr('naruto_daily.config.read_environment', unexpected)
+    client = FakeClient(['a'])
+    path = config_path(tmp_path, actions=[template_action()])
+    assert main([*command, '--config', str(path)], client_factory=factory_for(client)) == 0
+    assert client.inputs == []
+
+
+def test_preview_loads_referenced_values_once_per_command(tmp_path, monkeypatch):
+    reads = []
+
+    def configured():
+        reads.append(True)
+        return {'SERIAL': 'a', 'ADB_PATH': '模拟器/adb.exe'}
+
+    monkeypatch.setattr('naruto_daily.config.read_environment', configured)
+    path = config_path(tmp_path, serial='${SERIAL}')
+    path.write_text(path.read_text(encoding='utf-8').replace('adb.exe', '${ADB_PATH}'), encoding='utf-8')
+    for command in (['check'], ['run', 'all', '--dry-run']):
+        assert main([*command, '--config', str(path)], client_factory=factory_for(FakeClient(['a', 'b']))) == 0
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize('serial,command', [('a', ['run', 'all']), ('${SERIAL}', ['check'])])
+def test_real_runs_and_previews_with_variables_preserve_environment_errors(tmp_path, monkeypatch, capsys,
+                                                                         serial, command):
+    from naruto_daily.common.environment import EnvironmentConfigError
+
+    def missing():
+        raise EnvironmentConfigError('云配置不可用')
+
+    def client(*args, **kwargs):
+        pytest.fail('配置错误时不应连接设备')
+
+    monkeypatch.setattr('naruto_daily.config.read_environment', missing)
+    path = config_path(tmp_path, serial=serial)
+    assert main([*command, '--config', str(path)], client_factory=client) == 2
+    assert '云配置不可用' in capsys.readouterr().err
+
+
 def test_squad_assault_is_an_independently_runnable_command(tmp_path, template_click):
     client = FakeClient(['a'])
     path = config_path(tmp_path)
