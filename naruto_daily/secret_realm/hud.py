@@ -114,6 +114,24 @@ def ground_scroll(gray, *, mirrored=False):
     return None
 
 
+def fire_scroll(gray, hsv, player):
+    """烈炎地上常同时有几份秘卷。匹配卷心并核对绿色光效，按脚底距离挑近的。"""
+    icon = _templates()['caster_drop'][6:28, 3:28]
+    scores = cv2.matchTemplate(gray[157:459], icon, cv2.TM_CCOEFF_NORMED)
+    candidates = []
+    for _ in range(6):
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score < .74:
+            break
+        scores[max(0, y-21):y+22, max(0, x-24):x+25] = 0
+        cx, cy = x + icon.shape[1]//2, y + 157 + icon.shape[0]//2
+        green = cv2.inRange(hsv[cy-20:cy+21, max(0, cx-20):cx+21], (43, 67, 64), (90, 255, 255))
+        if cv2.countNonZero(green) >= 300:
+            dx, dy = cx-player[0], cy+45-player[1]
+            candidates.append((dx*dx + 4*dy*dy, (cx, cy+45)))
+    return min(candidates)[1] if candidates else None
+
+
 def caster_drop(gray):
     for y, lane in ((216, -1), (318, 1)):
         if _score(gray[y:y+64, :810], _templates()['caster_drop']) >= .80:

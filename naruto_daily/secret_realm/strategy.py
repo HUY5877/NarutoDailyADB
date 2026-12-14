@@ -168,7 +168,9 @@ class Strategy:
                 and t - self.progress_at > 3 and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
-            if abs(dx) < 280 and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25):
+            crosses_danger = (s.danger is not None and
+                              min(s.player[1], s.pickup[1])-65 <= s.danger <= max(s.player[1], s.pickup[1])+65)
+            if not crosses_danger and abs(dx) < 280 and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25):
                 self.last_pickup = t
                 return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
                             _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))

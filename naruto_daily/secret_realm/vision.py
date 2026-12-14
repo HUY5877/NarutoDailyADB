@@ -8,8 +8,8 @@ import cv2
 import numpy as np
 
 from .hud import (
-    barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, ground_scroll, help_button_visible,
-    statue_targets,
+    barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
+    help_button_visible, statue_targets,
 )
 
 Point = tuple[int, int]
@@ -263,8 +263,11 @@ def observe(screen, gray, realm):
     if fire and cool_scroll_visible(gray):
         available = True
     pickup = None
-    if not available and player and realm in ('烈炎秘境', '罡体秘境', '落岩秘境', '毒风秘境'):
-        pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
+    if not available and player:
+        if fire:
+            pickup = fire_scroll(gray, hsv, player)
+        elif realm in ('罡体秘境', '落岩秘境', '毒风秘境'):
+            pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
     bars = boss_bars(gray)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),

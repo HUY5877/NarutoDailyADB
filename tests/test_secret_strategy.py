@@ -7,7 +7,7 @@ import pytest
 
 from naruto_daily.secret_realm.hud import (
     REALMS, battle_cue, boss_bars, can_close_victory, caster_drop, cool_scroll_visible,
-    realm_title, victory_animation, waiting_for_result,
+    fire_scroll, realm_title, victory_animation, waiting_for_result,
 )
 from naruto_daily.secret_realm.strategy import Strategy
 from naruto_daily.secret_realm.vision import Scene, _player_hp, observe, yin_yang
@@ -245,6 +245,24 @@ def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
     assert '掉落' not in strategy.decide(seen, 6).reason
     strategy.progress_at = 11
     assert '掉落' not in strategy.decide(seen, 12).reason
+
+
+def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    for x in (200, 620):
+        screen[265:321, x-28:x+28] = PATCHES['green_scroll']
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    for x in (200, 620):
+        assert fire_scroll(gray, hsv, (x + 45, 345)) == (x, 338)
+    assert fire_scroll(gray, np.zeros_like(hsv), (240, 345)) is None
+
+
+def test_fire_does_not_walk_into_danger_to_pick_up_a_scroll():
+    strategy = Strategy('烈炎秘境')
+    scene = dict(player=(370, 294), pickup=(455, 410))
+    assert '掉落' not in strategy.decide(Scene(**scene, danger=388), 5).reason
+    assert '掉落' in strategy.decide(Scene(**scene), 7).reason
 
 
 def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
