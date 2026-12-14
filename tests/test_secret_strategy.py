@@ -761,7 +761,10 @@ def test_new_scroll_does_not_cleanse_a_curse_that_just_ended():
     assert plan.decide(Scene(scroll=True, cursed=True), 11).keys == ('特殊秘卷',)
 
 
-@pytest.mark.parametrize('dx,dy', [(-124, 114), (-56, 110), (180, 109), (71, 73), (210, 28), (-165, 54)])
+@pytest.mark.parametrize('dx,dy', [
+    (-124, 114), (-56, 110), (180, 109), (71, 73), (210, 28), (-165, 54),
+    (-12, 129), (89, 127), (53, 139), (15, -160),
+])
 def test_fire_two_steps_account_for_different_horizontal_and_vertical_speeds(dx, dy):
     plan = Strategy('烈炎秘境')
     # 仅模拟无受击时的位移。镜头跟随玩家，第二帧根据新画面修正。
@@ -774,6 +777,19 @@ def test_fire_two_steps_account_for_different_horizontal_and_vertical_speeds(dx,
         dx -= round(x * ms * (.328 if y else .290))
         dy -= round(y * ms * (.085 if x else .105))
     assert abs(dx) <= 21 and abs(dy) <= 18
+
+
+def test_fire_takes_a_longer_vertical_step_only_for_a_clear_nearby_column():
+    def act(**changes):
+        plan = Strategy('烈炎秘境')
+        frame = dict(player=(468, 281), pickup=(521, 420), hp=41)
+        return plan.decide(Scene(**(frame | changes)), 51)
+
+    assert act().move == (0, 1, 1251)
+    for blocked in (act(danger=380), act(pickup=(650, 420)), act(pickup=(521, 488)), act(scroll=True)):
+        assert '靠近掉落' not in blocked.reason
+    stone = Scene(player=(468, 281), pickup=(521, 420))
+    assert '靠近掉落' not in Strategy('罡体秘境').decide(stone, 51).reason
 
 
 def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling():

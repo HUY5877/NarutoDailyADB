@@ -42,7 +42,7 @@ def _fire_pickup(dx, dy, *, correction=False):
         duration = abs(dy) * 9
     return walk('按落脚位置补走到烈炎秘卷' if correction else '靠近掉落秘卷',
                 _direction(dx) if horizontal else 0, _direction(dy) if vertical else 0,
-                min(930, max(140, duration)))
+                min(930 if horizontal else 1400, max(140, duration)))
 
 
 class Strategy:
@@ -295,8 +295,10 @@ class Strategy:
                     and t-self.last_pickup > 6):
                 self.last_pickup = t
                 return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
+            # 贴上沿时同一列的赤炎散可能在下方约 140 像素。只放宽直走的距离。
+            reach_y = 165 if fire and abs(dx) < 95 else 125
             if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
-                    and abs(dx) < (370 if fire else 280) and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25)):
+                    and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25)):
                 self.last_pickup = t
                 if fire:
                     return _fire_pickup(dx, dy)
