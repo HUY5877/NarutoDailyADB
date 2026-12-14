@@ -86,6 +86,31 @@ def test_yin_yang_resets_immediately_on_color_switch():
     assert '大招' not in s.decide(black, 12).keys
 
 
+def test_yin_yang_escapes_a_hit_mid_crossing_without_losing_the_new_color():
+    plan = Strategy('阴阳秘境')
+    for t in (.4, .9, 1.4, 2):
+        plan.decide(Scene(hp=100, cue='white', substitute=True), t)
+    # 低战力蝎在第 3.6 秒被打到 91%。此时还没走到圈内，不能等到残血才解控。
+    hit = Scene(hp=91, cue='white', substitute=True)
+    assert plan.decide(hit, 3.6).keys == ('替身',)
+    assert plan.decide(Scene(hp=82, cue='black', substitute=True), 4).move[1] == 1
+    assert plan.decide(Scene(hp=72, cue='black'), 5).move[0] == -1
+
+
+@pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
+def test_yin_yang_reenters_early_only_when_knocked_away_and_damage_stalls(color, side):
+    plan = Strategy('阴阳秘境')
+    in_circle = Scene(cue=color, player=(480 + side*347, 390), bars=9)
+    for t in (2, 3, 4):
+        plan.decide(in_circle, t)
+    knocked = Scene(cue=color, player=(480 + side*175, 390), bars=8)
+    plan.decide(knocked, 7)
+    assert '回圈' not in plan.decide(knocked, 8).reason
+    assert '回圈' not in plan.decide(knocked, 12).reason
+    assert plan.decide(knocked, 15).move[0] == side
+    assert '回圈' not in plan.decide(in_circle, 16).reason
+
+
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_corrects_an_interrupted_crossing_using_actual_feet(color, side):
     # 实测白圈时，三次向右的滑动被打断，脚底仍在 x=276。黑圈做对称回放。
@@ -241,6 +266,27 @@ def test_bottom_edge_ring_below_the_usual_playfield_is_not_lost():
     for name in ('阴阳秘境', '雷霆秘境'):
         player = observe(screen, blank(), name).player
         assert player and 55 < player[0] < 78 and 480 < player[1] < 505
+
+
+def test_lightning_effect_is_not_the_player_and_does_not_mask_the_real_ring():
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    cv2.ellipse(hsv, (320, 170), (22, 8), 0, 0, 360, (113, 175, 246), 4)
+    assert _ring(hsv, True) is not None
+    assert _ring(hsv, True, lightning=True) is None
+    cv2.ellipse(hsv, (135, 219), (22, 8), 0, 0, 360, (93, 192, 202), 3)
+    x, y = _ring(hsv, True, lightning=True)
+    assert abs(x-270) < 6 and abs(y-438) < 6
+
+
+@pytest.mark.parametrize('x, direction', [(130, 1), (854, -1)])
+def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direction):
+    plan = Strategy('雷霆秘境')
+    plan.decide(Scene(player=(x, 494), enemy=(540, 420)), 3)
+    plan.decide(Scene(cue='lightning'), 7)
+    plan.decide(Scene(player=(x, 494)), 9.6)
+    move = plan.decide(Scene(), 11).move
+    assert move and move[0] == direction and move[2] >= 1400
+    assert not plan.decide(Scene(), 12).move
 
 
 def test_partial_ring_outside_right_controls_is_specific_to_yin_yang():

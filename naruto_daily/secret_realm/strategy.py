@@ -294,6 +294,11 @@ class Strategy:
             if t < 7:
                 return Command('等待阴阳属性提示')
             return None
+        # 换圈时也会被连续击飞。等三帧中位数降到残血再按替身，往往已错过受击窗口。
+        if (s.substitute and s.hp is not None and self.last_hp is not None
+                and self.last_hp - s.hp >= 5 and t - self.last_escape > 3):
+            self.last_escape = self.last_dodge = t
+            return strike('阴阳受击，先替身脱身再找圈', '替身')
         side = 1 if self.color == 'white' else -1
         if self.color_step == 0:
             self.color_step = 1
@@ -301,6 +306,11 @@ class Strategy:
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
         # 白圈中心约在 x=827，黑圈约在 x=133。受击后即便滑动结束也可能仍在另一侧。
         offset = (s.player[0]-480)*side-347 if s.player else None
+        if (self.color_step == 6 and s.cue == self.color and offset is not None and offset < -110
+                and t - max(self.color_at, self.progress_at) > 6):
+            self.color_at, self.color_step = t, 4
+            self.alignments = self.crossings = 0
+            return walk('被打离属性圈且伤害停滞，沿原侧回圈', side, 0, min(1450, -offset*3+90))
         if self.color_step < 4 and offset is not None and offset >= -49:
             self.color_step = 4
         if self.color_step in (1, 2):
@@ -427,6 +437,12 @@ class Strategy:
                 return walk('接近首领', _direction(dx), 0, min(915, (abs(dx)-90)*3))
             if abs(dx) > 53 and _direction(dx) != self.facing:
                 return walk('转向首领', _direction(dx), 0, 138)
+        if (self.realm == '雷霆秘境' and t - max(self.last_enemy, self.progress_at) > 7
+                and t - self.last_move > 3):
+            # 只露出半个脚环时沿用刚看到的位置。短滑常被技能后摇吃掉，反向试走会退回墙角。
+            player = s.player or (self.last_position if t - self.position_at < 2 else None)
+            if player and abs(player[0] - 480) > 210:
+                return walk('雷霆长时间没打中，离开场边向内找首领', self._inward(player), 0, 1580)
         if t > 6 and t - max(self.last_move, self.last_enemy) > 5:
             return walk('失去目标，向场内重新靠近', self._inward(s.player), 0, 760)
         return strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察')

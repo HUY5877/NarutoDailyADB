@@ -78,7 +78,15 @@ def _playfield():
     return mask
 
 
-def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None):
+def _lightning_ring(hsv, x, y):
+    # 雷针与首领身上的电弧偏蓝紫。场边有时只能看到脚环的一侧。
+    arc = cv2.inRange(hsv[y+2:y+13, x-22:x+23], (84, 113, 130), (102, 255, 255))
+    if x < 46 or x > 434:
+        return cv2.countNonZero(arc) >= 22
+    return min(cv2.countNonZero(arc[:, :22]), cv2.countNonZero(arc[:, 23:])) >= 10
+
+
+def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False):
     if blue:
         low = (85, 130, 237) if icy else (85, 57, 157)
         mask = cv2.inRange(hsv, low, (114, 255, 255))
@@ -109,6 +117,7 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None):
             # 罡体结界的亮边会形成半圈。只有紧靠结界底座时才要求看见脚环正下方的弧线。
             near_base = barrier and abs(2*x-barrier[0]) < 116 and -76 < 2*y-barrier[1] < 24
             if ((not near_base or area[18:24, 24:35].sum() >= 10)
+                    and (not lightning or _lightning_ring(hsv, x, y))
                     and area[radius < .60].mean() < .12 and area[(radius > 1.35) & (radius < 1.89)].mean() < .13
                     and area[(radius > .7) & (radius < 1.29)].mean() > .15):
                 return 2*x, 2*y
@@ -256,7 +265,8 @@ def observe(screen, gray, realm):
     if barrier:
         x, y = barrier[0]//2, barrier[1]//2
         mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
-    player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier)
+    player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier,
+                   lightning=realm == '雷霆秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
     if player is None and wall is not None:
