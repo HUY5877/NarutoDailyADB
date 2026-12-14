@@ -437,6 +437,15 @@ def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     assert scene().pickup is None
 
 
+@pytest.mark.parametrize('realm', ['落岩秘境', '烈炎秘境'])
+def test_an_earlier_blue_thread_does_not_override_the_ring_at_the_feet(realm):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.line(screen, (346, 302), (431, 319), (169, 146, 74), 5)
+    cv2.ellipse(screen, (271, 411), (52, 16), 0, 0, 180, (239, 204, 33), 6)
+    p = observe(screen, blank(), realm).player
+    assert p and abs(p[0]-271) < 8 and abs(p[1]-411) < 8
+
+
 def test_rock_tracks_the_bottom_arc_and_the_sliver_outside_the_buttons():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (850, 518), (55, 13), 0, 0, 180, (230, 196, 45), 7)

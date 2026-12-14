@@ -209,9 +209,16 @@ def _cyan_ring(hsv, candidate):
     top = 239
     cyan = cv2.inRange(hsv[top:], (84, 110, 141), (102, 255, 255))
     closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
+    best, highest = None, -1
     for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]:
         if 63 <= w <= 128 and 8 <= h <= 46 and 325 <= area <= 2440:
-            return int(x+w//2), int(top+y+h-14)
+            # 蝎的傀儡线、雷电特效也可能先被扫到。脚环的青色更亮、更集中。
+            arc = hsv[top+y:top+y+h, x:x+w]
+            score = cv2.countNonZero(cv2.inRange(arc, (86, 142, 172), (98, 255, 255)))
+            if score > highest:
+                best, highest = (int(x+w//2), int(top+y+h-14)), score
+    if best:
+        return best
     # 摇杆遮住瓶身时，蓝色底座也能通过通用脚环检测，但没有青色的下弧。
     for point in (_edge_ring(hsv), candidate):
         if point:
