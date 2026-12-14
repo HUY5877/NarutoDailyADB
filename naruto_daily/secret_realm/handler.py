@@ -5,13 +5,15 @@ import logging
 import time
 from pathlib import Path
 
-from naruto_daily.battle import BattleSummary, run_battle
+from naruto_daily.battle import BattleSummary
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.execution import current_execution, stage_timeout
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
-from .hud import dialog_visible
+from .combat import run_battle
+from .strategy import Strategy
+from .hud import can_close_victory, dialog_visible, gray_frame
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import secret_failure_visible
@@ -90,6 +92,8 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             return 'lobby', None
         if secret_failure_visible(png):
             return 'failure', None
+        if can_close_victory(gray_frame(png)):
+            return 'victory', None
         result_visible = images.match(png, action['result_marker'])[0] is not None
         reward_visible = images.match(png, action['reward_overlay'])[0] is not None
         if result_visible or reward_visible:
@@ -166,7 +170,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             dismiss_enabled = True
             if state[0] == 'failure':
                 LOGGER.info('已确认秘境失败结算，点击空白处回房间后重新核对挑战券')
-        if state and state[0] in ('result', 'reward', 'failure') and images.elapsed < deadline:
+        if state and state[0] in ('result', 'reward', 'failure', 'victory') and images.elapsed < deadline:
             # 避开奖励物品所在的中间一排；此空白坐标已经实机验证可关闭奖励弹层。
             client.tap(960, 900)
             LOGGER.info('已点击屏幕下方空白处 (960, 900)，继续检查是否回到秘境房间')
@@ -242,44 +246,39 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         client.tap(*confirmed.deploy_center)
         LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
         wait_after_deploy(images, action, confirmed_tickets=confirmed.tickets)
-        preparation = BattlePreparation.READY
+        strategy = Strategy(None)
 
         def check_realm(png):
-            nonlocal preparation
-            preparation = prepare_secret_battle(images, model, action, png=png)
-            if preparation is BattlePreparation.EXITED:
-                return BattleSummary(0, '秘境已主动退出')
+            preparation = prepare_secret_battle(images, model, action, png=png, strategy=strategy)
             if preparation is BattlePreparation.FINISHED:
                 return BattleSummary(0, '秘境已确认结束')
             return None
 
-        # 战斗模块在首轮当前帧确认名称之后才允许连点；已结束直接交给结算。
+        # 战斗模块在首轮确认名称，重新截图后才输入。
         battle_summary = run_battle(client, action['battle'], template_matcher=template_matcher,
-                                    asset_root=asset_root, sleep=sleep, model=model, check_interval_seconds=18,
+                                    asset_root=asset_root, sleep=sleep, model=model, strategy=strategy,
                                     end_detector=_ninja_selection_end, before_attack=check_realm,
                                     prefer_fast_taps=True)
         # 保留战斗层的结束证据；更换忍者页仍只允许识别并点击该页返回。
-        result_confirmed = (preparation is BattlePreparation.FINISHED or
-                            preparation is not BattlePreparation.EXITED and battle_summary is not None
-                            and battle_summary.end_target != '秘境更换忍者页')
-        if (battle_summary is not None and battle_summary.end_target in {
-                action['result_marker']['name'], action['reward_overlay']['name']}):
+        target = battle_summary.end_target if battle_summary is not None else None
+        result_confirmed = target is not None and target not in {'秘境更换忍者页', action['deploy_button']['name']}
+        reward_seen = False
+
+        def record_reward():
+            nonlocal reward_seen
+            reward_seen = True
             report_first_success()
-        if result_confirmed:
-            LOGGER.info('战斗层已确认结束（%s），结算优先查找返回键，确认奖励弹层后点击空白处',
-                        battle_summary.end_target)
-        finish_secret_result(client, images, action,
-                             exited_battle=preparation is BattlePreparation.EXITED,
-                             result_confirmed=result_confirmed, on_success=report_first_success, model=model)
-        if preparation is BattlePreparation.EXITED:
-            LOGGER.info('已主动退出本次秘境；回房间重新读券后继续')
-        else:
-            completed += 1
+
+        if target in {action['result_marker']['name'], action['reward_overlay']['name']}:
+            record_reward()
+        finish_secret_result(client, images, action, result_confirmed=result_confirmed,
+                             on_success=record_reward, model=model)
+        completed += 1
+        LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s', completed, strategy.realm or '未确认',
+                    target or '未确认', '已确认奖励' if reward_seen else '未确认奖励')
         if secret_realm_once and first_success_reported:
             # 结算返回大厅时可能只刚点击建房；退出前再确认实际已回房，不再读券或出战。
             _wait_for_room(images, action)
             LOGGER.info('已按用户设置完成首次秘境探险并确认回房，结束本次日常任务')
             return completed
-        if preparation is not BattlePreparation.EXITED:
-            LOGGER.info('秘境第%d场已结束，等待 %g 秒刷新房间后重新读券；当前券数大于0即可继续', completed, action['post_click_wait_seconds'])
         images.sleep(action['post_click_wait_seconds'])

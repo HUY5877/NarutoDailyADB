@@ -244,6 +244,10 @@ def _normalize_action(action: Any, task_name: str) -> Any:
         # 旧示例只覆盖双人翻牌说明。同步迁移战斗、结算两处，保留自定义区域。
         battle = action.get('battle')
         if isinstance(battle, dict) and isinstance(battle.get('end_targets'), list):
+            pause = battle.get('battle_marker')
+            if (isinstance(pause, dict) and pause.get('template') == 'assets/battle_pause.png'
+                    and pause.get('left') == 1750 and pause.get('right') == 1880):
+                pause.update(template='assets/secret_battle_pause.png', left=1760, right=1920, bottom=150)
             for target in [action.get('result_marker'), *battle['end_targets']]:
                 if (isinstance(target, dict) and target.get('template') == 'assets/secret_result_marker.png'
                         and target.get('top') == 790 and target.get('bottom') == 885):

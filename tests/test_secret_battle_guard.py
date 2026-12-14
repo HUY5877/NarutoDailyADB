@@ -8,6 +8,7 @@ from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from naruto_daily.llm.prompts import SECRET_BATTLE_REALM, SECRET_REALM_TICKETS
 from naruto_daily.secret_realm import handler
 from test_battle import Clock
+from test_secret_combat import battle_frame
 from test_secret_realm import secret_action
 
 
@@ -17,10 +18,10 @@ DEPLOY, PAUSE, EXIT, CONFIRM, RESULT_RETURN = (
 
 
 class Device:
-    def __init__(self, *, after_deploy='battle', pause_fails=False):
+    def __init__(self, *, after_deploy='battle', return_fails=False):
         self.state = 'room'
         self.after_deploy = after_deploy
-        self.pause_fails = pause_fails
+        self.return_fails = return_fails
         self.frames = {}
         self.events = []
         self.taps = []
@@ -30,6 +31,8 @@ class Device:
 
     def screenshot(self):
         png = f'{self.state}:{len(self.frames)}'.encode()
+        if self.state == 'battle':
+            png = battle_frame(None, controls=True, serial=len(self.frames))
         self.frames[png] = self.state
         self.events.append(('frame', png))
         return png
@@ -52,8 +55,8 @@ class Device:
         assert self.frames[next(reversed(self.frames))] == expected
         self.state = next_state
         self.events.append(('tap', point))
-        if point == PAUSE and self.pause_fails:
-            raise VisualError('暂停已发生后的设备异常')
+        if point == RESULT_RETURN and self.return_fails:
+            raise VisualError('返回已发生后的设备异常')
 
     def matcher(self, png, path, roi, threshold):
         state = self.frames[png]
@@ -93,12 +96,12 @@ class Model:
             self.name_frames.append(png)
             self.device.events.append(('name', png))
             reply = next(self.replies)
-            if self.settle_after_name:
+            if self.settle_after_name and reply.get('realm_name'):
                 self.device.state = 'result'
             return reply
         if prompt == BATTLE_COMPLETION:
             self.completion_frames.append(png)
-            pytest.fail('A skipped or locally completed secret battle must not call the completion model')
+            pytest.fail('A locally completed secret battle must not call the completion model')
         pytest.fail('Unexpected model prompt')
 
 
@@ -135,16 +138,16 @@ def execute(monkeypatch, device, replies=(), *, settle_after_name=False):
     return completed, model
 
 
-@pytest.mark.parametrize('name', ['落岩秘境', '阴阳秘境', '毒风秘境'])
-def test_skipped_realm_is_named_inside_real_battle_and_exits_without_attacks(monkeypatch, name):
+@pytest.mark.parametrize('name', ['落岩秘境', '阴阳秘境', '烈炎秘境'])
+def test_map_name_never_triggers_exit_when_screen_settles(monkeypatch, name):
     device = Device()
-    completed, model = execute(monkeypatch, device, [realm(name)])
-    assert completed == 0 and device.state == 'room'
-    assert device.taps == [DEPLOY, PAUSE, EXIT, CONFIRM]
+    completed, model = execute(monkeypatch, device, [realm(name)], settle_after_name=True)
+    assert completed == 1 and device.state == 'room'
+    assert device.taps == [DEPLOY, RESULT_RETURN]
     assert len(model.name_frames) == 1 and len(model.ticket_frames) == 3
     assert model.completion_frames == [] and device.attacks == []
-    assert [event[0] for event in device.events].index('battle_module') < \
-        [event[0] for event in device.events].index('name')
+    events = [event[0] for event in device.events]
+    assert events.index('battle_module') < events.index('name')
 
 
 @pytest.mark.parametrize('page', ['result', 'room'])
@@ -157,16 +160,16 @@ def test_local_end_on_first_battle_frame_bypasses_realm_model_and_attacks(monkey
     assert len(model.ticket_frames) == 3
 
 
-def test_unknown_name_retries_fresh_battle_frame_before_rock_exit(monkeypatch):
+def test_unknown_name_retries_fresh_battle_frame_and_never_exits(monkeypatch):
     clock, device = Clock(), Device()
     with execution_scope(30, clock=clock, sleep=clock.advance):
         completed, model = execute(monkeypatch, device, [
             {'page': 'unknown', 'realm_name': None}, realm('溶岩秘境'),
-        ])
-    assert completed == 0
+        ], settle_after_name=True)
+    assert completed == 1
     assert len(model.name_frames) == 2 and model.name_frames[0] != model.name_frames[1]
     assert clock() >= 1, 'Unknown realm must wait for a fresh observation without any battle input'
-    assert device.taps == [DEPLOY, PAUSE, EXIT, CONFIRM]
+    assert device.taps == [DEPLOY, RESULT_RETURN]
     assert model.completion_frames == [] and device.attacks == []
     first_name = device.events.index(('name', model.name_frames[0]))
     second_name = device.events.index(('name', model.name_frames[1]))
@@ -185,12 +188,12 @@ def test_page_that_settles_during_realm_model_is_recaptured_before_any_attack(mo
     assert device.frames[next_frame] == 'result'
 
 
-def test_partial_exit_failure_under_shared_budget_is_not_replayed(monkeypatch):
-    clock, device = Clock(), Device(pause_fails=True)
+def test_partial_return_failure_under_shared_budget_is_not_replayed(monkeypatch):
+    clock, device = Clock(), Device(return_fails=True)
     with execution_scope(30, clock=clock, sleep=clock.advance):
         with pytest.raises(VisualError):
-            execute(monkeypatch, device, [realm('岩秘境')])
-    assert device.state == 'pause'
-    assert device.taps == [DEPLOY, PAUSE] and device.attacks == []
+            execute(monkeypatch, device, [realm('岩秘境')], settle_after_name=True)
+    assert device.state == 'room'
+    assert device.taps == [DEPLOY, RESULT_RETURN] and device.attacks == []
     assert sum(event[0] == 'name' for event in device.events) == 1
     assert clock() < 30, 'Input-side failure must stop immediately rather than replaying until the deadline'

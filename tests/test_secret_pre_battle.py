@@ -1,65 +1,57 @@
+"""开场先判断前景，只有确实看不清图名才请求模型。"""
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
+import numpy as np
 import pytest
 
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError
-from naruto_daily.config import load_settings
-from naruto_daily.secret_realm.pre_battle import BattlePreparation
-
+from naruto_daily.secret_realm.pre_battle import BattlePreparation, prepare_secret_battle
+from naruto_daily.secret_realm.strategy import Strategy
+from test_secret_realm import secret_action as action
 
 ROOT = Path(__file__).parents[1]
 
 
-def action():
-    return next(a for a in load_settings(ROOT / 'config.example.json').tasks['secret_realm']
-                if a['type'] == 'handle_secret_realm')
+def screen(name, *, obscure=False):
+    png = (ROOT / 'tests/fixtures' / f'secret_{name}.png').read_bytes()
+    if obscure:
+        im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+        im[:im.shape[0]//9, im.shape[1]*2//5:im.shape[1]*3//5] = 0
+        png = cv2.imencode('.png', im)[1].tobytes()
+    return png
 
 
-class BattleClient:
-    """用参考图片验证匹配；页面切换是模拟的，不等同于实机战斗回放。"""
-    def __init__(self, realm='yinyang', stuck=False):
-        self.state = f'secret_{realm}_battle'
-        self.stuck = stuck
-        self.taps = []
-
-    def screenshot(self):
-        return (ROOT / 'tests/fixtures' / (self.state + '.png')).read_bytes()
-
-    def tap(self, x, y):
-        self.taps.append((x, y))
-        if self.stuck:
-            return
-        if self.state == 'secret_yinyang_battle':
-            assert 1800 < x < 1920 and 0 < y < 130
-            self.state = 'secret_pause_menu'
-        elif self.state == 'secret_pause_menu':
-            assert 630 < x < 930 and 620 < y < 740
-            self.state = 'secret_exit_dialog'
-        elif self.state == 'secret_exit_dialog':
-            assert 630 < x < 930 and 620 < y < 740
-            self.state = 'secret_result'
-        else:
-            raise AssertionError('退出确认后不应继续点击')
+def images(png, waits=None):
+    device = SimpleNamespace(screenshot=lambda: png,
+                             tap=lambda *point: pytest.fail(f'开场判断不得点击 {point}'))
+    return ImageRecognition(device, asset_root=ROOT, sleep=waits.append if waits is not None else lambda _: None)
 
 
-def test_yinyang_uses_model_then_pause_exit_confirm_on_reference_frames():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient()
-    model = SimpleNamespace(complete_json=lambda *a, **kw: {'page': 'battle', 'realm_name': '阴阳秘境'})
-    assert prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None),
-                              model, action()) is BattlePreparation.EXITED
-    assert len(client.taps) == 3 and client.state == 'secret_result'
+def no_model(*args, **kwargs):
+    pytest.fail('本地已确认前景，不应再调用识别模型')
 
 
-def test_other_realm_proceeds_to_battle_without_pause_or_exit():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient('flame')
-    model = SimpleNamespace(complete_json=lambda *a, **kw: {'page': 'battle', 'realm_name': '烈炎秘境'})
-    assert prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None),
-                                 model, action()) is BattlePreparation.READY
-    assert client.taps == []
+@pytest.mark.parametrize('name', ['result', 'reward_overlay', 'yinyang_battle', 'poison_unreleased_failure'])
+def test_ending_covers_title_and_never_enters_or_exits(name):
+    assert prepare_secret_battle(images(screen(name)), SimpleNamespace(complete_json=no_model),
+                                 action()) is BattlePreparation.FINISHED
+
+
+@pytest.mark.parametrize('name', ['pause_menu', 'exit_dialog', 'leave_team_dialog', 'deploy_warning'])
+def test_dialog_never_approves_attack_exit_or_confirm(name):
+    cfg = dict(action(), timeout_seconds=2)
+    with pytest.raises(VisualError, match='超时'):
+        prepare_secret_battle(images(screen(name)), SimpleNamespace(complete_json=no_model), cfg)
+
+
+def test_trusted_title_uses_local_strategy_before_external_recognition():
+    plan = Strategy(None)
+    result = prepare_secret_battle(images(screen('flame_battle')), SimpleNamespace(complete_json=no_model),
+                                   action(), strategy=plan)
+    assert result is BattlePreparation.READY and plan.realm == '烈炎秘境'
 
 
 @pytest.mark.parametrize('reply', [
@@ -68,84 +60,21 @@ def test_other_realm_proceeds_to_battle_without_pause_or_exit():
     {'page': 'battle', 'realm_name': '阴阳四象偶忍'},
 ])
 def test_unknown_realm_retries_then_stops_without_clicking(reply):
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient()
     model = SimpleNamespace(complete_json=lambda *a, **kw: reply)
     with pytest.raises(VisualError, match='调用上限|超时'):
-        prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None), model, action())
-    assert client.taps == []
-
-
-def test_missing_pause_menu_stops_after_one_pause_click():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient(stuck=True)
-    config = action()
-    config['timeout_seconds'] = 12
-    model = SimpleNamespace(complete_json=lambda *a, **kw: {'page': 'battle', 'realm_name': '阴阳秘境'})
-    with pytest.raises(VisualError, match='超时'):
-        prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None), model, config)
-    assert len(client.taps) == 1
+        prepare_secret_battle(images(screen('flame_battle', obscure=True)), model, action())
 
 
 def test_late_model_result_does_not_trigger_exit():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient()
     ticks = iter([0, 100])
     model = SimpleNamespace(complete_json=lambda *a, **kw: {'page': 'battle', 'realm_name': '阴阳秘境'})
     with pytest.raises(VisualError, match='超时'):
-        prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None), model, action(),
-                            clock=lambda: next(ticks))
-    assert client.taps == []
+        prepare_secret_battle(images(screen('flame_battle', obscure=True)), model, action(), clock=lambda: next(ticks))
 
 
-def test_confirm_button_requires_exit_question_on_same_screenshot():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    from naruto_daily.common.visual import find_template_in_png
-    client = BattleClient()
-    config = action()
-    config['timeout_seconds'] = 12
-    frames = {}
-    original_screenshot = client.screenshot
-    def screenshot():
-        png = original_screenshot()
-        if client.state == 'secret_exit_dialog':
-            token = str(len(frames)).encode()
-            frames[token] = png
-            return token
-        return png
-    client.screenshot = screenshot
-    def matcher(png, path, roi, threshold):
-        if png in frames:
-            # 奇数帧只有提示，偶数帧只有确定；不能跨帧拼接点击。
-            missing = 'secret_exit_question' if int(png) % 2 == 0 else 'secret_exit_confirm'
-            if path.stem == missing:
-                return None, .1
-            png = frames[png]
-        return find_template_in_png(png, path, roi, threshold)
-    model = SimpleNamespace(complete_json=lambda *a, **kw: {'page': 'battle', 'realm_name': '阴阳秘境'})
-    with pytest.raises(VisualError, match='确定.*超时'):
-        prepare_secret_battle(ImageRecognition(client, matcher, asset_root=ROOT, sleep=lambda _: None), model, config)
-    assert len(client.taps) == 2 and client.state == 'secret_exit_dialog'
-
-
-def test_obscured_name_retries_new_frame_before_quitting():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient()
-    replies = iter([{'page': 'unknown', 'realm_name': None},
-                    {'page': 'battle', 'realm_name': '阴阳秘境'}])
+def test_obscured_name_retries_fresh_frame_before_battle():
+    replies = iter([{'page': 'unknown', 'realm_name': None}, {'page': 'battle', 'realm_name': '阴阳秘境'}])
     waits = []
     model = SimpleNamespace(complete_json=lambda *a, **kw: next(replies))
-    assert prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=waits.append),
-                                 model, action()) is BattlePreparation.EXITED
-    assert waits[0] == 1 and len(client.taps) == 3
-
-
-def test_already_settled_does_not_read_name_or_click_pause():
-    from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
-    client = BattleClient()
-    client.state = 'secret_result'
-    def fail(*a, **kw):
-        raise AssertionError('结算页无需再调用模型')
-    assert prepare_secret_battle(ImageRecognition(client, asset_root=ROOT, sleep=lambda _: None),
-                                 SimpleNamespace(complete_json=fail), action()) is BattlePreparation.FINISHED
-    assert client.taps == []
+    result = prepare_secret_battle(images(screen('flame_battle', obscure=True), waits), model, action())
+    assert waits[0] == 1 and result is BattlePreparation.READY

@@ -1,0 +1,215 @@
+"""按帧运行真实的秘境循环，不给设备下发实际输入。"""
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError
+from naruto_daily.secret_realm.combat import DEFEAT, VICTORY, run_battle
+from naruto_daily.secret_realm.handler import _ninja_selection_end
+from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
+from naruto_daily.secret_realm.strategy import Strategy
+from test_secret_realm import secret_action
+from test_secret_strategy import PATCHES, ROOT
+
+
+def png(image):
+    return cv2.imencode('.png', image)[1].tobytes()
+
+
+def fixture(name):
+    return (ROOT / f'tests/fixtures/secret_{name}.png').read_bytes()
+
+
+def battle_frame(realm='落岩秘境', *, pending=False, victory=False, controls=False, serial=0):
+    im = np.zeros((540, 960), np.uint8)
+    im[0, 0] = serial
+    if controls:
+        im[40:70, 424:490] = PATCHES['timer']
+        im[182:256, 824:911] = PATCHES['help']
+    if realm:
+        im[:45, 420:540] = PATCHES[realm]
+    if pending:
+        im[105:149, 250:695] = cv2.cvtColor(PATCHES['pending'], cv2.COLOR_BGR2GRAY)
+    if victory:
+        im[78:273, 320:650] = PATCHES['win']
+    full = cv2.resize(im, (1920, 1080), interpolation=cv2.INTER_NEAREST)
+    pause = cv2.imdecode(np.frombuffer((ROOT/'assets/secret_battle_pause.png').read_bytes(), np.uint8),
+                         cv2.IMREAD_GRAYSCALE)
+    h, w = pause.shape
+    full[19:19+h, 1840:1840+w] = pause
+    if realm == '阴阳秘境' and not victory:
+        full = cv2.cvtColor(full, cv2.COLOR_GRAY2BGR)
+        full[210:298, 500:1390] = cv2.resize(PATCHES['white'], (890, 88), interpolation=cv2.INTER_NEAREST)
+    return png(full)
+
+
+class Device:
+    def __init__(self, *frames, latency=.55):
+        self.frames = iter(frames)
+        self.last = None
+        self.latency = latency
+        self.index = self.time = 0
+        self.sent = []
+        self.closed = 0
+
+    def clock(self):
+        return self.time
+
+    def sleep(self, seconds):
+        self.time += seconds
+
+    def screenshot(self):
+        self.last = next(self.frames, self.last)
+        self.index += 1
+        self.time += self.latency
+        return self.last
+
+    def tap(self, x, y):
+        self.sent.append((self.index, 'tap', (x, y)))
+
+    def swipe(self, *coords):
+        self.sent.append((self.index, 'swipe', coords))
+        self.time += coords[-1]/1000
+
+    @contextmanager
+    def battle_taps(self, points):
+        def tap(can_send):
+            if not can_send():
+                return False
+            self.sent.append((self.index, 'batch', points))
+            return True
+        try:
+            yield tap
+        finally:
+            self.closed += 1
+
+
+def play(device, **kwargs):
+    return run_battle(device, secret_action()['battle'], asset_root=ROOT, sleep=device.sleep,
+                      clock=device.clock, end_detector=_ninja_selection_end, **kwargs)
+
+
+@pytest.mark.parametrize('frame, reason', [
+    ('result', '秘境结算翻牌说明'), ('ninja_selected', '秘境更换忍者页'),
+    ('reward_overlay', '秘境恭喜你获得奖励弹层'), ('reward_room', '秘境房间出战'),
+    ('yinyang_battle', DEFEAT), ('poison_unreleased_failure', DEFEAT),
+])
+def test_first_frame_ended_never_prepares_or_sends_inputs(frame, reason):
+    device = Device(fixture(frame))
+    end = play(device, before_attack=lambda _: pytest.fail('不应开始战斗'))
+    assert not device.sent and end.taps == 0 and end.end_target == reason
+
+
+@pytest.mark.parametrize('realm', ['落岩秘境', '阴阳秘境', '毒风秘境'])
+def test_prior_skips_use_joystick_and_stop_immediately_on_win(realm):
+    frame = battle_frame(realm)
+    device = Device(frame, frame, frame, frame, battle_frame(realm, victory=True))
+    plan = Strategy(None)
+    def prepare(png):
+        from naruto_daily.common.recognition import ImageRecognition
+        prepare_secret_battle(ImageRecognition(device, asset_root=ROOT), None, secret_action(),
+                              png=png, strategy=plan)
+    result = play(device, before_attack=prepare, strategy=plan)
+    assert result.end_target == VICTORY and plan.realm == realm
+    assert len(device.sent) == 1
+    n, kind, coords = device.sent[0]
+    assert n == 4 and kind == 'swipe' and coords[:2] == (327, 825)
+
+
+@pytest.mark.parametrize('stop', ['pause_menu', 'leave_team_dialog', 'exit_dialog', 'deploy_warning'])
+def test_dialog_blocks_covered_hud_and_active_room(stop):
+    battle = battle_frame('罡体秘境')
+    device = Device(battle, fixture(stop), fixture(stop), fixture(stop), fixture('result'))
+    end = play(device)
+    assert end.taps == 0 and end.end_target == '秘境结算翻牌说明'
+    assert device.sent == []
+
+
+@pytest.mark.parametrize('fast', [True, False])
+def test_no_queued_actions_when_waiting_or_after_transition(fast):
+    active = battle_frame('罡体秘境')
+    waiting = battle_frame('罡体秘境', pending=True)
+    device = Device(*([active]*4), waiting, waiting, battle_frame(None), fixture('result'))
+    end = play(device, prefer_fast_taps=fast)
+    assert end.taps == (4 if fast else 1)
+    assert len(device.sent) == 1 and device.sent[0][:2] == (4, 'batch' if fast else 'tap')
+    assert device.closed == int(fast)
+
+
+def test_victory_or_dialog_while_recognizing_name_is_reobserved():
+    device = Device(battle_frame(), fixture('pause_menu'), battle_frame(victory=True))
+    def slow(_):
+        device.sleep(4)
+    end = play(device, before_attack=slow)
+    assert end.end_target == VICTORY and not device.sent
+
+
+def test_second_map_in_same_session_suspends_actions():
+    device = Device(battle_frame('罡体秘境'), *([battle_frame('阴阳秘境')]*4), fixture('result'))
+    assert play(device).taps == 0 and not device.sent
+
+
+def test_slow_screenshots_cannot_send_delayed_skills():
+    device = Device(*([battle_frame('罡体秘境')]*4), fixture('result'), latency=1.65)
+    assert play(device).taps == 0 and not device.sent
+
+
+def test_limits_include_time_spent_opening_tap_channel():
+    class Slow(Device):
+        @contextmanager
+        def battle_taps(self, points):
+            self.sleep(3)
+            with super().battle_taps(points) as send:
+                yield send
+    device = Slow(*([battle_frame('罡体秘境')]*4), fixture('result'))
+    assert play(device).taps == 0 and not device.sent and device.closed == 1
+
+
+def test_daily_budget_expires_without_remaining_taps():
+    device = Device(battle_frame('罡体秘境'))
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(3, clock=device.clock, sleep=device.sleep):
+        play(device)
+    assert device.closed == 1
+    assert all(n <= 5 for n, _, _ in device.sent)
+
+
+def test_unsupported_resolution_does_not_move():
+    small = cv2.resize(cv2.imdecode(np.frombuffer(battle_frame(), np.uint8), cv2.IMREAD_COLOR), (1280, 720))
+    device = Device(png(small))
+    def fake(png, template, *args):
+        return ((1260, 35), 1) if template.stem == 'secret_battle_pause' else (None, .1)
+    with pytest.raises(NonRetryableVisualError, match='尺寸'):
+        play(device, template_matcher=fake)
+    assert not device.sent
+
+
+def test_model_saying_battle_on_unknown_scene_never_authorizes_input():
+    device = Device(png(np.zeros((1080, 1920), np.uint8)), latency=1)
+    calls = []
+    def recognize(*args, **kwargs):
+        calls.append(device.index)
+        return dict(page='battle', finished=False, reason='未知')
+    with pytest.raises(VisualError, match='无法确认前景'):
+        play(device, model=SimpleNamespace(complete_json=recognize))
+    assert len(calls) >= 1 and not device.sent
+
+
+def test_model_title_requires_verified_controls_on_each_frame_and_retries_uncertainty():
+    from naruto_daily.secret_realm.pre_battle import UnconfirmedRealm
+    no_help = battle_frame(None)
+    active = battle_frame(None, controls=True)
+    device = Device(no_help, *([active]*5), no_help, no_help, fixture('result'))
+    strategy = Strategy(None)
+    calls = []
+    def prepare(_):
+        calls.append(device.index)
+        if len(calls) == 1:
+            raise UnconfirmedRealm('地图未确认')
+        strategy.realm = '新秘境'
+    play(device, strategy=strategy, before_attack=prepare)
+    assert calls == [2, 3]
+    assert [n for n, _, _ in device.sent] == [6]

@@ -427,7 +427,7 @@ def test_survival_start_without_confirmed_reset_waits_to_deadline_after_retry_ca
     assert len(device.frames) > 15
 
 
-@pytest.mark.parametrize('module', ['recruit', 'secret_exit'])
+@pytest.mark.parametrize('module', ['recruit', 'secret_result'])
 @pytest.mark.parametrize('scoped', [True, False])
 def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(module, scoped):
     clock, device = Clock(), Device()
@@ -444,10 +444,15 @@ def test_click_prewait_reaches_scope_deadline_without_early_failure_or_input(mod
                                model=model, timeout_seconds=2, poll_seconds=1, pre_click_wait=3,
                                post_click_wait=1, max_calls=1, clock=clock)
         else:
-            from naruto_daily.secret_realm.pre_battle import _wait_and_click
+            from naruto_daily.secret_realm.handler import finish_secret_result
 
-            _wait_and_click(ImageRecognition(device, lambda *args: ((200, 500), 1), sleep=clock.sleep),
-                            target('pause'), config)
+            def result_return(frame, path, *args):
+                return ((200, 1000), 1) if path.stem in {'cards', 'return'} else (None, 0)
+
+            config.update(deploy_button=target('deploy'), create_room=target('create'),
+                          result_return=target('return'), reward_overlay=target('reward'),
+                          result_marker=target('cards'))
+            finish_secret_result(device, ImageRecognition(device, result_return, sleep=clock.sleep), config)
 
     assert device.taps == [] and device.frames == [b'1']
     assert clock() == (2 if scoped else 0)

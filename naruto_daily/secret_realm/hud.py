@@ -10,13 +10,17 @@ import numpy as np
 from naruto_daily.common.visual import TemplateConfigurationError, VisualError, _decode_gray_png
 
 REALMS = ('雷霆', '罡体', '阴阳', '水牢', '毒风', '落岩', '烈炎')
+_CUES = {'毒风秘境': ('seal', 'wall', 'venom'), '落岩秘境': ('statues', 'pillars'),
+         '雷霆秘境': ('needle', 'weak'), '烈炎秘境': ('fire',), '罡体秘境': ('wind',)}
 
 
 @lru_cache(maxsize=1)
 def _templates():
     try:
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
-            return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory')}
+            return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
+                                                'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer',
+                                                *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
 
@@ -60,6 +64,59 @@ def realm_title(gray) -> str | None:
 
 def waiting_for_result(gray) -> bool:
     return gray is not None and _score(gray[95:180, 339:596], _templates()['pending']) >= .78
+
+
+def battle_cue(gray, realm):
+    """只看本图机制提示。阴阳两行文案几乎相同，单独读颜色。"""
+    for name in _CUES.get(realm, ()):
+        if _score(gray[105:149, 250:695], _templates()[name]) >= .745:
+            return name
+    return None
+
+
+def help_button_visible(gray):
+    return _score(gray[182:256, 824:911], _templates()['question']) >= .72
+
+
+def battle_controls_visible(gray):
+    """标题被遮住时额外核实倒计时和秘境问号，仍须另行确认暂停键和地图。"""
+    return (gray is not None and _score(gray[40:70, 424:490], _templates()['timer']) >= .84
+            and help_button_visible(gray))
+
+
+def cool_scroll_visible(gray):
+    return _score(gray[182:256, 824:911], _templates()['cool']) >= .82
+
+
+def can_close_victory(gray):
+    if gray is None:
+        return False
+    # 文字压在不断变化的地图上，减去背景亮度后比较字形。
+    bottom = gray[478:540, 340:625]
+    edges = bottom.astype(np.float32) - cv2.GaussianBlur(bottom, (15, 15), 2)
+    return (any(_score(edges, _templates()[name]) >= .67 for name in ('dismiss', 'dismiss_light'))
+            and victory_animation(gray))
+
+
+def caster_drop(gray):
+    for y, lane in ((216, -1), (318, 1)):
+        if _score(gray[y:y+64, :810], _templates()['caster_drop']) >= .80:
+            return lane
+    return None
+
+
+def boss_bars(gray):
+    """只认底部首领倍率。上方小怪、伤害数字、动画中的模糊数字均不能代表首领进度。"""
+    strip = gray[462:535, 120:218]
+    contrast = cv2.subtract(strip, cv2.GaussianBlur(strip, (9, 9), 2))
+    # 12、13 有两种不同的字形采样，各取最高分再比较差距。
+    scores = [0.] * 13
+    for n, digit in zip((*range(13), 11, 12), _templates()['bars']):
+        scores[n] = max(scores[n], _score(contrast, digit))
+    top, second = sorted(scores, reverse=True)[:2]
+    if top >= .88 and top - second >= .045:
+        return scores.index(top) + 1
+    return None
 
 
 @lru_cache(maxsize=1)

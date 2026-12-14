@@ -97,7 +97,8 @@ def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_
     final = caplog.records[-1]
     assert final.getMessage() == '执行结束：1 个动作'
     assert final.action_index == final.action_total == 1
-    assert all(kwargs['check_interval_seconds'] == 18 for _, kwargs in battles)
+    assert all('check_interval_seconds' not in kwargs for _, kwargs in battles)
+    assert battles[0][1]['strategy'] is not battles[1][1]['strategy']
     # 两次9秒加载现在分段等待，期间检查出战提示。
     assert sum(sleeps) == pytest.approx(42, abs=.1)
 
@@ -284,30 +285,30 @@ def test_finished_battle_with_unmatched_overlay_waits_for_fresh_result_evidence(
     assert calls == [b'room', b'room', b'countdown-overlay', b'countdown-overlay', b'room']
 
 
-def test_skipped_yinyang_does_not_require_ticket_decrease_or_count_as_completed(monkeypatch):
+def test_yinyang_still_battles_after_one_unchanged_read(monkeypatch):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     fake_model(monkeypatch, [1, 1, 1, 1, 0])
-    skipped = iter([BattlePreparation.EXITED, BattlePreparation.READY])
-    monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *a, **kw: next(skipped), raising=False)
+    preparations = iter([BattlePreparation.READY, BattlePreparation.READY])
+    monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *a, **kw: next(preparations), raising=False)
     monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw:
                         fake_battle_after_prepare(a, kw, lambda: battles.append(True)))
     assert handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher,
-                                       sleep=lambda _: None) == 1
+                                       sleep=lambda _: None) == 2
     assert client.taps == [(1443, 791), (1787, 920), (1787, 920)]
-    assert len(battles) == 1
+    assert len(battles) == 2
 
 
-def test_failed_yinyang_detection_or_exit_never_starts_attacking(monkeypatch):
+def test_failed_yinyang_detection_never_starts_attacking(monkeypatch):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     fake_model(monkeypatch, [1, 1])
     def fail(*a, **kw):
-        raise MultimodalError('退出未确认')
+        raise MultimodalError('副本未确认')
     monkeypatch.setattr(handler, 'prepare_secret_battle', fail, raising=False)
     monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw:
                         fake_battle_after_prepare(a, kw, lambda: battles.append(True)))
-    with pytest.raises(MultimodalError, match='退出未确认'):
+    with pytest.raises(MultimodalError, match='副本未确认'):
         handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
     assert client.taps == [(1443, 791), (1787, 920)] and battles == []
 

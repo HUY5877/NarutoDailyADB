@@ -1,0 +1,191 @@
+"""实战字样回放与跨帧行为，决策测试不接设备。"""
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.secret_realm.hud import (
+    REALMS, battle_cue, boss_bars, can_close_victory, caster_drop, cool_scroll_visible,
+    realm_title, victory_animation, waiting_for_result,
+)
+from naruto_daily.secret_realm.strategy import Strategy
+from naruto_daily.secret_realm.vision import Scene, observe, yin_yang
+
+ROOT = Path(__file__).parents[1]
+with np.load(ROOT / 'tests/fixtures/secret_hud.npz', allow_pickle=False) as data:
+    PATCHES = dict(data)
+
+
+def blank():
+    return np.zeros((540, 960), np.uint8)
+
+
+@pytest.mark.parametrize('name', REALMS)
+def test_independent_title_crops(name):
+    top = blank()
+    assert realm_title(top) is None
+    top[:45, 420:540] = PATCHES[name + '秘境']
+    assert realm_title(top) == name + '秘境'
+    top[:45] = 0
+    assert realm_title(top) is None
+
+
+@pytest.mark.parametrize('cue, realm', [('wall', '毒风'), ('seal', '毒风'), ('statues', '落岩'), ('pillars', '落岩')])
+def test_cue_is_specific_to_its_realm(cue, realm):
+    top = blank()
+    top[105:149, 250:695] = cv2.cvtColor(PATCHES[cue], cv2.COLOR_BGR2GRAY)
+    assert battle_cue(top, realm + '秘境') == cue
+    assert battle_cue(top, '雷霆秘境') is None
+
+
+def test_waiting_for_result_is_not_victory():
+    gray = blank()
+    gray[105:149, 250:695] = cv2.cvtColor(PATCHES['pending'], cv2.COLOR_BGR2GRAY)
+    assert waiting_for_result(gray) and not victory_animation(gray)
+
+
+def test_victory_alone_does_not_authorize_dismissal():
+    gray = blank()
+    gray[78:273, 320:650] = PATCHES['win']
+    assert victory_animation(gray) and not can_close_victory(gray)
+    gray[478:, 340:625] = PATCHES['dismiss']
+    assert can_close_victory(gray)
+    gray[:400] = 0
+    assert not can_close_victory(gray)
+
+
+@pytest.mark.parametrize('n', [1, 2, 6, 10, 12, 13])
+def test_bars_are_read_only_from_the_bottom(n):
+    gray = blank()
+    gray[5:78, 730:828] = PATCHES['bar13']
+    assert boss_bars(gray) is None
+    gray[462:535, 120:218] = PATCHES['bar'+str(n)]
+    assert boss_bars(gray) == n
+
+
+@pytest.mark.parametrize('color', ['white', 'black'])
+def test_banner_must_be_complete_to_switch_color(color):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[105:149, 250:695] = cv2.cvtColor(PATCHES[color], cv2.COLOR_BGR2HSV)
+    assert yin_yang(hsv) == color
+    hsv[106:145, 450:530] = 0
+    assert yin_yang(hsv) is None
+
+
+def test_yin_yang_resets_immediately_on_color_switch():
+    s = Strategy('阴阳秘境')
+    white, black = Scene(cue='white'), Scene(cue='black')
+    assert s.decide(white, 2).move[1] == 1
+    assert s.decide(white, 3).move[0] == 1
+    assert s.decide(black, 4).move[1] == 1
+    assert s.decide(black, 6).move[0] == -1
+    assert s.decide(black, 8).move[0] == -1
+    assert s.decide(Scene(cue='black', player=(70, 465)), 10).move[1] == -1
+    assert s.decide(Scene(cue='black', player=(70, 390)), 11).move[0] == 1
+    assert '大招' not in s.decide(black, 12).keys
+
+
+def test_bar_noise_does_not_trigger_a_new_attack_window():
+    strategy = Strategy('阴阳秘境')
+    for t, n in enumerate([12, 12, 8, None, 12], 2):
+        strategy.decide(Scene(cue='white', bars=n), t)
+    assert strategy.bars == 12 and strategy.progress_at == 0
+    for t in (15, 16):
+        strategy.decide(Scene(cue='white', bars=10), t)
+    assert strategy.bars == 10 and strategy.progress_at == 16
+    assert '未见首领掉血' not in strategy.decide(Scene(cue='white'), 20).reason
+    assert '未见首领掉血' in strategy.decide(Scene(cue='white'), 33).reason
+
+
+def test_poison_no_attacks_before_unsealing_and_recheck_after_movement():
+    s = Strategy('毒风秘境')
+    locked = Scene(cue='seal', player=(274, 414))
+    assert s.decide(locked, 2).move == (0, -1, 730)
+    assert s.decide(locked, 3).move == (1, 0, 1565)
+    assert not s.decide(locked, 5).keys
+    assert s.decide(Scene(cue='wall', boss_bar=True), 6).move[0] == -1
+
+
+@pytest.mark.parametrize('wall', [265, 450, 579])
+def test_poison_tracks_the_same_wall_across_camera_motion(wall):
+    screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
+    screen[:, wall:] = (90, 51, 76)
+    screen[54:476, wall:wall+9] = (182, 57, 210)
+    cv2.ellipse(screen, (wall+126, 330), (44, 15), 0, 0, 360, (255, 196, 18), 6)
+    cv2.ellipse(screen, (wall-130, 290), (46, 16), 0, 0, 360, (255, 196, 18), 10)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert abs(seen.wall-wall) <= 9 and seen.outside == -1
+    assert seen.player and seen.player[0] > wall
+    screen[:] = (219, 42, 220)
+    assert observe(screen, blank(), '毒风秘境').wall is None
+
+
+def test_wall_temporarily_obscured_does_not_change_target():
+    s = Strategy('毒风秘境')
+    wall = Scene(wall=470, outside=-1, boss_bar=True, player=(611, 290))
+    assert s.decide(wall, 2).move[0] == -1
+    assert '上排' in s.decide(wall, 4).reason
+    assert not s.decide(Scene(boss_bar=True), 5).move
+    assert not s.decide(Scene(boss_bar=True), 6).move
+    assert '上排' in s.decide(wall, 7).reason
+
+
+def test_caster_drop_switches_lane_and_second_barrier_does_not_restart_wall_route():
+    top = blank()
+    top[216:280, 160:280] = PATCHES['drop']
+    assert caster_drop(top) == -1
+    s = Strategy('毒风秘境')
+    cmd = s.decide(Scene(boss_bar=True, drop=-1, wall=570, outside=-1, player=(690, 290)), 3)
+    assert cmd.move[1] == 1
+    s.decide(Scene(boss_bar=True, drop=1, wall=570), 8)
+    cmd = s.decide(Scene(cue='venom', wall=919, boss_bar=True), 10)
+    assert s.dueling_boss and '施术者' not in cmd.reason
+
+
+@pytest.mark.parametrize('name, state, word', [
+    ('雷霆', Scene(cue='needle'), '避雷针'),
+    ('水牢', Scene(trapped=True), '解控'),
+    ('罡体', Scene(scroll=True), '特殊秘卷'),
+    ('烈炎', Scene(danger=334, player=(340, 340)), '地火'),
+    ('落岩', Scene(cue='pillars'), '石柱'),
+    ('落岩', Scene(cue='statues'), '石像'),
+])
+def test_mechanism_before_skills(name, state, word):
+    assert word in Strategy(name + '秘境').decide(state, 3).reason
+
+
+def test_cool_scroll_and_critical_health():
+    g = blank()
+    g[182:256, 824:911] = PATCHES['cool']
+    assert cool_scroll_visible(g)
+    s = Strategy('罡体秘境')
+    for t in (2, 3, 4):
+        s.decide(Scene(hp=91), t)
+    assert not s.decide(Scene(hp=22), 5).move
+    assert '受伤' in s.decide(Scene(hp=21), 6).reason
+
+
+def test_bottom_edge_ring_below_the_usual_playfield_is_not_lost():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[246:, :49] = PATCHES['bottom']
+    player = observe(screen, blank(), '阴阳秘境').player
+    assert player and player[0] < 49 and player[1] > 476
+    assert observe(screen, blank(), '雷霆秘境').player is None
+
+
+def test_arrow_requires_agreement_on_side_and_no_recent_hit():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    def direction():
+        return observe(screen, blank(), '罡体秘境').arrow
+    screen[240:300, 815:865] = PATCHES['arrow']
+    assert direction() == 1
+    screen[240:300, 24:74] = cv2.flip(PATCHES['arrow'], 1)
+    assert direction() is None
+    screen[:, 815:] = 0
+    assert direction() == -1
+    s = Strategy('罡体秘境')
+    s.decide(Scene(enemy=(60, 390), bars=9), 2)
+    s.decide(Scene(arrow=-1, bars=9), 3)
+    assert '箭头' in s.decide(Scene(arrow=-1, bars=8), 4).reason
+    assert '箭头' not in s.decide(Scene(arrow=-1, bars=8), 7).reason

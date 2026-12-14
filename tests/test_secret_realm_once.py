@@ -50,7 +50,7 @@ def install(monkeypatch, scenario):
 
     def prepare(*args, **kwargs):
         preparation, frame, _ = scenario.current
-        if preparation in {BattlePreparation.FINISHED, BattlePreparation.EXITED}:
+        if preparation is BattlePreparation.FINISHED:
             scenario.frame = frame
         return preparation
 
@@ -127,7 +127,7 @@ def test_once_success_finishes_all_actions_after_return_to_room(monkeypatch, opt
 @pytest.mark.parametrize('first, expected_completed', [
     ((BattlePreparation.FINISHED, {'failure'}, None), 2),
     ((BattlePreparation.READY, {'failure'}, 'multimodal'), 2),
-    ((BattlePreparation.EXITED, ROOM, None), 1),
+    ((BattlePreparation.READY, ROOM, '秘境胜利动画'), 2),
     ((BattlePreparation.READY, ROOM, '秘境更换忍者页'), 2),
     ((BattlePreparation.READY, ROOM, '秘境房间出战'), 2),
 ])

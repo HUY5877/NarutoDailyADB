@@ -1,0 +1,214 @@
+"""秘境战斗内的视觉信号。所有坐标都是半分辨率，仅用作走位依据。"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+import cv2
+import numpy as np
+
+from .hud import battle_cue, boss_bars, caster_drop, cool_scroll_visible, help_button_visible
+
+Point = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Scene:
+    player: Point | None = None
+    enemy: Point | None = None
+    cue: str | None = None
+    wall: int | None = None
+    outside: int | None = None
+    drop: int | None = None
+    bars: int | None = None
+    pool: Point | None = None
+    hp: int | None = None
+    boss_bar: bool = False
+    scroll: bool = False
+    danger: int | None = None
+    pickup: Point | None = None
+    trapped: bool = False
+    arrow: int | None = None
+
+
+def yin_yang(hsv):
+    """同时确认属性、属性圈和颜色三个位置，特效盖住任意一个就等下一帧。"""
+    strip = hsv[114:140, 280:610]
+
+    def coverage(low, high):
+        colored = cv2.inRange(strip, (low, 91, 115), (high, 255, 255))
+        return min(cv2.countNonZero(colored[:, a:b]) for a, b in ((8, 75), (180, 224), (267, 317)))
+
+    white, black = coverage(16, 35), coverage(43, 83)
+    if white > 45 and black < 20:
+        return 'white'
+    if black > 45 and white < 20:
+        return 'black'
+    return None
+
+
+@lru_cache(maxsize=2)
+def _ring_filter(blue):
+    # 在四分之一分辨率上给脚下椭圆弧加分，给整片同色地面减分。
+    x, y = np.meshgrid(np.arange(-29, 30), np.arange(-13, 14))
+    r = np.hypot(x / 22, y / 7.7)
+    if blue:
+        weight = np.exp(-((r - 1) / .32) ** 2) * (y >= -2) - .19 * (r < .68)
+    else:
+        weight = np.exp(-((r - .84) / .42) ** 2)
+    return (weight - .27 * (r > 1.35)).astype(np.float32), r
+
+
+@lru_cache(maxsize=1)
+def _playfield():
+    mask = np.zeros((270, 480), np.uint8)
+    mask[112:243] = 1
+    mask[:135, :83] = 0
+    # 右下技能、问号、秘卷、底部首领血条。
+    for x, y, radius in ((429, 222, 40), (383, 187, 27), (428, 160, 29), (433, 109, 21),
+                         (374, 240, 24), (324, 237, 24), (281, 253, 20)):
+        cv2.circle(mask, (x, y), radius, 0, -1)
+    return mask
+
+
+def _ring(hsv, blue, wall=None, outside=None):
+    if blue:
+        mask = cv2.inRange(hsv, (85, 57, 157), (114, 255, 255))
+    else:
+        mask = cv2.inRange(hsv, (0, 120, 190), (14, 255, 255)) | cv2.inRange(hsv, (173, 120, 190), (179, 255, 255))
+    mask &= _playfield()
+    if wall is not None and outside:
+        # 毒风的墙外术阵也有蓝圈，只在墙内找玩家。
+        if outside < 0:
+            mask[:, :wall // 2] = 0
+        else:
+            mask[:, wall // 2:] = 0
+    kernel, radius = _ring_filter(blue)
+    response = cv2.filter2D(mask, cv2.CV_32F, kernel, borderType=cv2.BORDER_CONSTANT)
+    response[:118] = response[236:] = 0
+    response[:, :29] = response[:, -29:] = 0
+    for _ in range(5):
+        _, score, _, (x, y) = cv2.minMaxLoc(response)
+        if score < (57 if blue else 99):
+            break
+        area = mask[y-13:y+14, x-29:x+30]
+        # 圆心、周边不能是特效色块。敌人脚下还有一个明亮的暖色内圈。
+        if blue:
+            if (area[radius < .60].mean() < .12 and area[(radius > 1.35) & (radius < 1.89)].mean() < .13
+                    and area[(radius > .7) & (radius < 1.29)].mean() > .15):
+                return 2*x, 2*y
+        else:
+            core = cv2.inRange(hsv[y-5:y+6, x-12:x+13], (8, 40, 218), (40, 255, 255))
+            if core.mean() > 62 and area[radius > 1.35].mean() < .18:
+                return 2*x, 2*y
+        cv2.ellipse(response, (x, y), (30, 16), 0, 0, 360, 0, -1)
+    return None
+
+
+def _wall(screen):
+    """只认细长的紫色竖线。结界内偏紫，墙外为土黄色，镜头移动不改变内外。"""
+    b, g, r = cv2.split(screen.astype(np.int16))
+    purple = (np.minimum(b, r) - g > 27) & (r > 92) & (b > 97)
+    columns = purple[47:482].sum(axis=0)
+    x = int(columns.argmax())
+    if columns[x] < 185 or not 3 <= (columns > columns[x]*.65).sum() <= 50:
+        return None, None
+    if x < 60 or x > 900:
+        return x, None
+    tint = b[155:410] - g[155:410]
+    left = np.median(tint[:, max(0, x-144):x-20])
+    right = np.median(tint[:, x+20:x+144])
+    return x, (-1 if right > left else 1) if abs(left-right) > 5 else None
+
+
+def _spot(hsv, low, high, *, min_area=140, max_width=92):
+    mask = cv2.inRange(hsv, low, high)
+    mask &= _playfield()
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((4, 8), np.uint8))
+    objects = cv2.connectedComponentsWithStats(mask)[2][1:]
+    candidates = [(int(area), (int(2*x+w), int(2*y+h))) for x, y, w, h, area in objects
+                  if area >= min_area and 10 <= w <= max_width and 7 <= h <= 68]
+    if candidates:
+        return max(candidates)[1]
+    return None
+
+
+def _enemy_arrow(hsv):
+    """屏幕外敌人的指示箭头。两侧都有或被攻击特效盖住时不猜方向。"""
+    def pointed(region):
+        orange = cv2.inRange(region, (5, 130, 155), (23, 255, 255))
+        return (orange[27:41, 15:36].mean() > 168 and orange[42:52, 10:20].mean() > 91
+                and orange[43:55, 33:47].mean() < 70 and orange[19:54, :7].mean() < 82)
+
+    left = pointed(cv2.flip(hsv[240:300, 24:74], 1))
+    right = pointed(hsv[240:300, 815:865])
+    if left != right:
+        return -1 if left else 1
+    return None
+
+
+def _edge_ring(hsv):
+    # 白圈紧邻技能键，通常只露出脚下蓝圈的右侧。只取按键外缘的像素。
+    for x in (910, 0):
+        strip = cv2.inRange(hsv[246:, x:x+49], (82, 44, 146), (116, 255, 255))
+        counts = np.convolve((strip > 0).sum(axis=1), np.ones(38), mode='same')
+        if 85 < counts.max() < 720:
+            center = int(counts.argmax())
+            low = max(0, center-23)
+            rows, cols = np.nonzero(strip[low:center+24])
+            return x + int(np.median(cols)), 246 + low + int(np.median(rows))
+    return None
+
+
+def _fire_lane(hsv):
+    red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
+    rows = (red > 0).sum(axis=1)
+    danger = np.flatnonzero(rows >= 132)
+    if len(danger) >= 7:
+        return 220 + int(danger[0] + danger[-1])
+    return None
+
+
+def _bubble(hsv, player):
+    if player is None:
+        return False
+    x, y = (v // 2 for v in player)
+    mask = cv2.inRange(hsv[max(0, y-152):y, max(0, x-60):x+60], (24, 36, 205), (59, 255, 255))
+    return cv2.countNonZero(mask) > 650 and (mask.any(axis=1)).sum() > 80
+
+
+def observe(screen, gray, realm):
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    mini = cv2.cvtColor(cv2.resize(screen, (480, 270), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
+    cue = yin_yang(hsv) if realm == '阴阳秘境' else battle_cue(gray, realm)
+    poison = realm == '毒风秘境'
+    wall, outside = _wall(screen) if poison else (None, None)
+    player = _ring(mini, True, wall, outside)
+    if player is None and realm == '阴阳秘境':
+        player = _edge_ring(hsv)
+    if player is None and wall is not None:
+        # 位移技能也可能带玩家穿过结界。先找内侧，找不到时才查外侧。
+        player = _ring(mini, True)
+    enemy = _ring(mini, False)
+    boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
+    hp_pixels = cv2.inRange(hsv[28:35, 48:128], (0, 130, 125), (20, 255, 255))
+    hp = int((hp_pixels > 0).sum(axis=1).max())
+    hotkey = hsv[202:236, 848:882]
+    available = (not help_button_visible(gray) and (hotkey[:, :, 2] > 148).mean() > .18
+                 and ((hotkey[:, :, 0] < 96) & (hotkey[:, :, 1] > 68)).mean() > .15)
+    fire = realm == '烈炎秘境'
+    if fire and cool_scroll_visible(gray):
+        available = True
+    pickup = None
+    if fire:
+        pickup = _spot(mini, (45, 115, 144), (88, 255, 255), min_area=84, max_width=48)
+    elif realm == '罡体秘境':
+        pickup = _spot(mini, (2, 133, 160), (21, 255, 255), min_area=65, max_width=43)
+    return Scene(
+        player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=round(hp*1.25) if hp >= 3 else None,
+        drop=caster_drop(gray) if poison else None, bars=boss_bars(gray),
+        boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
+        pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
+        danger=_fire_lane(mini) if fire else None, pickup=pickup,
+        trapped=realm == '水牢秘境' and _bubble(mini, player), arrow=_enemy_arrow(hsv),
+    )

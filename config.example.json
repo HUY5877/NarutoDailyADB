@@ -878,15 +878,15 @@
         },
         "battle": {
           "start_timeout_seconds": 60,
-          "timeout_seconds": 300,
+          "timeout_seconds": 600,
           "tap_interval_seconds": 0,
           "battle_marker": {
             "name": "战斗暂停按钮",
-            "template": "assets/battle_pause.png",
-            "left": 1750,
+            "template": "assets/secret_battle_pause.png",
+            "left": 1760,
             "top": 0,
-            "right": 1880,
-            "bottom": 140,
+            "right": 1920,
+            "bottom": 150,
             "threshold": 0.85
           },
           "end_targets": [

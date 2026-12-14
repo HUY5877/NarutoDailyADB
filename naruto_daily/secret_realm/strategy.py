@@ -1,0 +1,297 @@
+"""秘境单帧决策。每次只交出一次走位或短招，下一步必须重新观察。"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+from math import copysign
+from statistics import median
+
+from .vision import Scene
+
+
+@dataclass(frozen=True)
+class Command:
+    reason: str
+    move: tuple[int, int, int] | None = None
+    keys: tuple[str, ...] = ()
+
+
+def walk(reason, dx, dy, duration):
+    return Command(reason, (dx, dy, int(duration)))
+
+
+def strike(reason, *keys):
+    return Command(reason, keys=keys or ('一技能', '二技能', '大招', '普攻'))
+
+
+def _direction(value):
+    return int(copysign(1, value))
+
+
+class Strategy:
+    """状态仅在本场有效。时间单位为秒，走位为毫秒。"""
+
+    def __init__(self, realm):
+        self.realm = realm
+        self.facing = 1
+        self.last_move = self.last_scroll = self.last_dodge = -100.
+        self.last_enemy = self.last_attack = -100.
+        self.arrow = None
+        self.last_hp = None
+        self.health = deque(maxlen=3)
+        self.recent_bars = deque(maxlen=3)
+        self.bars = None
+        self.progress_at = 0.
+        self.under_attack_until = 0.
+        self.opening = 0
+        self.explore = 0
+        self.color = None
+        self.color_step = 0
+        self.alignments = 0
+        self.color_at = 0.
+        self.seal_step = 0
+        self.unsealed = False
+        self.wall_since = None
+        self.wall_seen = -100.
+        self.wall_side = -1
+        self.wall_misses = 0
+        self.pursue_until = 0.
+        self.defeated = set()
+        self.dueling_boss = False
+        self.lane = -1
+        self.lane_at = 0.
+        self.lane_step = 0
+        self.last_pickup = -100.
+        self.last_cue = None
+        self.cue_at = -100.
+
+    def decide(self, scene: Scene, now: float) -> Command:
+        if scene.bars is not None:
+            self.recent_bars.append(scene.bars)
+            if self.recent_bars.count(scene.bars) >= 2:
+                if self.bars and scene.bars < self.bars:
+                    self.progress_at = now
+                self.bars = scene.bars
+        if scene.hp is not None:
+            self.health.append(scene.hp)
+        if len(self.health) == 3:
+            hp = median(self.health)
+            if self.last_hp and self.last_hp - hp >= 5:
+                self.under_attack_until = now + 2.5
+            self.last_hp = hp
+        if scene.cue:
+            self.last_cue, self.cue_at = scene.cue, now
+        if scene.enemy:
+            self.last_enemy = now
+
+        cmd = self._choose(scene, now)
+        self.arrow = scene.arrow
+        if cmd.move:
+            self.last_move = now
+            if cmd.move[0]:
+                self.facing = cmd.move[0]
+        elif cmd.keys:
+            if cmd.keys == ('特殊秘卷',):
+                self.last_scroll = now
+            else:
+                self.last_attack = now
+        return cmd
+
+    def _choose(self, s, t):
+        if t < 1.5:
+            return Command('等待开场')
+        if self.realm == '毒风秘境':
+            instruction = self._poison(s, t)
+            if instruction:
+                return instruction
+        if self.realm == '阴阳秘境':
+            instruction = self._yin_yang(s, t)
+            if instruction:
+                return instruction
+        if self.realm == '烈炎秘境' and s.danger and s.player:
+            if abs(s.player[1] - s.danger) < 90 and t - self.last_dodge > 1.2:
+                self.last_dodge = t
+                return walk('离开地火', 0, 1 if s.danger < 345 else -1, 560)
+        if self.realm == '雷霆秘境' and s.cue == 'needle' and t - self.last_dodge > 3.5:
+            return self._dodge(s, t, '纵向避雷针')
+        if self.realm == '水牢秘境' and s.trapped:
+            return strike('被水牢困住，尝试解控', '秘卷', '二技能', '普攻')
+        if s.scroll and t - self.last_scroll > 3:
+            return strike('使用已拾取的特殊秘卷', '特殊秘卷')
+        if self.realm == '落岩秘境':
+            if s.cue == 'pillars' and t - self.last_dodge > 3.5:
+                return self._dodge(s, t, '拉开落石与脚下石柱')
+            if s.cue == 'statues':
+                return self._statues(s, t)
+        if s.pickup and s.player and t - self.last_pickup > 5 and not s.scroll:
+            dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
+            if abs(dx) < 280 and abs(dy) < 125:
+                self.last_pickup = t
+                return walk('靠近掉落秘卷', _direction(dx), _direction(dy) if abs(dy) > 35 else 0,
+                            min(930, max(240, abs(dx)*3, abs(dy)*5)))
+        if t < self.under_attack_until and t - self.last_dodge > 3.5 and s.cue != 'weak':
+            return self._dodge(s, t, '连续受伤，先脱离攻击线')
+        return self._duel(s, t)
+
+    def _dodge(self, s, t, reason):
+        self.last_dodge = t
+        down = s.player[1] < 350 if s.player else self.explore % 2 == 0
+        self.explore += 1
+        return walk(reason, 0, 1 if down else -1, 485)
+
+    def _poison(self, s, t):
+        if s.drop:
+            self.defeated.add(s.drop)
+        if s.cue == 'venom' or len(self.defeated) == 2:
+            # 剧毒结界与第一阶段的施术结界都有紫墙，但此时目标已经变为读条首领。
+            self.dueling_boss = True
+        if self.dueling_boss:
+            if self.wall_since is not None:
+                self.wall_since = None
+                return walk('已清施术者，回到首领身边', -self.wall_side, 0, 1240)
+            return None
+        if s.wall is not None or s.boss_bar or s.cue == 'wall':
+            self.unsealed = True
+        if not self.unsealed:
+            # 碰到封印后会有短暂白光，下一帧仍看见文字时不要立即冲出光圈。
+            if s.pool and 260 < s.pool[0] < 500 and not s.player and t-self.last_move < 2:
+                return Command('等待封印生效')
+            if self.seal_step == 0:
+                self.seal_step = 1
+                return walk('向上对准封印', 0, -1, 730)
+            if self.seal_step == 1:
+                self.seal_step = 2
+                return walk('向右进入封印', 1, 0, 1565)
+            if s.pool and s.player:
+                dx, dy = s.pool[0] - s.player[0], s.pool[1] - s.player[1]
+                if abs(dy) > 40:
+                    return walk('修正封印高度', 0, _direction(dy), min(660, abs(dy)*5))
+                if abs(dx) > 48:
+                    return walk('走到封印中心', _direction(dx), 0, min(920, abs(dx)*3))
+            if t-self.last_move < 3.3:
+                return Command('等待解封或首领出现')
+            self.seal_step += 1
+            return walk('沿封印路线重新寻找蓝圈', 1, (0, 1, 0, -1)[self.seal_step % 4], 610)
+        if t < self.pursue_until:
+            return None
+        if s.cue == 'wall' and s.wall is None and self.wall_since is None:
+            return walk('解封后向左找结界边缘', -1, 0, 1050)
+        if s.wall is not None:
+            self.wall_misses = 0
+            self.wall_seen = t
+            if self.wall_since is None:
+                self.wall_since = self.lane_at = t
+                self.lane_step, self.lane = 0, -1
+                self.wall_side = s.outside or -1
+            if t - self.wall_since >= (42 if self.defeated else 27):
+                # 近战忍者够不到外侧时给首领留出完整的输出窗口，再复核结界。
+                self.pursue_until = t + 24
+                self.wall_since = None
+                return walk('两排均已尝试，靠近首领打断回血', -self.wall_side, 0, 1410)
+            if self.lane in self.defeated or (not self.defeated and t - self.lane_at > 12):
+                self.lane, self.lane_at, self.lane_step = -self.lane, t, 0
+            outside = self.wall_side
+            target = 292 if self.lane == -1 else 393
+            if self.lane_step < 3:
+                self.lane_step += 1
+                if s.player and abs(s.player[1]-target) > 14:
+                    dy = target-s.player[1]
+                    return walk('对准墙外施术者', 0, _direction(dy), min(760, max(145, abs(dy)*6+75)))
+                if not s.player and self.lane_step == 1:
+                    return walk('换到另一排施术者', 0, self.lane, 470)
+            if s.player and (s.player[0] - s.wall)*outside > 35:
+                dx = s.wall + outside*320 - s.player[0]
+                if abs(dx) > 55:
+                    outside = _direction(dx)
+            if self.lane_step < 4 or self.facing != outside:
+                self.lane_step = 4
+                return walk('贴近结界并朝墙外转身', outside, 0, 420)
+            if s.player and abs(s.player[1]-target) > 24 and t-self.last_move > 2:
+                self.lane_step = 0
+            return strike('隔墙打上排施术者' if self.lane == -1 else '隔墙打下排施术者',
+                          '二技能', '一技能', '秘卷', '普攻')
+        if self.wall_since is not None:
+            self.wall_misses += 1
+            if self.wall_misses < 3 or t - self.wall_seen < 2.4:
+                return Command('复查结界是否解除')
+            self.wall_since = None
+            self.opening = 3
+            return walk('未再见结界，回场找首领', -self.wall_side, 0, 950)
+        return None
+
+    def _yin_yang(self, s, t):
+        if s.cue in ('white', 'black') and self.color != s.cue:
+            self.color, self.color_step, self.color_at = s.cue, 0, t
+        if not self.color:
+            if t < 7:
+                return Command('等待阴阳属性提示')
+            return None
+        side = 1 if self.color == 'white' else -1
+        if self.color_step == 0:
+            self.color_step = 1
+            self.alignments = 0
+            return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
+        if self.color_step in (1, 2):
+            self.color_step += 1
+            return walk('右下找白圈' if side == 1 else '左下找黑圈', side, 0, 1630)
+        if self.color_step == 3:
+            self.color_step = 4
+            if s.player and (s.player[0] - 480)*side < 298:
+                return walk('途中被打断，继续贴近属性圈', side, 0, 1370)
+        if self.color_step == 4:
+            if self.alignments < 3:
+                self.alignments += 1
+                if s.player:
+                    dy = 390 - s.player[1]
+                    if abs(dy) > 24:
+                        return walk('按脚底位置对准属性圈', 0, _direction(dy), min(915, abs(dy)*6+75))
+                elif self.alignments == 1:
+                    return walk('技能遮挡，先贴住下沿', 0, 1, 1080)
+                elif self.alignments == 2:
+                    return walk('从下沿回到属性圈', 0, -1, 495)
+            self.color_step = 5
+        if self.color_step == 5:
+            self.color_step = 6
+            self.opening = 3
+            # 贴墙时脚底通常在 x=66/894，离属性圈中心还差约 65 像素。
+            distance = (s.player[0]-480)*side-347 if s.player else 65
+            return walk('向场内走到属性圈中心', -side, 0, min(370, max(135, distance*3+90)))
+        if t - self.color_at < 11 and self.progress_at <= self.color_at:
+            return strike('在属性圈边缘试探', '二技能', '一技能', '普攻')
+        if s.cue == self.color and t - max(self.color_at, self.progress_at) > 16:
+            self.color_at, self.color_step = t, 0
+            return Command('未见首领掉血，再次核对属性')
+        return None
+
+    def _statues(self, s, t):
+        if t - self.last_move > 4:
+            direction = 1 if (s.player or (320, 0))[0] < 480 else -1
+            return walk('从场内靠近石像', direction, 0, 620)
+        return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
+
+    def _duel(self, s, t):
+        if self.realm == '落岩秘境' and self.opening < 2:
+            self.opening += 1
+            if self.opening == 1:
+                return walk('落岩开场对齐下排', 0, 1, 240)
+            return walk('落岩开场靠近首领', 1, 0, 1370)
+        if self.opening == 0:
+            self.opening = 1
+            if self.realm in ('雷霆秘境', '烈炎秘境', '水牢秘境') and not s.enemy:
+                return walk('开场接近首领', 1, 0, 930)
+        if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
+                and t - self.last_move > 2.5 and t - self.progress_at > 3):
+            return walk('沿场外箭头追敌', s.arrow, 0, 1150)
+        if s.player and s.enemy and t - self.last_move > 1:
+            dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
+            if abs(dy) > 49:
+                return walk('对准首领所在行', 0, _direction(dy), min(670, abs(dy)*4))
+            if abs(dx) > 184:
+                return walk('接近首领', _direction(dx), 0, min(915, (abs(dx)-90)*3))
+            if abs(dx) > 53 and _direction(dx) != self.facing:
+                return walk('转向首领', _direction(dx), 0, 138)
+        if t > 6 and t - max(self.last_move, self.last_enemy) > 5:
+            self.explore += 1
+            dx = (1 if s.player[0] < 480 else -1) if s.player else (-1 if self.explore % 2 else 1)
+            return walk('失去目标，向场内重新靠近', dx, 0, 760)
+        return strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察')
