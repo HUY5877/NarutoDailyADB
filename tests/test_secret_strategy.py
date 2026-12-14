@@ -370,6 +370,16 @@ def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     assert abs(x-370) < 5 and abs(y-380) < 5
 
 
+def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
+    def player(color):
+        screen = np.zeros((540, 960, 3), np.uint8)
+        cv2.ellipse(screen, (873, 495), (53, 15), 0, 0, 180, color, 7)
+        return observe(screen, blank(), '雷霆秘境').player
+    assert player((243, 151, 25)) is None
+    p = player((238, 203, 31))
+    assert p and abs(p[0]-873) < 9 and abs(p[1]-495) < 9
+
+
 def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
     from naruto_daily.secret_realm.vision import _ice_ring
     hsv = np.zeros((540, 960, 3), np.uint8)

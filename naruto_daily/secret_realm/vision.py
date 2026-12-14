@@ -329,6 +329,14 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     if realm == '罡体秘境':
         player = _ice_ring(hsv, player, barrier)
+    if realm == '雷霆秘境' and not player:
+        # 贴近右下角时脚环会落在技能键和首领血条下方。过滤偏紫、偏白的闪电。
+        arc = _cyan_ring(hsv, None)
+        if arc:
+            x, y = arc
+            base = hsv[y-9:y+22, max(0, x-52):x+53]
+            if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) >= 300:
+                player = arc
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
     if realm in ('落岩秘境', '烈炎秘境'):
