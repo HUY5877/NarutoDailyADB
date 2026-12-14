@@ -82,6 +82,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
     unknown_since = None
     model_at = -100.
     entered = False
+    settling = False
     model_title = False
     timeout = min(float(battle['timeout_seconds']), 600)
     loading = min(float(battle['start_timeout_seconds']), 60)
@@ -94,7 +95,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         return (loading if started is None else started + timeout) - elapsed()
 
     def read_frame():
-        nonlocal model_at, entered, model_title
+        nonlocal model_at, entered, model_title, settling
         taken = clock()
         png = capture()
         if remaining() <= 0:
@@ -112,10 +113,12 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
             if (images.match(png, target)[0] is not None
                     or (target.get('template') == 'assets/secret_reward_overlay.png' and reward_under_lightning(gray))):
                 return 'end', target['name'], taken
-        if waiting_for_result(gray):
-            return 'hold', '等待服务器结算', taken
         if victory_animation(gray):
             return 'end', VICTORY, taken
+        # 结算横幅消失后，胜负字样可能还在放大，底下的暂停键和图名依然可见。
+        if settling or waiting_for_result(gray):
+            settling = True
+            return 'hold', '等待服务器结算', taken
         pause = images.match(png, battle['battle_marker'])[0] is not None
         title = realm_title(gray)
         # 只有从开场就需要模型读图名的场次可用双标记替代标题。已读到的标题消失时停手。

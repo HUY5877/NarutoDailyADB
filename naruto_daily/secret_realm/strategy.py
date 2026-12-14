@@ -135,6 +135,10 @@ class Strategy:
             self.bar_percent = percent
 
     def _choose(self, s, t):
+        # 烈炎出生点已经在掉血。左侧两卷离出生点更近，沿左上撤出火圈再按落点校正。
+        if self.realm == '烈炎秘境' and not self.opening and s.player and t < 3:
+            self.opening = 1
+            return walk('烈炎开场先离开火圈', -1, -1, 1020)
         if t < 1.5:
             return Command('等待开场')
         if self.realm == '毒风秘境':
@@ -149,7 +153,10 @@ class Strategy:
             if abs(s.player[1] - s.danger) < 75:
                 self.last_dodge = t
                 reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
-                return walk(reason, 0, 1 if s.danger < 345 else -1, 610)
+                direction = 1 if s.danger < 345 else -1
+                if 285 < s.player[1] < 408 and abs(s.player[1]-s.danger) > 12:
+                    direction = _direction(s.player[1]-s.danger)
+                return walk(reason, 0, direction, 610)
         if self.realm == '雷霆秘境':
             if s.cue == 'lightning' and t - self.last_dodge > 2.2:
                 return self._dodge(s, t, '落雷只剩一两秒，避开原位置')

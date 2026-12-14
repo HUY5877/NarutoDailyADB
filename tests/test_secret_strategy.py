@@ -403,6 +403,15 @@ def test_fire_does_not_walk_into_danger_to_pick_up_a_scroll():
     assert '掉落' in strategy.decide(Scene(**scene), 7).reason
 
 
+def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band():
+    plan = Strategy('烈炎秘境')
+    player = (274, 310)
+    assert plan.decide(Scene(player=player), .8).move[:2] == (-1, -1)
+    assert plan.decide(Scene(player=player), 1.3).move is None
+    assert plan.decide(Scene(player=player, danger=333), 2).move[1] == -1
+    assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
+
+
 def test_fire_corrects_a_short_diagonal_once_using_the_new_pickup_position():
     plan = Strategy('烈炎秘境')
     first = Scene(player=(272, 334), pickup=(18, 418))

@@ -126,6 +126,24 @@ def test_lightning_over_reward_stops_combat_and_dismisses_locally(cue):
     assert success == [2] and device.sent == [(2, 'tap', (960, 900))]
 
 
+@pytest.mark.parametrize('scale', [.92, 1.0])
+def test_fire_visible_around_the_defeat_text_cannot_resume_attacks(scale):
+    # 烈炎背景从字样两边透出来。保留中央笔画，把两侧换成亮色火光。
+    word = cv2.imread(str(ROOT / 'assets/secret_poison_failure.png'), cv2.IMREAD_GRAYSCALE)
+    word[:, :62] = 182
+    word[:, 265:] = 215
+    word = cv2.resize(word, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    image = np.zeros((675, 1200), np.uint8)
+    h, w = word.shape
+    image[184:184+h, 432:432+w] = word
+    active = battle_frame('烈炎秘境')
+    ended = png(cv2.resize(image, (1920, 1080)))
+    device = Device(*([active]*4), battle_frame('烈炎秘境', pending=True), ended, fixture('reward_room'))
+    result = play(device)
+    assert result.end_target == DEFEAT and device.index == 6
+    assert all(i < 5 for i, *_ in device.sent)
+
+
 @pytest.mark.parametrize('realm', ['落岩秘境', '阴阳秘境', '毒风秘境'])
 def test_prior_skips_use_joystick_and_stop_immediately_on_win(realm):
     frame = battle_frame(realm)
@@ -159,6 +177,15 @@ def test_no_queued_actions_when_waiting_or_after_transition(fast):
     assert end.taps == (4 if fast else 1)
     assert len(device.sent) == 1 and device.sent[0][:2] == (4, 'batch' if fast else 'tap')
     assert device.closed == int(fast)
+
+
+@pytest.mark.parametrize('end', [DEFEAT, VICTORY])
+def test_pending_result_keeps_inputs_off_even_if_the_battle_hud_reappears(end):
+    battle = battle_frame('烈炎秘境')
+    last = fixture('yinyang_battle') if end == DEFEAT else battle_frame('烈炎秘境', victory=True)
+    device = Device(*([battle]*4), battle_frame('烈炎秘境', pending=True), battle, battle, last)
+    assert play(device).end_target == end
+    assert [i for i, *_ in device.sent] == [4]
 
 
 def test_victory_or_dialog_while_recognizing_name_is_reobserved():

@@ -36,8 +36,9 @@ def _failure_templates():
     source = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
     if source is None:
         return ()
-    return tuple(cv2.resize(source, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                 for scale in (.9, 1.0, 1.1))
+    # 「失败」两边露出的战场背景会随地图变色，取中间的固定笔画。放大动画也要及时停手。
+    return tuple(cv2.resize(source[:, 62:265], None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                 for scale in (1., .92, .96, .9, 1.04, 1.1))
 
 
 def secret_failure_visible(png: bytes) -> bool:
@@ -50,7 +51,7 @@ def secret_failure_visible(png: bytes) -> bool:
         if height < 270 or abs(width / height - 16 / 9) > .04:
             return False
         screen = cv2.resize(screen, (1200, 675), interpolation=cv2.INTER_AREA)
-        region = screen[90:430, 150:1050]
+        region = screen[120:407, 285:895]
         return any(cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))[1] >= .84
                    for template in _failure_templates())
     except (VisualError, cv2.error, ValueError):
