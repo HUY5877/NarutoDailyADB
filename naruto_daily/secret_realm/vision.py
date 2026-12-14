@@ -181,6 +181,19 @@ def _fire_lane(hsv):
     return None
 
 
+def _player_hp(hsv):
+    # 半分辨率下血条从 x=55 起。技能闪光和查克拉动画会盖住中间，不能把缺口算成掉血。
+    strip = hsv[30:34, 55:133]
+    red = cv2.inRange(strip, (2, 130, 94), (17, 255, 255))
+    filled = np.count_nonzero(red, axis=0) >= 2
+    length = int(filled.sum())
+    if length < 2 or not filled[0] or not filled[:length].all():
+        return None
+    if np.count_nonzero(strip[:, length:, 2] > 146) > 8:
+        return None
+    return round(100 * length / len(filled))
+
+
 def _bar_percent(hsv, bars):
     """底部大血条从右向左填充。红、黄、橙三色叠放，白色受击闪光和拖尾不计。"""
     if not bars:
@@ -241,8 +254,6 @@ def observe(screen, gray, realm):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     enemy = _ring(mini, False)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
-    hp_pixels = cv2.inRange(hsv[28:35, 48:128], (0, 130, 125), (20, 255, 255))
-    hp = int((hp_pixels > 0).sum(axis=1).max())
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
     log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))
     hotkey = hsv[202:236, 848:882]
@@ -256,7 +267,7 @@ def observe(screen, gray, realm):
         pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
     bars = boss_bars(gray)
     return Scene(
-        player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=round(hp*1.25) if hp >= 3 else None,
+        player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
         boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,

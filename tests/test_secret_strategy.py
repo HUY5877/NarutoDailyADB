@@ -10,7 +10,7 @@ from naruto_daily.secret_realm.hud import (
     realm_title, victory_animation, waiting_for_result,
 )
 from naruto_daily.secret_realm.strategy import Strategy
-from naruto_daily.secret_realm.vision import Scene, observe, yin_yang
+from naruto_daily.secret_realm.vision import Scene, _player_hp, observe, yin_yang
 
 ROOT = Path(__file__).parents[1]
 with np.load(ROOT / 'tests/fixtures/secret_hud.npz', allow_pickle=False) as data:
@@ -173,6 +173,21 @@ def test_caster_drop_switches_lane_and_second_barrier_does_not_restart_wall_rout
 ])
 def test_mechanism_before_skills(name, state, word):
     assert word in Strategy(name + '秘境').decide(state, 3).reason
+
+
+@pytest.mark.parametrize('width, expected', [(78, 100), (39, 50), (31, 40), (0, None)])
+def test_health_tracks_the_filled_part_of_the_player_bar(width, expected):
+    hsv = np.zeros((50, 150, 3), np.uint8)
+    hsv[30:34, 55:55 + width] = (8, 225, 250)
+    assert _player_hp(hsv) == expected
+
+
+@pytest.mark.parametrize('a,b', [(55, 124), (67, 81), (61, 133)])
+def test_flash_over_hp_is_unknown_not_a_reason_to_dodge(a, b):
+    hsv = np.zeros((50, 150, 3), np.uint8)
+    hsv[30:34, 55:133] = (8, 225, 250)
+    hsv[30:34, a:b] = (0, 0, 255)
+    assert _player_hp(hsv) is None
 
 
 def test_cool_scroll_and_critical_health():
