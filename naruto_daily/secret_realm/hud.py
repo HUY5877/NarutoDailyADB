@@ -161,9 +161,13 @@ def armor_drop(gray, hsv):
 
 
 def caster_drop(gray):
-    for y, lane in ((216, -1), (318, 1)):
-        if _score(gray[y:y+64, :810], _templates()['caster_drop']) >= .80:
-            return lane
+    # 被击退的施术者掉落点会下移约 40 像素。两排同时可见时按匹配度选择，不固定优先上排。
+    icon = _templates()['caster_drop']
+    scores = cv2.matchTemplate(gray[216:416, :810], icon, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (_, y) = cv2.minMaxLoc(scores)
+    center = y + 216 + icon.shape[0]//2
+    if score >= .80 and not 310 <= center < 330:
+        return -1 if center < 310 else 1
     return None
 
 

@@ -200,6 +200,31 @@ def test_wall_temporarily_obscured_does_not_change_target():
     assert '上排' in s.decide(wall, 7).reason
 
 
+def test_low_damage_poison_stays_for_a_second_cast_then_switches_on_drop():
+    plan = Strategy('毒风秘境')
+    upper = Scene(wall=575, outside=-1, boss_bar=True, player=(704, 292))
+    assert plan.decide(upper, 8).move[0] == -1
+    assert '大招' not in plan.decide(upper, 11).keys
+    # 旧逻辑在第 21 秒换排，首轮打到两管的施术者会被留下。
+    assert '大招' in plan.decide(upper, 21).keys
+    assert plan.lane == -1
+    lower = plan.decide(Scene(wall=575, outside=-1, player=(704, 292), drop=-1), 26)
+    assert lower.move[1] == 1 and plan.lane == 1
+    assert '大招' not in plan.decide(Scene(wall=575, outside=-1, player=(704, 292)), 28).keys
+
+
+def test_poison_does_not_stay_at_wall_forever_and_rechecks_after_healing():
+    plan = Strategy('毒风秘境')
+    upper = Scene(wall=575, outside=-1, player=(704, 292), bars=13)
+    plan.decide(upper, 8)
+    assert plan.decide(upper, 32).move[1] == 1
+    assert plan.decide(upper, 55).move[0] == 1
+    for t, bars in ((58, 12), (59, 12), (75, 13), (76, 13)):
+        plan.decide(Scene(bars=bars, boss_bar=True), t)
+    assert plan.decide(Scene(boss_bar=True), 80).move[0] == -1
+    assert not plan.decide(Scene(boss_bar=True), 82).move
+
+
 def test_caster_drop_switches_lane_and_second_barrier_does_not_restart_wall_route():
     top = blank()
     top[216:280, 160:280] = PATCHES['drop']
@@ -210,6 +235,13 @@ def test_caster_drop_switches_lane_and_second_barrier_does_not_restart_wall_rout
     s.decide(Scene(boss_bar=True, drop=1, wall=570), 8)
     cmd = s.decide(Scene(cue='venom', wall=919, boss_bar=True), 10)
     assert s.dueling_boss and '施术者' not in cmd.reason
+
+
+@pytest.mark.parametrize('offset, lane', [(216, -1), (256, -1), (318, 1), (358, 1), (294, None)])
+def test_caster_drop_tracks_vertical_displacement_without_merging_the_lanes(offset, lane):
+    gray = blank()
+    gray[offset:offset+64, 160:280] = PATCHES['drop']
+    assert caster_drop(gray) == lane
 
 
 @pytest.mark.parametrize('name, state, word', [
@@ -369,6 +401,23 @@ def test_fire_does_not_walk_into_danger_to_pick_up_a_scroll():
     scene = dict(player=(370, 294), pickup=(455, 410))
     assert '掉落' not in strategy.decide(Scene(**scene, danger=388), 5).reason
     assert '掉落' in strategy.decide(Scene(**scene), 7).reason
+
+
+def test_fire_corrects_a_short_diagonal_once_using_the_new_pickup_position():
+    plan = Strategy('烈炎秘境')
+    first = Scene(player=(272, 334), pickup=(18, 418))
+    assert plan.decide(first, 24.8).move[:2] == (-1, 1)
+    close = Scene(player=(500, 394), pickup=(477, 422))
+    assert '补走' in plan.decide(close, 26.9).reason
+    assert '补走' not in plan.decide(close, 27.5).reason
+
+
+@pytest.mark.parametrize('change', [dict(scroll=True), dict(danger=420), dict(pickup=None), dict(player=None)])
+def test_fire_abandons_correction_if_the_scene_changed(change):
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(272, 334), pickup=(18, 418)), 24.8).move
+    current = dict(player=(500, 394), pickup=(477, 422))
+    assert '补走' not in plan.decide(Scene(**(current | change)), 26.9).reason
 
 
 def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():

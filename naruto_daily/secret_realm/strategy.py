@@ -167,13 +167,20 @@ class Strategy:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
             if s.cue == 'statues' or s.statues or (not s.enemy and t-self.stone_seen < 3.5):
                 return self._statues(s, t)
-        if (s.pickup and s.player and not s.scroll and t - self.last_pickup > 6
-                and t - self.progress_at > 3 and t >= self.under_attack_until
+        if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
             crosses_danger = (s.danger is not None and
                               min(s.player[1], s.pickup[1])-65 <= s.danger <= max(s.player[1], s.pickup[1])+65)
-            if not crosses_danger and abs(dx) < 280 and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25):
+            fire = self.realm == '烈炎秘境'
+            close = fire and abs(dx) < 95 and abs(dy) < 85
+            # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
+            if (close and not crosses_danger and self.last_move == self.last_pickup
+                    and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
+                return walk('按落脚位置补走到烈炎秘卷', _direction(dx) if abs(dx) > 20 else 0,
+                            _direction(dy) if abs(dy) > 16 else 0, min(590, max(240, abs(dx)*3, abs(dy)*7)))
+            if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
+                    and abs(dx) < (370 if fire else 280) and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25)):
                 self.last_pickup = t
                 return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
                             _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
@@ -238,6 +245,10 @@ class Strategy:
             return walk('沿封印路线重新寻找蓝圈', 1, (0, 1, 0, -1)[self.seal_step % 4], 610)
         if t < self.pursue_until:
             return None
+        if self.pursue_until:
+            self.pursue_until = 0.
+            if s.wall is None and self.healing_at > self.progress_at:
+                return walk('首领仍在回血，回到施术结界', self.wall_side, 0, 1550)
         if s.cue == 'wall' and s.wall is None and self.wall_since is None:
             return walk('解封后向左找结界边缘', -1, 0, 1050)
         if s.wall is not None:
@@ -247,12 +258,13 @@ class Strategy:
                 self.wall_since = self.lane_at = t
                 self.lane_step, self.lane = 0, -1
                 self.wall_side = s.outside or -1
-            if t - self.wall_since >= (42 if self.defeated else 27):
+            # 第一轮技能打残施术者后，留出第二轮冷却时间。换排后也要给剩下的目标完整的窗口。
+            if t - self.wall_since >= 46 and (not self.defeated or t - self.lane_at >= 24):
                 # 近战忍者够不到外侧时给首领留出完整的输出窗口，再复核结界。
                 self.pursue_until = t + 24
                 self.wall_since = None
                 return walk('两排均已尝试，靠近首领打断回血', -self.wall_side, 0, 1410)
-            if self.lane in self.defeated or (not self.defeated and t - self.lane_at > 12):
+            if self.lane in self.defeated or (not self.defeated and t - self.lane_at > 23):
                 self.lane, self.lane_at, self.lane_step = -self.lane, t, 0
             outside = self.wall_side
             target = 292 if self.lane == -1 else 393
@@ -276,6 +288,8 @@ class Strategy:
             if s.substitute and t < self.under_attack_until and t - self.last_escape > 3:
                 self.last_escape = t
                 return strike('在结界边受击，替身后重新对准', '替身')
+            if s.player and abs(s.player[1]-target) <= 24 and t-self.lane_at > 5:
+                return strike('站稳后用范围技能追击墙外施术者', '大招', '二技能', '一技能', '普攻')
             return strike('隔墙打上排施术者' if self.lane == -1 else '隔墙打下排施术者',
                           '二技能', '一技能', '普攻')
         if self.wall_since is not None:

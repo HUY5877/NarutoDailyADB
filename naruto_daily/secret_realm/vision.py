@@ -272,8 +272,8 @@ def observe(screen, gray, realm):
     if player is None and wall is not None:
         # 位移技能也可能带玩家穿过结界。先找内侧，找不到时才查外侧。
         player = _ring(mini, True)
-        if (player and outside and abs(player[0]-wall-outside*320) < 42
-                and min(abs(player[1]-290), abs(player[1]-390)) < 25):
+        if (player and outside and abs(player[0]-wall-outside*320) < 76
+                and min(abs(player[1]-290), abs(player[1]-390)) < 42):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     enemy = _ring(mini, False)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
