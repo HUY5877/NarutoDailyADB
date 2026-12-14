@@ -41,7 +41,9 @@ class Strategy:
         self.health = deque(maxlen=3)
         self.recent_bars = deque(maxlen=3)
         self.bars = None
-        self.progress_at = 0.
+        self.fractions = deque(maxlen=3)
+        self.bar_percent = None
+        self.progress_at = self.healing_at = 0.
         self.under_attack_until = 0.
         self.opening = 0
         self.explore = 0
@@ -66,12 +68,7 @@ class Strategy:
         self.cue_at = -100.
 
     def decide(self, scene: Scene, now: float) -> Command:
-        if scene.bars is not None:
-            self.recent_bars.append(scene.bars)
-            if self.recent_bars.count(scene.bars) >= 2:
-                if self.bars and scene.bars < self.bars:
-                    self.progress_at = now
-                self.bars = scene.bars
+        self._track_boss(scene, now)
         if scene.hp is not None:
             self.health.append(scene.hp)
         if len(self.health) == 3:
@@ -97,6 +94,33 @@ class Strategy:
                 self.last_attack = now
         return cmd
 
+    def _track_boss(self, s, t):
+        self.recent_bars.append(s.bars)
+        if not s.bars or self.recent_bars.count(s.bars) < 2:
+            return
+        if s.bars != self.bars:
+            if self.bars and s.bars < self.bars:
+                self.progress_at = t
+            if self.bars and s.bars > self.bars:
+                self.healing_at = t
+            self.bars = s.bars
+            self.bar_percent = None
+            self.fractions.clear()
+        if s.bar_percent is None:
+            return
+        self.fractions.append(s.bar_percent)
+        if len(self.fractions) < 3:
+            return
+        percent = median(self.fractions)
+        if self.bar_percent is None:
+            self.bar_percent = percent
+        elif abs(self.bar_percent - percent) >= 5:
+            if percent < self.bar_percent:
+                self.progress_at = t
+            else:
+                self.healing_at = t
+            self.bar_percent = percent
+
     def _choose(self, s, t):
         if t < 1.5:
             return Command('等待开场')
@@ -108,10 +132,11 @@ class Strategy:
             instruction = self._yin_yang(s, t)
             if instruction:
                 return instruction
-        if self.realm == '烈炎秘境' and s.danger and s.player:
-            if abs(s.player[1] - s.danger) < 90 and t - self.last_dodge > 1.2:
+        if s.danger and s.player and t - self.last_dodge > 1.2:
+            if abs(s.player[1] - s.danger) < 75:
                 self.last_dodge = t
-                return walk('离开地火', 0, 1 if s.danger < 345 else -1, 560)
+                reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
+                return walk(reason, 0, 1 if s.danger < 345 else -1, 610)
         if self.realm == '雷霆秘境' and s.cue == 'needle' and t - self.last_dodge > 3.5:
             return self._dodge(s, t, '纵向避雷针')
         if self.realm == '水牢秘境' and s.trapped:
@@ -123,12 +148,14 @@ class Strategy:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
             if s.cue == 'statues':
                 return self._statues(s, t)
-        if s.pickup and s.player and t - self.last_pickup > 5 and not s.scroll:
+        if (s.pickup and s.player and not s.scroll and t - self.last_pickup > 6
+                and t - self.progress_at > 3 and t >= self.under_attack_until
+                and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
-            if abs(dx) < 280 and abs(dy) < 125:
+            if abs(dx) < 280 and abs(dy) < 125 and (abs(dx) > 28 or abs(dy) > 25):
                 self.last_pickup = t
-                return walk('靠近掉落秘卷', _direction(dx), _direction(dy) if abs(dy) > 35 else 0,
-                            min(930, max(240, abs(dx)*3, abs(dy)*5)))
+                return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
+                            _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
         if t < self.under_attack_until and t - self.last_dodge > 3.5 and s.cue != 'weak':
             return self._dodge(s, t, '连续受伤，先脱离攻击线')
         return self._duel(s, t)
@@ -279,13 +306,16 @@ class Strategy:
             self.opening = 1
             if self.realm in ('雷霆秘境', '烈炎秘境', '水牢秘境') and not s.enemy:
                 return walk('开场接近首领', 1, 0, 930)
+        if self.progress_at > self.healing_at and t - self.progress_at < 2.2:
+            return strike('首领持续掉血，保持当前位置')
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
                 and t - self.last_move > 2.5 and t - self.progress_at > 3):
             return walk('沿场外箭头追敌', s.arrow, 0, 1150)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
             if abs(dy) > 49:
-                return walk('对准首领所在行', 0, _direction(dy), min(670, abs(dy)*4))
+                return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
+                            _direction(dy), min(720, abs(dy)*6+60))
             if abs(dx) > 184:
                 return walk('接近首领', _direction(dx), 0, min(915, (abs(dx)-90)*3))
             if abs(dx) > 53 and _direction(dx) != self.facing:

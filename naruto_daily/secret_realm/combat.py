@@ -187,9 +187,9 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
                 continue
             command = strategy.decide(scene, now-started)
             if command.reason != last_reason or now - last_logged > 8:
-                LOGGER.info('【%s %.1f 秒】%s，生命估计 %s，首领剩余管数 %s，位置 %s，目标 %s',
+                LOGGER.info('【%s %.1f 秒】%s，生命估计 %s，首领剩余管数 %s，当前管百分比 %s，位置 %s，目标 %s',
                             strategy.realm, now-started, command.reason, strategy.last_hp, strategy.bars,
-                            scene.player, scene.enemy)
+                            strategy.bar_percent, scene.player, scene.enemy)
                 last_reason, last_logged = command.reason, now
             taps += controls.send(command, fresh)
             delay = max(float(battle['tap_interval_seconds']), .06 if command.keys else .12)

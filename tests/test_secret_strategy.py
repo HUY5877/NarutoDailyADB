@@ -98,6 +98,26 @@ def test_bar_noise_does_not_trigger_a_new_attack_window():
     assert '未见首领掉血' in strategy.decide(Scene(cue='white'), 33).reason
 
 
+@pytest.mark.parametrize('patch, count, percent', [('half', 12, 69), ('heal', 5, 29), ('blink', 6, None)])
+def test_partial_hp_uses_the_right_color_and_ignores_hit_flash(patch, count, percent):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[490:511, 131:550] = PATCHES['frac_' + patch]
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '阴阳秘境')
+    assert s.bars == count and s.bar_percent == percent
+
+
+def test_slow_progress_within_one_bar_and_healing_are_distinct():
+    s = Strategy('罡体秘境')
+    for t, percent in enumerate((100, 100, 99, 100, 97, 96, 95, 94), start=2):
+        cmd = s.decide(Scene(bars=8, bar_percent=percent), t)
+    assert s.progress_at == 9 and '持续掉血' in cmd.reason
+    s.decide(Scene(bars=8, bar_percent=5), 10)
+    assert s.progress_at == 9
+    for t in (11, 12):
+        s.decide(Scene(bars=8, bar_percent=100), t)
+    assert s.healing_at == 12 and s.progress_at == 9
+
+
 def test_poison_no_attacks_before_unsealing_and_recheck_after_movement():
     s = Strategy('毒风秘境')
     locked = Scene(cue='seal', player=(274, 414))
@@ -189,3 +209,32 @@ def test_arrow_requires_agreement_on_side_and_no_recent_hit():
     s.decide(Scene(arrow=-1, bars=9), 3)
     assert '箭头' in s.decide(Scene(arrow=-1, bars=8), 4).reason
     assert '箭头' not in s.decide(Scene(arrow=-1, bars=8), 7).reason
+
+
+def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[316:401, :315] = PATCHES['ice']
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert seen.player and seen.player[0] < 80
+    assert seen.pickup and 235 < seen.pickup[0] < 270 and 390 < seen.pickup[1] < 416
+    strategy = Strategy('罡体秘境')
+    assert strategy.decide(seen, 5).move[:2] == (1, 1)
+    assert '掉落' not in strategy.decide(seen, 6).reason
+    strategy.progress_at = 11
+    assert '掉落' not in strategy.decide(seen, 12).reason
+
+
+def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
+    screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
+    screen[:, 525:] = (90, 51, 76)
+    screen[54:476, 525:534] = (182, 57, 210)
+    cv2.ellipse(screen, (205, 290), (44, 15), 0, 0, 360, (255, 196, 18), 6)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.wall and seen.player is None
+    s = Strategy('毒风秘境')
+    cmd = s.decide(Scene(player=(380, 300), pickup=(250, 310), wall=310, outside=-1), 10)
+    assert '掉落' not in cmd.reason
+    s.dueling_boss = True
+    s.wall_since = None
+    cmd = s.decide(Scene(player=(330, 280), danger=263, pickup=(450, 285)), 13)
+    assert '红带' in cmd.reason and cmd.move[1] == 1

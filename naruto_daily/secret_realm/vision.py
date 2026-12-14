@@ -7,7 +7,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from .hud import battle_cue, boss_bars, caster_drop, cool_scroll_visible, help_button_visible
+from .hud import battle_cue, boss_bars, caster_drop, cool_scroll_visible, ground_scroll, help_button_visible
 
 Point = tuple[int, int]
 
@@ -21,6 +21,7 @@ class Scene:
     outside: int | None = None
     drop: int | None = None
     bars: int | None = None
+    bar_percent: int | None = None
     pool: Point | None = None
     hp: int | None = None
     boss_bar: bool = False
@@ -71,9 +72,10 @@ def _playfield():
     return mask
 
 
-def _ring(hsv, blue, wall=None, outside=None):
+def _ring(hsv, blue, wall=None, outside=None, *, icy=False):
     if blue:
-        mask = cv2.inRange(hsv, (85, 57, 157), (114, 255, 255))
+        low = (85, 130, 237) if icy else (85, 57, 157)
+        mask = cv2.inRange(hsv, low, (114, 255, 255))
     else:
         mask = cv2.inRange(hsv, (0, 120, 190), (14, 255, 255)) | cv2.inRange(hsv, (173, 120, 190), (179, 255, 255))
     mask &= _playfield()
@@ -169,6 +171,28 @@ def _fire_lane(hsv):
     return None
 
 
+def _bar_percent(hsv, bars):
+    """底部大血条从右向左填充。红、黄、橙三色叠放，白色受击闪光和拖尾不计。"""
+    if not bars:
+        return None
+    # 每列采中间三行，受击晃动导致整行移位时放弃本帧。
+    band = hsv[499:502, 184:550].astype(np.int16)
+    h, s, v = cv2.split(band)
+    hues = (5, 21, 13)
+
+    def color(n):
+        return (abs(h - hues[n % 3]) <= 3) & (s >= 150) & (v >= 145)
+
+    filled = color(bars)
+    below = color(bars - 1) if bars > 1 else (v < 100)
+    if (filled | below).mean() < .96:
+        return None
+    split = round(band.shape[1] * (1 - filled.mean()))
+    if filled[:, :split].sum() + below[:, split:].sum() > filled.size * .035:
+        return None
+    return round(float(filled.mean()) * 100)
+
+
 def _bubble(hsv, player):
     if player is None:
         return False
@@ -183,12 +207,15 @@ def observe(screen, gray, realm):
     cue = yin_yang(hsv) if realm == '阴阳秘境' else battle_cue(gray, realm)
     poison = realm == '毒风秘境'
     wall, outside = _wall(screen) if poison else (None, None)
-    player = _ring(mini, True, wall, outside)
+    player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
     if player is None and wall is not None:
         # 位移技能也可能带玩家穿过结界。先找内侧，找不到时才查外侧。
         player = _ring(mini, True)
+        if (player and outside and abs(player[0]-wall-outside*320) < 42
+                and min(abs(player[1]-290), abs(player[1]-390)) < 25):
+            player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     enemy = _ring(mini, False)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     hp_pixels = cv2.inRange(hsv[28:35, 48:128], (0, 130, 125), (20, 255, 255))
@@ -200,15 +227,14 @@ def observe(screen, gray, realm):
     if fire and cool_scroll_visible(gray):
         available = True
     pickup = None
-    if fire:
-        pickup = _spot(mini, (45, 115, 144), (88, 255, 255), min_area=84, max_width=48)
-    elif realm == '罡体秘境':
-        pickup = _spot(mini, (2, 133, 160), (21, 255, 255), min_area=65, max_width=43)
+    if not available and player and realm in ('烈炎秘境', '罡体秘境', '落岩秘境', '毒风秘境'):
+        pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
+    bars = boss_bars(gray)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=round(hp*1.25) if hp >= 3 else None,
-        drop=caster_drop(gray) if poison else None, bars=boss_bars(gray),
+        drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
         boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
-        danger=_fire_lane(mini) if fire else None, pickup=pickup,
+        danger=_fire_lane(mini) if fire or poison else None, pickup=pickup,
         trapped=realm == '水牢秘境' and _bubble(mini, player), arrow=_enemy_arrow(hsv),
     )

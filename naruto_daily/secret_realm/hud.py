@@ -98,6 +98,18 @@ def can_close_victory(gray):
             and victory_animation(gray))
 
 
+def ground_scroll(gray, *, mirrored=False):
+    """秘卷的图标高于拾取点，罡体中图标朝向相反。"""
+    icon = _templates()['caster_drop']
+    if mirrored:
+        icon = cv2.flip(icon, 1)
+    strip = gray[157:467, :842]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(strip, icon, cv2.TM_CCOEFF_NORMED))
+    if score >= .80:
+        return (x + icon.shape[1] // 2, y + 157 + icon.shape[0] // 2 + 45)
+    return None
+
+
 def caster_drop(gray):
     for y, lane in ((216, -1), (318, 1)):
         if _score(gray[y:y+64, :810], _templates()['caster_drop']) >= .80:
