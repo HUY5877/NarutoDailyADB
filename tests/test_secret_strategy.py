@@ -452,6 +452,16 @@ def test_water_prison_accepts_two_shapes_with_no_visible_feet(name, trapped):
     assert _bubble(colors[PATCHES['bubble_' + name]]) is trapped
 
 
+def test_water_prison_partly_behind_controls_needs_the_bright_whirlpool():
+    from naruto_daily.secret_realm.vision import _bubble
+    screen = np.zeros((270, 480, 3), np.uint8)
+    cv2.ellipse(screen, (343, 187), (88, 72), 0, 0, 360, (94, 146, 240), 30)
+    screen[190:, 363:] = 0
+    assert not _bubble(screen)
+    cv2.circle(screen, (343, 152), 32, (0, 10, 248), -1)
+    assert _bubble(screen)
+
+
 @pytest.mark.parametrize('name, usable', [('ready', True), ('gray', False), ('cooldown', False)])
 def test_substitute_only_when_trapped_and_ready(name, usable):
     screen = np.zeros((540, 960, 3), np.uint8)

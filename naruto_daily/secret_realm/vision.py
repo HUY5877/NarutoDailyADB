@@ -241,8 +241,14 @@ def _bubble(hsv):
         closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
         return cv2.connectedComponentsWithStats(closed)[2][1:]
 
-    for _, _, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
-        if 115 <= h <= 212 and .8*h < w < 1.48*h and area > max(9600, .44*w*h):
+    for x, y, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
+        if not (115 <= h <= 212 and .8*h < w < 1.48*h and area > 9000):
+            continue
+        if area > max(9600, .44*w*h):
+            return True
+        # 右下角按键会遮住水牢下缘。上半部仍有大片白色漩涡，冰晶、奥义蓝光没有。
+        top = hsv[y:y+h//2, x:x+w]
+        if area > .33*w*h and cv2.countNonZero(cv2.inRange(top, (0, 0, 228), (179, 60, 255))) > 2400:
             return True
     for _, _, w, h, area in shapes((24, 36, 205), (59, 255, 255)):
         if 127 <= h <= 222 and .45*h < w < .91*h and area > 3600:
