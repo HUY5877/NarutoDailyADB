@@ -918,6 +918,25 @@ def test_water_does_not_dodge_using_feet_from_before_a_move():
     assert '小气泡' not in plan.decide(Scene(bubbles_x=475), 3.1).reason
 
 
+def test_water_does_not_align_to_reflections_above_the_walkable_lane():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (344, 240), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    assert _ring(cv2.resize(hsv, (480, 270)), True)
+    assert observe(screen, blank(), '水牢秘境').player is None
+    cv2.ellipse(hsv, (704, 395), (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '水牢秘境')
+    assert seen.player == pytest.approx((704, 395), abs=6)
+
+
+def test_water_does_not_miss_the_next_bubbles_after_an_unrelated_dodge():
+    plan = Strategy('水牢秘境')
+    plan.last_dodge = 29.48
+    approach = Scene(player=(698, 420), bubbles_x=760)
+    assert plan.decide(approach, 33.95).move[:2] == (0, -1)
+    assert '小气泡' not in plan.decide(approach, 35.2).reason
+
+
 def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     from naruto_daily.secret_realm.vision import _bubble
     screen = np.zeros((270, 480, 3), np.uint8)

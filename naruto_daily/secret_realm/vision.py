@@ -451,6 +451,9 @@ def observe(screen, gray, realm):
     if realm == '罡体秘境':
         player = _saturated_ring(hsv, player, barrier)
     if realm == '水牢秘境':
+        # 上方水岸常把瓶子底座、瀑布和技能水花连成蓝弧，不能拿来调整站位。
+        if player and player[1] < 274:
+            player = None
         # 技能键旁的脚环可能只露出下弧。淡色脚环仍可用于走位，不用它排除水牢。
         feet = _saturated_ring(hsv, player)
         player = feet or player

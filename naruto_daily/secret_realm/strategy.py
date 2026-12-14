@@ -245,7 +245,7 @@ class Strategy:
                     return Command('水牢中等待解控机会')
                 self.last_escape = t
                 return strike('被水牢困住，尝试替身解控', '替身')
-            if s.bubbles_x is not None and t-self.last_dodge > 5:
+            if s.bubbles_x is not None and t-self.last_dodge > 3.5:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
                     player = self.last_position
