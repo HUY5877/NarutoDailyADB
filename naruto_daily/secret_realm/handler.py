@@ -11,7 +11,7 @@ from naruto_daily.common.execution import current_execution, stage_timeout
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
-from .combat import run_battle
+from .combat import DEFEAT, run_battle
 from .strategy import Strategy
 from .hud import can_close_victory, dialog_visible, gray_frame, zero_tickets_visible
 from .pre_battle import BattlePreparation, prepare_secret_battle
@@ -219,6 +219,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
     completed = 0
     last_tickets = None
     unchanged = 0
+    defeats = []
     first_success_reported = False
 
     def report_first_success():
@@ -244,7 +245,13 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
             unchanged = unchanged + 1 if delta <= 0 else 0
             LOGGER.info('秘境回房核对挑战券 %d → %d，连续未减少 %d 场', last_tickets, confirmed.tickets, unchanged)
             if unchanged >= 2:
+                if len(defeats) == 2:
+                    raise NonRetryableVisualError(
+                        f'连续两场秘境挑战失败（{"、".join(defeats)}），挑战券未减少，剩余 {confirmed.tickets} 张。'
+                        '已停止出战，可在秘境房间更换忍者后重试。')
                 raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
+            if not unchanged:
+                defeats.clear()
         last_tickets = confirmed.tickets
         LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
         client.tap(*confirmed.deploy_center)
@@ -277,6 +284,10 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
             record_reward()
         finish_secret_result(client, images, action, result_confirmed=result_confirmed,
                              on_success=record_reward, model=model)
+        if target == DEFEAT and not reward_seen:
+            defeats.append(strategy.realm or '地图未确认')
+        else:
+            defeats.clear()
         completed += 1
         LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s', completed, strategy.realm or '未确认',
                     target or '未确认', '已确认奖励' if reward_seen else '未确认奖励')

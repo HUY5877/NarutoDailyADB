@@ -183,6 +183,32 @@ def test_no_progress_after_two_rounds_never_redeploys(monkeypatch):
     assert client.taps.count((1787, 920)) == 2
 
 
+@pytest.mark.parametrize('first, confirmed', [('秘境失败结算', True), ('秘境胜利动画', False), (None, False)])
+def test_two_confirmed_defeats_explain_the_stop_without_counting_an_unknown_result(
+        monkeypatch, first, confirmed):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [8] * 6)
+    rounds = iter([('落岩秘境', first), ('烈炎秘境', '秘境失败结算')])
+
+    def fight(*args, **kwargs):
+        kwargs['strategy'].realm, target = next(rounds)
+        return BattleSummary(12, target)
+
+    monkeypatch.setattr(handler, 'run_battle', fight)
+    with pytest.raises(NonRetryableVisualError, match='连续两场') as error:
+        handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
+    if confirmed:
+        assert '落岩秘境、烈炎秘境' in str(error.value)
+        assert '剩余 8 张' in str(error.value)
+    else:
+        assert '请检查战斗结果和券数' in str(error.value)
+    assert client.taps.count((1787, 920)) == 2
+
+
 def test_unreadable_count_never_becomes_zero_or_deploys(monkeypatch):
     from naruto_daily import runner
     client = SecretClient()
