@@ -157,6 +157,23 @@ def test_yin_yang_stays_low_after_being_knocked_back_and_does_not_reverse_blindl
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_finishes_climbing_to_the_circle_after_buttons_hide_the_feet(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 11
+    assert plan.decide(Scene(cue=color), 12.36).move[1] == 1
+    assert plan.decide(Scene(cue=color), 13.84).move[1] == -1
+    bottom = Scene(player=(480+side*456, 531), cue=color)
+    below = Scene(player=(480+side*456, 463), cue=color)
+    # 直走速度约每秒 107 个半分辨率像素。首次上移被打断后，仍要先处理高度。
+    first = plan.decide(bottom, 14.77)
+    assert first.move[:2] == (0, -1) and 1100 <= first.move[2] <= 1350
+    assert plan.decide(below, 16.06).move[:2] == (0, -1)
+    # 补走不能无限重复。
+    assert plan.decide(below, 17.1).move[0] == -side
+    assert plan.decide(Scene(cue=color), 18).keys
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_clears_nearby_enemies_without_interrupting_a_hit(color, side):
     plan = Strategy('阴阳秘境')
     entered = Scene(player=(480+side*347, 390), cue=color, bars=12, bar_percent=100)

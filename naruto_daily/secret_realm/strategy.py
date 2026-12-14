@@ -453,10 +453,15 @@ class Strategy:
                 self.crossings += 1
                 self.alignments = 0
                 return walk('沿下沿继续穿过忍偶，再对准属性圈', side, 0, min(1500, -offset*3+90))
-            if self.alignments < 3:
+            # 技能键遮挡时前两次可能只是在试走。确认已到目标侧、仍在圈下方，
+            # 再给一次看得见脚环的校正机会，避免直接横移后在圈外空打。
+            below_circle = offset is not None and offset >= -50 and s.player[1] >= 450
+            if self.alignments < (4 if below_circle else 3):
                 self.alignments += 1
                 if s.player:
                     dy = 390 - s.player[1]
+                    if below_circle:
+                        return walk('从下沿对准属性圈高度', 0, -1, min(1260, abs(dy)*9))
                     if abs(dy) > 24:
                         return walk('按脚底位置对准属性圈', 0, _direction(dy), min(915, abs(dy)*6+75))
                 elif self.alignments == 1:
