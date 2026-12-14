@@ -9,6 +9,9 @@ from statistics import median
 from .vision import Scene
 
 
+STONE_FLASH_SECONDS = 1.5
+
+
 @dataclass(frozen=True)
 class Command:
     reason: str
@@ -502,7 +505,7 @@ class Strategy:
         age = t - self.rock_at
         anchor = self.rock_target if age < 2.8 else None
         x, y = anchor or player or (480, 390)
-        tracking = anchor is not None and .2 <= age < 1.3 and self.last_move < self.rock_at
+        tracking = anchor is not None and .2 <= age < STONE_FLASH_SECONDS and self.last_move < self.rock_at
         if tracking:
             vx, vy = self.rock_velocity
             x += vx * min(age, .65)
@@ -555,6 +558,10 @@ class Strategy:
                     return walk('转向石像', _direction(dx), 0, 175)
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
+        elif (not player and self.last_move < self.rock_at <= self.last_attack
+              and self.rock_at <= self.stone_seen and t-self.rock_at < STONE_FLASH_SECONDS):
+            # 近身打中后石像会闪白，脚环也可能被挡住。先向原方向补招，不刷新目标时间。
+            return strike('脚环和石像同时被挡住，保持朝向补招', '二技能', '一技能', '普攻')
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
             dx = self.rock_target[0] - player[0]
             if abs(dx) > 200:

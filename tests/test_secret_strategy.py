@@ -1010,8 +1010,22 @@ def test_white_hit_flash_does_not_switch_to_a_distant_clone_or_hold_forever():
     assert plan.rock_target == (370, 440)
     assert plan.decide(sides, 24).keys
     assert plan.rock_at == 23
+    assert plan.decide(sides, 24.33).keys
+    assert plan.rock_target == (370, 440)
     plan.decide(sides, 24.5)
     assert plan.rock_target in sides.statues
+
+
+def test_rock_does_not_walk_away_when_both_target_and_feet_flash_white():
+    plan = Strategy('落岩秘境')
+    stone = Scene(statues=((358, 439),))
+    assert plan.decide(stone, 38.55).keys
+    # 攻击特效同时挡住石像和脚环。下一帧就走位会错过继续打真身的机会。
+    assert plan.decide(Scene(), 38.81).keys
+    assert plan.decide(Scene(), 39.91).keys
+    assert plan.rock_at == 38.55
+    assert plan.decide(Scene(), 40.20).move
+    assert '石像' not in plan.decide(Scene(), 43).reason
 
 
 def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position():
