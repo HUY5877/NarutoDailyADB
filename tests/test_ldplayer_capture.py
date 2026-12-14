@@ -1,7 +1,9 @@
 from contextlib import closing, nullcontext
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -62,6 +64,42 @@ def test_reader_never_reuses_a_frame_and_stops_on_truncation(monkeypatch, reply,
         assert reader.capture(.5) == expected
         assert reader.capture(.5) is None
     assert not reader.reader.is_alive() and process.poll() is not None
+
+
+@pytest.mark.parametrize('frames, expected', [('AAB', b'B'), ('AAAB', None)])
+def test_repeated_frame_gets_only_one_chance_to_refresh(monkeypatch, frames, expected):
+    monkeypatch.setattr(ld, 'FRAME_SIZE', 1)
+    code = (f'import sys\nfor b in {frames!r}:\n'
+            f' if sys.stdin.buffer.read(1)!=b"C": break\n'
+            f' sys.stdout.buffer.write(b.encode());sys.stdout.buffer.flush()\n')
+    process = subprocess.Popen([sys.executable, '-I', '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    with closing(ld.FrameReader(process)) as reader:
+        assert reader.capture(.5) == b'A'
+        assert reader.capture(.5) == expected
+        if expected is None:
+            assert reader.failed
+            assert reader.capture(.5) is None
+
+
+def test_duplicate_does_not_extend_the_capture_deadline(monkeypatch):
+    now = [0.0]
+    budgets = []
+
+    def read(timeout):
+        budgets.append(timeout)
+        now[0] += .3
+        return b'A' if len(budgets) == 1 else b'B'
+
+    monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    process = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO())
+    reader = ld.FrameReader(process)
+    reader.reader.join(timeout=1)
+    reader.frames = SimpleNamespace(get=read)
+    reader.previous = b'A'
+    assert reader.capture(.5) is None
+    assert budgets == pytest.approx([.5, .2])
+    assert reader.capture(.5) is None
+    assert process.stdin.getvalue() == b'CC'
 
 
 def test_stalled_native_capture_is_closed_without_waiting_for_the_next_frame():

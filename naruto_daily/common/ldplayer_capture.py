@@ -6,6 +6,7 @@ import logging
 import re
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from queue import Empty, Queue
@@ -102,17 +103,26 @@ class FrameReader:
     def capture(self, timeout):
         if self.failed:
             return None
-        try:
-            self.process.stdin.write(b'C')
-            self.process.stdin.flush()
-            data = self.frames.get(timeout=timeout)
-        except (Empty, OSError, ValueError):
-            data = None
-        if not data or data == self.previous:
-            self.failed = True
-            return None
-        self.previous = data
-        return data
+        deadline = time.monotonic() + timeout
+        # 模拟器偶尔还没刷新。只为完整的重复帧重取一次，共用原时限，始终丢弃旧画面。
+        for _ in range(2):
+            if time.monotonic() >= deadline:
+                break
+            try:
+                self.process.stdin.write(b'C')
+                self.process.stdin.flush()
+                data = self.frames.get(timeout=max(0, deadline - time.monotonic()))
+            except (Empty, OSError, ValueError):
+                break
+            if not data or time.monotonic() >= deadline:
+                break
+            if data != self.previous:
+                self.previous = data
+                return data
+        else:
+            LOGGER.info('雷电连续返回同一帧，停止使用本场原生截图')
+        self.failed = True
+        return None
 
     def close(self):
         try:
