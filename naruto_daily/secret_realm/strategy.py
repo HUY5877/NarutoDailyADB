@@ -435,6 +435,10 @@ class Strategy:
         if s.cue == self.color and t - max(self.color_at, self.progress_at) > 16:
             self.color_at, self.color_step = t, 0
             return Command('未见首领掉血，再次核对属性')
+        if (s.cue == self.color and offset is not None and -145 < offset < 105
+                and abs(s.player[1]-390) <= 45 and self.progress_at > self.healing_at
+                and t-self.progress_at < 5):
+            return strike('圈边仍能打中，先清理围攻的忍偶')
         return None
 
     def _follow_stone(self, candidates, player, t):

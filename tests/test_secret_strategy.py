@@ -139,6 +139,16 @@ def test_yin_yang_clears_nearby_enemies_without_interrupting_a_hit(color, side):
     assert plan.decide(away, 17).move[0] == side
 
 
+def test_yin_yang_holds_the_circle_while_dealing_damage_and_follows_when_it_stops():
+    plan = Strategy('阴阳秘境')
+    s = Scene(cue='white', player=(700, 400), enemy=(402, 458), bars=8)
+    plan.color, plan.color_step, plan.progress_at = 'white', 6, 38
+    assert plan.decide(s, 41.4).keys
+    assert plan.decide(s, 43.5).move
+    plan.progress_at, plan.healing_at = 43.8, 44
+    assert plan.decide(s, 45).move
+
+
 def test_yin_yang_does_not_walk_forever_when_pinned_or_overshoot_at_the_circle():
     plan = Strategy('阴阳秘境')
     commands = [plan.decide(Scene(cue='white', player=(240, 390)), t) for t in range(2, 11)]
@@ -332,6 +342,13 @@ def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direc
     move = plan.decide(Scene(), 11).move
     assert move and move[0] == direction and move[2] >= 1400
     assert not plan.decide(Scene(), 12).move
+
+
+def test_yin_yang_can_find_the_player_under_the_ultimate_button():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (740, 480), (52, 16), 0, 0, 180, (231, 194, 29), 6)
+    player = observe(screen, blank(), '阴阳秘境').player
+    assert player and abs(player[0]-740) < 8 and abs(player[1]-480) < 8
 
 
 def test_partial_ring_outside_right_controls_is_specific_to_yin_yang():
