@@ -396,6 +396,24 @@ def test_rock_tracks_the_bottom_arc_and_the_sliver_outside_the_buttons():
     assert p and p[0] > 900
 
 
+def test_rock_prefers_an_unmasked_ring_across_the_skill_buttons_to_a_blue_flash():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.rectangle(screen, (914, 411), (937, 425), (229, 79, 39), -1)
+    assert observe(screen, blank(), '落岩秘境').player is None
+    cv2.ellipse(screen, (697, 432), (54, 14), 0, 0, 360, (237, 205, 33), 5)
+    p = observe(screen, blank(), '落岩秘境').player
+    assert p and abs(p[0]-697) < 9 and abs(p[1]-432) < 9
+
+
+def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
+    plan = Strategy('落岩秘境')
+    for t in (67, 68, 69):
+        plan.decide(Scene(hp=81, substitute=True, statues=((289, 477),)), t)
+    first = Scene(hp=71, substitute=True, statues=((289, 477),))
+    assert plan.decide(first, 70).keys == ('替身',)
+    assert plan.decide(Scene(hp=53, substitute=True), 71).keys != ('替身',)
+
+
 @pytest.mark.parametrize('player', [None, (934, 473)])
 def test_rock_pursues_a_distant_visible_boss_after_a_stall(player):
     plan = Strategy('落岩秘境')
@@ -436,6 +454,32 @@ def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band()
     assert plan.decide(Scene(player=player), 1.3).move is None
     assert plan.decide(Scene(player=player, danger=333), 2).move[1] == -1
     assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
+
+
+def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_feet():
+    from naruto_daily.secret_realm.vision import _fire_curse
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[160:165, 511:572] = (141, 166, 104)
+    assert _fire_curse(hsv, (540, 300)) and _fire_curse(hsv, None)
+    assert not _fire_curse(hsv, (540, 421))
+    hsv[165:235, 511:572] = (141, 166, 104)
+    assert not _fire_curse(hsv, (540, 300))
+    plan = Strategy('烈炎秘境')
+    ready = Scene(scroll=True)
+    assert '特殊秘卷' not in plan.decide(ready, 3).keys
+    plan.decide(Scene(cursed=True), 5)
+    assert plan.decide(ready, 6).keys == ('特殊秘卷',)
+    assert '特殊秘卷' not in plan.decide(ready, 6.5).keys
+    assert '特殊秘卷' not in plan.decide(ready, 9).keys
+    assert plan.decide(Scene(scroll=True, cue='fire'), 10).keys == ('特殊秘卷',)
+
+
+def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
+    plan = Strategy('烈炎秘境')
+    for t in (29, 30, 31):
+        plan.decide(Scene(hp=71, substitute=True), t)
+    assert plan.decide(Scene(hp=67, substitute=True), 32).keys == ('替身',)
+    assert plan.decide(Scene(hp=59, substitute=True), 33).keys != ('替身',)
 
 
 def test_fire_corrects_a_short_diagonal_once_using_the_new_pickup_position():

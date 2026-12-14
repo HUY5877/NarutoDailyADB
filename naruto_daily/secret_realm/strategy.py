@@ -70,6 +70,7 @@ class Strategy:
         self.lane_at = 0.
         self.lane_step = 0
         self.last_pickup = -100.
+        self.cursed_at = -100.
         self.last_cue = None
         self.cue_at = -100.
 
@@ -149,6 +150,15 @@ class Strategy:
             instruction = self._yin_yang(s, t)
             if instruction:
                 return instruction
+        if self.realm == '烈炎秘境':
+            if s.cursed or s.cue == 'fire':
+                self.cursed_at = t
+            hit = s.hp is not None and self.last_hp is not None and self.last_hp - s.hp >= 4
+            if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or hit):
+                return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
+            if hit and s.substitute and t-self.last_escape > 3:
+                self.last_escape = self.last_dodge = t
+                return strike('烈炎受击，尝试替身离开火圈', '替身')
         if s.danger and s.player and t - self.last_dodge > 1.2:
             if abs(s.player[1] - s.danger) < 75:
                 self.last_dodge = t
@@ -167,9 +177,13 @@ class Strategy:
                 return Command('水牢中等待解控机会')
             self.last_escape = t
             return strike('被水牢困住，尝试替身解控', '替身')
-        if s.scroll and t - self.last_scroll > 3:
+        if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > 3:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
+            if (s.substitute and s.hp is not None and self.last_hp is not None
+                    and self.last_hp-s.hp >= 7 and t-self.last_escape > 3):
+                self.last_escape = self.last_dodge = t
+                return strike('陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
             if s.cue == 'statues' or s.statues or (not s.enemy and t-self.stone_seen < 3.5):
@@ -415,7 +429,7 @@ class Strategy:
                     return walk('对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
                                 _direction(dy), min(700, 6*abs(dy)))
                 if abs(dx) > 230:
-                    return walk('缩短与石像的距离', _direction(dx), 0, min(870, 3*(abs(dx)-100)))
+                    return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
                 if abs(dx) > 45 and _direction(dx) != self.facing:
                     return walk('转向石像', _direction(dx), 0, 175)
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:

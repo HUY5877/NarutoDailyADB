@@ -29,6 +29,7 @@ class Scene:
     hp: int | None = None
     boss_bar: bool = False
     scroll: bool = False
+    cursed: bool = False
     danger: int | None = None
     pickup: Point | None = None
     trapped: bool = False
@@ -184,14 +185,19 @@ def _edge_ring(hsv):
     return None
 
 
-def _rock_corner(hsv):
-    # 落岩场地下沿能走到血条和技能键后面，常只露出一道扁长的青色下弧。
-    cyan = cv2.inRange(hsv[477:, 500:], (84, 110, 141), (102, 255, 255))
+def _rock_ring(hsv):
+    # 角色能走到血条和技能键后面。优先找扁长的青色下弧，再查两侧，过滤蓝瓶和石像特效。
+    cyan = cv2.inRange(hsv[239:], (84, 110, 141), (102, 255, 255))
     closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
     for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]:
-        if 72 <= w <= 130 and 12 <= h <= 39 and 440 <= area < 1900:
-            return int(500+x+w//2), int(477+y+h-14)
-    return _edge_ring(hsv)
+        if 63 <= w <= 128 and 8 <= h <= 43 and 325 <= area <= 2440:
+            return int(x+w//2), int(239+y+h-14)
+    edge = _edge_ring(hsv)
+    if edge:
+        x, y = edge
+        if cv2.countNonZero(cyan[max(0, y-261):y-216, max(0, x-25):x+26]) > 70:
+            return edge
+    return None
 
 
 def _fire_lane(hsv):
@@ -201,6 +207,18 @@ def _fire_lane(hsv):
     if len(danger) >= 7:
         return 220 + int(danger[0] + danger[-1])
     return None
+
+
+def _fire_curse(hsv, player):
+    """黑祸持续时角色头顶有细紫条。脚环被火光遮住时只接受较长的完整色条。"""
+    if player:
+        x, y = player
+        region = hsv[y-170:y-108, max(0, x-55):x+56]
+    else:
+        region = hsv[95:365, 40:915]
+    mask = cv2.inRange(region, (131, 92, 43), (159, 255, 204))
+    return any((15 if player else 30) <= w <= 75 and 3 <= h <= 8 and area > .65*w*h
+               for _, _, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:])
 
 
 def _player_hp(hsv):
@@ -285,8 +303,8 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
-    if player is None and realm == '落岩秘境':
-        player = _rock_corner(hsv)
+    if realm == '落岩秘境':
+        player = _rock_ring(hsv) or player
         if player and armor and abs(player[0]-armor[0]) < 60 and abs(player[1]-armor[1]) < 95:
             player = None
     if player is None and wall is not None:
@@ -318,6 +336,7 @@ def observe(screen, gray, realm):
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
         boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
+        cursed=fire and _fire_curse(hsv, player),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=_fire_lane(mini) if fire or poison else None, pickup=pickup,
         trapped=realm == '水牢秘境' and _bubble(mini), substitute=cv2.countNonZero(log) > 460,
