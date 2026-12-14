@@ -1,6 +1,7 @@
 """秘境开场核验。优先读本地图名，不因地图类型自动退出。"""
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from enum import Enum
@@ -27,13 +28,13 @@ class UnconfirmedRealm(MultimodalError):
     """当前帧无法辨认地图，下次尝试需要重新截图。"""
 
 
-def identify_battle_realm(images, model, action, *, clock=time.monotonic, png=None):
+def identify_battle_realm(images, model, action, *, clock=time.monotonic, png=None, name_checks=None):
     """战斗模块提供当前帧；未确认名称时停止输入，由调用方重新观察。"""
     deadline = images.elapsed + stage_timeout(action['timeout_seconds'])
-    calls = 0
+    if name_checks is None:
+        name_checks = itertools.count(1)
 
     def probe(png):
-        nonlocal calls
         gray = gray_frame(png)
         if has_dialog(gray) or waiting_for_result(gray):
             return None
@@ -46,14 +47,14 @@ def identify_battle_realm(images, model, action, *, clock=time.monotonic, png=No
             return local
         if images.elapsed >= deadline:
             raise MultimodalError('秘境副本名称识别超时')
-        if current_execution() is None and calls >= action['multimodal']['max_calls']:
+        calls = next(name_checks)
+        if current_execution() is None and calls > action['multimodal']['max_calls']:
             raise MultimodalError('秘境副本名称识别达到模型调用上限，未攻击或退出')
         start = clock()
         try:
             with model_request_context('秘境名称识别'):
                 result = model.complete_json(png, SECRET_BATTLE_REALM,
                                              timeout_seconds=stage_timeout(deadline-images.elapsed))
-            calls += 1
         finally:
             if current_execution() is None:
                 images.elapsed += max(0, clock()-start)
@@ -81,9 +82,10 @@ def identify_battle_realm(images, model, action, *, clock=time.monotonic, png=No
     raise MultimodalError('秘境副本名称识别超时，未攻击或退出')
 
 
-def prepare_secret_battle(images, model, action, *, clock=time.monotonic, png=None, strategy=None) -> BattlePreparation:
+def prepare_secret_battle(images, model, action, *, clock=time.monotonic, png=None, strategy=None,
+                          name_checks=None) -> BattlePreparation:
     """未见本地标题且模型确认毒风时，保留原有导航作为备用。"""
-    name = identify_battle_realm(images, model, action, clock=clock, png=png)
+    name = identify_battle_realm(images, model, action, clock=clock, png=png, name_checks=name_checks)
     if name == '已结束':
         return BattlePreparation.FINISHED
     if name in {'溶岩秘境', '熔岩秘境'}:

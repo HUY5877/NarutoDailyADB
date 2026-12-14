@@ -176,6 +176,26 @@ def test_unknown_name_retries_fresh_battle_frame_and_never_exits(monkeypatch):
     assert all(event[0] != 'tap' for event in device.events[first_name + 1:second_name])
 
 
+def test_unscoped_name_limit_applies_to_the_whole_battle_across_fresh_frames(monkeypatch):
+    device = Device()
+    limit = secret_action()['multimodal']['max_calls']
+    replies = [{'page': 'unknown'}] * limit + [realm('尾兽秘境')]
+    with pytest.raises(VisualError, match='名称识别达到模型调用上限'):
+        execute(monkeypatch, device, replies, settle_after_name=True)
+    assert sum(event[0] == 'name' for event in device.events) == limit
+    assert device.taps == [DEPLOY] and not device.attacks
+
+
+def test_shared_budget_still_allows_new_name_read_before_deadline(monkeypatch):
+    clock, device = Clock(), Device()
+    limit = secret_action()['multimodal']['max_calls']
+    replies = [{'page': 'unknown'}] * limit + [realm('尾兽秘境')]
+    with execution_scope(30, clock=clock, sleep=clock.advance):
+        completed, model = execute(monkeypatch, device, replies, settle_after_name=True)
+    assert completed == 1 and device.taps == [DEPLOY, RESULT_RETURN]
+    assert len(set(model.name_frames)) == limit + 1 and not device.attacks
+
+
 def test_page_that_settles_during_realm_model_is_recaptured_before_any_attack(monkeypatch):
     device = Device()
     completed, model = execute(monkeypatch, device, [realm('烈炎秘境')], settle_after_name=True)

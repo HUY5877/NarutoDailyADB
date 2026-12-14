@@ -1,6 +1,7 @@
 """秘境探险任务，房间刷新后重新核对券数，不对网络重试重复出战。"""
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from pathlib import Path
@@ -271,9 +272,12 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
         wait_after_deploy(images, action, confirmed_tickets=confirmed.tickets)
         strategy = Strategy(None)
+        # 同一场可能换多张截图确认图名，不能每换一帧就从第 1 次重新计数。
+        name_checks = itertools.count(1)
 
         def check_realm(png):
-            preparation = prepare_secret_battle(images, model, action, png=png, strategy=strategy)
+            preparation = prepare_secret_battle(images, model, action, png=png, strategy=strategy,
+                                                name_checks=name_checks)
             if preparation is BattlePreparation.FINISHED:
                 return BattleSummary(0, '秘境已确认结束')
             return None
