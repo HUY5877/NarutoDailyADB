@@ -11,6 +11,11 @@ from typing import Any, Mapping
 from dotenv import dotenv_values
 
 
+# 命令行、扫码服务和日常子进程都在加载图像库前进入这里。
+# 日常识别只做小数组计算，避免 Windows 为每个进程的全部 CPU 核心预留计算缓冲。
+if os.name == 'nt':
+    os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 YUWAN_ENV_NAMES = ('YUWAN_API_KEY', 'YUWAN_MODEL')
 _IGNORED_ENV_NAMES = ('YUWAN_ENABLED',)

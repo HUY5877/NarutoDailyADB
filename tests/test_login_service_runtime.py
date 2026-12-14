@@ -644,6 +644,7 @@ def test_ldplayer_worker_protocol_is_secret_free_and_completed_instance_is_relea
     for name in ("YUWAN_API_KEY", "YUWAN_MODEL", "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"):
         monkeypatch.setenv(name, "cloud-model-value")
     windows_paths = {
+        "OPENBLAS_NUM_THREADS": "3",
         "SYSTEMDRIVE": "C:", "COMSPEC": r"C:\Windows\System32\cmd.exe",
         "PATHEXT": ".COM;.EXE;.BAT;.CMD", "APPDATA": r"C:\Users\test\AppData\Roaming",
         "LOCALAPPDATA": r"C:\Users\test\AppData\Local", "PROGRAMDATA": r"C:\ProgramData",
