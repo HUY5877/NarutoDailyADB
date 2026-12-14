@@ -296,17 +296,25 @@ def _bubble(hsv):
         return cv2.connectedComponentsWithStats(closed)[2][1:]
 
     for x, y, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
-        if not (115 <= h <= 212 and .8*h < w < 1.48*h and area > 9000):
+        if not (115 <= h <= 212 and .8*h < w < 1.5*h and area > 7600):
             continue
-        if area > max(9600, .44*w*h):
+        # 水龙弹有大片蓝光，但没有水牢上半部连续的青白色漩涡。
+        # 只查上部，避免技能按钮挡住下缘时漏掉真水牢。
+        top = hsv[y:y+int(h*.72), x:x+w]
+        cyan = cv2.inRange(top, (78, 39, 197), (98, 255, 255))
+        white = cv2.inRange(top, (0, 0, 224), (179, 60, 255))
+        blue = cv2.inRange(top, (99, 61, 200), (115, 255, 255))
+        if cv2.countNonZero(blue)*5 > cv2.countNonZero(cyan):
+            continue
+        density = cv2.boxFilter(cyan | white, cv2.CV_32F, (72, 72), borderType=cv2.BORDER_CONSTANT)
+        if density.max() > .85*255 and (area > .44*w*h or cv2.countNonZero(white) > 2400):
             return True
-        # 右下角按键会遮住水牢下缘。上半部仍有大片白色漩涡，冰晶、奥义蓝光没有。
-        top = hsv[y:y+h//2, x:x+w]
-        if area > .33*w*h and cv2.countNonZero(cv2.inRange(top, (0, 0, 228), (179, 60, 255))) > 2400:
-            return True
-    for _, _, w, h, area in shapes((24, 36, 205), (59, 255, 255)):
-        if 127 <= h <= 222 and .45*h < w < .91*h and area > 3600:
-            return True
+    for x, y, w, h, area in shapes((24, 36, 205), (59, 255, 255)):
+        # 黄绿色浮泡中间透出人物，爆炸特效则是实心黄光或白色闪光。
+        if 127 <= h <= 222 and .45*h < w < .91*h and 3600 < area < .46*w*h:
+            top = hsv[y:y+h//2, x:x+w]
+            if cv2.countNonZero(cv2.inRange(top, (0, 0, 228), (179, 60, 255))) < 1600:
+                return True
     return False
 
 
