@@ -143,6 +143,20 @@ def test_yin_yang_corrects_an_interrupted_crossing_using_actual_feet(color, side
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_stays_low_after_being_knocked_back_and_does_not_reverse_blindly(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 68
+    pinned = Scene(cue=color, player=(480-side*215, 516))
+    for t in (74, 76):
+        assert plan.decide(pinned, t).move == (side, 0, 1500)
+    # 两次被打断后仍会限次尝试。刚才还在反方向时，脚环一消失不能假定已越过目标。
+    assert plan.decide(pinned, 78).move == (0, -1, 831)
+    assert plan.decide(Scene(cue=color), 79).move[1] == -1
+    cmd = plan.decide(Scene(cue=color), 80)
+    assert cmd.keys and cmd.move is None
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_clears_nearby_enemies_without_interrupting_a_hit(color, side):
     plan = Strategy('阴阳秘境')
     entered = Scene(player=(480+side*347, 390), cue=color, bars=12, bar_percent=100)

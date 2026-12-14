@@ -411,6 +411,11 @@ class Strategy:
             if offset is not None and offset < -49:
                 return walk('途中被打断，继续贴近属性圈', side, 0, min(1370, -offset*3+90))
         if self.color_step == 4:
+            # 还在另一侧的下沿时，先横穿再上移。提前对准高度会重新走回忍偶中间。
+            if (offset is not None and offset < -190 and s.player[1] >= 435 and self.crossings < 2):
+                self.crossings += 1
+                self.alignments = 0
+                return walk('沿下沿继续穿过忍偶，再对准属性圈', side, 0, min(1500, -offset*3+90))
             if self.alignments < 3:
                 self.alignments += 1
                 if s.player:
@@ -429,6 +434,9 @@ class Strategy:
                 return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
             self.color_step = 6
             self.opening = 3
+            if (offset is None and t-self.position_at < 2.4
+                    and (self.last_position[0]-480)*side < 150):
+                return strike('上次还没到属性圈，先清理围攻再确认位置')
             if offset is None or offset > 35:
                 return walk('向场内走到属性圈中心', -side, 0, 285 if offset is None else min(370, offset*3+90))
             return strike('尝试从围攻中脱身' if offset < -40 else '已站到属性圈内，试探伤害',
