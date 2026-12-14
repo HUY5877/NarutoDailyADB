@@ -1,16 +1,20 @@
-"""一乐外卖：每轮点击两种布局的六个位置，识别仍可领取则继续。"""
+"""一乐外卖。先判断前景，复查到免费外卖盒后才领取一份。"""
 import logging
 import time
 from pathlib import Path
 
+import cv2
+
 from .common.model_workflow import ModelWorkflow
-from .common.visual import VisualError, find_template_in_png
+from .common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
 from .llm.scene_choices import TAKEOUT_PROMPT
 
 LOGGER = logging.getLogger('naruto_daily')
-# 带“体力追回”一栏与不带该栏时，三个免费外卖位置不同；按横坐标合并点击。
-TAKEOUT_POINTS = ((450, 520), (550, 520), (880, 520),
-                  (1100, 520), (1310, 520), (1650, 520))
+# 有无「体力追回」各三个位置。只在框内找盒子，不点击没有命中的固定坐标。
+SLOT_CENTERS = (450, 550, 880, 1100, 1310, 1650)
+TAB = dict(name='一乐外卖', template='assets/ichiraku_tab.png',
+           left=0, top=140, right=300, bottom=300, threshold=.90)
+
 
 def _takeout(data):
     if not isinstance(data, dict) or data.get('page') not in ('takeout', 'reward'):
@@ -23,22 +27,52 @@ def _takeout(data):
     return can_claim
 
 
+def _free_box(images, png, claimed):
+    if images.match(png, TAB)[0] is None:
+        return None
+    screen = _decode_png(png)
+    if screen.shape[:2] != (1080, 1920):
+        raise NonRetryableVisualError('一乐外卖画面尺寸已变化，未领取')
+    for slot in SLOT_CENTERS:
+        if slot in claimed:
+            continue
+        target = dict(name='免费外卖盒', template='assets/ichiraku_free_box.png',
+                      left=slot-145, top=345, right=slot+145, bottom=695, threshold=.88)
+        center = images.match(png, target)[0]
+        if center:
+            # 半透明奖励层后也可能命中盒子。必须同时见到盒子上方明亮的橙色感叹号。
+            x, _ = center
+            tip = cv2.cvtColor(screen[177:318, x-70:x+70], cv2.COLOR_BGR2HSV)
+            if cv2.countNonZero(cv2.inRange(tip, (4, 165, 190), (21, 255, 255))) >= 600:
+                return slot, center
+    return None
+
+
 def handle_ichiraku_takeout(client, action, *, model=None, template_matcher=find_template_in_png,
                             asset_root=Path('.'), sleep=time.sleep):
     flow = ModelWorkflow(client, action, model=model, template_matcher=template_matcher,
                          asset_root=asset_root, sleep=sleep)
-    round_number = 0
+    claimed = set()
+    misses = 0
     while True:
-        round_number += 1
-        LOGGER.info('[一乐外卖 第%d轮] 从左到右点击两种布局的6个位置，再截图检查领取结果', round_number)
-        for point in TAKEOUT_POINTS:
-            flow.tap(point)
         can_claim = flow.read('一乐外卖领取结果', TAKEOUT_PROMPT, _takeout)
-        while can_claim is None:
+        if can_claim is None:
             LOGGER.info('已确认一乐外卖奖励弹层，关闭后重新截图检查')
             flow.tap((1550, 740))
-            can_claim = flow.read('一乐外卖领取结果', TAKEOUT_PROMPT, _takeout)
+            continue
         if not can_claim:
             LOGGER.info('一乐外卖已无可领取盒子，结束领取')
             return
-        LOGGER.info('一乐外卖仍可领取，继续下一轮六次点击')
+        # 识别期间可能换页。只在新截图里找仍可领取、尚未按过的盒子。
+        box = _free_box(flow.images, client.screenshot(), claimed)
+        if box is None:
+            misses += 1
+            if misses >= 3:
+                raise NonRetryableVisualError('一乐外卖未能复核新的免费盒子，已停止领取')
+            flow.images.sleep(min(1, flow.remaining()))
+            continue
+        slot, center = box
+        misses = 0
+        LOGGER.info('已复核免费外卖盒，领取后重新判断前景')
+        flow.tap(center)
+        claimed.add(slot)

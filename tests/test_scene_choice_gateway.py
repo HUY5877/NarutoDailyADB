@@ -57,7 +57,8 @@ def test_malformed_gateway_choice_uses_recognition_error(configured_environment)
         model.complete_json(b'png', scenes.BATTLE_COMPLETION)
 
 
-def test_takeout_llm_choices_drive_repeated_six_click_rounds(configured_environment):
+def test_takeout_llm_choices_require_a_fresh_free_box_before_each_tap(configured_environment):
+    from pathlib import Path
     from naruto_daily.ichiraku import handle_ichiraku_takeout
 
     answers = iter(('仍可领取', '奖励弹层', '仍可领取', '已无可领取'))
@@ -69,7 +70,7 @@ def test_takeout_llm_choices_drive_repeated_six_click_rounds(configured_environm
 
         def screenshot(self):
             observations.append(tuple(self.taps))
-            return b'png'
+            return (Path(__file__).parent / 'fixtures/takeout_live.png').read_bytes()
 
         def tap(self, x, y):
             self.taps.append((x, y))
@@ -84,11 +85,8 @@ def test_takeout_llm_choices_drive_repeated_six_click_rounds(configured_environm
         device, {'timeout_seconds': 30, 'post_click_wait_seconds': 0, 'multimodal': {'max_calls': 2}},
         model=model, sleep=lambda _: None,
     )
-    points = [(450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520)]
-    close = [(1550, 740)]
-    assert device.taps == points * 2 + close + points
-    assert observations == [tuple(points), tuple(points * 2),
-                            tuple(points * 2 + close), tuple(points * 2 + close + points)]
+    assert device.taps == [(889, 520), (1550, 740), (1320, 520)]
+    assert observations == [tuple(device.taps[:i]) for i in (0, 0, 1, 2, 2, 3)]
     assert configured_environment.value == 4
 
 
