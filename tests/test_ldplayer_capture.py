@@ -1,0 +1,139 @@
+from contextlib import closing, nullcontext
+from pathlib import Path
+import subprocess
+import sys
+
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.common import ldplayer_capture as ld
+from naruto_daily.common.adb_client import AdbClient
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+
+
+LISTING = b'0,not-running,0,0,0,-1,-1,1920,1080,240\n1,game,one,100,200,1,12345,4321,1920,1080,240\n'
+
+
+@pytest.mark.parametrize('serial, answer, expected', [
+    ('emulator-5556', b'emulator-5556\r\r\n', (1, 12345)),
+    ('emulator-5556', b'emulator-5554\n', None),
+    ('emulator-5554', b'emulator-5554\n', None),
+    ('emulator-5558', b'emulator-5558\n', None),
+    ('127.0.0.1:5555', b'emulator-5554\n', None),
+])
+def test_native_requires_the_exact_running_adb_device(monkeypatch, serial, answer, expected):
+    calls = []
+
+    def command(argv, **kwargs):
+        calls.append(argv[1:])
+        return LISTING if argv[1] == 'list2' else answer
+
+    monkeypatch.setattr(subprocess, 'check_output', command)
+    assert ld._device(Path('ldconsole.exe'), serial) == expected
+    if expected:
+        assert calls == [['list2'], ['adb', '--index', '1', '--command', 'get-serialno']]
+
+
+@pytest.mark.parametrize('listing', [
+    b'1,bad,record', LISTING.replace(b'1920,1080', b'1280,720'),
+    LISTING.replace(b'12345', b'-1'), LISTING.replace(b'12345', b'0'),
+    LISTING.replace(b',1,12345', b',0,12345'),
+])
+def test_native_requires_a_valid_player_pid_and_dimensions(listing):
+    assert ld._player(listing, 1) is None
+
+
+def test_no_library_or_serial_never_starts_helper(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', lambda *a, **kw: pytest.fail('不应启动子进程'))
+    for serial in (None, 'emulator-5554'):
+        with ld.open_frames(tmp_path / 'adb.exe', serial) as reader:
+            assert reader is None
+
+
+@pytest.mark.parametrize('reply, expected', [('b"frame!"', b'frame!'), ('b"short"', None)])
+def test_reader_never_reuses_a_frame_and_stops_on_truncation(monkeypatch, reply, expected):
+    monkeypatch.setattr(ld, 'FRAME_SIZE', 6)
+    code = (f'import sys\nfor i in range(2):\n'
+            f' if sys.stdin.buffer.read(1)!=b"C": break\n'
+            f' sys.stdout.buffer.write({reply});sys.stdout.buffer.flush()\n')
+    process = subprocess.Popen([sys.executable, '-I', '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    with closing(ld.FrameReader(process)) as reader:
+        assert reader.capture(.5) == expected
+        assert reader.capture(.5) is None
+    assert not reader.reader.is_alive() and process.poll() is not None
+
+
+def test_stalled_native_capture_is_closed_without_waiting_for_the_next_frame():
+    process = subprocess.Popen([sys.executable, '-I', '-c', 'import time;time.sleep(30)'],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    with closing(ld.FrameReader(process)) as reader:
+        assert reader.capture(.08) is None
+    assert not reader.reader.is_alive() and process.poll() is not None
+
+
+class StubReader:
+    def __init__(self):
+        self.budgets = []
+
+    def capture(self, timeout):
+        self.budgets.append(timeout)
+        data = np.zeros((1080, 1920, 3), np.uint8)
+        data[-1, 0] = [10, 120, 225]
+        return data.tobytes()
+
+
+def test_native_flips_bgr_checks_first_frame_and_releases_on_exception(monkeypatch):
+    reader = StubReader()
+    monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
+    client = AdbClient(Path('adb.exe'))
+    checks = []
+
+    def verify(data):
+        checks.append(data)
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        assert image[0, 0].tolist() == [10, 120, 225] and not image[-1, 0].any()
+        return True
+
+    with pytest.raises(RuntimeError, match='模拟中断'), client.battle_capture(verify):
+        first = client.battle_screenshot()
+        assert first == client.battle_screenshot()
+        assert checks == [first] and reader.budgets == [3, 1]
+        raise RuntimeError('模拟中断')
+    assert client._battle_reader is None
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_native_bad_orientation_or_lost_frame_reacquires_with_adb(monkeypatch, missing):
+    reader = StubReader()
+    if missing:
+        reader.capture = lambda timeout: None
+    monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
+    calls = []
+
+    def fallback(command):
+        calls.append(command)
+        return 0, b'new-adb-frame', b''
+
+    client = AdbClient(Path('adb.exe'), 'emulator-5556', run_binary=fallback)
+    with client.battle_capture(lambda png: False):
+        assert client.battle_screenshot() == b'new-adb-frame'
+        assert client._battle_reader is None
+    assert calls == [['adb.exe', '-s', 'emulator-5556', 'exec-out', 'screencap'],
+                     ['adb.exe', '-s', 'emulator-5556', 'exec-out', 'screencap', '-p']]
+
+
+def test_native_shares_deadline_and_cannot_retry_after_expiry(monkeypatch):
+    now = [0]
+    reader = StubReader()
+
+    def time_out(timeout):
+        assert timeout == .4
+        now[0] += timeout
+
+    reader.capture = time_out
+    monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
+    client = AdbClient(Path('adb.exe'), run_binary=lambda args: pytest.fail('超时后不得重试'))
+    with pytest.raises(DailyDeadlineExceeded):
+        with execution_scope(.4, clock=lambda: now[0]), client.battle_capture(lambda data: True):
+            client.battle_screenshot()

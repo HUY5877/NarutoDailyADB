@@ -181,6 +181,9 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
             if kind == 'enter':
                 started = now
                 unknown_since = None
+                native = getattr(client, 'battle_capture', None)
+                if native and not model_title:
+                    stack.enter_context(native(lambda png: realm_title(gray_frame(png)) == strategy.realm))
                 continue
             if kind == 'hold':
                 if unknown_since is None:

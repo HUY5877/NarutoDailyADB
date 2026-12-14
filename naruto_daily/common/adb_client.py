@@ -6,6 +6,7 @@ import socket
 import struct
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -99,6 +100,7 @@ class AdbClient:
         self._run_binary = run_binary
         self._screen_size: tuple[int, int] | None = None
         self._raw_capture_available = True
+        self._battle_reader = None
 
     def _command(self, *arguments: str, use_serial: bool = True,
                  server_host: str | None = None) -> CommandResult:
@@ -201,14 +203,55 @@ class AdbClient:
             check_execution()
             raise subprocess.TimeoutExpired(command, seconds) from exc
 
+    @contextmanager
+    def battle_capture(self, verify_first):
+        """只在已确认出战的这段时间启用雷电截图，不改变登录、房间和结算的取图方式。"""
+        from .ldplayer_capture import open_frames
+
+        with open_frames(self.adb_path, self.serial) as reader:
+            self._battle_reader = reader
+            self._verify_first = verify_first
+            try:
+                yield
+            finally:
+                self._battle_reader = self._verify_first = None
+
+    def _ld_frame(self) -> bytes | None:
+        import cv2
+        import numpy as np
+
+        timeout = 3 if self._verify_first else 1
+        budget = current_execution()
+        data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
+        check_execution()
+        if data:
+            # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 认出的秘境相符。
+            bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
+            ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+            if ok:
+                png = encoded.tobytes()
+                if self._verify_first is None or self._verify_first(png):
+                    if self._verify_first:
+                        logging.getLogger(__name__).info('雷电原生截图已核对地图，本场启用')
+                        self._verify_first = None
+                    check_execution()
+                    return png
+        self._battle_reader = None
+        logging.getLogger(__name__).info('未取得可信的新画面，本场改回 ADB 重新截图')
+        return None
+
     def battle_screenshot(self) -> bytes:
         """秘境需要频繁观察。直接传原始帧，在主机编码；不兼容的设备沿用普通截图。"""
+        check_execution()
+        if self._battle_reader is not None:
+            frame = self._ld_frame()
+            if frame is not None:
+                return frame
         if not self._raw_capture_available:
             return self.screenshot()
         import cv2
         import numpy as np
 
-        check_execution()
         command = [str(self.adb_path)]
         if self.serial:
             command.extend(["-s", self.serial])

@@ -103,8 +103,28 @@ def play(device, **kwargs):
 ])
 def test_first_frame_ended_never_prepares_or_sends_inputs(frame, reason):
     device = Device(fixture(frame))
+    device.battle_capture = lambda verify: pytest.fail('非战斗页不应启动雷电战斗截图')
     end = play(device, before_attack=lambda _: pytest.fail('不应开始战斗'))
     assert not device.sent and end.taps == 0 and end.end_target == reason
+
+
+def test_native_capture_only_after_entry_verifies_title_and_closes_on_end():
+    frame = battle_frame('罡体秘境')
+    device = Device(frame, frame, battle_frame('罡体秘境', victory=True))
+    calls = []
+
+    @contextmanager
+    def native(verify):
+        calls.append(('open', device.index))
+        assert verify(frame)
+        assert not verify(battle_frame('烈炎秘境'))
+        assert not verify(fixture('reward_room'))
+        yield
+        calls.append(('close', device.index))
+
+    device.battle_capture = native
+    assert play(device).end_target == VICTORY
+    assert calls == [('open', 1), ('close', 3)]
 
 
 @pytest.mark.parametrize('cue', ['bolt_warning', 'bolt_strike'])
