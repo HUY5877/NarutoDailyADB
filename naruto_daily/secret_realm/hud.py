@@ -20,6 +20,7 @@ def _templates():
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
+                                                'stone', 'barrier',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -118,6 +119,31 @@ def caster_drop(gray):
         if _score(gray[y:y+64, :810], _templates()['caster_drop']) >= .80:
             return lane
     return None
+
+
+def statue_targets(gray):
+    """落岩的第二轮可能没有横幅。石像左右朝向不同，返回落脚点，供走位使用。"""
+    stone = _templates()['stone']
+    field = gray[176:482]
+    scores = np.maximum(*(cv2.matchTemplate(field, face, cv2.TM_CCOEFF_NORMED)
+                          for face in (stone, cv2.flip(stone, 1))))
+    points = []
+    for _ in range(6):
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score < .82:
+            break
+        points.append((x + stone.shape[1] // 2, y + 176 + 109))
+        scores[max(0, y-43):y+44, max(x-46, 0):x+47] = 0
+    return tuple(points)
+
+
+def barrier_target(screen):
+    """罡体结界上缘的蓝色梯形。用蓝红差排除亮度相近的冰面和地平线。"""
+    field = screen[115:342]
+    cyan = cv2.subtract(field[:, :, 0], field[:, :, 2])
+    matches = (cv2.matchTemplate(cyan, cap, cv2.TM_CCOEFF_NORMED) for cap in _templates()['barrier'])
+    _, score, _, (x, y) = cv2.minMaxLoc(np.maximum(*matches))
+    return (x + 68, y + 115 + 207) if score >= .83 else None
 
 
 def boss_bars(gray):

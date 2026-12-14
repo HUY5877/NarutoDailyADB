@@ -61,6 +61,9 @@ class Strategy:
         self.pursue_until = 0.
         self.defeated = set()
         self.dueling_boss = False
+        self.last_position = self.rock_target = None
+        self.position_at = self.rock_at = self.stone_seen = -100.
+        self.stone_prompt_at = -100.
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -78,9 +81,15 @@ class Strategy:
                 self.under_attack_until = now + 2.5
             self.last_hp = hp
         if scene.cue:
+            if scene.cue == 'statues' and (self.last_cue != scene.cue or now-self.cue_at > 10):
+                self.stone_prompt_at = now
             self.last_cue, self.cue_at = scene.cue, now
         if scene.enemy:
             self.last_enemy = now
+            if self.realm == '落岩秘境' and not scene.statues:
+                self.rock_target, self.rock_at = scene.enemy, now
+        if scene.player:
+            self.last_position, self.position_at = scene.player, now
 
         cmd = self._choose(scene, now)
         self.arrow = scene.arrow
@@ -153,7 +162,7 @@ class Strategy:
         if self.realm == '落岩秘境':
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
-            if s.cue == 'statues':
+            if s.cue == 'statues' or s.statues or (not s.enemy and t-self.stone_seen < 3.5):
                 return self._statues(s, t)
         if (s.pickup and s.player and not s.scroll and t - self.last_pickup > 6
                 and t - self.progress_at > 3 and t >= self.under_attack_until
@@ -168,6 +177,19 @@ class Strategy:
                 self.last_escape = t
                 return strike('生命偏低且持续受击，尝试替身', '替身')
             return self._dodge(s, t, '连续受伤，先脱离攻击线')
+        if s.barrier and t - self.progress_at > 4:
+            player = s.player or (self.last_position if t-self.position_at < 1.4 else None)
+            if player and t-self.last_move > 1.6:
+                dx, dy = s.barrier[0]-player[0], s.barrier[1]-player[1]
+                if abs(dx) > 160 or abs(dy) > 46:
+                    return walk('优先接近结界偶忍', _direction(dx) if abs(dx) > 90 else 0,
+                                _direction(dy) if abs(dy) > 46 else 0,
+                                min(880, max(abs(dx)*2, abs(dy)*6)))
+                if abs(dx) > 45 and _direction(dx) != self.facing:
+                    return walk('转向结界偶忍', _direction(dx), 0, 150)
+            if not player and t-self.last_move > 4:
+                return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
+            return strike('先压制结界偶忍', '二技能', '一技能', '普攻')
         return self._duel(s, t)
 
     def _dodge(self, s, t, reason):
@@ -305,10 +327,41 @@ class Strategy:
         return None
 
     def _statues(self, s, t):
-        if t - self.last_move > 4:
-            direction = 1 if (s.player or (320, 0))[0] < 480 else -1
-            return walk('从场内靠近石像', direction, 0, 620)
+        player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
+        can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
+        if not s.statues and self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6:
+            # 横幅比石像早约四秒，抢先交范围技能会让整段破招窗口处在冷却中。
+            if player and s.enemy and can_move and abs(s.enemy[0]-player[0]) > 235:
+                return walk('预先靠近即将变身的石像', _direction(s.enemy[0]-player[0]), 0, 500)
+            return Command('保留范围技能，等待石像现身')
+        if s.statues:
+            # 刚变身时优先跟随原红圈。交叉或出画后重新按距离选，不把候选当作已确认真身。
+            anchor = self.rock_target if t-self.rock_at < 2.8 else None
+            x, y = anchor or player or (480, 390)
+            target = min(s.statues, key=lambda p: abs(p[0]-x) + 2*abs(p[1]-y))
+            self.rock_target, self.rock_at, self.stone_seen = target, t, t
+            if player and can_move:
+                dx, dy = target[0]-player[0], target[1]-player[1]
+                if abs(dy) > 55:
+                    return walk('对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
+                                _direction(dy), min(700, 6*abs(dy)))
+                if abs(dx) > 230:
+                    return walk('缩短与石像的距离', _direction(dx), 0, min(870, 3*(abs(dx)-100)))
+                if abs(dx) > 45 and _direction(dx) != self.facing:
+                    return walk('转向石像', _direction(dx), 0, 175)
+        elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
+            dx = self.rock_target[0] - player[0]
+            if abs(dx) > 200:
+                return walk('石像被遮挡，沿最后位置靠近', _direction(dx), 0, 650)
+        elif t-self.last_move > 3.5:
+            return walk('石像暂时不可见，回到场内', self._inward(player), 0, 650)
         return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
+
+    def _inward(self, player):
+        if player:
+            return 1 if player[0] < 480 else -1
+        self.explore += 1
+        return -1 if self.explore % 2 else 1
 
     def _duel(self, s, t):
         if self.realm == '落岩秘境' and self.opening < 2:
@@ -327,6 +380,8 @@ class Strategy:
             return walk('沿场外箭头追敌', s.arrow, 0, 1150)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
+            if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
+                return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
@@ -335,7 +390,5 @@ class Strategy:
             if abs(dx) > 53 and _direction(dx) != self.facing:
                 return walk('转向首领', _direction(dx), 0, 138)
         if t > 6 and t - max(self.last_move, self.last_enemy) > 5:
-            self.explore += 1
-            dx = (1 if s.player[0] < 480 else -1) if s.player else (-1 if self.explore % 2 else 1)
-            return walk('失去目标，向场内重新靠近', dx, 0, 760)
+            return walk('失去目标，向场内重新靠近', self._inward(s.player), 0, 760)
         return strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察')

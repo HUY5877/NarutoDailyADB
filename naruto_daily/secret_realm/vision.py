@@ -7,7 +7,10 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from .hud import battle_cue, boss_bars, caster_drop, cool_scroll_visible, ground_scroll, help_button_visible
+from .hud import (
+    barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, ground_scroll, help_button_visible,
+    statue_targets,
+)
 
 Point = tuple[int, int]
 
@@ -30,6 +33,8 @@ class Scene:
     pickup: Point | None = None
     trapped: bool = False
     substitute: bool = False
+    statues: tuple[Point, ...] = ()
+    barrier: Point | None = None
     arrow: int | None = None
 
 
@@ -221,6 +226,10 @@ def observe(screen, gray, realm):
     cue = yin_yang(hsv) if realm == '阴阳秘境' else battle_cue(gray, realm)
     poison = realm == '毒风秘境'
     wall, outside = _wall(screen) if poison else (None, None)
+    barrier = barrier_target(screen) if realm == '罡体秘境' else None
+    if barrier:
+        x, y = barrier[0]//2, barrier[1]//2
+        mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
     player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境')
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
@@ -253,5 +262,6 @@ def observe(screen, gray, realm):
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=_fire_lane(mini) if fire or poison else None, pickup=pickup,
         trapped=realm == '水牢秘境' and _bubble(mini), substitute=cv2.countNonZero(log) > 460,
-        arrow=_enemy_arrow(hsv),
+        statues=statue_targets(gray) if realm == '落岩秘境' else (),
+        arrow=_enemy_arrow(hsv), barrier=barrier,
     )

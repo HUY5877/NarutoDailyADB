@@ -281,3 +281,72 @@ def test_lightning_needs_both_countdown_and_one_or_two_seconds():
     assert '避雷针' not in s.decide(Scene(cue='needle'), 10).reason
     assert '落雷' in s.decide(Scene(cue='lightning'), 18).reason
     assert '落雷' not in s.decide(Scene(cue='lightning'), 19).reason
+
+
+def test_second_meteor_has_no_text_and_statues_can_face_either_way():
+    g = blank()
+    g[330:403, 25:68] = PATCHES['stone_a']
+    g[320:382, 440:493] = PATCHES['stone_b']
+    im = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
+    rock = observe(im, g, '落岩秘境')
+    assert not rock.cue
+    assert sorted(rock.statues) == [(45, 453), (466, 437)]
+    assert not observe(im, g, '罡体秘境').statues
+
+
+def test_follow_rock_at_last_enemy_position_then_reacquire_when_lost():
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(player=(320, 432), enemy=(590, 429)), 3)
+    plan.decide(Scene(player=(320, 432), enemy=(590, 429)), 5)
+    scene = Scene(player=(320, 430), statues=((245, 437), (590, 444)))
+    assert plan.decide(scene, 7).move[0] == 1
+    assert plan.rock_target == (590, 444)
+    assert '转向' in plan.decide(scene, 10).reason
+    assert plan.rock_target == (245, 437)
+    assert plan.decide(Scene(player=(320, 420), statues=((390, 520),)), 12).move[1] == 1
+
+
+def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position():
+    plan = Strategy('落岩秘境')
+    left = Scene(player=(710, 420), statues=((130, 438),))
+    hidden = Scene(player=(710, 420))
+    assert plan.decide(left, 20).move[0] == -1
+    assert plan.decide(left, 21.45).keys
+    assert plan.decide(hidden, 22).move[0] == -1
+    assert plan.decide(hidden, 23).keys
+    assert '石像' not in plan.decide(hidden, 26).reason
+
+
+def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
+    plan = Strategy('落岩秘境')
+    s = Scene(player=(720, 405), enemy=(486, 446))
+    plan.decide(s, 2)
+    plan.decide(s, 4)
+    assert plan.decide(s, 10).move[:2] == (-1, 1)
+
+
+def test_statue_hint_does_not_waste_skills_before_targets_appear():
+    plan = Strategy('落岩秘境')
+    soon = Scene(cue='statues', player=(270, 430), enemy=(370, 440))
+    assert not plan.decide(soon, 19).keys
+    assert not plan.decide(soon, 22).keys
+    ready = Scene(cue='statues', player=(270, 430), statues=((374, 440), (644, 440)))
+    assert '二技能' in plan.decide(ready, 23).keys
+    # 结界特效盖住石像时不能无限等。
+    hidden = Strategy('落岩秘境')
+    hidden.decide(soon, 19)
+    assert '等待' not in hidden.decide(soon, 26).reason
+
+
+def test_barrier_target_is_prioritized_only_while_stalled():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 600:770] = PATCHES['barrier']
+    barrier = observe(screen, blank(), '罡体秘境').barrier
+    assert barrier == (686, 400)
+    assert not observe(screen, blank(), '水牢秘境').barrier
+    s = Strategy('罡体秘境')
+    scene = Scene(player=(300, 330), barrier=barrier)
+    assert s.decide(scene, 8).move[:2] == (1, 1)
+    assert '结界偶忍' in s.decide(scene, 9).reason
+    s.progress_at = 10
+    assert '结界偶忍' not in s.decide(scene, 11).reason
