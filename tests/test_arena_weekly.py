@@ -233,14 +233,15 @@ def test_weekly_deadline_closes_instance_without_failure_hold_and_keeps_worker_r
     from test_login_service_daily_runtime import make_runtime as lifecycle_runtime, record_with_ttl
     from test_login_service_qq_notify import QQTransport, make_notifier, request_json, token_response
     from test_login_service_task_notifications import drain_notifications, enable_notifications
-    monkeypatch.setattr(runtime_module, 'ARENA_WEEKLY_SECONDS', .2)
+    # 子进程连发登录和开战消息，父进程先写登录状态。给慢机器留出写入时间。
+    monkeypatch.setattr(runtime_module, 'ARENA_WEEKLY_SECONDS', 1)
     monkeypatch.setattr(runtime_module, 'FAILED_INSTANCE_HOLD_SECONDS', 60)
     program = '''
 import json,sys,time
 message=json.loads(sys.stdin.readline())
 for event in message['events']:
     print(json.dumps(event),flush=True)
-print(json.dumps({'type':'arena_started','executionDeadline':time.time()+.2}),flush=True)
+print(json.dumps({'type':'arena_started','executionDeadline':time.time()+message['seconds']}),flush=True)
 time.sleep(60)
 '''
     async def scenario():
@@ -252,7 +253,8 @@ time.sleep(60)
         _, runtime._qq_notifier = make_notifier(monkeypatch, transport)
         async def child(current):
             return await runtime._run_child(current, [sys.executable, '-u', '-c', program],
-                                             {'events': SUCCESS_PROTOCOL[:3]}, daily=True)
+                                             {'events': SUCCESS_PROTOCOL[:3],
+                                              'seconds': runtime_module.ARENA_WEEKLY_SECONDS}, daily=True)
         monkeypatch.setattr(runtime, '_run_ldplayer', child)
         try:
             await asyncio.wait_for(runtime._process_record(record), 5)
