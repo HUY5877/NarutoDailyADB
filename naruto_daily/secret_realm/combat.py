@@ -33,6 +33,7 @@ class Controls:
         self.stack = stack
         self.fast = getattr(client, 'battle_taps', None) if fast else None
         self.channels = {}
+        self.shared = None
         self.points = {button['name']: (button['x'], button['y']) for button in battle['buttons']}
         self.points.update({'特殊秘卷': (1730, 442), '替身': (1302, 965)})
         self.offset = 0
@@ -46,11 +47,17 @@ class Controls:
         points = tuple(self.points[name] for name in command.keys if name in self.points)
         if not points:
             return 0
+        # 一次出招结束后才会处理新画面。替身、秘卷和缩短的连招可沿用已确认的触点，
+        # 不必在受击时临时启动另一个 ADB 进程。老客户端仍按原来的固定组合发送。
+        if self.shared is not None and len(points) <= len(self.shared.points):
+            return len(points) if self.shared.tap_at(points, can_send=fresh) else 0
         if len(points) > 1 and self.fast:
             if points not in self.channels:
                 self.channels[points] = self.stack.enter_context(self.fast(points))
             batch = self.channels[points]
             if batch is not None:
+                if hasattr(batch, 'tap_at'):
+                    self.shared = batch
                 return len(points) if batch(can_send=fresh) else 0
         if not fresh():
             return 0

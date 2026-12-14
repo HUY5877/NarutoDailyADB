@@ -150,6 +150,20 @@ class DuelTapChannel:
         self._response(b'READY')
 
     def tap(self, can_send=lambda: True):
+        return self._send(self.down, self.up, can_send)
+
+    __call__ = tap
+
+    def tap_at(self, points, *, can_send):
+        if points == self.points:
+            return self.tap(can_send)
+        # 触点从最高槽位向下分配，退出时的释放包必须覆盖用过的每个槽位。
+        if len(points) > len(self.points):
+            raise ValueError('本批按键数超过已核对的触点数量')
+        down, up = touch_frames(self.device, points)
+        return self._send(down, up, can_send)
+
+    def _send(self, down, up, can_send):
         if self._closed:
             raise AdbError('高速战斗点击通道已关闭')
         check_execution()
@@ -159,7 +173,7 @@ class DuelTapChannel:
         if not can_send():
             return False
         started = self._clock()
-        packet = base64.b64encode(self.down) + b' ' + base64.b64encode(self.up) + b'\n'
+        packet = base64.b64encode(down) + b' ' + base64.b64encode(up) + b'\n'
         if self._batches == 0:
             LOGGER.info('[ADB高速战斗点击开始] time=%s serial=%s points=%s',
                         datetime.now().astimezone().isoformat(timespec='microseconds'), self.serial,
@@ -242,4 +256,4 @@ def fast_duel_taps(client, points):
     LOGGER.info('战斗启用持续 ADB 多点触摸：整轮抬起后确认',
                 extra={'backend_only': True})
     with channel:
-        yield channel.tap
+        yield channel
