@@ -405,6 +405,17 @@ def test_rock_prefers_an_unmasked_ring_across_the_skill_buttons_to_a_blue_flash(
     assert p and abs(p[0]-697) < 9 and abs(p[1]-432) < 9
 
 
+def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (230, 454), (44, 15), 0, 0, 360, (233, 72, 12), 6)
+    mini = cv2.cvtColor(cv2.resize(screen, (480, 270)), cv2.COLOR_BGR2HSV)
+    assert _ring(mini, True)
+    assert observe(screen, blank(), '落岩秘境').player is None
+    cv2.ellipse(screen, (686, 436), (54, 18), 0, 0, 360, (237, 205, 33), 7)
+    p = observe(screen, blank(), '落岩秘境').player
+    assert p and abs(p[0]-686) < 9 and abs(p[1]-436) < 10
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):
@@ -592,6 +603,26 @@ def test_follow_rock_at_last_enemy_position_then_reacquire_when_lost():
     assert '转向' in plan.decide(scene, 10).reason
     assert plan.rock_target == (245, 437)
     assert plan.decide(Scene(player=(320, 420), statues=((390, 520),)), 12).move[1] == 1
+
+
+def test_turning_the_camera_moves_the_true_statue_with_the_player():
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(cue='statues', player=(273, 444)), 22.12)
+    turn = plan.decide(Scene(cue='statues', statues=((160, 439),)), 23.41)
+    assert turn.move == (-1, 0, 175)
+    plan.decide(Scene(player=(449, 444), statues=((627, 440), (87, 440), (357, 439))), 24.19)
+    assert plan.rock_target == (357, 439)
+    plan.decide(Scene(player=(628, 426), statues=((532, 439), (262, 439))), 24.94)
+    assert plan.rock_target == (532, 439)
+
+
+def test_stalled_rock_chase_leaves_the_lower_lane_after_confirming_the_arrow():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.last_move = 4
+    plan.decide(Scene(player=(244, 455), arrow=1), 8)
+    cmd = plan.decide(Scene(arrow=1), 8.5)
+    assert cmd.move[:2] == (1, -1)
 
 
 def test_stone_crossing_uses_motion_until_camera_moves():

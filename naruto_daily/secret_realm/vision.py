@@ -185,18 +185,21 @@ def _edge_ring(hsv):
     return None
 
 
-def _rock_ring(hsv):
+def _rock_ring(hsv, candidate=None):
     # 角色能走到血条和技能键后面。优先找扁长的青色下弧，再查两侧，过滤蓝瓶和石像特效。
-    cyan = cv2.inRange(hsv[239:], (84, 110, 141), (102, 255, 255))
+    top = 239
+    cyan = cv2.inRange(hsv[top:], (84, 110, 141), (102, 255, 255))
     closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
     for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]:
-        if 63 <= w <= 128 and 8 <= h <= 43 and 325 <= area <= 2440:
-            return int(x+w//2), int(239+y+h-14)
-    edge = _edge_ring(hsv)
-    if edge:
-        x, y = edge
-        if cv2.countNonZero(cyan[max(0, y-261):y-216, max(0, x-25):x+26]) > 70:
-            return edge
+        if 63 <= w <= 128 and 8 <= h <= 46 and 325 <= area <= 2440:
+            return int(x+w//2), int(top+y+h-14)
+    # 摇杆遮住瓶身时，蓝色底座也能通过通用脚环检测，但没有青色的下弧。
+    for point in (_edge_ring(hsv), candidate):
+        if point:
+            x, y = point
+            y -= top
+            if cv2.countNonZero(cyan[max(0, y-22):y+23, max(0, x-25):x+26]) > 70:
+                return point
     return None
 
 
@@ -304,7 +307,7 @@ def observe(screen, gray, realm):
     if player is None and realm == '阴阳秘境':
         player = _edge_ring(hsv)
     if realm == '落岩秘境':
-        player = _rock_ring(hsv) or player
+        player = _rock_ring(hsv, player)
         if player and armor and abs(player[0]-armor[0]) < 60 and abs(player[1]-armor[1]) < 95:
             player = None
     if player is None and wall is not None:

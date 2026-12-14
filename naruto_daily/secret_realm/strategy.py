@@ -93,6 +93,14 @@ class Strategy:
                 self.rock_target, self.rock_at = scene.enemy, now
                 self.rock_velocity = (0., 0.)
         if scene.player:
+            if scene.statues and self.rock_target and self.last_position and now-self.position_at < 2.6:
+                # 转身后镜头会把角色和三座石像一起推向转身的反方向。先平移旧目标，
+                # 否则离旧坐标最近的通常是另一座。角色实际向前走时不作补偿。
+                dx = scene.player[0] - self.last_position[0]
+                if (now-self.last_move < 1.8 and dx*self.facing < -95
+                        and abs(scene.player[1]-self.last_position[1]) < 50):
+                    self.rock_target = self.rock_target[0]+dx, self.rock_target[1]
+                    self.rock_velocity = (0., 0.)
             self.last_position, self.position_at = scene.player, now
 
         cmd = self._choose(scene, now)
@@ -462,6 +470,11 @@ class Strategy:
             return strike('首领持续掉血，保持当前位置')
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
                 and t - self.last_move > 2.5 and t - self.progress_at > 3):
+            if self.realm == '落岩秘境' and t-self.progress_at > 6:
+                # 石柱通常挡住下排。横向顶在原地时斜向切入，下一帧再向首领所在行靠拢。
+                player = s.player or (self.last_position if t-self.position_at < 2 else None)
+                if player and player[1] >= 430:
+                    return walk('沿场外箭头绕过下排石柱', s.arrow, -1, 1090)
             return walk('沿场外箭头追敌', s.arrow, 0, 1150)
         if (self.realm == '落岩秘境' and s.enemy and t - self.progress_at > 6
                 and t - self.last_move > 3 and abs(s.enemy[0]-480) > 245):
