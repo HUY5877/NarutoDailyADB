@@ -1296,6 +1296,25 @@ def test_rock_retries_failed_substitution_only_during_meteor_hits(at, hp, availa
     assert (cmd.keys == ('替身',)) is retry
 
 
+@pytest.mark.parametrize('elapsed, lit, hold', [
+    (.57, True, True), (.93, True, True), (1.05, True, False), (.57, False, False),
+])
+def test_rock_waits_for_hp_covered_by_a_second_meteor_without_blocking_recovery(elapsed, lit, hold):
+    plan = Strategy('落岩秘境')
+    for t in (38, 39, 40):
+        plan.decide(Scene(hp=90, statues=((110, 440),)), t)
+    hit = Scene(hp=78, player=(500, 390), substitute=True)
+    assert plan.decide(hit, 41).keys == ('替身',)
+    plan.decide(hit, 41.2)
+    cmd = plan.decide(Scene(player=hit.player, substitute=lit), 41+elapsed)
+    if hold:
+        assert not cmd.keys and not cmd.move
+        hurt = Scene(hp=68, player=hit.player, substitute=True)
+        assert plan.decide(hurt, 41+elapsed+.15).keys == ('替身',)
+    else:
+        assert cmd.move[0] == -1
+
+
 @pytest.mark.parametrize('hp, available, retry', [(36, True, False), (24, True, True), (24, False, False)])
 def test_rock_waits_for_substitution_before_swiping_toward_a_vanished_statue(hp, available, retry):
     plan = Strategy('落岩秘境')

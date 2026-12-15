@@ -350,14 +350,14 @@ class Strategy:
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
         if self.realm == '落岩秘境':
-            # 石像消失后陨石约每半秒命中一次。木桩仍亮时先看替身有没有生效，
-            # 此时沿旧位置追石像会让一次长滑挡住后面几次受击。再掉血才补按。
+            # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
+            # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
             recent_stone = t-self.stone_seen < 6
             escape_interval = 1.25 if recent_stone else 3
             falling = recent_stone and not s.statues and not s.enemy and s.substitute
             if not falling:
                 self.checking_rock_escape = False
-            elif t-self.last_escape < .45:
+            elif t-self.last_escape < (1. if s.hp is None else .45):
                 self.checking_rock_escape = True
                 return Command('复查陨石命中后的替身状态')
             elif self.checking_rock_escape:
