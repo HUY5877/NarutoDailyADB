@@ -421,7 +421,14 @@ def _bar_percent(hsv, bars):
         return (abs(h - hues[n % 3]) <= 3) & (s >= 150) & (v >= 145)
 
     filled = color(bars)
-    below = color(bars - 1) if bars > 1 else (v < 100)
+    if bars > 1:
+        below = color(bars - 1)
+    else:
+        below = v < 100
+        # 最后一管左边是半透明底板，会透出水牢的草地和罡体的冰面。
+        # 右侧仍能看到一段黄条时才放宽底色，白色受击拖尾仍不参与读数。
+        if filled.mean() >= .04:
+            below |= (h >= 36) & (h <= 119) & (s >= 20) & (v < 178)
     if (filled | below).mean() < .96:
         return None
     split = round(band.shape[1] * (1 - filled.mean()))

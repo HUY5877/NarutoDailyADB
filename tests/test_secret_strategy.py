@@ -357,6 +357,23 @@ def test_partial_hp_uses_the_right_color_and_ignores_hit_flash(patch, count, per
     assert s.bars == count and s.bar_percent == percent
 
 
+@pytest.mark.parametrize('background, expected', [
+    ((92, 81, 151), 50), ((49, 142, 101), 50), ((90, 4, 163), None),
+    ((30, 100, 164), None), ((85, 121, 231), None),
+])
+def test_last_boss_bar_accepts_ice_and_grass_but_not_hit_flash(background, expected):
+    from naruto_daily.secret_realm.vision import _bar_percent
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[499:502, 184:367] = background
+    hsv[499:502, 367:550] = (21, 228, 255)
+    assert _bar_percent(hsv, 1) == expected
+    # 既不能把其他管的底色当作最后一管，也不靠地面颜色推断已经打空。
+    assert _bar_percent(hsv, 2) is None
+    hsv[499:502, 367:550] = background
+    assert _bar_percent(hsv, 1) is None
+
+
 def test_slow_progress_within_one_bar_and_healing_are_distinct():
     s = Strategy('罡体秘境')
     for t, percent in enumerate((100, 100, 99, 100, 97, 96, 95, 94), start=2):
