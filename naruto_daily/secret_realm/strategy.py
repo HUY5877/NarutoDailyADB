@@ -392,6 +392,11 @@ class Strategy:
                 self.lane, self.lane_at, self.lane_step = -self.lane, t, 0
             outside = self.wall_side
             target = 292 if self.lane == -1 else 393
+            # 旋风和位移技能都可能把角色带回场内。只看朝向会隔着半个场地空打。
+            if s.player and s.outside == outside and t-self.last_move > 2:
+                gap = (s.wall-s.player[0])*outside
+                if gap > 200:
+                    return walk('被吹离结界，沿当前排靠回墙边', outside, 0, min(1430, (gap-80)*3))
             if self.lane_step < 3:
                 self.lane_step += 1
                 if s.player and abs(s.player[1]-target) > 14:

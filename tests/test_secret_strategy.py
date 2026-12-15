@@ -328,6 +328,25 @@ def test_wall_temporarily_obscured_does_not_change_target():
     assert '上排' in s.decide(wall, 7).reason
 
 
+@pytest.mark.parametrize('outside', [-1, 1])
+def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outside):
+    plan = Strategy('毒风秘境')
+    wall = Scene(wall=480, outside=outside, player=(480-120*outside, 292))
+    plan.decide(wall, 8)
+    far = Scene(wall=480, outside=outside, player=(480-390*outside, 292))
+    assert plan.decide(far, 11).move == (outside, 0, 930)
+    assert '上排' in plan.decide(far, 12.5).reason
+    assert plan.decide(wall, 15).keys
+    assert plan.decide(wall, 32).move[1] == 1
+
+
+def test_poison_does_not_chase_a_distant_wall_when_the_side_is_unclear():
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=540, outside=-1, player=(660, 292)), 8)
+    for t, outside in ((12, None), (14, 1)):
+        assert not plan.decide(Scene(wall=100, outside=outside, player=(690, 292)), t).move
+
+
 def test_low_damage_poison_stays_for_a_second_cast_then_switches_on_drop():
     plan = Strategy('毒风秘境')
     upper = Scene(wall=575, outside=-1, boss_bar=True, player=(704, 292))
