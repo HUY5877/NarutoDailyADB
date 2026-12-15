@@ -1862,6 +1862,25 @@ def test_water_keeps_attacking_outside_the_bubble_lane():
         assert '小气泡' not in plan.decide(Scene(player=feet, bubbles_x=162), 87.7).reason
 
 
+def test_water_does_not_chase_back_into_bubbles_after_moving_up():
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(268, 450), bubbles_x=582), 31.6).move == (0, -1, 1260)
+    upper = Scene(player=(248, 330), enemy=(310, 446))
+    assert plan.decide(upper, 33.2).keys
+    assert plan.decide(Scene(player=upper.player, enemy=upper.enemy, bubbles_x=476), 35).keys
+    assert plan.decide(upper, 35.3).move == (0, 1, 720)
+
+
+@pytest.mark.parametrize('bubbles,wait', [(631, True), (908, False), (None, False)])
+def test_water_checks_bubbles_at_the_target_before_chasing_down(bubbles, wait):
+    plan = Strategy('水牢秘境')
+    scene = Scene(player=(272, 276), enemy=(510, 446), bubbles_x=bubbles)
+    command = plan.decide(scene, 30.5)
+    assert bool(command.keys) == wait
+    if not wait:
+        assert command.move == (1, 1, 720)
+
+
 def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     from naruto_daily.secret_realm.vision import _bubble
     screen = np.zeros((270, 480, 3), np.uint8)

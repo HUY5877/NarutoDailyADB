@@ -895,6 +895,12 @@ class Strategy:
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
+                if self.realm == '水牢秘境' and s.player[1] <= 360 and s.enemy[1] >= 365:
+                    # 躲过下排小泡后，首领往往还在原处。水花短暂遮住气泡时也别立刻追下去。
+                    near = s.bubbles_x is not None and min(
+                        abs(s.player[0]-s.bubbles_x), abs(s.enemy[0]-s.bubbles_x)) < 360
+                    if near or t-self.last_bubble_dodge < 2.4:
+                        return strike('暂留在下排气泡外侧攻击')
                 # 旋风叠在毒风红带上也像首领脚下的红圈。已在安全侧时，别被目标带回预警区。
                 if (self.realm in ('烈炎秘境', '毒风秘境') and _crosses_danger(s, s.enemy)
                         and abs(s.player[1]-s.danger) >= 75):
