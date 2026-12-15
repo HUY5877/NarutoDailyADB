@@ -21,7 +21,7 @@ def _templates():
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
-                                                'armor_drop', 'rock_mask',
+                                                'armor_drop', 'rock_mask', 'stone_flash',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -214,6 +214,16 @@ def statue_targets(gray):
             break
         points.append((x + stone.shape[1] // 2, y + 176 + 109))
         scores[max(0, y-43):y+44, max(x-46, 0):x+47] = 0
+    if len(points) < 3:
+        # 刚出土时三座石像在同一排。命中后头肩闪白，石纹会消失一两帧。
+        row = cv2.resize(gray[314:404], (480, 45), interpolation=cv2.INTER_AREA)
+        bright = cv2.threshold(row, 195, 255, cv2.THRESH_BINARY)[1]
+        match = cv2.matchTemplate(bright, _templates()['stone_flash'], cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(match)
+        if score >= .90:
+            foot = (2*x + 45, 314 + 2*y + 118)
+            if all(abs(foot[0]-px) > 46 or abs(foot[1]-py) > 43 for px, py in points):
+                points.append(foot)
     return tuple(points)
 
 

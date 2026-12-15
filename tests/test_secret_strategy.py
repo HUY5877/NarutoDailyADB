@@ -7,7 +7,7 @@ import pytest
 
 from naruto_daily.secret_realm.hud import (
     REALMS, battle_cue, boss_bars, can_close_victory, caster_drop, cool_scroll_visible,
-    fire_scroll, realm_title, victory_animation, waiting_for_result,
+    fire_scroll, realm_title, statue_targets, victory_animation, waiting_for_result,
 )
 from naruto_daily.secret_realm.strategy import Strategy
 from naruto_daily.secret_realm.vision import Scene, _player_hp, _ring, observe, yin_yang
@@ -825,6 +825,31 @@ def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
     seen = observe(screen, gray, '落岩秘境')
     assert seen.enemy == (x, 445) and seen.cue is None
     assert observe(screen, gray, '水牢秘境').enemy is None
+
+
+def test_rock_finds_a_flashing_statue_between_two_decoys_only_in_the_spawn_row():
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    # 只保留头和肩的白色轮廓，没有石纹。
+    cv2.ellipse(gray, (261, 347), (9, 14), 0, 0, 360, 244, -1)
+    shoulders = np.int32([(254, 356), (268, 356), (270, 362), (282, 365), (299, 384),
+                          (299, 392), (278, 392), (278, 407), (245, 407), (245, 392),
+                          (222, 392), (222, 384), (240, 365), (252, 362)])
+    cv2.fillPoly(gray, [shoulders], 255)
+    gray = np.roll(gray, 194, axis=1)
+    assert not statue_targets(np.roll(gray, -80, axis=0))
+    stone = _templates()['stone']
+    for x in (185, 725):
+        gray[331:379, x-16:x+16] = stone
+    assert set(statue_targets(gray)) == {(185, 440), (455, 440), (725, 440)}
+
+
+def test_rock_does_not_chase_a_solid_flash_or_floating_damage_text():
+    gray = blank()
+    cv2.circle(gray, (386, 383), 95, 255, -1)
+    cv2.putText(gray, '3565032', (605, 380), cv2.FONT_HERSHEY_SIMPLEX, 2, 253, 6)
+    assert not statue_targets(gray)
 
 
 def test_rock_skill_glow_is_not_the_boss_while_stone_health_is_visible():
