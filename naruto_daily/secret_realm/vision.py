@@ -328,7 +328,9 @@ def _poison_edge_boss(hsv):
             y = int(y) + 270
             if cv2.countNonZero(red[y-24:y]) + cv2.countNonZero(red[y+h:y+h+22]) >= 80:
                 continue
-            if _puppet_wrap(strip[y-52:y]):
+            # 分身挡在真身前面时，白绑腿会与红圈重叠。旋风底部只有一条细红边，
+            # 只对有足够高度的红弧补查重叠区域。
+            if _puppet_wrap(strip[y-52:y]) or (h >= 16 and _puppet_wrap(strip[y-24:y+18])):
                 return (954 if start else 6), int(y+h//2)
     return None
 

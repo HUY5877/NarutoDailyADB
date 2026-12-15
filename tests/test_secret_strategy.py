@@ -2110,6 +2110,27 @@ def test_poison_tracks_only_the_real_puppet_at_the_edge(left, bars, ring, wrap, 
         assert seen.enemy is None
 
 
+@pytest.mark.parametrize('left', [False, True])
+@pytest.mark.parametrize('height,visible', [(13, False), (21, True)])
+def test_poison_checks_wrap_over_red_arc_but_ignores_a_thin_tornado_rim(left, height, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[325:325+height, 934:] = (4, 195, 211)
+    hsv[306:348, 914:927] = (122, 71, 67)
+    hsv[322:334, 915:926] = (0, 0, 204)
+    if left:
+        hsv = cv2.flip(hsv, 1)
+    cv2.ellipse(hsv, (520, 338), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar6'][:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert scene.player and scene.bars == 6
+    if visible:
+        assert scene.enemy == (6 if left else 954, 335)
+    else:
+        assert scene.enemy is None
+
+
 @pytest.mark.parametrize('feet', [None, (700, 400), (260, 472)])
 def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
