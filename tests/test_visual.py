@@ -83,6 +83,32 @@ def test_gray_frame_uses_original_decoder_and_snapshots_mutable_input():
     assert np.array_equal(gray, expected)
 
 
+def test_battle_bitmap_color_is_contiguous_read_only_and_gray_uses_the_original_decoder():
+    screen = np.random.default_rng(17).integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+    bmp = cv2.imencode('.bmp', screen)[1]
+    data = bmp.tobytes()
+    expected = cv2.imdecode(bmp, cv2.IMREAD_GRAYSCALE)
+    with patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode:
+        color = _decode_png(data)
+        assert np.array_equal(color, screen)
+        assert color.flags.c_contiguous and not color.flags.writeable
+        assert _decode_png(data) is color
+        decode.assert_not_called()
+        assert np.array_equal(_decode_gray_png(data), expected)
+        assert decode.call_count == 1
+
+
+def test_same_size_top_down_bitmap_uses_normal_decoder():
+    import struct
+    screen = np.zeros((1080, 1920, 3), np.uint8)
+    screen[0, 0] = (32, 128, 254)
+    bmp = cv2.imencode('.bmp', screen[::-1])[1]
+    struct.pack_into('<i', bmp, 22, -1080)
+    with patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode:
+        assert np.array_equal(_decode_png(bmp.tobytes()), screen)
+        assert decode.call_count == 1
+
+
 def test_missing_corrupt_and_transparent_template_errors(tmp_path):
     path = tmp_path / 'template.png'
     png = encode(np.zeros((10, 10, 3), np.uint8))

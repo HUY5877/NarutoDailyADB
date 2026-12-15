@@ -7,6 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .ldplayer_capture import BMP_HEADER, FRAME_SIZE
+
 
 class VisualError(RuntimeError):
     """当前截图无法解析或尚未确认；观察可以重新截图。"""
@@ -46,7 +48,13 @@ def bundled_template(filename: str) -> Path:
 @lru_cache(maxsize=4)
 def _decode_frame(data: bytes, mode: int) -> np.ndarray:
     try:
-        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), mode)
+        if mode == cv2.IMREAD_COLOR and len(data) == len(BMP_HEADER) + FRAME_SIZE and data.startswith(BMP_HEADER):
+            # 仅处理与雷电战斗截图逐字节一致的位图头。一次翻转得到连续像素，
+            # 灰度仍用原解码器，避免另做灰度转换时的舍入差异影响模板识别。
+            pixels = np.frombuffer(data, np.uint8, offset=len(BMP_HEADER))
+            image = pixels.reshape(1080, 1920, 3)[::-1].copy()
+        else:
+            image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), mode)
     except cv2.error as exc:
         if is_memory_error(exc):
             raise
