@@ -954,6 +954,40 @@ def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
     assert p and abs(p[0]-873) < 9 and abs(p[1]-495) < 9
 
 
+@pytest.mark.parametrize('player_y,boss_y', [(458, 452), (495, 396), (508, 450)])
+def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (584, player_y), (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (932, boss_y), (48, 19), 0, 0, 360, (4, 200, 235), -1)
+    cv2.ellipse(hsv, (932, boss_y), (19, 7), 0, 0, 360, (24, 151, 254), -1)
+    hsv[boss_y-145:boss_y-40, 913:936] = (119, 170, 187)
+    hsv[boss_y-24:boss_y+24, 862:904] = 0
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None  # 没有首领血条
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and scene.enemy == pytest.approx((932, boss_y), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 38).move[0] == 1
+    hsv[boss_y-145:boss_y-40, 913:936] = 0
+    assert see().enemy is None
+
+
+@pytest.mark.parametrize('hue, height', [(3, 20), (21, 20), (3, 6), (3, 35)])
+def test_lightning_rejects_skill_glow_and_clothes_at_the_right_edge(hue, height):
+    from naruto_daily.secret_realm.vision import _lightning_right_boss
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[270:378, 910:940] = (107, 132, 205)
+    cv2.ellipse(hsv, (930, 408), (40, height), 0, 0, 360, (hue, 190, 226), -1)
+    if height != 20:
+        hsv[406:411, 925:940] = (26, 165, 232)
+    assert _lightning_right_boss(hsv) is None
+
+
 def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
     from naruto_daily.secret_realm.vision import _saturated_ring
     hsv = np.zeros((540, 960, 3), np.uint8)

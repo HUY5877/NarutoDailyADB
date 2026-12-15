@@ -371,6 +371,24 @@ def _lightning_player(hsv, player):
     return player
 
 
+def _lightning_right_boss(hsv):
+    # 普攻键挡住左半圈时，只在按键右边核对红圈、黄心和身上的电光。
+    strip = hsv[252:, 904:]
+    red = cv2.inRange(strip, (0, 122, 140), (12, 255, 255)) | cv2.inRange(strip, (172, 122, 140), (179, 255, 255))
+    if cv2.countNonZero(red) < 350:
+        return None
+    joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if w < 30 or not 25 <= h <= 49 or n < 490:
+            continue
+        row = 252 + int(y+h//2)
+        warm = cv2.inRange(hsv[row-10:row+11, 904:], (14, 60, 210), (40, 235, 255))
+        blue = cv2.inRange(hsv[row-155:row-20, 904:], (96, 82, 115), (135, 255, 255))
+        if cv2.countNonZero(warm) >= 35 and cv2.countNonZero(blue) >= 540:
+            return 904 + int(x+w//2), row
+    return None
+
+
 def _lightning_bottom_boss(hsv):
     # 下沿的首领名字会盖住红圈中心。只在字样上方找两段红弧，核对黄心和身上电光。
     strip = hsv[463:485, 370:543]
@@ -680,8 +698,10 @@ def observe(screen, gray, realm):
             player = None
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
-    if realm == '雷霆秘境' and not enemy and boss_bar and player and 275 <= player[1] <= 498:
-        enemy = _lightning_bottom_boss(hsv)
+    if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
+        if player[1] <= 498:
+            enemy = _lightning_bottom_boss(hsv)
+        enemy = enemy or _lightning_right_boss(hsv)
     bars = boss_bars(gray)
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:
