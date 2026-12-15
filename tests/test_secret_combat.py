@@ -173,15 +173,18 @@ def test_out_of_memory_is_not_a_missing_marker(monkeypatch, detect):
 
 
 def test_failed_allocation_during_defeat_check_stops_combat(monkeypatch):
+    from naruto_daily.secret_realm.result_detection import _failure_templates
+
     device = Device(battle_frame(), battle_frame(victory=True))
     match = cv2.matchTemplate
+    failure = _failure_templates()[0]
 
-    def detect(image, *args, **kwargs):
-        if image.shape == (287, 610):  # 失败字样所在区域
+    def detect(image, template, *args, **kwargs):
+        if template is failure:
             error = cv2.error('out of memory')
             error.code = cv2.Error.StsNoMem
             raise error
-        return match(image, *args, **kwargs)
+        return match(image, template, *args, **kwargs)
 
     monkeypatch.setattr(cv2, 'matchTemplate', detect)
     with pytest.raises(cv2.error, match='out of memory'):
@@ -321,6 +324,17 @@ def test_fire_visible_around_the_defeat_text_cannot_resume_attacks(scale):
     result = play(device)
     assert result.end_target == DEFEAT and device.index == 6
     assert all(i < 5 for i, *_ in device.sent)
+
+
+@pytest.mark.parametrize('size', [(1920, 1080), (1280, 720), (960, 540)])
+@pytest.mark.parametrize('x,y,scale', [(386, 151, .92), (478, 210, 1.1)])
+def test_defeat_animation_near_edges_of_central_region(size, x, y, scale):
+    word = cv2.imread(str(ROOT / 'assets/secret_poison_failure.png'), cv2.IMREAD_GRAYSCALE)
+    word = cv2.resize(word, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    h, w = word.shape
+    image = np.zeros((675, 1200), np.uint8)
+    image[y:y+h, x:x+w] = word
+    assert secret_failure_visible(png(cv2.resize(image, size)))
 
 
 @pytest.mark.parametrize('realm', ['落岩秘境', '阴阳秘境', '毒风秘境'])

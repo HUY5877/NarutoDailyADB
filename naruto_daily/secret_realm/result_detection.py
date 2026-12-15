@@ -50,8 +50,13 @@ def secret_failure_visible(png: bytes) -> bool:
         height, width = screen.shape
         if height < 270 or abs(width / height - 16 / 9) > .04:
             return False
-        screen = cv2.resize(screen, (1200, 675), interpolation=cv2.INTER_AREA)
-        region = screen[120:407, 285:895]
+        if (width, height) == (1920, 1080):
+            # 失败字样围绕画面中上部放大。按 5/8 原比例只缩放中央区域，
+            # 对应 1200×675 上的 x=400..800、y=130..380，保留动画偏移余量。
+            region = cv2.resize(screen[208:608, 640:1280], (400, 250), interpolation=cv2.INTER_AREA)
+        else:
+            screen = cv2.resize(screen, (1200, 675), interpolation=cv2.INTER_AREA)
+            region = screen[120:407, 285:895]
         return any(cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))[1] >= .84
                    for template in _failure_templates())
     except (VisualError, cv2.error, ValueError) as exc:
