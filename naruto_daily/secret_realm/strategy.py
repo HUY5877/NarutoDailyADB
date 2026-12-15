@@ -87,6 +87,7 @@ class Strategy:
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.last_detour = -100.
+        self.stone_chase = (-100., 0)
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -583,6 +584,28 @@ class Strategy:
         self.rock_target, self.rock_at = target, t
         return target
 
+    def _chase_stone(self, s, player, dx, dy, t):
+        vertical = abs(dy) > 55
+        horizontal = abs(dx) > (195 if vertical else 230)
+        if horizontal:
+            # 镜头会跟人转，比较走位前后人和石像的相对距离。三像还在换位时先跟住真身。
+            at, gap = self.stone_chase
+            self.stone_chase = (t, dx)
+            stalled = at == self.last_move and t-at < 2.6 and gap*dx > 0 and abs(dx) > abs(gap)-50
+            if (stalled and s.player and t-self.last_detour > 3
+                    and t-self.stone_prompt_at > 8 and len(s.statues) < 3):
+                self.last_detour = t
+                row = _direction(dy) if vertical else (1 if player[1] < 380 else -1)
+                return walk('追石像未能靠近，斜走绕开石柱', _direction(dx), row, 960)
+        if vertical:
+            return walk('对准石像所在行', _direction(dx) if horizontal else 0,
+                        _direction(dy), min(700, 6*abs(dy)))
+        if horizontal:
+            return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
+        if abs(dx) > 45 and _direction(dx) != self.facing:
+            return walk('转向石像', _direction(dx), 0, 175)
+        return None
+
     def _statues(self, s, t):
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
         can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
@@ -612,13 +635,9 @@ class Strategy:
                 return strike('目标短暂消失，保持朝向补招', '二技能', '一技能', '普攻')
             if player and can_move:
                 dx, dy = target[0]-player[0], target[1]-player[1]
-                if abs(dy) > 55:
-                    return walk('对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
-                                _direction(dy), min(700, 6*abs(dy)))
-                if abs(dx) > 230:
-                    return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
-                if abs(dx) > 45 and _direction(dx) != self.facing:
-                    return walk('转向石像', _direction(dx), 0, 175)
+                approach = self._chase_stone(s, player, dx, dy, t)
+                if approach:
+                    return approach
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack

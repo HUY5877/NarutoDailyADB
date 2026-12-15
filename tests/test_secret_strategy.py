@@ -1339,6 +1339,29 @@ def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position()
     assert '石像' not in plan.decide(hidden, 26).reason
 
 
+@pytest.mark.parametrize('dx,dy', [(310, 28), (-247, -57)])
+def test_statue_chase_detours_only_when_the_gap_stays_large_after_a_move(dx, dy):
+    plan = Strategy('落岩秘境')
+    first = Scene(player=(400, 420), statues=((400+dx, 420+dy),))
+    side = 1 if dx > 0 else -1
+    assert plan.decide(first, 36).move[0] == side
+    shifted = Scene(player=(446, 420), statues=((446+dx, 420+dy),))
+    assert plan.decide(shifted, 37.1).keys
+    assert plan.decide(shifted, 37.4).move == (side, -1, 960)
+    assert plan.decide(shifted, 38.8).keys
+    assert '绕开' not in plan.decide(shifted, 39).reason
+
+
+@pytest.mark.parametrize('next_x', [560, 40, None])
+def test_statue_chase_keeps_course_after_progress_reversal_or_losing_the_feet(next_x):
+    plan = Strategy('落岩秘境')
+    first = Scene(player=(300, 414), statues=((680, 440),))
+    plan.decide(first, 35)
+    plan.decide(first, 36.2)
+    again = Scene(player=(300, 414) if next_x else None, statues=((next_x or 680, 440),))
+    assert '绕开' not in plan.decide(again, 36.5).reason
+
+
 def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
     plan = Strategy('落岩秘境')
     s = Scene(player=(720, 405), enemy=(486, 446))
