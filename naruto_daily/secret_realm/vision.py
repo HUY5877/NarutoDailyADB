@@ -510,9 +510,10 @@ def observe(screen, gray, realm):
     if player is None and wall is not None:
         # 技能键会挡住墙内脚环，位移技能也可能穿墙。全屏补查青色下弧，避开墙外淡蓝的旋风。
         player = _saturated_ring(hsv, None) or _cyan_ring(hsv, None)
+        # 两排施术法阵约在 y=290、390，受击时会下移约 45 像素，不能当作穿墙后的脚环。
         if (player and outside and abs(player[0]-wall-outside*320) < 76
-                and min(abs(player[1]-290), abs(player[1]-390)) < 42):
-            player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
+                and 249 <= player[1] < 450):
+            player = None
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False, min_red=_MIN_RED_PIXELS.get(realm, 0))
     if realm == '落岩秘境':

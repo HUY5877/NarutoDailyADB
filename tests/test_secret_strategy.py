@@ -1138,11 +1138,12 @@ def test_poison_after_wall_finds_lower_arc_instead_of_high_tornado(feet):
         assert seen.player is None
 
 
-def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
+@pytest.mark.parametrize('row', [290, 335, 390, 434, 436])
+def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup(row):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
     screen[:, 525:] = (90, 51, 76)
     screen[54:476, 525:534] = (182, 57, 210)
-    cv2.ellipse(screen, (205, 290), (44, 15), 0, 0, 360, (255, 196, 18), 6)
+    cv2.ellipse(screen, (205, row), (44, 15), 0, 0, 360, (255, 196, 18), 6)
     seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
     assert seen.wall and seen.player is None
     s = Strategy('毒风秘境')
