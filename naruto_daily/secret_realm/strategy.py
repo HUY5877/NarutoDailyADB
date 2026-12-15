@@ -793,7 +793,9 @@ class Strategy:
         if hidden:
             return walk('石像被遮挡，沿最后位置靠近', _direction(dx), 0, 650)
         if vertical:
-            return walk('对准石像所在行', _direction(dx) if horizontal else 0,
+            # 石像在身后时，单纯换行会把它留在镜头外。脚环可见且石像没有迎面靠近才同时转身。
+            turn = s.player and dx*self.facing < -125 and dx*self.rock_velocity[0] >= 0
+            return walk('对准石像所在行', _direction(dx) if horizontal or turn else 0,
                         _direction(dy), min(700, 6*abs(dy)))
         if horizontal:
             return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))

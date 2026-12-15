@@ -2278,6 +2278,28 @@ def test_rock_does_not_walk_away_when_both_target_and_feet_flash_white():
     assert '石像' not in plan.decide(Scene(), 43).reason
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_stone_moving_away_behind_player_needs_a_turn_while_changing_lanes(side):
+    plan = Strategy('落岩秘境')
+    plan.facing = -side
+    x = 267 if side < 0 else 693
+    plan.rock_target = (x+125*side, 389)
+    plan.rock_at = plan.stone_seen = 32.19
+    stone = Scene(player=(x, 443), statues=((x+167*side, 358),))
+    assert plan.decide(stone, 32.28).move == (side, -1, 510)
+    assert plan.facing == side
+
+
+@pytest.mark.parametrize('feet,previous,x', [((267, 443), 55, 100), (None, 142, 100), ((267, 443), 170, 156)])
+def test_stone_keeps_straight_vertical_move_when_approaching_hidden_or_close(feet, previous, x):
+    plan = Strategy('落岩秘境')
+    plan.last_position = (267, 443)
+    plan.rock_target = (previous, 358)
+    plan.position_at = plan.rock_at = plan.stone_seen = 32.19
+    stone = Scene(player=feet, statues=((x, 358),))
+    assert plan.decide(stone, 32.28).move == (0, -1, 510)
+
+
 def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position():
     plan = Strategy('落岩秘境')
     left = Scene(player=(710, 420), statues=((130, 438),))
