@@ -1791,6 +1791,52 @@ def test_water_siphon_recognizes_the_thin_rim_around_a_lifted_player():
     assert _bubble(screen)
 
 
+@pytest.mark.parametrize('color,caught', [
+    ((42, 105, 241), True), ((0, 0, 255), False), ((28, 94, 236), False),
+])
+def test_water_prison_cut_off_at_the_top_needs_a_colored_arc(color, caught):
+    from naruto_daily.secret_realm.vision import _bubble
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    cv2.circle(hsv, (195, 12), 46, color, 6)
+    assert _bubble(hsv, feet=(390, 342)) is caught
+
+
+@pytest.mark.parametrize('count,hue,expected', [(8, 50, 206), (5, 50, None), (10, 18, None)])
+def test_water_upper_lane_requires_a_cluster_of_green_rings(count, hue, expected):
+    from naruto_daily.secret_realm.vision import _upper_bubbles
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for i in range(count):
+        cv2.circle(hsv, (105+29*i, 130+32*(i % 3)), 9, (hue, 134, 235), 3)
+    assert _upper_bubbles(hsv) == expected
+
+
+def test_water_avoids_upper_wave_and_does_not_immediately_go_back():
+    plan = Strategy('水牢秘境')
+    scene = Scene(player=(421, 385), upper_bubbles_x=167, bars=6)
+    assert plan.decide(scene, 68.4).move == (0, 1, 720)
+    target = Scene(player=(423, 452), enemy=(538, 342))
+    assert plan.decide(target, 69.6).keys
+    assert plan.decide(target, 71).move == (0, -1, 720)
+
+
+def test_water_avoids_crossing_between_overlapping_waves_and_prioritizes_escape():
+    plan = Strategy('水牢秘境')
+    waves = dict(player=(351, 374), bubbles_x=358, upper_bubbles_x=255, bars=3)
+    assert plan.decide(Scene(**waves), 92.3).keys
+    held = Scene(**waves, trapped=True, substitute=True)
+    assert plan.decide(held, 92.5).keys == ('替身',)
+
+
+@pytest.mark.parametrize('time,feet,center', [
+    (14, (411, 340), 224), (66, (411, 430), 224), (66, (411, 345), 730), (66, (700, 345), 130),
+])
+def test_water_does_not_chase_upper_wave_or_leave_a_safe_lane(time, feet, center):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.progress_at = time-1
+    assert plan.decide(Scene(player=feet, upper_bubbles_x=center, bars=3), time).keys
+
+
 @pytest.mark.parametrize('count, height, near', [(6, 385, True), (3, 385, False), (6, 160, False)])
 def test_water_reads_a_group_of_small_bubbles_in_the_lower_lane(count, height, near):
     hsv = np.zeros((540, 960, 3), np.uint8)

@@ -58,6 +58,7 @@ class Strategy:
         self.facing = 1
         self.last_move = self.last_scroll = self.last_dodge = -100.
         self.last_bubble_dodge = -100.
+        self.last_upper_dodge = -100.
         self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
         self.arrow = None
@@ -305,6 +306,14 @@ class Strategy:
                     return Command('水牢中等待解控机会')
                 self.last_escape = t
                 return strike('被水牢困住，尝试替身解控', '替身')
+            # 后半场上排泡群从左向右飘。被抓后人物升空，首领还会回血，要在接触前离开。
+            if (t > 35 and s.player and s.upper_bubbles_x is not None
+                    and -45 < s.player[0]-s.upper_bubbles_x < 320):
+                if s.bubbles_x is not None and abs(s.player[0]-s.bubbles_x) < 360:
+                    return strike('两排气泡交叠，原地攻击')
+                if s.player[1] <= 395 and t-max(self.last_bubble_dodge, self.last_upper_dodge) > 3.5:
+                    self.last_upper_dodge = self.last_dodge = t
+                    return walk('下移避开上排小气泡', 0, 1, min(1350, (465-s.player[1])*9))
             if s.bubbles_x is not None and t-self.last_bubble_dodge > 3.5:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
@@ -895,6 +904,9 @@ class Strategy:
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
+                if (self.realm == '水牢秘境' and dy < 0 and s.player[1] >= 400
+                        and t-self.last_upper_dodge < 2.4):
+                    return strike('躲过上排气泡后暂留在下方攻击')
                 if self.realm == '水牢秘境' and s.player[1] <= 360 and s.enemy[1] >= 365:
                     # 躲过下排小泡后，首领往往还在原处。水花短暂遮住气泡时也别立刻追下去。
                     near = s.bubbles_x is not None and min(

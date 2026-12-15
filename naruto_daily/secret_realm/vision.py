@@ -46,6 +46,7 @@ class Scene:
     pain_tendo: bool = False
     ultimate_ready: bool = False
     fire_center_x: int | None = None
+    upper_bubbles_x: int | None = None
 
 
 def yin_yang(hsv):
@@ -524,6 +525,25 @@ def _lower_bubbles(hsv):
 
 
 @lru_cache(maxsize=1)
+def _small_bubble_rim():
+    axis = np.arange(-12, 13)
+    return (np.abs(np.hypot(axis[:, None], axis) - 8.5) <= 1.9).astype(np.uint8)
+
+
+def _upper_bubbles(hsv):
+    # 瀑布和树叶会把上排小泡连在一起。找成群的绿白细环，排除金色伤害数字。
+    field = hsv[72:263]
+    bright = cv2.inRange(field, (35, 20, 177), (90, 235, 255))
+    bright |= cv2.inRange(field, (0, 0, 226), (179, 54, 255))
+    scores = cv2.matchTemplate(bright, _small_bubble_rim(), cv2.TM_CCOEFF_NORMED)
+    peaks = cv2.dilate(scores, np.ones((15, 15), np.uint8))
+    centers = np.nonzero((scores >= .4) & (scores == peaks))[1]
+    if len(centers) >= 8 and 60 < centers.max()-centers.min() < 480:
+        return int(np.median(centers)) + 12
+    return None
+
+
+@lru_cache(maxsize=1)
 def _bubble_rim():
     # 480 × 270 画面中升空的水泡半径约 50 像素，中央可以看见角色和背景。
     axis = np.arange(-54, 55)
@@ -565,7 +585,18 @@ def _bubble(hsv, feet=None):
     # 吸血时的浮泡比水牢小，边缘也薄，按整圈弧线核对以排除零散泡沫。
     rim = cv2.inRange(hsv, (24, 22, 194), (94, 255, 255))
     rim |= cv2.inRange(hsv, (0, 0, 229), (179, 55, 255))
-    return cv2.minMaxLoc(cv2.matchTemplate(rim, _bubble_rim(), cv2.TM_CCOEFF_NORMED))[1] > .40
+    ring = _bubble_rim()
+    if cv2.minMaxLoc(cv2.matchTemplate(rim, ring, cv2.TM_CCOEFF_NORMED))[1] > .40:
+        return True
+    # 上排浮泡会把人物举出画面，地上仍能看见脚环。只在顶边补查下半圈，
+    # 同时要有黄绿色弧线，排除奥义动画中的白光。
+    arc = ring[54:]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(rim[:109], arc, cv2.TM_CCOEFF_NORMED))
+    if score < .40:
+        return False
+    patch = hsv[y:y+arc.shape[0], x:x+arc.shape[1]]
+    green = cv2.inRange(patch, (36, 40, 180), (85, 240, 255))
+    return cv2.countNonZero(green & arc) >= 190
 
 
 def at_ice_spawn(player: Point | None) -> bool:
@@ -698,6 +729,7 @@ def observe(screen, gray, realm):
     if (poison and player and not enemy and not arrow and danger is None
             and boss_bar and bars and bars <= 7):
         enemy = _poison_edge_boss(hsv)
+    water = realm == '水牢秘境' and not trapped
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
@@ -709,5 +741,6 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=arrow, barrier=barrier,
-        bubbles_x=_lower_bubbles(hsv) if realm == '水牢秘境' and not trapped else None,
+        bubbles_x=_lower_bubbles(hsv) if water else None,
+        upper_bubbles_x=_upper_bubbles(hsv) if water and player and bars and bars <= 7 else None,
     )
