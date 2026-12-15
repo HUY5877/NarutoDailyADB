@@ -1861,6 +1861,34 @@ def test_poison_tornado_across_the_boss_cannot_reverse_the_player():
     assert seen.player == pytest.approx((382, 344), abs=5)
 
 
+@pytest.mark.parametrize('x, y, wind, legs, visible', [
+    (128, 290, True, False, False),   # 左侧旋风，红带刚消失
+    (450, 408, True, False, False),   # 同排远处的旋风
+    (652, 293, True, False, False),   # 纵向换排也要复查
+    (128, 290, True, True, True),     # 真身站在旋风前
+    (128, 290, False, False, True),   # 普通脚环
+    (582, 414, True, False, True),    # 连击时的近身白光
+])
+def test_poison_checks_distant_red_rings_for_wind_before_chasing(x, y, wind, legs, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (653, 412), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    if wind:
+        hsv[y-70:y-31, x-65:x+80] = (15, 18, 240)
+    if legs:
+        hsv[y-65:y-16, x-13:x+3] = (116, 132, 85)
+    cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    seen = observe(screen, gray, '毒风秘境')
+    assert seen.player == pytest.approx((653, 412), abs=6)
+    if visible:
+        assert seen.enemy == pytest.approx((x, y), abs=6)
+    else:
+        assert seen.enemy is None
+        assert observe(screen, gray, '阴阳秘境').enemy == pytest.approx((x, y), abs=6)
+
+
 def test_poison_faded_scroll_requires_cyan_at_the_matching_core():
     from naruto_daily.secret_realm.hud import _templates, poison_scroll_glow
 
@@ -1954,6 +1982,25 @@ def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup(row):
     s.wall_since = None
     cmd = s.decide(Scene(player=(330, 280), danger=263, pickup=(450, 285)), 13)
     assert '红带' in cmd.reason and cmd.move[1] == 1
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_poison_chases_the_boss_instead_of_turning_back_to_a_distant_scroll(side):
+    def after_seal():
+        plan = Strategy('毒风秘境')
+        plan.decide(Scene(cue='venom', arrow=side), 5.)
+        return plan
+
+    behind = (480-220*side, 420)
+    field = dict(player=(480, 370), pickup=behind)
+    assert after_seal().decide(Scene(**field, arrow=side), 5.3).move == (side, 0, 1150)
+    assert not after_seal().decide(Scene(**field), 5.3).move
+    # 真身重新出现时，以脚环为准。贴身和顺路的卷轴仍然可以捡。
+    target = (480+300*side, 370)
+    assert after_seal().decide(Scene(**field, enemy=target, arrow=-side), 5.3).move[0] == side
+    for dx in (-84, 220):
+        nearby = Scene(player=(480, 370), pickup=(480+dx*side, 420), arrow=side)
+        assert '掉落秘卷' in after_seal().decide(nearby, 5.3).reason
 
 
 @pytest.mark.parametrize('name, trapped', [('yellow', True), ('blue', True), ('damage', False), ('spray', False)])

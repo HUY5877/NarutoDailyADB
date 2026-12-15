@@ -261,6 +261,19 @@ def _puppet_wrap(feet):
     return False
 
 
+def _poison_tornado(hsv, player, enemy):
+    # 红带消失后，旋风底部仍有一圈红光。只在准备跨排或远追时复查，
+    # 避免近身连击的白色闪光遮住真身。分身也有绑腿，仍须先找到红圈。
+    x, y = enemy
+    if abs(x-player[0]) <= 184 and abs(y-player[1]) <= 49:
+        return False
+    wind = cv2.inRange(hsv[y-75:y-20, max(0, x-110):x+111], (0, 0, 196), (179, 69, 255))
+    if cv2.countNonZero(wind) < .15 * wind.size:
+        return False
+    legs = cv2.inRange(hsv[y-85:y-5, x-25:x+26], (100, 28, 30), (148, 255, 244))
+    return cv2.countNonZero(legs) < .04 * legs.size
+
+
 def _poison_edge_boss(hsv):
     # 分身也有绑腿，但只有真身脚下有红圈。贴边时黄心已经出画，只剩一小段红弧。
     for start in (906, 0):
@@ -783,6 +796,8 @@ def observe(screen, gray, realm):
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
         if near_scroll or (boss_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
+    if poison and player and enemy and _poison_tornado(hsv, player, enemy):
+        enemy = None
     danger = _fire_lane(mini) if fire or poison else None
     fire_center_x = None
     if fire and player and danger is None:

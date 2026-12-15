@@ -402,8 +402,8 @@ class Strategy:
             reach_y = 165 if fire and abs(dx) < 95 else 125
             if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
                     and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25)):
-                # 落岩的霸体可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
-                if self.realm == '落岩秘境' and abs(dx) > 100:
+                # 霸体和风阵壁可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
+                if self.realm in ('落岩秘境', '毒风秘境') and abs(dx) > 100:
                     toward = s.enemy[0]-s.player[0] if s.enemy else s.arrow or self.arrow
                     if toward and toward*dx < 0:
                         return self._duel(s, t)
