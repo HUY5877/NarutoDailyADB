@@ -1259,6 +1259,36 @@ def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
     assert p and abs(p[0]-898) < 9 and abs(p[1]-385) < 9
 
 
+@pytest.mark.parametrize('y,gold,dark,found', [
+    (286, True, True, False),
+    (286, True, False, True),
+    (286, False, True, True),
+    (405, True, True, True),
+])
+def test_ice_glow_below_large_damage_text_is_not_a_ring(y, gold, dark, found):
+    hsv = np.full((540, 960, 3), (100, 40, 150), np.uint8)
+    if dark:
+        hsv[y-58:y-17, 425:515] = (0, 0, 15)
+    if gold:
+        hsv[y-50:y-28, 447:493] = (25, 225, 245)
+    cv2.ellipse(hsv, (470, y), (52, 17), 0, 0, 360, (92, 210, 250), 6)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    p = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境').player
+    assert (p is not None) == found
+
+
+def test_ice_damage_text_does_not_hide_another_player_ring():
+    from naruto_daily.secret_realm.vision import _saturated_ring
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[237:267, 450:500] = (21, 208, 245)
+    cv2.ellipse(hsv, (475, 290), (52, 17), 0, 0, 360, (91, 202, 254), 8)
+    cv2.ellipse(hsv, (620, 425), (49, 16), 0, 0, 360, (91, 202, 254), 4)
+    assert _saturated_ring(hsv, None)[0] == 475
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    player = observe(screen, blank(), '罡体秘境').player
+    assert player and abs(player[0]-620) < 6 and abs(player[1]-425) < 6
+
+
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[343:489, :155] = PATCHES['blue_bottle']

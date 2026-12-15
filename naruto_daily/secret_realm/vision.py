@@ -449,7 +449,7 @@ def _cyan_ring(hsv, candidate):
     return None
 
 
-def _saturated_ring(hsv, candidate, barrier=None):
+def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
     """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
     cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
@@ -465,6 +465,12 @@ def _saturated_ring(hsv, candidate, barrier=None):
             continue
         if (hsv[y-62:y-23, max(0, x-36):x+37, 2] > 215).mean() > .63:
             continue
+        if icy and y < 320:
+            # 冰柱上方的暴击字样会把蓝光截成短弧。金色数字和大片黑底同时出现才排除。
+            text = hsv[y-63:y, max(0, x-50):x+50]
+            if (np.count_nonzero(text[:, :, 2] < 39) > 1800
+                    and cv2.countNonZero(cv2.inRange(text, (9, 93, 162), (38, 255, 255))) > 300):
+                continue
         arc = hsv[y:y+25, max(0, x-38):x+39]
         score = cv2.countNonZero(cv2.inRange(arc, (89, 180, 175), (98, 255, 255)))
         if score > highest:
@@ -924,7 +930,7 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     trapped = False
     if realm == '罡体秘境':
-        player = _saturated_ring(hsv, player, barrier)
+        player = _saturated_ring(hsv, player, barrier, icy=True)
         if player and len(barriers) == 2 and abs(player[0]-barriers[1][0]) <= 160:
             barrier = barriers[1]
     if realm == '水牢秘境':
