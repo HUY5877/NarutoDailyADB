@@ -846,6 +846,21 @@ def test_rock_skill_glow_is_not_the_boss_while_stone_health_is_visible():
     assert observe(screen, gray, '落岩秘境').enemy == (100+w//2, 250+h//2+179)
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_rock_does_not_backtrack_for_armor_when_pursuing_the_boss(side):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.arrow = side
+    player = (480 - side*151, 416)
+    behind = (player[0]-side*277, 450)
+    gone = Scene(player=player, pickup=behind)
+    assert '秘卷' not in plan.decide(gone, 38).reason
+    back = Scene(player=player, enemy=(player[0]+side*300, 428), pickup=behind)
+    assert plan.decide(back, 41).move[0] == side
+    ahead = Scene(player=player, pickup=(player[0]+side*202, 450))
+    assert '秘卷' in plan.decide(ahead, 44).reason
+
+
 def test_rock_saves_armor_until_after_the_statue_and_escape():
     plan = Strategy('落岩秘境')
     statue = Scene(scroll=True, hp=82, statues=((289, 477),))
