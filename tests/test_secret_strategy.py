@@ -532,6 +532,17 @@ def test_yin_yang_can_find_the_player_under_the_ultimate_button():
     assert player and abs(player[0]-740) < 8 and abs(player[1]-480) < 8
 
 
+def test_yin_yang_blue_skill_flash_above_circle_is_not_a_knockback():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (406, 320), (44, 16), 0, 0, 360, (111, 165, 246), 8)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    assert observe(screen, blank(), '阴阳秘境').player is None
+    cv2.ellipse(hsv, (132, 309), (44, 16), 0, 0, 360, (93, 206, 222), 6)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    x, y = observe(screen, blank(), '阴阳秘境').player
+    assert abs(x-132) < 8 and abs(y-309) < 8
+
+
 def test_partial_ring_outside_right_controls_is_specific_to_yin_yang():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[246:, 910:959] = PATCHES['right_edge']

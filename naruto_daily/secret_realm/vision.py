@@ -493,9 +493,15 @@ def observe(screen, gray, realm):
             base = hsv[y-9:y+22, max(0, x-52):x+53]
             if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) >= 300:
                 player = arc
-    if player is None and realm == '阴阳秘境':
+    if realm == '阴阳秘境':
         # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
-        player = _edge_ring(hsv) or _cyan_ring(hsv, None)
+        player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
+        if player and player[1] < 350:
+            # 圈上方的蓝色放射光和傀儡线会导致误回圈，复核脚下的亮青色弧线。
+            x, y = player
+            arc = cv2.inRange(hsv[y:y+25, max(0, x-58):x+59], (86, 142, 172), (98, 255, 255))
+            if cv2.countNonZero(arc) < 20:
+                player = _saturated_ring(hsv, None)
     if realm in ('落岩秘境', '烈炎秘境'):
         # 两张图的地面都偏暖，技能键旁被遮住的青色下弧仍能用。冰面不能用这个判据。
         player = _cyan_ring(hsv, player)
