@@ -402,15 +402,15 @@ class Strategy:
         if s.wall is not None or s.boss_bar or s.cue == 'wall':
             self.unsealed = True
         if not self.unsealed:
-            # 碰到封印后会有短暂白光，下一帧仍看见文字时不要立即冲出光圈。
-            if s.pool and 260 < s.pool[0] < 500 and not s.player and t-self.last_move < 2:
-                return Command('等待封印生效')
             if self.seal_step == 0:
                 self.seal_step = 1
                 return walk('向上对准封印', 0, -1, 730)
             if self.seal_step == 1:
                 self.seal_step = 2
                 return walk('向右进入封印', 1, 0, 1565)
+            # 出生点的蓝色脚环也像封印。向右走过后才等触发白光，避免提前停在原地。
+            if s.pool and 260 < s.pool[0] < 500 and not s.player and t-self.last_move < 2:
+                return Command('等待封印生效')
             if s.pool and s.player:
                 dx, dy = s.pool[0] - s.player[0], s.pool[1] - s.player[1]
                 if abs(dy) > 40:

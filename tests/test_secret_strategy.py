@@ -354,6 +354,15 @@ def test_poison_no_attacks_before_unsealing_and_recheck_after_movement():
     assert s.decide(Scene(cue='wall', boss_bar=True), 6).move[0] == -1
 
 
+def test_poison_waits_for_the_pool_flash_only_after_crossing_the_spawn():
+    plan = Strategy('毒风秘境')
+    assert plan.decide(Scene(cue='seal', pool=(304, 421)), 1.6).move == (0, -1, 730)
+    assert plan.decide(Scene(cue='seal', pool=(270, 344)), 2.7).move == (1, 0, 1565)
+    flash = plan.decide(Scene(cue='seal', pool=(366, 333)), 4.6)
+    assert not flash.move and not flash.keys
+    assert plan.decide(Scene(cue='wall', boss_bar=True), 5.3).move[0] == -1
+
+
 @pytest.mark.parametrize('wall', [265, 450, 579])
 def test_poison_tracks_the_same_wall_across_camera_motion(wall):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
