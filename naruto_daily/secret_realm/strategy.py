@@ -764,9 +764,13 @@ class Strategy:
                 return walk('替身后沿下方补走到白圈', 1, 0, 960)
         if self.color_step == 4:
             # 替身落地时脚环可能还在圈的斜下方。先横走到圈下，再上移，避免被中路的回血忍偶挡住。
-            if offset is not None and self.crossings < 2:
+            escaped = .45 < t-self.last_escape < 2.8 and s.cue == self.color
+            # 两次横移后替身又把人带回中路。确认替身已变暗、仍打不中且离圈很远，只补一次。
+            displaced = (self.crossings == 2 and self.color_at <= self.last_crossing[0] < self.last_escape
+                         and escaped and not s.substitute and t-self.progress_at > 6
+                         and offset is not None and offset < -190)
+            if offset is not None and (self.crossings < 2 or displaced):
                 y = s.player[1]
-                escaped = .45 < t-self.last_escape < 2.8 and s.cue == self.color
                 if y >= 435 and (offset < -190 or (escaped and y >= 470 and offset < -110)):
                     self.crossings += 1
                     self.alignments = 0
@@ -818,6 +822,11 @@ class Strategy:
             return strike('尝试从围攻中脱身' if offset < -40 else '已站到属性圈内，试探伤害',
                           '二技能', '一技能', '普攻')
         if t - self.color_at < 11 and self.progress_at <= self.color_at:
+            # 横穿时按键遮住脚环，恢复可见时已经越过圈心。还朝场外且一直没打中时，向内转一次。
+            if (s.cue == self.color and offset is not None and offset >= 85 and abs(s.player[1]-390) < 48
+                    and self.facing == side and self.color_at <= self.last_move == self.last_crossing[0]
+                    and 1 < t-self.last_move < 5 and t-self.progress_at > 6):
+                return walk('横穿越过属性圈，回头朝场内打', -side, 0, offset*2+22)
             # 连续被击退会反复重置试探时间。已看到血条且落在目标圈旁时不再一直扣着奥义。
             if s.bars and offset is not None and abs(offset) < 100 and abs(s.player[1]-390) < 50:
                 return strike('已贴近属性圈，用范围技能清理围攻的忍偶', '大招', '二技能', '一技能', '普攻')

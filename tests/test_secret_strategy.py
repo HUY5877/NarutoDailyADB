@@ -238,6 +238,31 @@ def test_yin_yang_uses_short_return_from_edge_only_during_opening(color, side):
     assert plan.decide(edge, 78).move == (-side, 0, 370)
 
 
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_turns_in_once_when_feet_reappear_beyond_the_circle(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 49.2
+    plan.progress_at = 45
+    for t, x in [(51, -143), (52.7, 147)]:
+        assert plan.decide(Scene(cue=color, player=(480+side*x, 393)), t).move[0] == side
+    assert plan.decide(Scene(cue=color), 53.7).keys
+    edge = Scene(cue=color, player=(480+side*433, 383), bars=5)
+    assert plan.decide(edge, 54.3).move == (-side, 0, 194)
+    assert plan.decide(edge, 55.1).keys
+
+
+@pytest.mark.parametrize('x, y, facing, moved, progress', [
+    (894, 383, 1, 52.7, 45), (913, 480, 1, 52.7, 45), (913, 383, -1, 52.7, 45),
+    (913, 383, 1, 53, 45), (913, 383, 1, 52.7, 49), (913, 383, 1, 52.7, 53),
+])
+def test_yin_yang_does_not_interrupt_a_hit_or_another_move_to_turn(x, y, facing, moved, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'white', 6, 49.2
+    plan.last_move, plan.last_crossing = moved, (52.7, -200)
+    plan.progress_at, plan.facing = progress, facing
+    assert plan.decide(Scene(cue='white', player=(x, y), bars=5), 54.3).move is None
+
+
 @pytest.mark.parametrize('x, at, direction', [(308, 6.4, 1), (580, 6.4, 0), (308, 8.4, 0)])
 def test_yin_yang_does_not_reverse_when_buttons_hide_first_crossing_after_escape(x, at, direction):
     plan = Strategy('阴阳秘境')
@@ -279,6 +304,31 @@ def test_yin_yang_stays_low_after_being_knocked_back_and_does_not_reverse_blindl
     assert plan.decide(Scene(cue=color), 79).move[1] == -1
     cmd = plan.decide(Scene(cue=color), 80)
     assert cmd.keys and cmd.move is None
+
+
+@pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
+@pytest.mark.parametrize('y, dy', [(510, 0), (416, 1)])
+def test_yin_yang_one_more_crossing_after_substitute_moves_the_player_away(color, side, y, dy):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 127.8
+    plan.crossings, plan.last_escape, plan.progress_at = 2, 131.8, 117.8
+    plan.last_crossing = (130.2, -224)
+    landing = Scene(cue=color, player=(480-side*87, y))
+    assert plan.decide(landing, 133.4).move[:2] == (side, dy)
+    assert plan.decide(landing, 134.4).move[0] == 0
+
+
+@pytest.mark.parametrize('available, x, at, progress', [
+    (True, 567, 133.4, 117.8), (False, 285, 133.4, 117.8),
+    (False, 567, 132, 117.8), (False, 567, 135, 117.8), (False, 567, 133.4, 131),
+])
+def test_yin_yang_extra_crossing_needs_a_confirmed_distant_landing_and_no_hit(available, x, at, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 127.8
+    plan.crossings, plan.last_escape, plan.progress_at = 2, 131.8, progress
+    plan.last_crossing = (130.2, -224)
+    landing = Scene(cue='black', player=(x, 510), substitute=available)
+    assert plan.decide(landing, at).move[0] == 0
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
