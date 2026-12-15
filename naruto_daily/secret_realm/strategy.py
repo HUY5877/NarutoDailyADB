@@ -440,6 +440,14 @@ class Strategy:
 
     def _pain_wall(self, s, t, side):
         """天道的小技能够不到墙外。打首领攒点，贴回结界再放地爆天星。"""
+        # 奥义和旋风会把结界挤出画面。过了动画仍确认首领回到高血量，说明还有施术者。
+        # 已在首领身边，直接留点，不必等墙重新入镜，也不再向场内走一遍。
+        can_retry = 0 < self.pain_rounds < 3 and t < 111
+        if (can_retry and self.charge_at is None and self.aim_at is None
+                and 0 < self.cast_at <= t-8 and s.wall is None
+                and self.healing_at == t and self.bars >= 11):
+            self.pain_rounds += 1
+            self.charge_at = t
         if self.charge_at is not None:
             # 高战力能压过回血。血条可能从九管直接跳到八管，不要求两帧完全相同。
             low_bars = sum(1 for n in self.recent_bars if n and n <= 9)
@@ -493,7 +501,7 @@ class Strategy:
                     return Command('确认奥义点')
 
         first = not self.pain_rounds and t < 17 and not self.defeated
-        retry = 0 < self.pain_rounds < 3 and self.aim_at is None and t-self.cast_at >= 5.5 and t < 111
+        retry = can_retry and self.aim_at is None and t-self.cast_at >= 5.5
         if (first or retry) and s.wall is not None and s.outside == side and s.bars and s.bars >= 10:
             self.pain_rounds += 1
             self.charge_at = t

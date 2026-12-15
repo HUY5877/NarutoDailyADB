@@ -527,6 +527,41 @@ def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(sid
 
 
 @pytest.mark.parametrize('side', [-1, 1])
+def test_tendo_saves_the_next_ultimate_when_the_wall_is_hidden_and_boss_heals(side):
+    plan = Strategy('毒风秘境')
+    plan.wall_side = side
+    plan.unsealed = True
+    plan.pain_rounds, plan.cast_at = 1, 15.5
+    plan.decide(Scene(bars=12), 26)
+    plan.decide(Scene(bars=12), 26.2)
+    plan.decide(Scene(bars=13), 28.1)
+    assert plan.charge_at is None
+    cmd = plan.decide(Scene(bars=13), 28.3)
+    assert cmd.keys == ('二技能', '一技能', '普攻')
+    assert plan.charge_at == 28.3 and plan.pain_rounds == 2
+    assert plan.decide(Scene(bars=12, ultimate_ready=True), 55.8).move == (side, 0, 1790)
+    assert plan.decide(Scene(wall=480, outside=side, ultimate_ready=True), 58).move[0] == side
+    assert plan.decide(Scene(wall=480, outside=side, ultimate_ready=True), 59).keys == ('大招',)
+
+
+@pytest.mark.parametrize('time, bars, rounds, cue', [
+    (20, 13, 1, None), (28, 10, 1, None), (28, 13, 3, None),
+    (111, 13, 1, None), (28, 13, 1, 'venom'),
+])
+def test_tendo_does_not_restart_on_early_healing_low_bars_or_after_the_wall_phase(time, bars, rounds, cue):
+    plan = Strategy('毒风秘境')
+    plan.wall_side = -1
+    plan.unsealed = True
+    plan.pain_rounds, plan.cast_at = rounds, 15.5
+    plan.decide(Scene(bars=bars-1), time-1)
+    plan.decide(Scene(bars=bars-1), time-.8)
+    plan.decide(Scene(bars=bars), time-.2)
+    plan.decide(Scene(bars=bars, cue=cue), time)
+    assert plan.healing_at == time
+    assert plan.pain_rounds == rounds and plan.charge_at is None
+
+
+@pytest.mark.parametrize('side', [-1, 1])
 def test_tendo_pushed_back_to_wall_looks_inside_only_while_charging(side):
     plan = Strategy('毒风秘境')
     x = 480-side*215
