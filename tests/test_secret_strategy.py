@@ -2341,14 +2341,30 @@ def test_water_prison_cut_off_at_the_top_needs_a_colored_arc(color, caught):
     (8, 97, 36, 31, 13, None),  # 按钮光圈
 ])
 def test_water_faint_bubbles_before_they_turn_yellow(count, hue, dy, gap, radius, expected):
-    from naruto_daily.secret_realm.vision import _faint_lower_bubbles, _lower_bubbles
+    from naruto_daily.secret_realm.vision import _faint_bubbles, _lower_bubbles
     hsv = np.full((540, 960, 3), (hue, 95, 113), np.uint8)
     for i in range(count):
         x, y = 415+gap*i, 335+dy*(i % 3)
         cv2.circle(hsv, (x, y), radius, (62, 95, 170), 2, cv2.LINE_AA)
         cv2.circle(hsv, (x-3, y-4), 2, (62, 95, 200), cv2.FILLED, cv2.LINE_AA)
     assert _lower_bubbles(hsv) is None
-    assert _faint_lower_bubbles(hsv) == expected
+    assert _faint_bubbles(hsv, upper=False) == expected
+
+
+@pytest.mark.parametrize('hue,dy,count,expected', [
+    (54, 36, 9, 423), (97, 36, 7, 392),
+    (10, 36, 9, None), (54, 0, 9, None), (54, 36, 6, None),
+])
+def test_water_upper_lane_at_end_of_ultimate(hue, dy, count, expected):
+    from naruto_daily.secret_realm.vision import _faint_bubbles, _upper_bubbles
+    hsv = np.full((540, 960, 3), (hue, 95, 83), np.uint8)
+    for i in range(count):
+        x, y = 299+31*i, 144+dy*(i % 3)
+        cv2.circle(hsv, (x, y), 8, (62, 95, 142), 2, cv2.LINE_AA)
+        cv2.circle(hsv, (x-4, y-5), 2, (62, 95, 165), cv2.FILLED, cv2.LINE_AA)
+    assert _upper_bubbles(hsv) is None
+    assert _faint_bubbles(hsv, upper=True) == expected
+    assert _faint_bubbles(hsv, upper=False) is None
 
 
 @pytest.mark.parametrize('count,hue,expected', [(8, 50, 206), (5, 50, None), (10, 18, None)])
