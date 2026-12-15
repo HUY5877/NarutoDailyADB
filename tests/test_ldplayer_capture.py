@@ -98,7 +98,31 @@ def test_duplicate_does_not_extend_the_capture_deadline(monkeypatch):
     reader.previous = b'A'
     assert reader.capture(.5) is None
     assert budgets == pytest.approx([.5, .2])
+    assert reader.previous is None
     assert reader.capture(.5) is None
+    assert process.stdin.getvalue() == b'CC'
+
+
+def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch):
+    now = [0.]
+    budgets = []
+
+    def advance(seconds):
+        now[0] += seconds
+
+    def read(timeout):
+        budgets.append(timeout)
+        advance(.01)
+        return b'B' if now[0] >= .05 else b'A'
+
+    monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
+    process = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO())
+    reader = ld.FrameReader(process)
+    reader.reader.join(timeout=1)
+    reader.frames = SimpleNamespace(get=read)
+    reader.previous = b'A'
+    assert reader.capture(.2) == b'B'
+    assert budgets == pytest.approx([.2, .15])
     assert process.stdin.getvalue() == b'CC'
 
 

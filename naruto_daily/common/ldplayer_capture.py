@@ -14,6 +14,7 @@ from threading import Thread
 
 LOGGER = logging.getLogger('naruto_daily')
 FRAME_SIZE = 1920 * 1080 * 3
+REFRESH_INTERVAL = .05
 
 
 def _player(listing: bytes, index: int) -> int | None:
@@ -103,9 +104,15 @@ class FrameReader:
     def capture(self, timeout):
         if self.failed:
             return None
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
         # 模拟器偶尔还没刷新。只为完整的重复帧重取一次，共用原时限，始终丢弃旧画面。
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt and timeout > REFRESH_INTERVAL:
+                # 读图只用十几毫秒时，立即再取常常还在同一次刷新里。
+                delay = started + REFRESH_INTERVAL - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
             if time.monotonic() >= deadline:
                 break
             try:
@@ -122,9 +129,11 @@ class FrameReader:
         else:
             LOGGER.info('雷电连续返回同一帧，停止使用本场原生截图')
         self.failed = True
+        self.previous = None
         return None
 
     def close(self):
+        self.previous = None
         try:
             self.process.stdin.close()
         except OSError:
