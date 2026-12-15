@@ -732,6 +732,19 @@ def _feet_at_skills(hsv, *, lightning=False):
     return None
 
 
+def _water_jet(hsv, player):
+    """水柱在角色附近形成一束从画面上缘延伸到河面的窄蓝光。"""
+    x = player[0]
+    blue = cv2.inRange(hsv[40:237, max(0, x-150):x+150], (86, 55, 218), (111, 204, 255))
+    width = np.count_nonzero(blue, axis=1)
+    if np.count_nonzero((width >= 9) & (width <= 65)) < 150:
+        return False
+    # 水龙和奥义的蓝光很宽，零散水花则无法连续覆盖同一列。
+    columns = np.count_nonzero(blue, axis=0)
+    span = np.flatnonzero(columns > 36)
+    return bool(columns.max() >= 100 and 30 <= np.ptp(span) < 120)
+
+
 def _lower_bubbles(hsv):
     """下排飘来的黄绿色小泡会把角色抓起来吸血。用成群的小圆环定位，排除零星水花。"""
     bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
@@ -1046,6 +1059,8 @@ def observe(screen, gray, realm):
     if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv)
     water = realm == '水牢秘境' and not trapped
+    if water and not cue and player and player[1] <= 480 and _water_jet(hsv, player):
+        cue = 'water_jet'
     lower = _lower_bubbles(hsv) if water else None
     if lower is not None and not player:
         player = _water_feet_behind_bar(hsv) or _feet_at_skills(hsv)

@@ -356,6 +356,11 @@ class Strategy:
                     self.last_bubble_dodge = self.last_dodge = t
                     reason = '起身后仍在下排，补走避开小气泡' if retry else '上移避开下排小气泡'
                     return walk(reason, 0, -1, min(1400, max(600, (player[1]-310)*9)))
+            # 水柱连续击退时每次只掉一两点血，等大幅掉血时可能已经被困住。
+            if (s.cue == 'water_jet' and s.substitute and s.hp and self.last_hp and s.hp < self.last_hp
+                    and 0 < self.progress_at < t-3 and t-self.last_escape > 3):
+                self.last_escape = t
+                return strike('水柱连续击退，先用替身', '替身')
         if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
             # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
             # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。

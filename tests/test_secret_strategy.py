@@ -2818,6 +2818,43 @@ def test_water_does_not_miss_the_next_bubbles_after_an_unrelated_dodge():
     assert '小气泡' not in plan.decide(approach, 35.2).reason
 
 
+@pytest.mark.parametrize('left, width, height, expected', [
+    (540, 45, 197, 'water_jet'), (540, 5, 197, None), (540, 120, 197, None),
+    (540, 45, 80, None), (220, 45, 197, None),
+])
+def test_water_jet_requires_a_tall_narrow_column_near_the_feet(left, width, height, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[40:40+height, left:left+width] = (95, 98, 240)
+    cv2.ellipse(hsv, (644, 395), (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(screen, blank(), '水牢秘境')
+    assert scene.player and scene.cue == expected
+    assert observe(screen, blank(), '雷霆秘境').cue != 'water_jet'
+
+
+def test_water_jet_escape_requires_damage_while_stalled_and_waits_between_attempts():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.progress_at = 31
+    for i, hp in enumerate((79, 79, 78, 77)):
+        assert '替身' not in plan.decide(Scene(hp=hp, cue='water_jet', substitute=True), 31 + i).keys
+    assert '替身' not in plan.decide(Scene(hp=77, cue='water_jet', substitute=True), 36).keys
+    assert '替身' not in plan.decide(Scene(hp=76, cue='water_jet'), 36.5).keys
+    assert '替身' not in plan.decide(Scene(hp=75, substitute=True), 37).keys
+    last_dodge = plan.last_dodge
+    assert plan.decide(Scene(hp=73, cue='water_jet', substitute=True), 37.5).keys == ('替身',)
+    assert plan.last_dodge == last_dodge
+    assert '替身' not in plan.decide(Scene(hp=71, cue='water_jet', substitute=True), 38).keys
+
+
+def test_water_jet_keeps_the_escape_route_out_of_the_bubbles():
+    plan = Strategy('水牢秘境')
+    plan.progress_at = 30
+    plan.health.extend((79, 78))
+    scene = Scene(player=(609, 423), hp=76, substitute=True, cue='water_jet', bubbles_x=760)
+    assert plan.decide(scene, 37).move[:2] == (0, -1)
+
+
 def test_water_retries_once_if_getting_up_interrupted_the_first_dodge():
     plan = Strategy('水牢秘境')
     plan.opening = 1
