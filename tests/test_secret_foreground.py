@@ -1,5 +1,6 @@
 """实战截取的最小文字区域。未保存完整账号画面。"""
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -66,15 +67,28 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
         reads = 0
         taps = []
         battle_frames = iter([battle, cards])
+        loading = False
+
+        @contextmanager
+        def secret_room_capture(self, verify):
+            assert self.reads == 1 and verify(room)
+            assert not verify((FIX / 'secret_leave_team_dialog.png').read_bytes())
+            self.loading = True
+            try:
+                yield
+            finally:
+                self.loading = False
 
         def screenshot(self):
             return self.page
 
         def battle_screenshot(self):
+            assert not self.loading
             self.page = next(self.battle_frames)
             return self.page
 
         def tap(self, x, y):
+            assert self.loading == (self.page == room)
             self.taps.append((x, y))
             self.page = {(1787, 921): battle, (209, 1010): reward, (960, 900): room}[x, y]
 

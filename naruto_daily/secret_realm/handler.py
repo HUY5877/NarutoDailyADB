@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import logging
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from naruto_daily.battle import BattleSummary
@@ -236,6 +237,10 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
     defeat_limit = action.get('max_consecutive_defeats', 2)
     defeats = []
     first_success_reported = False
+    capture = getattr(client, 'secret_room_capture', None)
+
+    def verify_room(png):
+        return room_button(images, png, action) is not None
 
     def report_first_success():
         nonlocal first_success_reported
@@ -251,29 +256,31 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         if state.tickets == 0:
             LOGGER.info('秘境挑战券已用完，共结束 %d 场战斗，直接结束本次任务', completed)
             return completed
-        confirmed = confirm_deploy(images, model, action, state)
-        if confirmed.tickets == 0:
-            LOGGER.info('出战前复查挑战券已为0，直接结束本次任务')
-            return completed
-        if last_tickets is not None:
-            delta = last_tickets - confirmed.tickets
-            unchanged = unchanged + 1 if delta <= 0 else 0
-            LOGGER.info('秘境回房核对挑战券 %d → %d，连续未减少 %d 场', last_tickets, confirmed.tickets, unchanged)
-            # 只对每场都明确判负、没有奖励且券数完全不变的情况放宽重试。
-            if delta != 0:
-                defeats.clear()
-            if unchanged >= 2 and len(defeats) != unchanged:
-                raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
-            if len(defeats) >= defeat_limit:
-                count = '两' if len(defeats) == 2 else str(len(defeats))
-                raise NonRetryableVisualError(
-                    f'连续{count}场秘境挑战失败（{"、".join(defeats)}），挑战券未减少，剩余 {confirmed.tickets} 张。'
-                    '已停止出战，可在秘境房间更换忍者后重试。')
-        last_tickets = confirmed.tickets
-        LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
-        client.tap(*confirmed.deploy_center)
-        LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
-        wait_after_deploy(images, action, confirmed_tickets=confirmed.tickets)
+        # 第一次读券保留 ADB 核验。房间复查和加载用独立的截图通道，进战斗后重新核对地图。
+        with capture(verify_room) if capture else nullcontext():
+            confirmed = confirm_deploy(images, model, action, state)
+            if confirmed.tickets == 0:
+                LOGGER.info('出战前复查挑战券已为0，直接结束本次任务')
+                return completed
+            if last_tickets is not None:
+                delta = last_tickets - confirmed.tickets
+                unchanged = unchanged + 1 if delta <= 0 else 0
+                LOGGER.info('秘境回房核对挑战券 %d → %d，连续未减少 %d 场', last_tickets, confirmed.tickets, unchanged)
+                # 只对每场都明确判负、没有奖励且券数完全不变的情况放宽重试。
+                if delta != 0:
+                    defeats.clear()
+                if unchanged >= 2 and len(defeats) != unchanged:
+                    raise NonRetryableVisualError('连续两场秘境挑战券未减少，停止重复出战，请检查战斗结果和券数')
+                if len(defeats) >= defeat_limit:
+                    count = '两' if len(defeats) == 2 else str(len(defeats))
+                    raise NonRetryableVisualError(
+                        f'连续{count}场秘境挑战失败（{"、".join(defeats)}），挑战券未减少，剩余 {confirmed.tickets} 张。'
+                        '已停止出战，可在秘境房间更换忍者后重试。')
+            last_tickets = confirmed.tickets
+            LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
+            client.tap(*confirmed.deploy_center)
+            LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
+            wait_after_deploy(images, action, confirmed_tickets=confirmed.tickets)
         strategy = Strategy(None)
         # 同一场可能换多张截图确认图名，不能每换一帧就从第 1 次重新计数。
         name_checks = itertools.count(1)

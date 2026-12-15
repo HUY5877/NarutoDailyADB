@@ -161,6 +161,34 @@ def test_native_bad_orientation_or_lost_frame_reacquires_with_adb(monkeypatch, m
                      ['adb.exe', '-s', 'emulator-5556', 'exec-out', 'screencap', '-p']]
 
 
+@pytest.mark.parametrize('active', [True, False])
+def test_room_capture_only_replaces_room_snapshots_and_always_releases(monkeypatch, active):
+    reader = StubReader()
+    monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
+    commands = []
+
+    def adb(command):
+        commands.append(command)
+        return 0, b'adb', b''
+
+    client = AdbClient(Path('adb.exe'), run_binary=adb)
+    assert client.screenshot() == b'adb'
+    with pytest.raises(RuntimeError, match='停止复查'), client.secret_room_capture(lambda png: active):
+        first = client.screenshot()
+        assert (first != b'adb') == active
+        assert client.screenshot() == first
+        raise RuntimeError('停止复查')
+    assert client.screenshot() == b'adb'
+    assert reader.budgets == ([3, 1] if active else [3])
+    assert len(commands) == (2 if active else 4)
+    assert client._battle_reader is None
+    # 房间复查和战斗的首帧各自确认。战斗中显式切回普通截图时必须用 ADB。
+    with client.battle_capture(lambda png: True):
+        assert client.screenshot() == b'adb'
+        assert client.battle_screenshot() != b'adb'
+    assert reader.budgets[-1] == 3
+
+
 def test_native_shares_deadline_and_cannot_retry_after_expiry(monkeypatch):
     now = [0]
     reader = StubReader()

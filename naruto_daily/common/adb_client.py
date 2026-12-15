@@ -101,6 +101,7 @@ class AdbClient:
         self._screen_size: tuple[int, int] | None = None
         self._raw_capture_available = True
         self._battle_reader = None
+        self._room_capture = False
 
     def _command(self, *arguments: str, use_serial: bool = True,
                  server_host: str | None = None) -> CommandResult:
@@ -203,18 +204,27 @@ class AdbClient:
             check_execution()
             raise subprocess.TimeoutExpired(command, seconds) from exc
 
-    @contextmanager
     def battle_capture(self, verify_first):
-        """只在已确认出战的这段时间启用雷电截图，不改变登录、房间和结算的取图方式。"""
+        """已确认战斗后，用首帧地图核对雷电截图。"""
+        return self._native_capture(verify_first, room=False)
+
+    def secret_room_capture(self, verify_first):
+        """仅在秘境房间读券和加载时让普通截图走雷电通道。"""
+        return self._native_capture(verify_first, room=True)
+
+    @contextmanager
+    def _native_capture(self, verify_first, *, room):
         from .ldplayer_capture import open_frames
 
         with open_frames(self.adb_path, self.serial) as reader:
+            self._room_capture = room
             self._battle_reader = reader
             self._verify_first = verify_first
             try:
                 yield
             finally:
                 self._battle_reader = self._verify_first = None
+                self._room_capture = False
 
     def _ld_frame(self) -> bytes | None:
         import cv2
@@ -225,19 +235,20 @@ class AdbClient:
         data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
         check_execution()
         if data:
-            # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 认出的秘境相符。
+            # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 确认的页面相符。
             bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
             ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
             if ok:
                 png = encoded.tobytes()
                 if self._verify_first is None or self._verify_first(png):
                     if self._verify_first:
-                        logging.getLogger(__name__).info('雷电原生截图已核对地图，本场启用')
+                        logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
+                                                         '房间' if self._room_capture else '地图')
                         self._verify_first = None
                     check_execution()
                     return png
         self._battle_reader = None
-        logging.getLogger(__name__).info('未取得可信的新画面，本场改回 ADB 重新截图')
+        logging.getLogger(__name__).info('未取得可信的新画面，本阶段改回 ADB 重新截图')
         return None
 
     def battle_screenshot(self) -> bytes:
@@ -279,6 +290,10 @@ class AdbClient:
 
     def screenshot(self) -> bytes:
         check_execution()
+        if self._room_capture and self._battle_reader is not None:
+            frame = self._ld_frame()
+            if frame is not None:
+                return frame
         command = [str(self.adb_path)]
         if self.serial:
             command.extend(["-s", self.serial])
