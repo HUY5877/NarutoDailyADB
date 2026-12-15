@@ -763,18 +763,26 @@ class Strategy:
         return target
 
     def _chase_stone(self, s, player, dx, dy, t):
+        hidden = not s.statues
         vertical = abs(dy) > 55
-        horizontal = abs(dx) > (195 if vertical else 230)
+        horizontal = hidden or abs(dx) > (195 if vertical else 230)
         if horizontal:
             # 镜头会跟人转，比较走位前后人和石像的相对距离。三像还在换位时先跟住真身。
             at, gap = self.stone_chase
-            self.stone_chase = (t, dx)
             stalled = at == self.last_move and t-at < 2.6 and gap*dx > 0 and abs(dx) > abs(gap)-50
+            # 石像被挡住时只有旧坐标。连续两次都看不到、估计仍在远处才改道。
+            if hidden:
+                stalled = stalled and self.stone_seen < at and abs(dx) > 295
             if (stalled and s.player and t-self.last_detour > 3
                     and t-self.stone_prompt_at > 8 and len(s.statues) < 3):
+                if s.scroll and abs(dx) > 295 and t-self.last_scroll > 3:
+                    return strike('追远处石像受阻，先开霸体再绕行', '特殊秘卷')
                 self.last_detour = t
                 row = _direction(dy) if vertical else (1 if player[1] < 380 else -1)
                 return walk('追石像未能靠近，斜走绕开石柱', _direction(dx), row, 960)
+            self.stone_chase = (t, dx)
+        if hidden:
+            return walk('石像被遮挡，沿最后位置靠近', _direction(dx), 0, 650)
         if vertical:
             return walk('对准石像所在行', _direction(dx) if horizontal else 0,
                         _direction(dy), min(700, 6*abs(dy)))
@@ -839,7 +847,7 @@ class Strategy:
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
             dx = self.rock_target[0] - player[0]
             if abs(dx) > 200:
-                return walk('石像被遮挡，沿最后位置靠近', _direction(dx), 0, 650)
+                return self._chase_stone(s, player, dx, 0, t)
         elif t-self.last_move > 3.5:
             return walk('石像暂时不可见，回到场内', self._inward(player), 0, 650)
         return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
@@ -880,6 +888,10 @@ class Strategy:
                 return walk('落岩长时间没打中，绕过石柱追到远端', _direction(s.enemy[0]-480), dy, 1520)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
+            # 远端首领仍在下排时，斜走可能再次撞上同一根石柱。先离开上排再横向追。
+            if (self.realm == '落岩秘境' and t-self.progress_at > 8 and t-self.last_detour < 3
+                    and self.last_move == self.last_detour and abs(dx) > 410 and dy > 70 and s.player[1] < 370):
+                return walk('绕石柱后仍在上排，先下移到首领所在行', 0, 1, min(1080, dy*9))
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:

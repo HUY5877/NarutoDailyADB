@@ -1222,6 +1222,17 @@ def test_rock_short_steps_blocked_by_a_pillar_do_not_delay_detour_forever():
     assert plan.decide(blocked, 72.5).move == (1, -1, 1520)
 
 
+@pytest.mark.parametrize('side', (-1, 1))
+def test_rock_changes_lanes_once_after_detouring_to_the_wrong_side_of_a_pillar(side):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    enemy = (480+side*348, 444)
+    assert plan.decide(Scene(player=(480-side*167, 389), enemy=enemy), 80.3).move == (side, -1, 1520)
+    above = Scene(player=(480-side*230, 352), enemy=enemy)
+    assert plan.decide(above, 82.2).move == (0, 1, 828)
+    assert plan.decide(above, 83.3).move[:2] == (side, 1)
+
+
 def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (400, 412), (183, 53), 0, 0, 360, (12, 29, 93), 22)
@@ -2191,6 +2202,32 @@ def test_statues_outside_view_leave_an_attack_window_and_a_short_last_position()
     assert plan.decide(hidden, 22).move[0] == -1
     assert plan.decide(hidden, 23).keys
     assert '石像' not in plan.decide(hidden, 26).reason
+
+
+@pytest.mark.parametrize('scroll', (False, True))
+def test_hidden_statue_chase_uses_available_armor_only_after_repeated_blockage(scroll):
+    plan = Strategy('落岩秘境')
+    plan.stone_seen = plan.rock_at = 101
+    plan.rock_target = (623, 461)
+    blocked = Scene(player=(267, 470), scroll=scroll)
+    assert plan.decide(blocked, 101.6).move == (1, 0, 650)
+    assert plan.decide(blocked, 102.6).keys != ('特殊秘卷',)
+    if scroll:
+        assert plan.decide(blocked, 102.8).keys == ('特殊秘卷',)
+    assert plan.decide(blocked, 103).move == (1, -1, 960)
+    assert plan.decide(blocked, 104.3).keys != ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('player', [(360, 470), (680, 470), None])
+def test_hidden_statue_chase_does_not_use_armor_when_closing_in_or_feet_disappear(player):
+    plan = Strategy('落岩秘境')
+    plan.stone_seen = plan.rock_at = 101
+    plan.rock_target = (720, 461)
+    blocked = Scene(player=(267, 470), scroll=True)
+    plan.decide(blocked, 101.6)
+    plan.decide(blocked, 102.6)
+    cmd = plan.decide(Scene(player=player, scroll=True), 103)
+    assert cmd.keys != ('特殊秘卷',) and '绕开' not in cmd.reason
 
 
 @pytest.mark.parametrize('dx,dy', [(310, 28), (-247, -57)])
