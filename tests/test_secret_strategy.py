@@ -1203,6 +1203,21 @@ def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_fe
     assert plan.decide(Scene(scroll=True, cue='fire'), 10).keys == ('特殊秘卷',)
 
 
+@pytest.mark.parametrize('hp, drop, scroll, cleanse', [
+    (9, 3, True, True), (25, 2, True, True), (26, 3, True, False),
+    (5, 1, True, False), (9, 3, False, False),
+])
+def test_fire_small_burn_only_spends_a_scroll_at_low_health(hp, drop, scroll, cleanse):
+    plan = Strategy('烈炎秘境')
+    for t in (41, 42, 43):
+        plan.decide(Scene(hp=hp+drop, scroll=scroll), t)
+    injured = Scene(hp=hp, scroll=scroll, substitute=True)
+    cmd = plan.decide(injured, 43.2)
+    assert (cmd.keys == ('特殊秘卷',)) is cleanse
+    assert '替身' not in cmd.keys
+    assert '特殊秘卷' not in plan.decide(injured, 43.4).keys
+
+
 def test_fire_retries_a_missed_cleanse_once_and_forgets_it_after_consumption():
     def staggered():
         plan = Strategy('烈炎秘境')

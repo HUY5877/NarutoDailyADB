@@ -227,20 +227,22 @@ class Strategy:
         if self.realm == '烈炎秘境':
             if s.cursed or s.cue == 'fire':
                 self.cursed_at = t
-            hit = s.hp is not None and self.last_hp is not None and self.last_hp - s.hp >= 4
+            damage = self.last_hp - s.hp if s.hp is not None and self.last_hp is not None else 0
             if self.opening and t < 4 and s.hp is not None and s.hp >= 90:
                 # 出生点持续扣血。刚拿到赤炎散时，不能把入场时的掉血当作黑祸。
-                hit = False
+                damage = 0
             if not s.scroll:
                 self.cleanse_until = -100.
                 # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
                 if t-self.last_scroll < 2 and not s.cursed and s.cue != 'fire':
                     self.cursed_at = -100.
-            if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or hit):
-                if hit:
+            # 灼烧可能每次只掉两三点。残血时提早驱散，仍只对重击使用替身。
+            cleanse = damage >= (2 if s.hp is not None and s.hp <= 25 else 4)
+            if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or cleanse):
+                if cleanse:
                     self.cleanse_until = t + 4
                 return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
-            if hit and s.substitute and t-self.last_escape > 3:
+            if damage >= 4 and s.substitute and t-self.last_escape > 3:
                 self.last_escape = self.last_dodge = t
                 return strike('烈炎受击，尝试替身离开火圈', '替身')
             # 倒地时秘卷按不出去。起身后仍明确持有才补按一次，消失后新捡的卷不能沿用旧指令。
