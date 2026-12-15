@@ -1324,6 +1324,17 @@ def test_fire_still_tracks_boss_when_both_are_on_the_safe_side():
     assert Strategy('烈炎秘境').decide(state, 59).move[1] == 1
 
 
+@pytest.mark.parametrize('player, enemy, band', [
+    ((258, 402), (478, 336), 304),
+    ((266, 314), (58, 386), 399),
+])
+def test_poison_does_not_chase_a_target_into_the_tornado_warning(player, enemy, band):
+    plan = Strategy('毒风秘境')
+    state = dict(cue='venom', player=player, enemy=enemy)
+    assert plan.decide(Scene(**state, danger=band), 114).keys
+    assert plan.decide(Scene(**state), 115).move[1] == (1 if enemy[1] > player[1] else -1)
+
+
 def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band():
     plan = Strategy('烈炎秘境')
     player = (274, 310)

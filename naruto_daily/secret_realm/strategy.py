@@ -883,10 +883,11 @@ class Strategy:
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
-                # 已经躲开的地火可能仍在首领脚下。等火焰熄灭或首领离开再追。
+                # 旋风叠在毒风红带上也像首领脚下的红圈。已在安全侧时，别被目标带回预警区。
+                if (self.realm in ('烈炎秘境', '毒风秘境') and _crosses_danger(s, s.enemy)
+                        and abs(s.player[1]-s.danger) >= 75):
+                    return strike('追击路线有地面预警，在安全侧出招')
                 if self.realm == '烈炎秘境':
-                    if _crosses_danger(s, s.enemy) and abs(s.player[1]-s.danger) >= 75:
-                        return strike('追击路线有地火，在安全侧出招')
                     # 红圈先消失，紧接着才喷火。残血刚躲到旁边时不要立刻折返。
                     at, row = self.last_fire
                     if (not s.danger and self.last_hp is not None and self.last_hp <= 35 and t-at < 3.3
