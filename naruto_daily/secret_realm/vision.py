@@ -9,7 +9,7 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, rock_mask_target, statue_targets, stone_label_visible,
+    help_button_visible, poison_scroll_glow, rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -562,10 +562,11 @@ def observe(screen, gray, realm):
             pickup = armor
         elif realm in ('罡体秘境', '毒风秘境'):
             pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
-            # 毒风两名施术者掉落的卷轴上下相邻。蓝光像脚环，只用清晰的下弧重新定位。
-            if (poison and wall is None and pickup and abs(player[0]-pickup[0]) < 65
-                    and abs(player[1]-pickup[1]) < 150):
-                player = _saturated_ring(hsv, None)
+    if poison and wall is None and player:
+        # 两排卷轴的蓝光像脚环。整卷被挡住时仍可排除蓝光，再找真正的青色下弧。
+        near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
+        if near_scroll or (boss_bar and poison_scroll_glow(gray, player)):
+            player = _saturated_ring(hsv, None)
     danger = _fire_lane(mini) if fire or poison else None
     if fire and player and danger is None:
         danger = _fire_circle(mini, player)

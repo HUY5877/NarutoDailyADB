@@ -143,6 +143,13 @@ def ground_scroll(gray, *, mirrored=False):
     return None
 
 
+def poison_scroll_glow(gray, player):
+    """毒雾可能盖住卷轴边框。只在疑似脚环附近看卷心，不据此拾取或判定施术者死亡。"""
+    x, y = player
+    area = gray[y-124:y+35, max(0, x-76):x+76]
+    return _score(area, _templates()['caster_drop'][5:28, 6:29]) >= .82
+
+
 def fire_scroll(gray, hsv, player):
     """烈炎地上常同时有几份秘卷。匹配卷心并核对绿色光效，按脚底距离挑近的。"""
     icon = _templates()['caster_drop'][6:28, 3:28]

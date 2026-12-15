@@ -1359,6 +1359,30 @@ def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
         assert seen.player is None
 
 
+@pytest.mark.parametrize('feet, original', [
+    (None, (122, 338)), ((700, 400), (122, 338)), ((260, 472), (260, 472)),
+])
+def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet, original):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (122, 338), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    hsv[494:506, 185:537] = (10, 233, 212)
+    if feet:
+        cv2.ellipse(hsv, feet, (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    # 单凭淡蓝色不能排除脚环，确认卷心后才改找另一处。
+    before = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert before.player == pytest.approx(original, abs=4)
+    screen[307:330, 149:172] = _templates()['caster_drop'][5:28, 6:29, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.pickup is None and seen.drop is None
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=6)
+    else:
+        assert seen.player is None
+
+
 @pytest.mark.parametrize('feet', [None, (700, 400), (260, 472)])
 def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
