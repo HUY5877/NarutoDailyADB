@@ -303,7 +303,9 @@ class Strategy:
                 return strike('罡体连续受击，尝试替身脱身', '替身')
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
-        if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > 3:
+        # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
+        scroll_interval = 1.2 if self.realm == '罡体秘境' and s.barrier else 3
+        if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > scroll_interval:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
             if (s.substitute and s.hp is not None and self.last_hp is not None

@@ -1575,6 +1575,18 @@ def test_ice_switches_to_combat_if_the_first_scroll_is_not_collected():
     assert plan.decide(Scene(scroll=True), 4).keys == ('特殊秘卷',)
 
 
+@pytest.mark.parametrize('scroll,barrier,retry', [
+    (True, (455, 400), True), (False, (455, 400), False), (True, None, False),
+])
+def test_ice_only_uses_the_shorter_scroll_retry_with_both_icons(scroll, barrier, retry):
+    plan = Strategy('罡体秘境')
+    held = Scene(scroll=True, barrier=(455, 400))
+    assert plan.decide(held, 25).keys == ('特殊秘卷',)
+    assert plan.decide(held, 26).keys != ('特殊秘卷',)
+    command = plan.decide(Scene(scroll=scroll, barrier=barrier), 26.4)
+    assert (command.keys == ('特殊秘卷',)) is retry
+
+
 def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits():
     plan = Strategy('罡体秘境')
     def at_barrier(hp):
