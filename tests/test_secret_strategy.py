@@ -1089,7 +1089,24 @@ def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
     assert seen(624).danger is None
     inside = seen(320)
     assert inside.danger and abs(inside.danger-412) < 7
+    assert inside.fire_center_x == pytest.approx(400, abs=7)
     assert Strategy('烈炎秘境').decide(inside, 20).move[:2] == (0, -1)
+    assert Strategy('烈炎秘境').decide(seen(262), 20).move[:2] == (-1, 0)
+
+
+@pytest.mark.parametrize('x, y, center, row, direction', [
+    (676, 286, 538, 302, (1, 0)),
+    (284, 426, 422, 412, (-1, 0)),
+    (676, 286, None, 302, (0, -1)),  # 长火带
+    (867, 286, 729, 302, (0, -1)),   # 贴着右边界
+    (676, 369, 538, 350, (0, 1)),    # 仍有纵移空间
+])
+def test_fire_prefers_nearest_side_only_if_vertical_space_is_tight(x, y, center, row, direction):
+    seen = Scene(player=(x, y), danger=row, fire_center_x=center)
+    plan = Strategy('烈炎秘境')
+    plan.opening = 2
+    assert plan.decide(seen, 82.1).move[:2] == direction
+    assert not plan.decide(seen, 82.6).move
 
 
 def test_fire_targets_the_feet_and_ignores_flame_columns_and_hotkeys():

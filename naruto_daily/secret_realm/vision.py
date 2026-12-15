@@ -45,6 +45,7 @@ class Scene:
     wall_top: bool = False
     pain_tendo: bool = False
     ultimate_ready: bool = False
+    fire_center_x: int | None = None
 
 
 def yin_yang(hsv):
@@ -351,7 +352,7 @@ def _fire_circle(hsv, player):
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(field, rim, cv2.TM_CCOEFF_NORMED))
     x, y = 2*(x+rim.shape[1]//2-100), 2*(y+rim.shape[0]//2+87)
     if score >= .40 and np.hypot((player[0]-x) / 180, (player[1]-y) / 68) < 1:
-        return y
+        return x, y
     return None
 
 
@@ -606,8 +607,11 @@ def observe(screen, gray, realm):
         if near_scroll or (boss_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
     danger = _fire_lane(mini) if fire or poison else None
+    fire_center_x = None
     if fire and player and danger is None:
-        danger = _fire_circle(mini, player)
+        circle = _fire_circle(mini, player)
+        if circle:
+            fire_center_x, danger = circle
     bars = boss_bars(gray)
     arrow = _enemy_arrow(hsv)
     if (poison and player and not enemy and not arrow and danger is None
@@ -620,7 +624,7 @@ def observe(screen, gray, realm):
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
-        danger=danger, pickup=pickup,
+        danger=danger, fire_center_x=fire_center_x, pickup=pickup,
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=arrow, barrier=barrier,

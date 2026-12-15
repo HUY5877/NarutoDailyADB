@@ -284,6 +284,11 @@ class Strategy:
                 self.last_dodge = t
                 if self.realm == '烈炎秘境':
                     self.last_fire = t, s.danger
+                    # 靠近场地上下沿时纵移可能只挪几步。只有看清圆心且靠近侧边才横出，横贯全场的火带仍纵移。
+                    if s.fire_center_x is not None and (player[1] < 320 or player[1] > 400):
+                        dx = player[0]-s.fire_center_x
+                        if abs(dx) > 105 and 140 < player[0] < 820:
+                            return walk('从侧面离开地火圈', _direction(dx), 0, max(310, 4*(218-abs(dx))))
                 reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
                 direction = 1 if s.danger < 345 else -1
                 if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
