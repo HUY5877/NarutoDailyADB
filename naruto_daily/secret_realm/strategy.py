@@ -692,8 +692,12 @@ class Strategy:
         if self.color_step == 0:
             self.color_step = 1
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
-        retry_up = (near_circle and s.player[1] >= 480 and s.bars and self.alignments < 4
-                    and t-self.last_move > 2)
+        # 击飞能把上移完全打断。圈外侧的下角没有敌人、血条也没动时，
+        # 给一次起身后的校正机会，之后重新看脚环再往圈心走。
+        pinned = (near_circle and self.alignments == 4 and offset > 50 and not s.enemy
+                  and t-self.last_move > 2.5 and s.bar_percent is not None and self.bar_percent is not None)
+        retry_up = (near_circle and s.player[1] >= 480 and s.bars and t-self.last_move > 2
+                    and (self.alignments < 4 or pinned))
         # 连招会把人一路带到反色圈。确认血条停住且附近没有目标时，早于场外箭头回圈。
         opposite = (offset is not None and offset < -600 and not s.enemy
                     and s.bars and s.bar_percent is not None and self.bar_percent is not None)
@@ -704,10 +708,15 @@ class Strategy:
                     s.bars == self.bars and s.bar_percent is not None and self.bar_percent is not None
                     and s.bar_percent < self.bar_percent-10)):
                 return strike('刚打中首领，复查掉血再决定是否回圈')
-            # 被击到下沿时脚环可能在试探阶段才重新露出。沿用本轮最后一次高度校正。
+            # 被击到下沿时脚环可能在试探阶段才重新露出。
             if retry_up:
+                duration = min(1260, (s.player[1]-390)*9)
+                if pinned:
+                    self.alignments = 5
+                    self.color_step = 5
+                    return walk('仍困在场角，起身后重新对准属性圈', 0, -1, duration)
                 self.alignments = 4
-                return walk('被击退到属性圈下方，补走回圈', 0, -1, min(1260, (s.player[1]-390)*9))
+                return walk('被击退到属性圈下方，补走回圈', 0, -1, duration)
             self.color_at, self.color_step = t, 4
             self.alignments = self.crossings = 0
             return walk('被打离属性圈且伤害停滞，沿原侧回圈', side, 0, min(1450, -offset*3+90))
@@ -767,6 +776,8 @@ class Strategy:
                 return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
             self.color_step = 6
             self.opening = 3
+            if self.alignments == 5 and offset is None:
+                return strike('场角起身后脚环被挡，先原地攻击')
             if (offset is None and t-self.position_at < 2.4
                     and (self.last_position[0]-480)*side < 150):
                 return strike('上次还没到属性圈，先清理围攻再确认位置')

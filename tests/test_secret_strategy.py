@@ -338,6 +338,36 @@ def test_yin_yang_realigns_once_when_feet_reappear_below_the_circle(color, side)
     assert plan.decide(bottom, 22).keys
 
 
+@pytest.mark.parametrize('color, x, y, turn', [('white', 894, 528, -1), ('black', 25, 488, 1)])
+def test_yin_yang_climbs_again_only_when_pinned_beyond_the_corner(color, x, y, turn):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 6, 76
+    plan.bars, plan.bar_percent = 8, 96
+    plan.alignments, plan.last_move = 3, 80
+    bottom = Scene(cue=color, player=(x, y), bars=8, bar_percent=96)
+    assert plan.decide(bottom, 82.4).move == (0, -1, (y-390)*9)
+    assert plan.decide(bottom, 84.6).keys
+    assert plan.decide(bottom, 85).move == (0, -1, (y-390)*9)
+    feet = (x, 390) if turn == 1 else None
+    landed = plan.decide(Scene(cue=color, player=feet, bars=8, bar_percent=96), 86.7)
+    if feet:
+        assert landed.move == (turn, 0, 370)
+    else:
+        assert landed.keys
+    assert plan.decide(bottom, 89.8).keys
+
+
+@pytest.mark.parametrize('enemy, percent', [((180, 490), 96), (None, None), (None, 64)])
+def test_yin_yang_corner_does_not_interrupt_close_combat_or_recent_damage(enemy, percent):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 6, 76
+    plan.bars, plan.bar_percent = 8, 96
+    plan.alignments, plan.last_move = 4, 82
+    bottom = Scene(cue='black', player=(25, 488), enemy=enemy, bars=8, bar_percent=percent)
+    assert plan.decide(bottom, 85).keys
+    assert plan.alignments == 4
+
+
 def test_yin_yang_recheck_below_circle_does_not_break_fresh_hits_or_repeat_a_move():
     plan = Strategy('阴阳秘境')
     plan.color, plan.color_step, plan.color_at = 'white', 6, 12
