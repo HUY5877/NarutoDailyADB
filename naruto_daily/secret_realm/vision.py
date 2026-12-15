@@ -258,7 +258,7 @@ def _enemy_arrow(hsv):
     return None
 
 
-def _puppet_wrap(feet):
+def _puppet_wrap(feet, *, allow_tilt=False):
     # 白绑腿的上下都有深蓝裤脚或鞋子。单看白斑会把伤害数字当作傀儡。
     wrap = cv2.inRange(feet, (0, 0, 146), (179, 65, 255))
     leg = cv2.inRange(feet, (100, 28, 30), (148, 255, 244))
@@ -267,6 +267,12 @@ def _puppet_wrap(feet):
             patch = leg[:, x:x+w]
             if min(patch[y-6:y].mean(), patch[y+h:y+h+5].mean()) >= 102:
                 return True
+            # 朝场外跨步时，裤脚在绑腿内侧，鞋子更靠边。两侧图像已统一朝向。
+            if allow_tilt and x >= 6 and x+w+6 <= leg.shape[1]:
+                above = leg[y-6:y, x+6:x+w+6]
+                below = leg[y+h:y+h+5, x-6:x+w-6]
+                if min(above.mean(), below.mean()) >= 102:
+                    return True
     return False
 
 
@@ -372,7 +378,7 @@ def _poison_edge_boss(hsv):
     return None
 
 
-def _poison_edge_core(hsv):
+def _poison_edge_core(hsv, *, player_visible=False):
     # 真身的红圈刚好被边界切开时，场外箭头可能指向另一侧的分身。
     # 看见黄心和绑腿才采信，红光向上下延伸的预警带不算。
     for target, strip in ((6, hsv[:, :80]), (954, cv2.flip(hsv[:, 880:], 1))):
@@ -390,7 +396,7 @@ def _poison_edge_core(hsv):
                 continue
             if cv2.countNonZero(red[top-21:top]) + cv2.countNonZero(red[top+h:top+h+20]) >= 117:
                 continue
-            if _puppet_wrap(strip[mid-68:mid]):
+            if _puppet_wrap(strip[mid-68:mid], allow_tilt=player_visible):
                 return target, mid
     return None
 
@@ -1085,7 +1091,7 @@ def observe(screen, gray, realm):
             if player:
                 enemy = edge
     if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
-        enemy = _poison_edge_core(hsv)
+        enemy = _poison_edge_core(hsv, player_visible=player is not None)
     water = realm == '水牢秘境' and not trapped
     if water and not cue and player and player[1] <= 480 and _water_jet(hsv, player):
         cue = 'water_jet'

@@ -2478,6 +2478,34 @@ def test_poison_checks_visible_boss_against_an_opposite_clone_arrow(left, missin
         assert scene.enemy is None
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('missing', ['', 'player', 'leg', 'shoe', 'center', 'ring'])
+def test_poison_running_puppet_needs_player_and_both_sides_of_diagonal_wrap(side, missing):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != 'player':
+        cv2.ellipse(hsv, (292, 376), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    if missing != 'ring':
+        cv2.ellipse(hsv, (11, 443), (46, 20), 0, 0, 360, (4, 195, 211), -1)
+    if missing != 'center':
+        cv2.ellipse(hsv, (11, 443), (22, 8), 0, 0, 360, (21, 135, 237), -1)
+    if missing != 'leg':
+        hsv[405:420, 22:32] = (122, 71, 67)
+    hsv[420:430, 15:25] = (0, 0, 204)
+    if missing != 'shoe':
+        hsv[430:438, 8:18] = (122, 71, 67)
+    if side == 1:
+        hsv = cv2.flip(hsv, 1)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar6'][:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert bool(scene.player) == (missing != 'player')
+    if missing:
+        assert scene.enemy is None
+    else:
+        assert scene.enemy == pytest.approx((6 if side == -1 else 954, 443), abs=3)
+
+
 @pytest.mark.parametrize('row,upper,ring,found', [
     (335, True, True, True),
     (424, True, True, False),  # 两排错开
