@@ -99,6 +99,10 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
     model_title = False
     timeout = min(float(battle['timeout_seconds']), 600)
     loading = min(float(battle['start_timeout_seconds']), 60)
+    targets = battle['end_targets']
+    # 仅并行内置的本地模板匹配。模型、外部匹配器仍在主线程按配置顺序短路。
+    parallel_targets = (template_matcher is find_template_in_png and 2 <= len(targets) <= 3
+                        and all('template' in target and 'main_menu' not in target for target in targets))
 
     def elapsed():
         return max(images.elapsed, clock() - start)
@@ -123,23 +127,36 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
             end = end_detector(png)
             if end:
                 return 'end', end, taken
-        # 两组缩放匹配只读本帧，设备操作始终留在主线程。异常重拍前也等两项结束。
+        # 复用两条识别线程，所有任务只读同一帧。异常重拍前也要等它们结束。
         failure = checks.submit(secret_failure_visible, png)
         victory = checks.submit(victory_animation, gray)
+        pending = {}
         target_name = None
         try:
-            for target in battle['end_targets']:
-                if (images.match(png, target)[0] is not None
+            if entered and parallel_targets and gray is not None:
+                _decode_png(png)  # 先填只读缓存，避免多个线程同时解码整幅彩色画面。
+                for i, target in enumerate(targets[1:], 1):
+                    pending[i] = checks.submit(images.match, png, target)
+            for i, target in enumerate(targets):
+                try:
+                    result = pending[i].result() if i in pending else images.match(png, target)
+                except TemplateConfigurationError:
+                    # 低分辨率失败页可能放不下奖励模板。优先项已命中时，后续模板原本也不会匹配。
+                    if target_name is None and not failure.result():
+                        raise
+                    if not pending:
+                        break
+                    continue
+                if target_name is not None:
+                    continue  # 取回并行任务的异常，但不覆盖优先命中的目标。
+                if (result[0] is not None
                         or (target.get('template') == 'assets/secret_reward_overlay.png'
                             and reward_under_lightning(gray))):
                     target_name = target['name']
-                    break
-        except TemplateConfigurationError:
-            # 低分辨率失败页能识别「失败」，但可能放不下固定大小的奖励模板。
-            if not failure.result():
-                raise
+                    if not pending:
+                        break
         finally:
-            wait((failure, victory))
+            wait((failure, victory, *pending.values()))
         lost, won = failure.result(), victory.result()
         if lost:
             return 'end', DEFEAT, taken

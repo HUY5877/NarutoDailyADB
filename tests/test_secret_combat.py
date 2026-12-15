@@ -9,7 +9,7 @@ import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import NonRetryableVisualError, VisualError
+from naruto_daily.common.visual import NonRetryableVisualError, TemplateConfigurationError, VisualError
 from naruto_daily.runner import ActionRunner
 from naruto_daily.secret_realm.boss_detection import poison_boss_visible
 from naruto_daily.secret_realm.combat import DEFEAT, VICTORY, run_battle
@@ -226,6 +226,67 @@ def test_victory_check_memory_error_is_not_lost_when_the_reward_is_visible(monke
     with pytest.raises(MemoryError, match='胜利识别内存不足'):
         play(device)
     assert device.index == 1 and not device.sent
+
+
+@pytest.mark.parametrize('out_of_memory', [False, True])
+def test_battle_template_matches_share_a_frame_and_preserve_priority(monkeypatch, out_of_memory):
+    from naruto_daily.common.visual import _decode_frame
+
+    end = battle_frame(serial=2)
+    device = Device(battle_frame(), end)
+    targets = [item['name'] for item in secret_action()['battle']['end_targets']]
+    original = ImageRecognition.match
+    main = current_thread()
+    ready = Event()
+    readers = {}
+
+    def match(self, frame, target):
+        name = target['name']
+        if frame is not end or name not in targets:
+            return original(self, frame, target)
+        assert device.index == 2 and not device.sent
+        assert _decode_frame.cache_info().currsize == 2
+        readers[name] = current_thread()
+        if name == targets[0]:
+            assert ready.wait(3)
+        elif name == targets[1]:
+            ready.set()
+            # 忽略低优先级模板的配置错误后，仍需取回最后一个任务的内存异常。
+            raise TemplateConfigurationError('奖励模板超出范围')
+        elif out_of_memory:
+            raise MemoryError('并行模板内存不足')
+        return (1, 1), 1.
+
+    monkeypatch.setattr(ImageRecognition, 'match', match)
+    if out_of_memory:
+        with pytest.raises(MemoryError, match='并行模板内存不足'):
+            play(device)
+    else:
+        assert play(device).end_target == targets[0]
+    assert readers.pop(targets[0]) is main
+    assert set(readers) == set(targets[1:])
+    assert all(not thread.is_alive() for thread in readers.values())
+    assert _decode_frame.cache_info().currsize == 0
+    assert not device.sent
+
+
+def test_external_matcher_keeps_sequential_short_circuit_when_already_fighting():
+    from naruto_daily.common.visual import find_template_in_png
+
+    end = battle_frame(serial=2)
+    device = Device(battle_frame(), end)
+    main = current_thread()
+    seen = []
+
+    def match(data, path, roi, threshold):
+        assert current_thread() is main
+        if data is end:
+            seen.append(path.name)
+            return (1, 1), 1.
+        return find_template_in_png(data, path, roi, threshold)
+
+    assert play(device, template_matcher=match).end_target == secret_action()['battle']['end_targets'][0]['name']
+    assert seen == ['secret_reward_overlay.png'] and not device.sent
 
 
 def test_out_of_memory_releases_active_inputs_and_native_capture(monkeypatch):
