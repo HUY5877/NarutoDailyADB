@@ -213,12 +213,34 @@ def _rock_cast(hsv):
     return None
 
 
+@lru_cache(maxsize=1)
+def _arrow_shape():
+    outline = np.int32([(7, 8), (46, 34), (7, 59), (16, 34)])
+    return cv2.fillPoly(np.zeros((60, 50), np.uint8), [outline], 255)
+
+
 def _enemy_arrow(hsv):
     """屏幕外敌人的指示箭头。两侧都有或被攻击特效盖住时不猜方向。"""
     def pointed(region):
+        center = region[27:41, 15:36]
+        value = cv2.mean(center)[2]
+        if value < 100:
+            return False
+        # 明亮的箭头有时会被血条挡住一角。纯色火光也会落入这些分区，须核对完整轮廓。
         orange = cv2.inRange(region, (5, 130, 155), (23, 255, 255))
-        return (orange[27:41, 15:36].mean() > 168 and orange[42:52, 10:20].mean() > 91
-                and orange[43:55, 33:47].mean() < 70 and orange[19:54, :7].mean() < 82)
+        if (orange[27:41, 15:36].mean() > 168 and orange[42:52, 10:20].mean() > 91
+                and orange[43:55, 33:47].mean() < 70 and orange[19:54, :7].mean() < 82):
+            tip = 2
+            threshold = .60 if cv2.meanStdDev(center)[1][0, 0] < 1.25 else .32
+        else:
+            # 闪烁时按中心亮度取色。更严格地核对轮廓和内部亮度变化，排除地面和伤害数字。
+            orange = cv2.inRange(region, (5, 155, min(155, int(value*.78))), (23, 255, 255))
+            if cv2.countNonZero(orange[27:41, 15:36]) <= 205 or cv2.meanStdDev(center)[1][2, 0] >= 26:
+                return False
+            tip, threshold = 6, .65
+        if cv2.countNonZero(orange[31:37, 36:41]) < tip:
+            return False
+        return cv2.matchTemplate(orange, _arrow_shape(), cv2.TM_CCOEFF_NORMED)[0, 0] > threshold
 
     left = pointed(cv2.flip(hsv[240:300, 24:74], 1))
     right = pointed(hsv[240:300, 815:865])

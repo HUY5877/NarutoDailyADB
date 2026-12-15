@@ -903,16 +903,37 @@ def test_partial_ring_outside_right_controls_is_specific_to_yin_yang():
     assert observe(screen, blank(), '雷霆秘境').player is None
 
 
-def test_arrow_requires_agreement_on_side_and_no_recent_hit():
+@pytest.mark.parametrize('scale', [1, .62])
+def test_arrows_still_have_one_direction_when_the_animation_dims(scale):
     screen = np.zeros((540, 960, 3), np.uint8)
+
     def direction():
         return observe(screen, blank(), '罡体秘境').arrow
-    screen[240:300, 815:865] = PATCHES['arrow']
+
+    arrow = cv2.convertScaleAbs(PATCHES['arrow'], alpha=scale)
+    screen[240:300, 815:865] = arrow
     assert direction() == 1
     screen[240:300, 24:74] = cv2.flip(PATCHES['arrow'], 1)
     assert direction() is None
     screen[:, 815:] = 0
     assert direction() == -1
+
+
+def test_arrow_rejects_fire_without_a_tip_and_streaks_across_the_center():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    patch = screen[240:300, 815:865]
+    patch[24:53, 9:36] = (5, 108, 216)
+    assert observe(screen, blank(), '烈炎秘境').arrow is None
+    patch[32:36, 36:41] = (5, 108, 216)
+    assert observe(screen, blank(), '烈炎秘境').arrow is None
+    patch[:] = PATCHES['arrow']
+    patch[27:41:3, 15:36] = (2, 51, 100)
+    assert observe(screen, blank(), '落岩秘境').arrow is None
+    patch[:] = cv2.convertScaleAbs(PATCHES['arrow'], alpha=.25)
+    assert observe(screen, blank(), '落岩秘境').arrow is None
+
+
+def test_arrow_requires_agreement_on_side_and_no_recent_hit():
     s = Strategy('罡体秘境')
     s.decide(Scene(enemy=(60, 390), bars=9), 2)
     s.decide(Scene(arrow=-1, bars=9), 3)
