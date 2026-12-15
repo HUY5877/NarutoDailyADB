@@ -2428,6 +2428,35 @@ def test_water_uses_both_side_arcs_above_substitute_only_when_bubbles_are_visibl
         assert Strategy('水牢秘境').decide(seen, 80).move == (0, -1, 1269)
 
 
+@pytest.mark.parametrize('realm,saturation,show_stone,enemy_y,cut,found', [
+    ('落岩秘境', 111, True, 480, False, True),
+    ('落岩秘境', 111, False, 480, False, False),
+    ('落岩秘境', 193, True, 480, True, False),
+    ('雷霆秘境', 193, False, 480, False, True),
+    ('雷霆秘境', 193, False, 330, False, False),
+    ('雷霆秘境', 111, False, 480, False, False),
+    ('雷霆秘境', 193, False, 480, True, False),
+])
+def test_skill_buttons_cover_the_feet_during_statues_and_low_lightning_attacks(
+        realm, saturation, show_stone, enemy_y, cut, found):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    if show_stone:
+        gray[331:379, 393:425] = _templates()['stone']
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.rectangle(hsv, (608, 405), (694, 451), (95, 70, 60), -1)
+    cv2.ellipse(hsv, (650, 475), (54, 19), 0, 0, 360, (93, saturation, 202), 5)
+    cv2.circle(hsv, (649, 478), 29, 0, -1)
+    if cut:
+        hsv[476:, 555:750] = 0
+    if realm == '雷霆秘境':
+        cv2.ellipse(hsv, (214, enemy_y), (50, 18), 0, 0, 360, (4, 200, 235), -1)
+        cv2.ellipse(hsv, (214, enemy_y), (19, 7), 0, 0, 360, (24, 151, 254), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, realm)
+    assert scene.player == ((650, 475) if found else None)
+
+
 @pytest.mark.parametrize('upper,bottom,expected', [
     (110, 320, None),   # 上排泡群的下沿
     (None, 320, 264),   # 下排下半部分被特效挡住
@@ -2936,6 +2965,17 @@ def test_turning_the_camera_moves_the_true_statue_with_the_player():
     assert plan.rock_target == (357, 439)
     plan.decide(Scene(player=(628, 426), statues=((532, 439), (262, 439))), 24.94)
     assert plan.rock_target == (532, 439)
+
+
+def test_rock_does_not_shift_a_reacquired_target_twice_when_feet_were_hidden():
+    plan = Strategy('落岩秘境')
+    turn = plan.decide(Scene(cue='statues', player=(327, 479), enemy=(120, 444)), 49.1)
+    assert turn.move == (-1, 0, 175)
+    plan.decide(Scene(enemy=(324, 444)), 49.6)
+    plan.decide(Scene(enemy=(384, 446)), 49.8)
+    # 转身时脚环被替身键挡住。重新露出时看到的 409 就是真身，不能再推到 679。
+    plan.decide(Scene(player=(650, 475), statues=((409, 442),)), 50.5)
+    assert plan.rock_target == (409, 442)
 
 
 def test_stalled_rock_chase_leaves_the_lower_lane_after_confirming_the_arrow():

@@ -694,16 +694,16 @@ def _water_feet_behind_bar(hsv):
 
 
 @lru_cache(maxsize=1)
-def _water_foot_rim():
+def _skill_foot_rim():
     y, x = np.ogrid[-21:22, -61:62]
     return (np.abs(np.hypot(x/54, y/19)-1) < .17).astype(np.uint8)
 
 
-def _water_feet_at_skills(hsv):
+def _feet_at_skills(hsv, *, lightning=False):
     # 替身与一技能会挡住下弧，出招白光还会把青色冲淡。两侧都贴合扁圆才认脚环。
     cyan = cv2.inRange(hsv[386:522, 552:824], (85, 64, 158), (100, 255, 255))
     cyan[:, :24] = 0  # 首领头像
-    rim = _water_foot_rim()
+    rim = _skill_foot_rim()
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
     if score >= .30:
         feet = cyan[y:y+43, x:x+123]
@@ -711,7 +711,13 @@ def _water_feet_at_skills(hsv):
         # 水花也能在按钮边缘拼出弧线。再看环上方有没有角色下半身的暗部。
         cx, cy = 613+x, 407+y
         legs = hsv[cy-70:cy-24, cx-62:cx+62, 2]
+        # 横向电弧偶尔也会绕过按钮。沿用雷霆对亮青色的要求。
+        if lightning:
+            base = hsv[cy-21:cy+22, cx-61:cx+62]
+            if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) < 300:
+                return None
         if (min(cv2.countNonZero(arc[:, :35]), cv2.countNonZero(arc[:, -35:])) >= 60
+                and min(cv2.countNonZero(arc[:20]), cv2.countNonZero(arc[23:])) >= 80
                 and feet[13:30, 20:102].mean() < 50
                 and cv2.countNonZero(cv2.inRange(legs, 15, 109)) > .35*legs.size):
             return cx, cy
@@ -941,6 +947,7 @@ def observe(screen, gray, realm):
             player = None
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False, min_red=_MIN_RED_PIXELS.get(realm, 0))
+    statues = ()
     if realm == '落岩秘境':
         mask = rock_mask_target(gray)
         enemy = mask or enemy or _rock_boss(mini)
@@ -955,6 +962,11 @@ def observe(screen, gray, realm):
         if (cue == 'statues' and enemy and player
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
             player = _saturated_ring(hsv, player)
+        statues = statue_targets(gray)
+        if statues and not player:
+            player = _feet_at_skills(hsv)
+    if realm == '雷霆秘境' and not player and enemy and enemy[1] > 380:
+        player = _feet_at_skills(hsv, lightning=True)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
@@ -1028,7 +1040,7 @@ def observe(screen, gray, realm):
     water = realm == '水牢秘境' and not trapped
     lower = _lower_bubbles(hsv) if water else None
     if lower is not None and not player:
-        player = _water_feet_behind_bar(hsv) or _water_feet_at_skills(hsv)
+        player = _water_feet_behind_bar(hsv) or _feet_at_skills(hsv)
     upper = None
     if water and lower is None and bars and bars <= 9 and player and 335 <= player[1] < 490:
         lower = _faint_bubbles(hsv, upper=False)
@@ -1046,7 +1058,7 @@ def observe(screen, gray, realm):
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, fire_center_x=fire_center_x, pickup=pickup,
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
-        statues=statue_targets(gray) if realm == '落岩秘境' else (),
+        statues=statues,
         arrow=arrow, barrier=barrier,
         bubbles_x=lower,
         upper_bubbles_x=upper,

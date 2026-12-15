@@ -153,7 +153,9 @@ class Strategy:
                 # 转身后镜头会把角色和三座石像一起推向转身的反方向。先平移旧目标，
                 # 否则离旧坐标最近的通常是另一座。角色实际向前走时不作补偿。
                 dx = scene.player[0] - self.last_position[0]
-                if (now-self.last_move < 1.8 and dx*self.facing < -95
+                # 脚环仍被遮挡时已重新看见变身前的首领，落点就在新画面里，不用再平移。
+                reacquired = self.stone_seen < self.rock_at and self.position_at <= self.last_move < self.rock_at
+                if (not reacquired and now-self.last_move < 1.8 and dx*self.facing < -95
                         and abs(scene.player[1]-self.last_position[1]) < 50):
                     self.rock_target = self.rock_target[0]+dx, self.rock_target[1]
                     self.rock_velocity = (0., 0.)
