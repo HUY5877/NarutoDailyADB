@@ -2332,6 +2332,24 @@ def test_water_prison_cut_off_at_the_top_needs_a_colored_arc(color, caught):
     assert _bubble(hsv, feet=(390, 342)) is caught
 
 
+@pytest.mark.parametrize('upper,bottom,expected', [
+    (110, 320, None),   # 上排泡群的下沿
+    (None, 320, 264),   # 下排下半部分被特效挡住
+    (510, 320, 264),    # 另一侧还有一排
+    (110, 410, 264),    # 正上方有泡，下方也有
+])
+def test_water_does_not_walk_up_into_the_edge_of_an_upper_cluster(upper, bottom, expected):
+    from naruto_daily.secret_realm.vision import _lower_bubbles
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if upper is not None:
+        for i in range(8):
+            cv2.circle(hsv, (upper+29*i, 125+32*(i % 3)), 9, (50, 134, 235), 3)
+    # 下方只露出五个黄圈。还原画面中两侧与最靠下的小泡位置。
+    for p in [(264, bottom), (305, 308), (163, 283), (250, 274), (335, 273)]:
+        cv2.circle(hsv, p, 9, (44, 130, 235), 2)
+    assert _lower_bubbles(hsv) == expected
+
+
 @pytest.mark.parametrize('count,hue,dy,gap,radius,expected', [
     (8, 97, 36, 31, 6, 523), (7, 55, 36, 31, 6, 508),
     (6, 97, 36, 31, 6, None),   # 零散水花

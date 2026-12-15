@@ -683,13 +683,22 @@ def _lower_bubbles(hsv):
     bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
     closed = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     centers = []
+    lowest = 0
     for contour in cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
-        x, _, w, h = cv2.boundingRect(contour)
+        x, y, w, h = cv2.boundingRect(contour)
         if (12 <= w <= 29 and 12 <= h <= 27 and .76 <= w/h <= 1.32
                 and cv2.contourArea(contour) > .46*w*h):
             centers.append(x + w//2)
+            lowest = max(lowest, 258 + y + h//2)
     if len(centers) >= 5 and 60 < max(centers)-min(centers) < 480:
-        return sorted(centers)[len(centers)//2]
+        center = sorted(centers)[len(centers)//2]
+        # 上排泡群的下沿也会落入此区域。只有底下没有独立小泡、正上方又
+        # 确认了同一簇时才排除，避免从安全的下方主动走进上排。
+        if lowest <= 340:
+            upper = _upper_bubbles(hsv)
+            if upper is not None and abs(center-upper) < 160:
+                return None
+        return center
     return None
 
 
