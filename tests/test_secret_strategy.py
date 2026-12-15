@@ -55,8 +55,10 @@ def test_victory_alone_does_not_authorize_dismissal():
     assert not can_close_victory(gray)
 
 
-@pytest.mark.parametrize('scale,center', [(.175, (482, 253)), (.4, (483, 232)),
-                                           (.7, (486, 209)), (1., (488, 176))])
+@pytest.mark.parametrize('scale,center', [
+    (.175, (482, 253)), (.26, (482, 246)), (.35, (483, 237)), (.4, (483, 232)),
+    (.7, (486, 209)), (1., (488, 176)), (1.07, (489, 169)), (1.10, (489, 167)),
+])
 def test_victory_animation_stays_on_its_enlargement_path(scale, center):
     from naruto_daily.secret_realm.hud import _templates
 

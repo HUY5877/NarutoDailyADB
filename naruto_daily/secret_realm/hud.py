@@ -317,7 +317,8 @@ def _victory_scales():
     word = _templates()['victory']
     regions = []
     # 字样从画面中心向上放大，最终左上角约在 (380, 116)。小图全屏搜索会把闪电交点认成胜利。
-    for scale in (1, .92, .8, .7, .6, .5, .45, .4, .3, .2, .175):
+    # 动画会先放大到定格尺寸的约 1.07 倍再缩回，也可能只截到早期的小字。
+    for scale in (1, 1.07, .92, .8, .7, .6, .5, .45, .4, .35, .3, .26, .2, .175):
         template = cv2.resize(word, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         h, w = template.shape
         x, y = round(480-100*scale), round(270-154*scale)
