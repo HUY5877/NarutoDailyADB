@@ -394,6 +394,52 @@ def test_poison_returns_to_boss_after_drop_or_uncertain_wall(last):
     assert plan.decide(Scene(), 13).move == (1, 0, 950)
 
 
+@pytest.mark.parametrize('row,height,length,active', [
+    (27, 4, 540, True), (40, 4, 540, False), (24, 12, 540, False), (27, 4, 284, False),
+])
+def test_poison_wall_top_is_a_long_thin_line_above_the_battle(row, height, length, active):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[row:row+height, 140:140+length] = (182, 57, 210)
+    seen = observe(screen, blank(), '毒风秘境')
+    assert seen.wall is None and seen.wall_top is active
+    assert not observe(screen, blank(), '阴阳秘境').wall_top
+
+
+@pytest.mark.parametrize('outside', [-1, 1])
+def test_poison_visible_ceiling_recovers_casters_after_camera_shift(outside):
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=480, outside=outside), 8)
+    for t in (9, 10):
+        assert not plan.decide(Scene(wall_top=True), t).move
+    assert plan.decide(Scene(wall_top=True), 11).move == (outside, 0, 1540)
+    assert not plan.decide(Scene(wall_top=True), 13).move
+    # 奥义染色使墙两侧明暗反转，不能丢掉开场已经确认的施术者方向。
+    plan.decide(Scene(wall=470, outside=-outside), 14)
+    for t in (15, 16):
+        plan.decide(Scene(wall_top=True), t)
+    assert plan.decide(Scene(wall_top=True), 17).move == (outside, 0, 1540)
+    plan.decide(Scene(wall=470, outside=outside), 19)
+    assert plan.decide(Scene(cue='venom', wall_top=True), 20).move == (-outside, 0, 1240)
+
+
+def test_poison_top_does_not_authorize_a_direction_without_a_confirmed_side():
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=555), 8)
+    for t in (9, 10):
+        plan.decide(Scene(wall_top=True), t)
+    assert plan.decide(Scene(wall_top=True), 11).move == (1, 0, 950)
+
+
+def test_poison_rechecks_wall_top_after_the_boss_damage_window():
+    plan = Strategy('毒风秘境')
+    wall = Scene(wall=575, outside=-1, player=(704, 292))
+    plan.decide(wall, 8)
+    assert plan.decide(wall, 55).move == (1, 0, 1410)
+    assert '顶边' not in plan.decide(Scene(wall_top=True), 70).reason
+    assert plan.decide(Scene(wall_top=True), 80).move == (-1, 0, 1540)
+    assert '顶边' not in plan.decide(Scene(wall_top=True), 82).reason
+
+
 def test_low_damage_poison_stays_for_a_second_cast_then_switches_on_drop():
     plan = Strategy('毒风秘境')
     upper = Scene(wall=575, outside=-1, boss_bar=True, player=(704, 292))

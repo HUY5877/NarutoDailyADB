@@ -82,7 +82,7 @@ class Strategy:
         self.unsealed = False
         self.wall_since = None
         self.wall_seen = -100.
-        self.wall_side = -1
+        self.wall_side = None
         self.wall_at_edge = False
         self.wall_misses = 0
         self.pursue_until = 0.
@@ -379,13 +379,17 @@ class Strategy:
     def _poison(self, s, t):
         if s.drop:
             self.defeated.add(s.drop)
+        # 固定施术者所在侧。奥义会暂时改变墙内外颜色，不用后续闪光翻转方向。
+        if self.wall_side is None and s.wall is not None:
+            self.wall_side = s.outside
+        side = self.wall_side or -1
         if s.cue == 'venom' or len(self.defeated) == 2:
             # 剧毒结界与第一阶段的施术结界都有紫墙，但此时目标已经变为读条首领。
             self.dueling_boss = True
         if self.dueling_boss:
             if self.wall_since is not None:
                 self.wall_since = None
-                return walk('已清施术者，回到首领身边', -self.wall_side, 0, 1240)
+                return walk('已清施术者，回到首领身边', -side, 0, 1240)
             return None
         if s.wall is not None or s.boss_bar or s.cue == 'wall':
             self.unsealed = True
@@ -414,7 +418,9 @@ class Strategy:
         if self.pursue_until:
             self.pursue_until = 0.
             if s.wall is None and self.healing_at > self.progress_at:
-                return walk('首领仍在回血，回到施术结界', self.wall_side, 0, 1550)
+                return walk('首领仍在回血，回到施术结界', side, 0, 1550)
+            if s.wall_top and self.wall_side is not None:
+                return walk('结界顶边仍在，回到施术者一侧', side, 0, 1540)
         if s.cue == 'wall' and s.wall is None and self.wall_since is None:
             return walk('解封后向左找结界边缘', -1, 0, 1050)
         if s.wall is not None:
@@ -423,18 +429,17 @@ class Strategy:
             if self.wall_since is None:
                 self.wall_since = self.lane_at = t
                 self.lane_step, self.lane = 0, -1
-                self.wall_side = s.outside or -1
             # 被风吹回场内时，结界会从原来的一侧滑出画面。只在内外方向也吻合时追墙。
-            self.wall_at_edge = s.outside == self.wall_side and (s.wall-480)*self.wall_side >= 275
+            self.wall_at_edge = s.outside == side and (s.wall-480)*side >= 275
             # 第一轮技能打残施术者后，留出第二轮冷却时间。换排后也要给剩下的目标完整的窗口。
             if t - self.wall_since >= 46 and (not self.defeated or t - self.lane_at >= 24):
                 # 近战忍者够不到外侧时给首领留出完整的输出窗口，再复核结界。
                 self.pursue_until = t + 24
                 self.wall_since = None
-                return walk('两排均已尝试，靠近首领打断回血', -self.wall_side, 0, 1410)
+                return walk('两排均已尝试，靠近首领打断回血', -side, 0, 1410)
             if self.lane in self.defeated or (not self.defeated and t - self.lane_at > 23):
                 self.lane, self.lane_at, self.lane_step = -self.lane, t, 0
-            outside = self.wall_side
+            outside = side
             target = 292 if self.lane == -1 else 393
             # 旋风和位移技能都可能把角色带回场内。只看朝向会隔着半个场地空打。
             if s.player and s.outside == outside and t-self.last_move > 2:
@@ -471,9 +476,11 @@ class Strategy:
                 return Command('复查结界是否解除')
             self.wall_since = None
             self.opening = 3
+            if s.wall_top and self.wall_side is not None:
+                return walk('结界顶边仍在，回到施术者一侧', side, 0, 1540)
             if self.wall_at_edge and not self.defeated:
-                return walk('结界从画面边缘消失，沿原侧找回施术者', self.wall_side, 0, 1540)
-            return walk('未再见结界，回场找首领', -self.wall_side, 0, 950)
+                return walk('结界从画面边缘消失，沿原侧找回施术者', side, 0, 1540)
+            return walk('未再见结界，回场找首领', -side, 0, 950)
         return None
 
     def _yin_yang(self, s, t):

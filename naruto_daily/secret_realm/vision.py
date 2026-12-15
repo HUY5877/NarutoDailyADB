@@ -42,6 +42,7 @@ class Scene:
     arrow: int | None = None
     bubbles_x: int | None = None
     curse_estimate: Point | None = None
+    wall_top: bool = False
 
 
 def yin_yang(hsv):
@@ -165,19 +166,22 @@ def _rock_boss(hsv):
 
 
 def _wall(screen):
-    """只认细长的紫色竖线。结界内偏紫，墙外为土黄色，镜头移动不改变内外。"""
+    """竖线定位结界边缘。镜头转到场内时，顶边仍能确认结界存在。"""
     b, g, r = cv2.split(screen.astype(np.int16))
     purple = (np.minimum(b, r) - g > 27) & (r > 92) & (b > 97)
     columns = purple[47:482].sum(axis=0)
     x = int(columns.argmax())
     if columns[x] < 185 or not 3 <= (columns > columns[x]*.65).sum() <= 50:
-        return None, None
+        # 第一阶段的横线在 y=28 附近，后段剧毒结界在 y=41。排除整块紫光。
+        rows = purple[21:36, 124:847].sum(axis=1)
+        top = rows[5:10].max() >= 460 and max(rows[0], rows[-1]) < 180
+        return None, None, bool(top)
     if x < 60 or x > 900:
-        return x, None
+        return x, None, False
     tint = b[155:410] - g[155:410]
     left = np.median(tint[:, max(0, x-144):x-20])
     right = np.median(tint[:, x+20:x+144])
-    return x, (-1 if right > left else 1) if abs(left-right) > 5 else None
+    return x, (-1 if right > left else 1) if abs(left-right) > 5 else None, False
 
 
 def _spot(hsv, low, high, *, min_area=140, max_width=92):
@@ -456,7 +460,7 @@ def observe(screen, gray, realm):
     mini = cv2.cvtColor(cv2.resize(screen, (480, 270), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
     cue = yin_yang(hsv) if realm == '阴阳秘境' else battle_cue(gray, realm)
     poison = realm == '毒风秘境'
-    wall, outside = _wall(screen) if poison else (None, None)
+    wall, outside, wall_top = _wall(screen) if poison else (None, None, False)
     barrier = barrier_target(screen) if realm == '罡体秘境' else None
     armor = armor_drop(gray, hsv) if realm == '落岩秘境' else None
     if armor:
@@ -565,7 +569,7 @@ def observe(screen, gray, realm):
     bars = boss_bars(gray)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
-        drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
+        drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
