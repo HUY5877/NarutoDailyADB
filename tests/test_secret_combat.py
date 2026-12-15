@@ -118,6 +118,20 @@ def test_battle_drops_decoded_frames_on_completion_and_error(interrupt):
     assert _decode_frame.cache_info().currsize == 0
 
 
+def test_next_capture_releases_last_battle_frame():
+    from naruto_daily.common.visual import _decode_frame
+
+    class Probe(Device):
+        def screenshot(self):
+            if self.index:
+                assert _decode_frame.cache_info().currsize == 0
+            return super().screenshot()
+
+    device = Probe(battle_frame(), battle_frame(serial=1), battle_frame(victory=True))
+    assert play(device).end_target == VICTORY
+    assert device.index == 3
+
+
 def test_android_memory_decline_releases_controls_and_stops_before_the_next_frame():
     device = Device(battle_frame('罡体秘境'))
     samples = iter([(1999, 440), (1999, 166), (1999, 120)])

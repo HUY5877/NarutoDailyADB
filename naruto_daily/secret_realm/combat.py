@@ -109,6 +109,9 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
 
     def read_frame():
         nonlocal model_at, entered, model_title, resume_frames
+        if entered:
+            # 上一帧的结算和场景识别均已结束，取新图前释放旧位图及其解码结果。
+            clear_frame_cache()
         taken = clock()
         png = capture()
         if remaining() <= 0:
