@@ -2721,6 +2721,17 @@ def test_water_blast_away_from_player_is_not_a_prison():
     assert not _bubble(hsv, (702, 522))
 
 
+def test_water_prison_ignores_a_wide_ultimate_flash_but_rechecks_the_next_frame():
+    from naruto_daily.secret_realm.vision import _bubble
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    cv2.ellipse(hsv, (337, 151), (82, 87), 0, 0, 360, (94, 130, 240), -1)
+    cv2.circle(hsv, (334, 141), 39, (0, 0, 255), -1)
+    flash = hsv.copy()
+    cv2.circle(flash, (153, 136), 99, (0, 0, 255), -1)
+    assert not _bubble(flash)
+    assert _bubble(hsv)
+
+
 def test_water_finds_feet_under_buttons_instead_of_the_blast_and_bubbles():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (306, 331), (172, 178), 0, 0, 360, (94, 146, 240), -1)

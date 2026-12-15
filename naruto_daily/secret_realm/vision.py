@@ -819,6 +819,11 @@ def _bubble(hsv, feet=None):
             continue
         density = cv2.boxFilter(cyan | white, cv2.CV_32F, (72, 72), borderType=cv2.BORDER_CONSTANT)
         if density.max() > .85*255 and (area > .44*w*h or cv2.countNonZero(white) > 2400):
+            # 奥义爆炸边缘也像蓝色水牢，但单帧白光能盖住整屏的五分之一。
+            # 只排除这次蓝色轮廓，仍检查周围有没有把人举起来的黄绿色泡。
+            flash = cv2.inRange(hsv, (0, 0, 244), (179, 30, 255))
+            if cv2.countNonZero(flash) > .20 * flash.size:
+                continue
             return True
     for x, y, w, h, area in shapes((24, 36, 205), (59, 255, 255)):
         # 黄绿色浮泡中间透出人物，爆炸特效则是实心黄光或白色闪光。
