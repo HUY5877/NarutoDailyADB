@@ -94,6 +94,7 @@ class Strategy:
         self.stone_prompt_at = self.last_detour = -100.
         self.stone_chase = (-100., 0)
         self.stone_turn = None
+        self.reserve_ultimate = False
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -138,11 +139,13 @@ class Strategy:
             self.last_position, self.position_at = scene.player, now
 
         cmd = self._choose(scene, now)
-        # 低战首轮技能后常剩十多管，提前交奥义会错过第一座石像。
-        # 能快速打到八管以下、看不清血条或迟迟没出石像时，不再扣招。
-        if (self.realm == '落岩秘境' and self.stone_seen < 0 and 5 <= now < 27
-                and self.bars and self.bars >= 9 and '大招' in cmd.keys):
-            cmd = strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
+        # 开场十二秒后仍有九管以上，首轮很难直接打完。此时刚到八管就交奥义，
+        # 会在石像出现时仍处于冷却。只剩五管或石像迟迟未出现就放开。
+        if self.realm == '落岩秘境' and self.stone_seen < 0 and 5 <= now < 27 and self.bars:
+            if now >= 12.5 and self.bars >= 9:
+                self.reserve_ultimate = True
+            if self.bars >= (6 if self.reserve_ultimate else 9) and '大招' in cmd.keys:
+                cmd = strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
         self.arrow = scene.arrow
         if cmd.move:
             self.last_move = now

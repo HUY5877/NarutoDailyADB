@@ -1657,6 +1657,28 @@ def test_rock_does_not_hold_ultimate_on_a_fast_clear_or_when_statues_are_late(ba
     assert '大招' in plan.decide(scene, time).keys
 
 
+def test_rock_reaching_eight_bars_late_keeps_the_ultimate_for_the_statue():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for t, bars in [(11, 9), (12, 9), (13, 9), (14, 8), (14.3, 8), (16, 7), (17, 7)]:
+        cmd = plan.decide(Scene(enemy=(500, 440), bars=bars), t)
+        if t >= 12:
+            assert cmd.keys and '大招' not in cmd.keys
+    stone = Scene(bars=7, statues=((500, 440),), player=(388, 432))
+    assert plan.decide(stone, 23.5).keys[0] == '大招'
+
+
+@pytest.mark.parametrize('bars', [5, 6])
+def test_rock_late_reservation_releases_for_a_low_boss_or_overdue_statue(bars):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for t in (11, 12, 13):
+        plan.decide(Scene(bars=10), t)
+    plan.decide(Scene(bars=bars), 14)
+    assert ('大招' in plan.decide(Scene(bars=bars), 15).keys) == (bars == 5)
+    assert '大招' in plan.decide(Scene(enemy=(500, 440), bars=bars), 28).keys
+
+
 def test_statue_hint_does_not_waste_skills_before_targets_appear():
     plan = Strategy('落岩秘境')
     soon = Scene(cue='statues', player=(270, 430), enemy=(370, 440))
