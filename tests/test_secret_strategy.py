@@ -1849,6 +1849,32 @@ def test_stalled_rock_chase_leaves_the_lower_lane_after_confirming_the_arrow():
     assert cmd.move[:2] == (1, -1)
 
 
+@pytest.mark.parametrize('side', [1, -1])
+def test_rock_corrects_a_turn_lost_during_knockback_once_before_statues(side):
+    plan = Strategy('落岩秘境')
+    plan.facing = -side
+    x = 480+side*200
+    target = (x+side*100, 444)
+    plan.last_position, plan.position_at = (x, 440), 18.6
+    airborne = Scene(cue='statues', enemy=target)
+    assert plan.decide(airborne, 19).move == (side, 0, 175)
+    landed = Scene(cue='statues', player=(x, 440), enemy=target)
+    assert not plan.decide(landed, 20).move
+    assert not plan.decide(airborne, 21).move
+    assert plan.decide(landed, 21.5).move == (side, 0, 175)
+    assert not plan.decide(landed, 22.3).move
+    assert not plan.decide(landed, 23.5).move
+
+
+@pytest.mark.parametrize('x, boss', [(276, 382), (491, 609), (679, 714)])
+def test_rock_does_not_turn_again_when_camera_shifted_or_boss_is_close(x, boss):
+    plan = Strategy('落岩秘境')
+    plan.facing = 1
+    frame = Scene(cue='statues', player=(x, 440), enemy=(boss, 444))
+    plan.decide(frame, 19)
+    assert not plan.decide(frame, 21.6).move
+
+
 def test_stone_crossing_uses_motion_until_camera_moves():
     plan = Strategy('落岩秘境')
     def frame(*xs):
