@@ -261,11 +261,16 @@ def _puppet_wrap(feet):
     return False
 
 
-def _poison_tornado(hsv, player, enemy):
+def _poison_wind(hsv, player, enemy):
+    x, y = enemy
+    # 最下排的预警只露出首领血条下方的箭头。脚环不会横贯大半个屏幕。
+    if y >= 510:
+        lane = cv2.inRange(hsv[516:], (0, 115, 94), (13, 255, 255))
+        if cv2.countNonZero(lane) > .60 * lane.size:
+            return True
     # 红带消失后，旋风底部仍有一圈红光。只在准备跨排或远追时复查，
     # 避免近身连击的白色闪光遮住真身。分身也有绑腿，仍须先找到红圈。
-    x, y = enemy
-    if abs(x-player[0]) <= 184 and abs(y-player[1]) <= 49:
+    if not player or (abs(x-player[0]) <= 184 and abs(y-player[1]) <= 49):
         return False
     wind = cv2.inRange(hsv[y-75:y-20, max(0, x-110):x+111], (0, 0, 196), (179, 69, 255))
     if cv2.countNonZero(wind) < .15 * wind.size:
@@ -796,7 +801,7 @@ def observe(screen, gray, realm):
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
         if near_scroll or (boss_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
-    if poison and player and enemy and _poison_tornado(hsv, player, enemy):
+    if poison and enemy and _poison_wind(hsv, player, enemy):
         enemy = None
     danger = _fire_lane(mini) if fire or poison else None
     fire_center_x = None

@@ -1908,6 +1908,22 @@ def test_poison_checks_distant_red_rings_for_wind_before_chasing(x, y, wind, leg
         assert observe(screen, gray, '阴阳秘境').enemy == pytest.approx((x, y), abs=6)
 
 
+@pytest.mark.parametrize('x, y, width, visible', [
+    (900, 520, 960, False), (705, 524, 790, False),
+    (900, 520, 130, True), (705, 524, 0, True),
+    (610, 412, 960, True),
+])
+def test_poison_bottom_wind_arrows_do_not_act_like_a_boss_ring(x, y, width, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[516:, :width] = (6, 170, 135)
+    cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    assert observe(screen, gray, '阴阳秘境').enemy == pytest.approx((x, y), abs=6)
+    assert bool(observe(screen, gray, '毒风秘境').enemy) is visible
+
+
 def test_poison_faded_scroll_requires_cyan_at_the_matching_core():
     from naruto_daily.secret_realm.hud import _templates, poison_scroll_glow
 
