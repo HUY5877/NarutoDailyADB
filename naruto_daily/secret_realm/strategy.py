@@ -52,6 +52,7 @@ class Strategy:
         self.realm = realm
         self.facing = 1
         self.last_move = self.last_scroll = self.last_dodge = -100.
+        self.last_bubble_dodge = -100.
         self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
         self.arrow = None
@@ -246,12 +247,14 @@ class Strategy:
                     return Command('水牢中等待解控机会')
                 self.last_escape = t
                 return strike('被水牢困住，尝试替身解控', '替身')
-            if s.bubbles_x is not None and t-self.last_dodge > 3.5:
+            if s.bubbles_x is not None and t-self.last_bubble_dodge > 3.5:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
                     player = self.last_position
-                if player and player[1] >= 370 and abs(player[0]-s.bubbles_x) < 320:
-                    self.last_dodge = t
+                # 普通受击闪避常被打断。重新看见脚环仍在气泡路径上时，不让它占用躲泡的间隔。
+                # 中排也可能被水龙推入下排，距离更近时再上移，给上排气泡留出空间。
+                if player and player[1] >= 335 and abs(player[0]-s.bubbles_x) < (360 if player[1] >= 370 else 280):
+                    self.last_bubble_dodge = self.last_dodge = t
                     return walk('上移避开下排小气泡', 0, -1, min(1400, max(600, (player[1]-310)*9)))
         if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
             # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒

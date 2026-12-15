@@ -975,6 +975,25 @@ def test_water_does_not_miss_the_next_bubbles_after_an_unrelated_dodge():
     assert '小气泡' not in plan.decide(approach, 35.2).reason
 
 
+@pytest.mark.parametrize('feet, bubbles, delay', [
+    ((268, 444), 596, 1.7), ((267, 449), 467, 2.8), ((414, 350), 162, 5.5),
+])
+def test_water_rechecks_exposed_feet_after_a_failed_escape(feet, bubbles, delay):
+    plan = Strategy('水牢秘境')
+    plan.opening, plan.last_dodge = 1, 25.6
+    wave = Scene(player=feet, bubbles_x=bubbles)
+    move = plan.decide(wave, 25.6 + delay).move
+    assert move[:2] == (0, -1) and 600 <= move[2] <= 1400
+    assert '小气泡' not in plan.decide(wave, 26.6 + delay).reason
+
+
+def test_water_keeps_attacking_outside_the_bubble_lane():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    for feet in ((414, 312), (490, 350)):
+        assert '小气泡' not in plan.decide(Scene(player=feet, bubbles_x=162), 87.7).reason
+
+
 def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     from naruto_daily.secret_realm.vision import _bubble
     screen = np.zeros((270, 480, 3), np.uint8)
