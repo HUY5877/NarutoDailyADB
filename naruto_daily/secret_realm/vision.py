@@ -693,6 +693,31 @@ def _water_feet_behind_bar(hsv):
     return None
 
 
+@lru_cache(maxsize=1)
+def _water_foot_rim():
+    y, x = np.ogrid[-21:22, -61:62]
+    return (np.abs(np.hypot(x/54, y/19)-1) < .17).astype(np.uint8)
+
+
+def _water_feet_at_skills(hsv):
+    # 替身与一技能会挡住下弧，出招白光还会把青色冲淡。两侧都贴合扁圆才认脚环。
+    cyan = cv2.inRange(hsv[386:522, 552:824], (85, 64, 158), (100, 255, 255))
+    cyan[:, :24] = 0  # 首领头像
+    rim = _water_foot_rim()
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
+    if score >= .30:
+        feet = cyan[y:y+43, x:x+123]
+        arc = feet & rim
+        # 水花也能在按钮边缘拼出弧线。再看环上方有没有角色下半身的暗部。
+        cx, cy = 613+x, 407+y
+        legs = hsv[cy-70:cy-24, cx-62:cx+62, 2]
+        if (min(cv2.countNonZero(arc[:, :35]), cv2.countNonZero(arc[:, -35:])) >= 60
+                and feet[13:30, 20:102].mean() < 50
+                and cv2.countNonZero(cv2.inRange(legs, 15, 109)) > .35*legs.size):
+            return cx, cy
+    return None
+
+
 def _lower_bubbles(hsv):
     """下排飘来的黄绿色小泡会把角色抓起来吸血。用成群的小圆环定位，排除零星水花。"""
     bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
@@ -1003,7 +1028,7 @@ def observe(screen, gray, realm):
     water = realm == '水牢秘境' and not trapped
     lower = _lower_bubbles(hsv) if water else None
     if lower is not None and not player:
-        player = _water_feet_behind_bar(hsv)
+        player = _water_feet_behind_bar(hsv) or _water_feet_at_skills(hsv)
     upper = None
     if water and lower is None and bars and bars <= 9 and player and 335 <= player[1] < 490:
         lower = _faint_bubbles(hsv, upper=False)

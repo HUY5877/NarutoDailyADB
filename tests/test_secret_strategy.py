@@ -2403,6 +2403,31 @@ def test_water_feet_split_by_the_boss_bar_need_both_arcs(side, hue, value, expec
     assert _water_feet_behind_bar(hsv) == expected
 
 
+@pytest.mark.parametrize('hidden, hue, width, bubbles, found', [
+    ('', 93, 5, 6, True), ('left', 93, 5, 6, False), ('right', 93, 5, 6, False),
+    ('', 105, 5, 6, False), ('', 93, -1, 6, False), ('', 93, 5, 0, False),
+    ('body', 93, 5, 6, False), ('splash', 93, 5, 6, False),
+])
+def test_water_uses_both_side_arcs_above_substitute_only_when_bubbles_are_visible(
+        hidden, hue, width, bubbles, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if hidden != 'body':
+        value = 195 if hidden == 'splash' else 60
+        cv2.rectangle(hsv, (619, 382), (690, 425), (95, 70, value), -1)
+    cv2.ellipse(hsv, (654, 451), (54, 19), 0, 0, 360, (hue, 111, 193), width)
+    cv2.circle(hsv, (649, 478), 31, 0, -1)
+    if hidden == 'left':
+        hsv[:, :636] = 0
+    if hidden == 'right':
+        hsv[:, 680:] = 0
+    for i in range(bubbles):
+        cv2.circle(hsv, (214+34*i, 339+(i % 2)*53), 9, (50, 134, 235), 3)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '水牢秘境')
+    assert seen.player == ((654, 451) if found else None)
+    if found:
+        assert Strategy('水牢秘境').decide(seen, 80).move == (0, -1, 1269)
+
+
 @pytest.mark.parametrize('upper,bottom,expected', [
     (110, 320, None),   # 上排泡群的下沿
     (None, 320, 264),   # 下排下半部分被特效挡住
