@@ -1593,6 +1593,27 @@ def test_fire_does_not_walk_back_into_the_flames_right_after_dodging(hp, enemy_y
         assert command.move[:2] == (0, -1)
 
 
+@pytest.mark.parametrize('row, y, target, hp, elapsed, wait', [
+    (302, 277, 338, 33, 1.22, True),
+    (333, 376, 262, 27, 1.09, True),
+    (329, 394, 262, 28, 1.25, True),
+    (329, 394, 262, 36, 1.25, False),
+    (329, 394, 262, 28, 1.65, False),
+    (329, 351, 430, 28, 1.25, False),  # 同侧继续远离
+    (329, 342, 262, 28, 1.25, False),  # 还没走出落点
+])
+def test_fire_checks_the_whole_return_path_while_flames_rise(row, y, target, hp, elapsed, wait):
+    plan = Strategy('烈炎秘境')
+    for t in (70, 71, 72):
+        plan.decide(Scene(hp=hp), t)
+    plan.decide(Scene(hp=hp, player=(631, row), danger=row), 73)
+    result = plan.decide(Scene(hp=hp, player=(680, y), enemy=(690, target)), 73+elapsed)
+    if wait:
+        assert result.keys and not result.move
+    else:
+        assert result.move[:2] == (0, 1 if target > y else -1)
+
+
 def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
     plan = Strategy('烈炎秘境')
     for t in (29, 30, 31):
