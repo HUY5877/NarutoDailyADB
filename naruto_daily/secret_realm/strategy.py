@@ -231,7 +231,9 @@ class Strategy:
             if instruction:
                 return instruction
         if self.realm == '烈炎秘境':
-            if s.cursed or s.cue == 'fire':
+            # 开场约第 5 到 8 秒会介绍黑祸。只看到教程不耗赤炎散，紫条和实际掉血仍处理。
+            cursed = s.cursed or (t >= 9 and s.cue == 'fire')
+            if cursed:
                 self.cursed_at = t
             damage = self.last_hp - s.hp if s.hp is not None and self.last_hp is not None else 0
             if self.opening and t < 4 and s.hp is not None and s.hp >= 90:
@@ -240,7 +242,7 @@ class Strategy:
             if not s.scroll:
                 self.cleanse_until = -100.
                 # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
-                if t-self.last_scroll < 2 and not s.cursed and s.cue != 'fire':
+                if t-self.last_scroll < 2 and not cursed:
                     self.cursed_at = -100.
             # 击飞时替身可能按不出去。木桩连续亮着且再次掉血才补一次，黑祸仍在时优先驱散。
             low_hp = s.hp is not None and s.hp <= 25
@@ -250,7 +252,7 @@ class Strategy:
             elif since_escape < .4:
                 self.checking_fire_escape = True
             elif (self.checking_fire_escape and damage >= (3 if low_hp else 4)
-                    and (not s.scroll or (t-self.last_scroll < 1.8 and not s.cursed and s.cue != 'fire'))):
+                    and (not s.scroll or (t-self.last_scroll < 1.8 and not cursed))):
                 self.checking_fire_escape = False
                 if s.scroll:
                     self.cleanse_until = t + 4

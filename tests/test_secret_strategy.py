@@ -1623,6 +1623,22 @@ def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_fe
     assert plan.decide(Scene(scroll=True, cue='fire'), 10).keys == ('特殊秘卷',)
 
 
+def test_fire_tutorial_does_not_consume_two_scrolls_or_leave_a_stale_curse():
+    plan = Strategy('烈炎秘境')
+    for t in (5.3, 6.5, 7.9, 8.35):
+        assert '特殊秘卷' not in plan.decide(Scene(hp=97, scroll=True, cue='fire'), t).keys
+    assert '特殊秘卷' not in plan.decide(Scene(hp=97, scroll=True), 9.1).keys
+
+
+@pytest.mark.parametrize('hp, purple', [(91, False), (97, True)])
+def test_fire_still_cleanses_real_damage_or_purple_bar_during_tutorial(hp, purple):
+    plan = Strategy('烈炎秘境')
+    for t in (4., 4.3, 4.6):
+        plan.decide(Scene(hp=97, scroll=True), t)
+    hit = Scene(hp=hp, scroll=True, cue='fire', cursed=purple, substitute=True)
+    assert plan.decide(hit, 5.3).keys == ('特殊秘卷',)
+
+
 @pytest.mark.parametrize('hp, drop, scroll, cleanse', [
     (9, 3, True, True), (25, 2, True, True), (26, 3, True, False),
     (5, 1, True, False), (9, 3, False, False),
