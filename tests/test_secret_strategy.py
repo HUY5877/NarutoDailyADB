@@ -3706,6 +3706,41 @@ def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
     assert plan.decide(s, 10).move[:2] == (-1, 1)
 
 
+def test_tendo_aligns_while_waiting_then_reaches_rock_boss_in_one_swipe():
+    plan = Strategy('落岩秘境')
+    spawn = Scene(player=(262, 419), enemy=(937, 447), pain_tendo=True)
+    for t in (.35, .56, .77):
+        assert not plan.decide(spawn, t).move
+    assert plan.decide(spawn, .96).move == (0, 1, 240)
+    aligned = Scene(player=(260, 440), enemy=(934, 447))
+    assert not plan.decide(aligned, 1.47).move
+    assert plan.decide(aligned, 1.67).move == (1, 0, 1690)
+    close = Scene(player=(334, 440), enemy=(450, 445))
+    assert '二技能' in plan.decide(close, 3.75).keys
+
+
+@pytest.mark.parametrize('reads,player,enemy', [
+    (0, (260, 419), (934, 447)), (1, (260, 419), (934, 447)),
+    (2, None, (934, 447)), (2, (260, 419), None),
+    (2, (260, 419), (854, 447)), (2, (230, 419), (939, 447)),
+    (2, (260, 398), (934, 447)),
+])
+def test_rock_keeps_the_normal_start_without_tendo_or_a_clear_path(reads, player, enemy):
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = reads
+    spawn = Scene(player=player, enemy=enemy)
+    assert not plan.decide(spawn, 1.1).move
+    assert plan.decide(spawn, 1.6).move == (0, 1, 240)
+    assert plan.decide(spawn, 2.2).move == (1, 0, 1370)
+
+
+def test_tendo_rechecks_the_gap_after_the_opening_step():
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = 2
+    assert plan.decide(Scene(player=(261, 419), enemy=(934, 447)), .95).move == (0, 1, 240)
+    assert plan.decide(Scene(enemy=(934, 447)), 2.12).move == (1, 0, 1370)
+
+
 def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue_appears():
     plan = Strategy('落岩秘境')
     plan.opening = 2

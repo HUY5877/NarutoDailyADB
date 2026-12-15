@@ -237,6 +237,10 @@ class Strategy:
             self.opening = 1
             return walk('阴阳开场先避开中间的冲刺', 0, 1, 1400)
         if t < 1.5:
+            # 天道利用开场等待时间往下对齐，让二技能提早进入冷却。
+            if (self.realm == '落岩秘境' and not self.opening and t >= .8 and s.player
+                    and self._tendo_at_rock_spawn(s, t)):
+                return self._duel(s, t)
             return Command('等待开场')
         if self.realm == '毒风秘境':
             instruction = self._poison(s, t)
@@ -868,6 +872,12 @@ class Strategy:
             return strike('圈边仍能打中，先清理围攻的忍偶')
         return None
 
+    def _tendo_at_rock_spawn(self, s, t):
+        if self.rock_tendo_reads < 2 or not s.enemy or not self.last_position or t-self.position_at >= 1:
+            return False
+        x, y = self.last_position
+        return 650 <= s.enemy[0]-x <= 700 and abs(s.enemy[1]-y) <= 35
+
     def _rock_opening(self, cmd, t):
         if not self.bars or t < 5:
             return cmd
@@ -1083,6 +1093,9 @@ class Strategy:
             self.opening += 1
             if self.opening == 1:
                 return walk('落岩开场对齐下排', 0, 1, 240)
+            # 下移后复查双方间距，仍在出生点附近才合并两次横移。
+            if self._tendo_at_rock_spawn(s, t):
+                return walk('天道开场直接靠近首领', 1, 0, 1690)
             return walk('落岩开场靠近首领', 1, 0, 1370)
         if self.opening == 0:
             self.opening = 1
