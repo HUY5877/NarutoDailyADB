@@ -130,7 +130,7 @@ class FrameReader:
                 self.previous = data
                 return data
         else:
-            LOGGER.info('雷电连续返回同一帧，停止使用本场原生截图')
+            LOGGER.info('雷电连续返回同一帧，关闭当前截图通道')
         self.failed = True
         self.previous = None
         return None

@@ -1,4 +1,4 @@
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -221,6 +221,87 @@ def test_room_capture_only_replaces_room_snapshots_and_always_releases(monkeypat
         assert client.screenshot() == b'adb'
         assert client.battle_screenshot() != b'adb'
     assert reader.budgets[-1] == 3
+
+
+@pytest.mark.parametrize('fault', ['none', 'changed_adb', 'changed_native', 'no_refresh', 'no_reader'])
+def test_verified_battle_recovers_once_only_after_adb_and_a_fresh_native_match(monkeypatch, fault):
+    client = AdbClient(Path('adb.exe'))
+    opened, checked, reads, closed = [], [], [], []
+    # 第一条通道在首帧核对后断开。第二条必须先丢弃一张，不能直接按初始画面出招。
+    pixel = bytes(ld.FRAME_SIZE)
+    initial = iter([pixel, None])
+    resumed = iter([pixel, None if fault == 'no_refresh' else pixel, None])
+
+    @contextmanager
+    def source(*args):
+        generation = len(opened)
+        assert generation == len(closed) < 2
+        opened.append(generation)
+
+        def capture(timeout):
+            reads.append((generation, timeout))
+            return next(resumed if generation else initial)
+
+        try:
+            yield None if generation and fault == 'no_reader' else SimpleNamespace(capture=capture)
+        finally:
+            closed.append(generation)
+
+    def verify(frame):
+        checked.append('native' if frame.startswith(b'BM') else 'adb')
+        return not ((fault == 'changed_adb' and len(checked) == 2)
+                    or (fault == 'changed_native' and len(checked) == 3))
+
+    monkeypatch.setattr(ld, 'open_frames', source)
+    monkeypatch.setattr(client, '_adb_battle_screenshot', lambda: b'confirmed-by-adb')
+    with client.battle_capture(verify):
+        assert client.battle_screenshot().startswith(b'BM')
+        assert client.battle_screenshot() == b'confirmed-by-adb'
+        assert client.battle_screenshot().startswith(b'BM') == (fault == 'none')
+        assert client.battle_screenshot() == b'confirmed-by-adb'
+        assert client.battle_screenshot() == b'confirmed-by-adb'
+    assert opened == closed == ([0] if fault == 'changed_adb' else [0, 1])
+    assert checked == ['native', 'adb'] + (['native'] if fault in ('none', 'changed_native') else [])
+    if fault == 'none':
+        assert reads == [(0, 3), (0, 1), (1, 1), (1, 3), (1, 1)]
+    assert client._battle_reader is None and client._restart_battle_capture is None
+
+
+def test_expiry_while_rechecking_adb_frame_prevents_a_new_reader(monkeypatch):
+    now = [0]
+    reader = StubReader()
+    starts = []
+    frames = iter([bytes(ld.FRAME_SIZE), None])
+    reader.capture = lambda timeout: next(frames)
+    client = AdbClient(Path('adb.exe'))
+    monkeypatch.setattr(ld, 'open_frames', lambda *args: starts.append(1) or nullcontext(reader))
+    monkeypatch.setattr(client, '_adb_battle_screenshot', lambda: b'adb')
+
+    def verify(frame):
+        if frame == b'adb':
+            now[0] = 1
+        return True
+
+    with pytest.raises(DailyDeadlineExceeded):
+        with execution_scope(1., clock=lambda: now[0]), client.battle_capture(verify):
+            assert client.battle_screenshot().startswith(b'BM')
+            client.battle_screenshot()
+            pytest.fail('超过截止时间后不能返回旧画面')
+    assert starts == [1]
+
+
+def test_room_does_not_reopen_a_stream_that_stops_after_verification(monkeypatch):
+    reader = StubReader()
+    starts = []
+    results = iter([bytes(ld.FRAME_SIZE), None])
+    reader.capture = lambda timeout: next(results)
+    monkeypatch.setattr(ld, 'open_frames', lambda *args: starts.append(1) or nullcontext(reader))
+    client = AdbClient(Path('adb.exe'), run_binary=lambda args: (0, b'adb', b''))
+    with client.secret_room_capture(lambda png: True):
+        assert client.screenshot().startswith(b'\x89PNG')
+        assert client.screenshot() == b'adb'
+        assert client.screenshot() == b'adb'
+    assert starts == [1]
 
 
 def test_native_shares_deadline_and_cannot_retry_after_expiry(monkeypatch):

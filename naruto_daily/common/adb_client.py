@@ -6,7 +6,7 @@ import socket
 import struct
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -101,6 +101,7 @@ class AdbClient:
         self._screen_size: tuple[int, int] | None = None
         self._raw_capture_available = True
         self._battle_reader = None
+        self._restart_battle_capture = None
         self._room_capture = False
 
     def _command(self, *arguments: str, use_serial: bool = True,
@@ -231,24 +232,43 @@ class AdbClient:
     def _native_capture(self, verify_first, *, room):
         from .ldplayer_capture import open_frames
 
-        with open_frames(self.adb_path, self.serial) as reader:
+        with ExitStack() as source:
+            def start():
+                self._battle_reader = source.enter_context(open_frames(self.adb_path, self.serial))
+                self._verify_first = verify_first
+
+            def restart(adb_frame):
+                source.close()
+                check_execution()
+                same_map = verify_first(adb_frame)
+                check_execution()
+                if not same_map:
+                    return
+                start()
+                # 首张只作为去重基准，下一次观察必须取得不同画面并再次通过地图核对。
+                if self._battle_reader is not None and not self._ld_data(1):
+                    self._battle_reader = None
+
+            start()
             self._room_capture = room
-            self._battle_reader = reader
-            self._verify_first = verify_first
+            self._restart_battle_capture = restart if verify_first and not room else None
             try:
                 yield
             finally:
-                self._battle_reader = self._verify_first = None
+                self._battle_reader = self._verify_first = self._restart_battle_capture = None
                 self._room_capture = False
+
+    def _ld_data(self, timeout):
+        budget = current_execution()
+        data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
+        check_execution()
+        return data
 
     def _ld_frame(self) -> bytes | None:
         import cv2
         import numpy as np
 
-        timeout = 3 if self._verify_first else 1
-        budget = current_execution()
-        data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
-        check_execution()
+        data = self._ld_data(3 if self._verify_first else 1)
         if data:
             # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 确认的页面相符。
             bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
@@ -266,7 +286,7 @@ class AdbClient:
                     check_execution()
                     return frame
         self._battle_reader = None
-        logging.getLogger(__name__).info('未取得可信的新画面，本阶段改回 ADB 重新截图')
+        logging.getLogger(__name__).info('未取得可信的新画面，改用 ADB 重新截图')
         return None
 
     def battle_screenshot(self) -> bytes:
@@ -276,6 +296,15 @@ class AdbClient:
             frame = self._ld_frame()
             if frame is not None:
                 return frame
+            # 只有已经核对过地图、随后断开的战斗通道才尝试重建一次。本帧始终用 ADB。
+            if self._verify_first is None and self._restart_battle_capture is not None:
+                restart, self._restart_battle_capture = self._restart_battle_capture, None
+                frame = self._adb_battle_screenshot()
+                restart(frame)
+                return frame
+        return self._adb_battle_screenshot()
+
+    def _adb_battle_screenshot(self) -> bytes:
         if not self._raw_capture_available:
             return self.screenshot()
         import cv2
