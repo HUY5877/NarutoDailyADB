@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import copysign
 from statistics import median
 
-from .vision import Scene
+from .vision import Scene, at_ice_spawn
 
 
 STONE_FLASH_SECONDS = 1.5
@@ -179,8 +179,7 @@ class Strategy:
     def _choose(self, s, t):
         if self.realm == '罡体秘境':
             # 左下卷轴比首轮冰封早出现。只从出生点抢卷，拾取后先面向右侧冰墙。
-            if (not self.opening and t < 1.5 and not s.scroll and s.player
-                    and 220 <= s.player[0] <= 380 and 320 <= s.player[1] <= 365):
+            if not self.opening and t < 1.5 and not s.scroll and at_ice_spawn(s.player):
                 self.opening = 1
                 return walk('开场前往左下方的罡体秘卷', -1, 1, 1070)
             if self.opening == 1 and t < 5 and s.scroll and self.facing < 0 and self.last_attack < 0:

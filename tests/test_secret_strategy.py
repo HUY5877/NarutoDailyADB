@@ -1404,6 +1404,24 @@ def test_statue_hint_does_not_waste_skills_before_targets_appear():
     assert '等待' not in hidden.decide(soon, 26).reason
 
 
+@pytest.mark.parametrize('feet,enemy,bar,found', [
+    ((298, 345), (576, 400), False, True),
+    ((298, 345), (576, 400), True, False),
+    ((298, 345), (392, 400), False, False),
+    ((298, 425), (576, 400), False, False),
+])
+def test_ice_recovers_a_faint_ring_only_in_the_opening_formation(feet, enemy, bar, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, feet, (44, 15), 0, 0, 360, (96, 111, 210), 6)
+    cv2.ellipse(hsv, enemy, (47, 19), 0, 0, 360, (3, 185, 252), -1)
+    cv2.ellipse(hsv, enemy, (27, 11), 0, 0, 360, (25, 130, 245), -1)
+    if bar:
+        hsv[494:506, 185:537] = (10, 180, 210)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '罡体秘境')
+    assert (scene.player is not None) is found
+    assert bool(Strategy('罡体秘境').decide(scene, .5).move) is found
+
+
 def test_ice_takes_the_near_scroll_and_turns_to_the_barrier_before_using_it():
     plan = Strategy('罡体秘境')
     spawn = Scene(player=(290, 346), enemy=(574, 400))

@@ -430,6 +430,10 @@ def _bubble(hsv, feet=None):
     return cv2.minMaxLoc(cv2.matchTemplate(rim, _bubble_rim(), cv2.TM_CCOEFF_NORMED))[1] > .40
 
 
+def at_ice_spawn(player: Point | None) -> bool:
+    return player is not None and 220 <= player[0] <= 380 and 320 <= player[1] <= 365
+
+
 def observe(screen, gray, realm):
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
     mini = cv2.cvtColor(cv2.resize(screen, (480, 270), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
@@ -500,6 +504,13 @@ def observe(screen, gray, realm):
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
             player = None
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
+    boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
+    # 冰墙出现前，部分忍者的脚环偏淡。双方都在开场位置时才放宽蓝色亮度。
+    if (realm == '罡体秘境' and not player and not barrier and not boss_bar and enemy
+            and 520 <= enemy[0] <= 670 and 375 <= enemy[1] <= 415):
+        spawn = _ring(mini, True)
+        if at_ice_spawn(spawn):
+            player = spawn
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
     log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))
     hotkey = hsv[202:236, 848:882]
@@ -526,7 +537,7 @@ def observe(screen, gray, realm):
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
-        boss_bar=bool((boss > 0).sum(axis=1).max() > 220), scroll=bool(available),
+        boss_bar=boss_bar, scroll=bool(available),
         cursed=fire and _fire_curse(hsv, player),
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, pickup=pickup,
