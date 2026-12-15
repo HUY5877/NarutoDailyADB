@@ -1016,6 +1016,25 @@ def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
         assert seen.player is None
 
 
+@pytest.mark.parametrize('feet', [None, (700, 400), (260, 472)])
+def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet):
+    screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
+    screen[:, 550:] = (90, 51, 76)
+    screen[54:476, 550:559] = (182, 57, 210)
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    # 墙外的旋风也有蓝色椭圆。墙内角色可能被技能键挡住，或用位移技能穿过墙。
+    cv2.ellipse(hsv, (100, 320), (44, 15), 0, 0, 360, (105, 88, 211), 6)
+    if feet:
+        cv2.ellipse(hsv, feet, (48, 14), 0, 0, 180, (93, 215, 234), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.wall and seen.outside == -1
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=6)
+    else:
+        assert seen.player is None
+
+
 def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
     screen[:, 525:] = (90, 51, 76)
