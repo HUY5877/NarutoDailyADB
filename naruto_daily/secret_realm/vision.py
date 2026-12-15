@@ -411,6 +411,28 @@ def _lightning_right_boss(hsv):
     return None
 
 
+def _lightning_by_substitute(hsv):
+    # 替身和一技能会截断首领红圈。只在两个按键旁找残弧，并核对黄心及身体、腿部的电光。
+    strip = hsv[403:483, 565:756]
+    red = cv2.inRange(strip, (0, 136, 152), (11, 255, 255)) | cv2.inRange(strip, (171, 136, 152), (179, 255, 255))
+    if cv2.countNonZero(red) < 300:
+        return None
+    joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((4, 8), np.uint8))
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if not 42 <= w <= 118 or not 15 <= h <= 47 or n < 420:
+            continue
+        x, y = 565 + int(x+w//2), 403 + int(y+h//2)
+        if not (591 <= x <= 730 and 430 <= y <= 468):
+            continue
+        core = cv2.inRange(hsv[y-13:y+14, x-21:x+22], (11, 65, 207), (41, 243, 255))
+        if cv2.countNonZero(core) < 135:
+            continue
+        blue = cv2.inRange(hsv[y-172:y-23, x-39:x+40], (96, 90, 102), (135, 255, 255))
+        if cv2.countNonZero(blue) >= 950 and cv2.countNonZero(blue[-54:]) >= 170:
+            return x, y
+    return None
+
+
 def _lightning_bottom_boss(hsv):
     # 下沿的首领名字会盖住红圈中心。只在字样上方找两段红弧，核对黄心和身上电光。
     strip = hsv[463:485, 370:543]
@@ -723,7 +745,7 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
-        enemy = enemy or _lightning_right_boss(hsv)
+        enemy = enemy or _lightning_right_boss(hsv) or _lightning_by_substitute(hsv)
     bars = boss_bars(gray)
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:

@@ -1033,6 +1033,29 @@ def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
     assert see().enemy is None
 
 
+def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (301, 419), (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (670, 450), (45, 18), 0, 0, 360, (4, 200, 235), -1)
+    cv2.ellipse(hsv, (670, 450), (20, 7), 0, 0, 360, (23, 151, 254), -1)
+    cv2.circle(hsv, (650, 482), 42, (0, 0, 30), -1)
+    cv2.circle(hsv, (750, 480), 42, (0, 0, 30), -1)
+    hsv[301:424, 658:691] = (116, 170, 187)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and scene.enemy == pytest.approx((670, 450), abs=5)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 40).move[0] == 1
+    hsv[368:425, 658:691] = 0
+    assert see().enemy is None
+
+
 @pytest.mark.parametrize('hue, height', [(3, 20), (21, 20), (3, 6), (3, 35)])
 def test_lightning_rejects_skill_glow_and_clothes_at_the_right_edge(hue, height):
     from naruto_daily.secret_realm.vision import _lightning_right_boss
