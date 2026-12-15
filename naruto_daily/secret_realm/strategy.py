@@ -107,6 +107,7 @@ class Strategy:
         self.last_pickup = -100.
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
+        self.checking_fire_escape = False
         self.cleanse_until = -100.
         self.last_cue = None
         self.cue_at = -100.
@@ -241,8 +242,21 @@ class Strategy:
                 # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
                 if t-self.last_scroll < 2 and not s.cursed and s.cue != 'fire':
                     self.cursed_at = -100.
-            # 灼烧可能每次只掉两三点。残血时提早驱散，仍只对重击使用替身。
-            cleanse = damage >= (2 if s.hp is not None and s.hp <= 25 else 4)
+            # 击飞时替身可能按不出去。木桩连续亮着且再次掉血才补一次，黑祸仍在时优先驱散。
+            low_hp = s.hp is not None and s.hp <= 25
+            since_escape = t-self.last_escape
+            if not s.substitute or since_escape >= 1.5:
+                self.checking_fire_escape = False
+            elif since_escape < .4:
+                self.checking_fire_escape = True
+            elif (self.checking_fire_escape and damage >= (3 if low_hp else 4)
+                    and (not s.scroll or (t-self.last_scroll < 1.8 and not s.cursed and s.cue != 'fire'))):
+                self.checking_fire_escape = False
+                if s.scroll:
+                    self.cleanse_until = t + 4
+                return strike('烈炎替身仍亮且再次受击，补试一次', '替身')
+            # 灼烧可能每次只掉两三点。残血时提早驱散，仍只对重击使用首次替身。
+            cleanse = damage >= (2 if low_hp else 4)
             if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or cleanse):
                 if cleanse:
                     self.cleanse_until = t + 4

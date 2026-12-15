@@ -1656,6 +1656,55 @@ def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
     assert plan.decide(Scene(hp=59, substitute=True), 33).keys != ('替身',)
 
 
+@pytest.mark.parametrize('hp, drop, delay, lit, retry', [
+    (13, 3, .91, True, True), (13, 2, .91, True, False),
+    (58, 3, .88, True, False), (58, 17, .88, True, True),
+    (58, 17, .88, False, False), (58, 17, 1.6, True, False),
+    (58, 17, .32, True, False),
+])
+def test_fire_retries_only_after_a_second_hit_and_a_still_lit_substitute(hp, drop, delay, lit, retry):
+    plan = Strategy('烈炎秘境')
+    for t in (31, 32, 33):
+        plan.decide(Scene(hp=hp+5), t)
+    assert plan.decide(Scene(hp=hp, substitute=True), 34).keys == ('替身',)
+    plan.decide(Scene(hp=hp, substitute=True), 34.15)
+    plan.decide(Scene(hp=hp, substitute=lit), 34.3)
+    cmd = plan.decide(Scene(hp=hp-drop, substitute=True), 34+delay)
+    assert (cmd.keys == ('替身',)) is retry
+    if retry:
+        assert plan.decide(Scene(hp=hp-drop-5, substitute=True), 35.32).keys != ('替身',)
+
+
+@pytest.mark.parametrize('curse, cue, expected', [
+    (True, None, '特殊秘卷'), (False, 'fire', '特殊秘卷'), (False, None, '替身'),
+])
+def test_fire_gives_visible_curse_priority_over_a_substitute_retry(curse, cue, expected):
+    plan = Strategy('烈炎秘境')
+    for t in (71, 72, 73):
+        plan.decide(Scene(hp=64), t)
+    assert plan.decide(Scene(cursed=True, scroll=True), 73.20).keys == ('特殊秘卷',)
+    assert plan.decide(Scene(hp=58, substitute=True, scroll=True), 73.60).keys == ('替身',)
+    plan.decide(Scene(hp=58, substitute=True, scroll=True), 73.78)
+    hit = Scene(hp=41, substitute=True, scroll=True, cursed=curse, cue=cue)
+    assert plan.decide(hit, 74.5).keys == (expected,)
+    if expected == '替身':
+        held = Scene(hp=41, scroll=True)
+        assert plan.decide(held, 74.65).keys == ('特殊秘卷',)
+        assert plan.decide(held, 76.5).keys == ('特殊秘卷',)
+
+
+def test_fire_retry_does_not_delay_the_next_dodge_if_substitute_fails():
+    plan = Strategy('烈炎秘境')
+    for t in (119, 120, 121):
+        plan.decide(Scene(hp=17), t)
+    assert plan.decide(Scene(hp=13, substitute=True), 121.55).keys == ('替身',)
+    plan.decide(Scene(hp=12, substitute=True), 121.85)
+    plan.decide(Scene(hp=12, substitute=True), 122.2)
+    assert plan.decide(Scene(hp=9, substitute=True), 122.45).keys == ('替身',)
+    on_fire = Scene(hp=9, substitute=True, player=(583, 340), danger=292)
+    assert plan.decide(on_fire, 123.36).move[:2] == (0, 1)
+
+
 def test_fire_corrects_a_short_diagonal_once_using_the_new_pickup_position():
     plan = Strategy('烈炎秘境')
     first = Scene(player=(272, 334), pickup=(18, 418))
