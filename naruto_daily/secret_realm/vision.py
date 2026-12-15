@@ -317,6 +317,60 @@ def _saturated_ring(hsv, candidate, barrier=None):
     return best
 
 
+def _lightning_player(hsv, player):
+    if not player:
+        # 贴近右下角时脚环会落在技能键和首领血条下方。
+        player = _cyan_ring(hsv, None)
+        if not player:
+            return None
+        x, y = player
+        base = hsv[y-9:y+22, max(0, x-52):x+53]
+        if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) < 300:
+            return None
+    # 雷针和电球也会形成半圈。电弧偏蓝，角色下弧偏青。
+    x, y = player
+    base = hsv[y-8:y+24, max(0, x-53):x+54]
+    electric = cv2.countNonZero(cv2.inRange(base, (95, 108, 144), (117, 255, 255)))
+    if electric < 240:
+        return player
+    arc = cv2.inRange(base, (85, 146, 156), (99, 255, 255))
+    cyan = cv2.countNonZero(arc)
+    if cyan < 75:
+        # 有些忍者的脚环很淡。只有电弧还向两边延伸，或下方也没有浅青色时才换目标。
+        pale = cv2.inRange(hsv[y:y+26, max(0, x-53):x+54], (84, 58, 150), (98, 255, 255))
+        if cv2.countNonZero(pale) >= 280:
+            line = cv2.inRange(hsv[y-39:y+47], (85, 64, 147), (116, 255, 255))
+            if max(np.count_nonzero(line[:, max(0, x-89):max(0, x-60)]),
+                   np.count_nonzero(line[:, x+60:x+90])) < 60:
+                return player
+        return _saturated_ring(hsv, None)
+    # 地走横贯下沿，先找另一处完整脚环。脚环正压在电线上时保留原位置。
+    if 458 <= y <= 497 and electric > max(340, cyan):
+        line = cv2.inRange(hsv[476:507, :600], (93, 104, 140), (114, 255, 255))
+        if (line > 0).sum(axis=1).max() > 120:
+            curved = cyan >= 300 and np.count_nonzero((arc > 0).sum(axis=1) > 4) >= 13
+            return _saturated_ring(hsv, None) or (player if curved else None)
+    return player
+
+
+def _lightning_bottom_boss(hsv):
+    # 下沿的首领名字会盖住红圈中心。只在字样上方找两段红弧，核对黄心和身上电光。
+    strip = hsv[463:485, 370:543]
+    red = cv2.inRange(strip, (0, 107, 171), (10, 255, 255)) | cv2.inRange(strip, (172, 107, 171), (179, 255, 255))
+    joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 11), np.uint8))
+    arcs = [(int(x), int(x+w)) for x, _, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]
+            if n >= 85 and 9 <= w <= 58 and h >= 6]
+    for left, end in arcs:
+        for start, right in arcs:
+            if 72 <= right-left <= 118 and start-end >= 5:
+                x = 370 + (left+right)//2
+                warm = cv2.inRange(hsv[460:484, x-20:x+20], (10, 58, 194), (41, 245, 255))
+                blue = cv2.inRange(hsv[344:476, x-55:x+56], (96, 85, 111), (135, 255, 255))
+                if cv2.countNonZero(warm) >= 18 and cv2.countNonZero(blue) > 1200:
+                    return x, 480
+    return None
+
+
 def _fire_boss(hsv):
     # 地火和首领身上的火焰也会形成红弧。瞄准脚底偏白的黄心，确认外圈发亮、下方已经是地面。
     yellow = cv2.inRange(hsv, (17, 80, 225), (35, 177, 255))
@@ -535,14 +589,8 @@ def observe(screen, gray, realm):
             if cv2.inRange(patch, (89, 180, 175), (98, 255, 255)).mean() > .15*255:
                 feet = player = None
         trapped = _bubble(mini, feet)
-    if realm == '雷霆秘境' and not player:
-        # 贴近右下角时脚环会落在技能键和首领血条下方。过滤偏紫、偏白的闪电。
-        arc = _cyan_ring(hsv, None)
-        if arc:
-            x, y = arc
-            base = hsv[y-9:y+22, max(0, x-52):x+53]
-            if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) >= 300:
-                player = arc
+    if realm == '雷霆秘境':
+        player = _lightning_player(hsv, player)
     if realm == '阴阳秘境':
         # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
         player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
@@ -582,6 +630,8 @@ def observe(screen, gray, realm):
             player = None
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
+    if realm == '雷霆秘境' and not enemy and boss_bar and player and 275 <= player[1] <= 498:
+        enemy = _lightning_bottom_boss(hsv)
     bars = boss_bars(gray)
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:

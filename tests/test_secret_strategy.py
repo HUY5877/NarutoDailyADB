@@ -730,6 +730,54 @@ def test_bottom_edge_ring_below_the_usual_playfield_is_not_lost():
         assert player and 55 < player[0] < 78 and 480 < player[1] < 505
 
 
+@pytest.mark.parametrize('glow, mask, visible', [
+    (True, None, True), (False, None, False), (True, 'arc', False), (True, 'core', False),
+])
+def test_thunder_bottom_target_needs_two_red_arcs_gold_and_electricity(glow, mask, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (548, 404), (46, 15), 0, 0, 360, (93, 207, 245), 6)
+    hsv[494:506, 185:537] = (10, 233, 212)
+    if glow:
+        hsv[360:445, 436:465] = (117, 164, 233)
+    hsv[469:481, 409:438] = (3, 201, 217)
+    if mask != 'arc':
+        hsv[466:476, 465:495] = (3, 201, 217)
+    if mask != 'core':
+        hsv[472:475, 445:459] = (21, 123, 228)
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(frame, blank(), '雷霆秘境')
+    assert seen.player == pytest.approx((548, 404), abs=6)
+    assert seen.enemy == ((452, 480) if visible else None)
+
+
+@pytest.mark.parametrize('line', [True, False])
+def test_thunder_finds_the_player_elsewhere_when_a_bolt_masks_the_ring(line):
+    from naruto_daily.secret_realm.vision import _lightning_player
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if line:
+        hsv[480:492, :] = (107, 193, 230)
+        hsv[481:487, 84:135] = (95, 180, 232)
+        candidate = (104, 476)
+    else:
+        cv2.ellipse(hsv, (106, 337), (42, 14), 0, 0, 360, (110, 170, 236), 8)
+        candidate = (106, 337)
+    assert _lightning_player(hsv, candidate) is None
+    cv2.ellipse(hsv, (663, 400), (47, 15), 0, 0, 180, (93, 222, 245), 7)
+    assert _lightning_player(hsv, candidate) == pytest.approx((663, 400), abs=4)
+
+
+def test_lightning_keeps_a_pale_player_ring_but_rejects_an_arc_extending_beyond_it():
+    from naruto_daily.secret_realm.vision import _lightning_player
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    point = (268, 448)
+    cv2.ellipse(hsv, point, (44, 15), 0, 0, 180, (96, 120, 211), 7)
+    assert _lightning_player(hsv, point) == point
+    cv2.line(hsv, (306, 452), (383, 478), (104, 130, 223), 6)
+    assert _lightning_player(hsv, point) is None
+
+
 def test_lightning_effect_is_not_the_player_and_does_not_mask_the_real_ring():
     hsv = np.zeros((270, 480, 3), np.uint8)
     cv2.ellipse(hsv, (320, 170), (22, 8), 0, 0, 360, (113, 175, 246), 4)
