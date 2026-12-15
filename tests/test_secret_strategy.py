@@ -2903,6 +2903,36 @@ def test_small_hits_dont_force_a_move_out_of_an_attack_or_use_old_health(case):
     assert '连击' not in cmd.reason
 
 
+@pytest.mark.parametrize('x,y,feet,near', [
+    (104, 176, 289, True),   # 左侧冰墙被伤害统计遮了一角，人物就在它身边
+    (104, 176, 470, False),  # 还没到攻击距离
+    (104, 176, None, False),
+    (104, 201, 289, False),  # 不在同一排
+    (150, 176, 289, False),  # 两个上缘距离不符
+])
+def test_ice_favors_a_confirmed_nearby_barrier(x, y, feet, near):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[y:y+68, x+32:x+170] = PATCHES['barrier'][:, 32:]
+    screen[176:244, 600:770] = PATCHES['barrier']
+    if feet:
+        cv2.ellipse(screen, (feet, 403), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    if near:
+        assert abs(scene.barrier[0]-190) < 10
+        assert Strategy('罡体秘境').decide(scene, 8).move == (-1, 0, 150)
+    else:
+        assert scene.barrier == (686, 400)
+
+
+def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 632:770] = PATCHES['barrier'][:, 32:]
+    cv2.ellipse(screen, (571, 403), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    assert observe(screen, blank(), '罡体秘境').barrier is None
+    screen[176:244, 104:274] = PATCHES['barrier']
+    assert abs(observe(screen, blank(), '罡体秘境').barrier[0]-686) < 10
+
+
 def test_barrier_target_is_prioritized_only_while_stalled():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:244, 600:770] = PATCHES['barrier']

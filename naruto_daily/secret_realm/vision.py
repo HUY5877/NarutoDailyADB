@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .hud import (
-    armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
+    armor_drop, barrier_targets, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
     help_button_visible, pain_tendo_visible, poison_scroll_glow, rock_mask_target, statue_targets, stone_label_visible,
 )
 
@@ -689,7 +689,8 @@ def observe(screen, gray, realm):
     cue = yin_yang(hsv) if realm == '阴阳秘境' else battle_cue(gray, realm)
     poison = realm == '毒风秘境'
     wall, outside, wall_top = _wall(screen) if poison else (None, None, False)
-    barrier = barrier_target(screen) if realm == '罡体秘境' else None
+    barriers = barrier_targets(screen) if realm == '罡体秘境' else ()
+    barrier = barriers[0] if barriers else None
     armor = armor_drop(gray, hsv) if realm == '落岩秘境' else None
     if armor:
         # 蓝色底座也有光圈。先遮掉道具再找人物，避免追着掉落物的坐标反向走。
@@ -703,6 +704,8 @@ def observe(screen, gray, realm):
     trapped = False
     if realm == '罡体秘境':
         player = _saturated_ring(hsv, player, barrier)
+        if player and len(barriers) == 2 and abs(player[0]-barriers[1][0]) <= 160:
+            barrier = barriers[1]
     if realm == '水牢秘境':
         # 上方水岸常把瓶子底座、瀑布和技能水花连成蓝弧，不能拿来调整站位。
         if player and player[1] < 274:

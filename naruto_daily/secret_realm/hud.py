@@ -261,13 +261,26 @@ def statue_targets(gray):
     return tuple(points)
 
 
-def barrier_target(screen):
-    """罡体结界上缘的蓝色梯形。用蓝红差排除亮度相近的冰面和地平线。"""
+def barrier_targets(screen):
+    """从结界上缘的蓝色梯形找冰墙，最清晰的一座排在前面。"""
     field = screen[115:342]
     cyan = cv2.subtract(field[:, :, 0], field[:, :, 2])
     matches = (cv2.matchTemplate(cyan, cap, cv2.TM_CCOEFF_NORMED) for cap in _templates()['barrier'])
-    _, score, _, (x, y) = cv2.minMaxLoc(np.maximum(*matches))
-    return (x + 68, y + 115 + 207) if score >= .83 else None
+    scores = np.maximum(*matches)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < .83:
+        return ()
+    first = (x + 68, y + 115 + 207)
+    # 两座冰墙在同一排，相隔约 496 像素。左侧上缘常被伤害统计挡住，
+    # 只在已确认另一座时，在对应的小范围内接受被遮住的梯形。
+    other = x + (496 if x < scores.shape[1] // 2 else -496)
+    left, top = max(0, other - 15), max(0, y - 2)
+    if other + 15 < 0 or left >= scores.shape[1]:
+        return (first,)
+    _, score, _, (dx, dy) = cv2.minMaxLoc(scores[top:y+3, left:other+16])
+    if score >= .68:
+        return first, (left + dx + 68, top + dy + 115 + 207)
+    return (first,)
 
 
 def boss_bars(gray):
