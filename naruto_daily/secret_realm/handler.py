@@ -13,9 +13,9 @@ from naruto_daily.common.execution import current_execution, stage_timeout
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
-from .combat import DEFEAT, run_battle
+from .combat import DEFEAT, VICTORY, run_battle
 from .strategy import Strategy
-from .hud import can_close_victory, dialog_visible, gray_frame, local_ticket_count
+from .hud import can_close_victory, dialog_visible, gray_frame, has_dialog, local_ticket_count, victory_animation
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
@@ -65,6 +65,27 @@ def _enter_room(client, images, action):
                 return
         images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
     raise VisualError('秘境创建房间超时')
+
+
+def _result_capture(images, action, target):
+    """战斗通道已经关闭。只为明确的胜负重开截图，首帧核对不记奖励、不点击。"""
+    capture = getattr(images.client, 'secret_room_capture', None)
+    cards, reward = action['result_marker'], action['reward_overlay']
+    if not capture or target not in (VICTORY, DEFEAT, cards['name'], reward['name']):
+        return nullcontext()
+
+    def verify(png):
+        gray = gray_frame(png)
+        if gray is None or has_dialog(gray):
+            return False
+        if target == DEFEAT:
+            return secret_failure_visible(png)
+        # 胜利动画可能已经进入翻牌或奖励层，反向变化则重新从 ADB 取图。
+        return ((target == VICTORY and victory_animation(gray))
+                or (target != reward['name'] and images.match(png, cards)[0] is not None)
+                or images.match(png, reward)[0] is not None or reward_under_lightning(gray))
+
+    return capture(verify)
 
 
 def finish_secret_result(client, images, action, *, exited_battle=False, result_confirmed=False,
@@ -313,8 +334,9 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
 
         if target in {action['result_marker']['name'], action['reward_overlay']['name']}:
             record_reward()
-        finish_secret_result(client, images, action, result_confirmed=result_confirmed,
-                             on_success=record_reward, model=model)
+        with _result_capture(images, action, target):
+            finish_secret_result(client, images, action, result_confirmed=result_confirmed,
+                                 on_success=record_reward, model=model)
         if target == DEFEAT and not reward_seen:
             defeats.append(strategy.realm or '地图未确认')
         else:

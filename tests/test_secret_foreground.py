@@ -68,9 +68,20 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
         taps = []
         battle_frames = iter([battle, cards])
         loading = False
+        settling = False
 
         @contextmanager
         def secret_room_capture(self, verify):
+            if self.page == cards:
+                assert not self.loading and self.reads == 2
+                assert verify(cards) and verify(reward)
+                assert not verify(room) and not verify(battle)
+                self.settling = True
+                try:
+                    yield
+                finally:
+                    self.settling = False
+                return
             assert self.reads == 1 and verify(room)
             assert not verify((FIX / 'secret_leave_team_dialog.png').read_bytes())
             self.loading = True
@@ -89,6 +100,7 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
 
         def tap(self, x, y):
             assert self.loading == (self.page == room)
+            assert self.settling == (self.page in (cards, reward))
             self.taps.append((x, y))
             self.page = {(1787, 921): battle, (209, 1010): reward, (960, 900): room}[x, y]
 
@@ -102,7 +114,33 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
     completed = handler.handle_secret_realm(replay, action(), asset_root=ROOT, sleep=lambda _: None,
                                             secret_realm_once=True)
     assert completed == 1 and replay.reads == 2 and replay.page == room
+    assert not replay.loading and not replay.settling
     assert replay.taps == [(1787, 921), (209, 1010), (960, 900)]
+
+
+def test_native_result_capture_verifies_the_outcome_and_does_not_authorize_unknown_pages():
+    checked = []
+
+    class Replay:
+        @contextmanager
+        def secret_room_capture(self, verify):
+            checked.append(verify)
+            yield
+
+    images = ImageRecognition(Replay(), asset_root=ROOT)
+    config = action()
+    for target in (None, '秘境更换忍者页', handler.DEFEAT, handler.VICTORY, config['reward_overlay']['name']):
+        with handler._result_capture(images, config, target):
+            pass
+    failure, victory, reward = checked
+    failed = (FIX / 'secret_poison_unreleased_failure.png').read_bytes()
+    cards = (FIX / 'secret_result.png').read_bytes()
+    award = (FIX / 'secret_reward_overlay.png').read_bytes()
+    assert failure(failed) and not failure(cards) and not failure(award)
+    assert victory(cards) and victory(award) and not victory(failed)
+    assert reward(award) and not reward(cards)
+    for page in ('secret_leave_team_dialog.png', 'secret_flame_battle.png', 'secret_reward_room.png'):
+        assert not any(verify((FIX / page).read_bytes()) for verify in checked)
 
 
 @pytest.mark.parametrize('name', ['deploy_warning', 'leave_team_dialog', 'exit_dialog', 'pause_menu'])

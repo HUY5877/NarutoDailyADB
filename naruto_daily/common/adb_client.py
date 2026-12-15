@@ -209,7 +209,7 @@ class AdbClient:
         return self._native_capture(verify_first, room=False)
 
     def secret_room_capture(self, verify_first):
-        """仅在秘境房间读券和加载时让普通截图走雷电通道。"""
+        """在秘境房间复查、加载和结算回房时让普通截图走雷电通道。"""
         return self._native_capture(verify_first, room=True)
 
     @contextmanager
@@ -246,7 +246,7 @@ class AdbClient:
                 if self._verify_first is None or self._verify_first(frame):
                     if self._verify_first:
                         logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
-                                                         '房间' if self._room_capture else '地图')
+                                                         '秘境页面' if self._room_capture else '地图')
                         self._verify_first = None
                     check_execution()
                     return frame
