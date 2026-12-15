@@ -1349,6 +1349,28 @@ def test_rock_retries_failed_substitution_only_during_meteor_hits(at, hp, availa
     assert (cmd.keys == ('替身',)) is retry
 
 
+@pytest.mark.parametrize('at,saw_statue,boss,progress,retry', [
+    (22, True, None, False, True), (24, True, None, False, True),
+    (19, True, None, False, False), (26, True, None, False, False),
+    (22, False, None, False, False), (22, True, (650, 444), False, False),
+    (22, True, None, True, False),
+])
+def test_rock_rechecks_meteor_hits_after_statues_move_off_screen(at, saw_statue, boss, progress, retry):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(cue='statues', hp=83), 31)
+    if saw_statue:
+        plan.decide(Scene(statues=((448, 439),), hp=83), 35)
+    for t in (41, 42, 43):
+        plan.decide(Scene(hp=83), t)
+    if progress:
+        plan.progress_at = 31+at-2
+    hit = Scene(hp=73, substitute=True, enemy=boss)
+    assert plan.decide(hit, 31+at).keys == ('替身',)
+    plan.decide(hit, 31+at+.2)
+    again = plan.decide(Scene(hp=63, substitute=True, enemy=boss), 31+at+.6)
+    assert (again.keys == ('替身',)) is retry
+
+
 @pytest.mark.parametrize('elapsed, lit, hold', [
     (.57, True, True), (.93, True, True), (1.05, True, False), (.57, False, False),
 ])

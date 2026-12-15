@@ -352,7 +352,11 @@ class Strategy:
         if self.realm == '落岩秘境':
             # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
             # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
-            recent_stone = t-self.stone_seen < 6
+            # 石像换位后可能在镜头外停留十秒。确认这轮确实出过石像且首领
+            # 一直没再掉血时，召唤后约 22 秒落下的陨石也要复查替身。
+            meteor_window = (self.stone_seen >= self.stone_prompt_at and not s.enemy
+                             and 20 <= t-self.stone_prompt_at < 26 and t-self.progress_at > 6)
+            recent_stone = t-self.stone_seen < 6 or meteor_window
             escape_interval = 1.25 if recent_stone else 3
             # 陨石已经命中时，横幅和最后一座分身还会多显示一两帧。
             falling = recent_stone and not s.enemy and s.substitute and (not s.statues or s.cue == 'statues')
