@@ -66,8 +66,8 @@ def test_reader_never_reuses_a_frame_and_stops_on_truncation(monkeypatch, reply,
     assert not reader.reader.is_alive() and process.poll() is not None
 
 
-@pytest.mark.parametrize('frames, expected', [('AAB', b'B'), ('AAAB', None)])
-def test_repeated_frame_gets_only_one_chance_to_refresh(monkeypatch, frames, expected):
+@pytest.mark.parametrize('frames, expected', [('AAB', b'B'), ('AAAB', b'B'), ('AAAAB', None)])
+def test_repeated_frame_can_recover_after_a_short_freeze_but_stops_on_a_stall(monkeypatch, frames, expected):
     monkeypatch.setattr(ld, 'FRAME_SIZE', 1)
     code = (f'import sys\nfor b in {frames!r}:\n'
             f' if sys.stdin.buffer.read(1)!=b"C": break\n'
@@ -103,7 +103,13 @@ def test_duplicate_does_not_extend_the_capture_deadline(monkeypatch):
     assert process.stdin.getvalue() == b'CC'
 
 
-def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch):
+@pytest.mark.parametrize('timeout, refresh, expected, deadlines', [
+    (.2, .05, b'B', [.2, .15]),
+    (1., .18, b'B', [1., .95, .8]),
+    (.15, .18, None, [.15, .1]),
+    (.03, .05, None, [.03]),
+])
+def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch, timeout, refresh, expected, deadlines):
     now = [0.]
     budgets = []
 
@@ -113,7 +119,7 @@ def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch
     def read(timeout):
         budgets.append(timeout)
         advance(.01)
-        return b'B' if now[0] >= .05 else b'A'
+        return b'B' if now[0] >= refresh else b'A'
 
     monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
     process = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO())
@@ -121,9 +127,10 @@ def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch
     reader.reader.join(timeout=1)
     reader.frames = SimpleNamespace(get=read)
     reader.previous = b'A'
-    assert reader.capture(.2) == b'B'
-    assert budgets == pytest.approx([.2, .15])
-    assert process.stdin.getvalue() == b'CC'
+    assert reader.capture(timeout) == expected
+    assert budgets == pytest.approx(deadlines)
+    assert process.stdin.getvalue() == b'C' * len(deadlines)
+    assert now[0] <= timeout
 
 
 def test_stalled_native_capture_is_closed_without_waiting_for_the_next_frame():

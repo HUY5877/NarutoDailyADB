@@ -14,7 +14,7 @@ from threading import Thread
 
 LOGGER = logging.getLogger('naruto_daily')
 FRAME_SIZE = 1920 * 1080 * 3
-REFRESH_INTERVAL = .05
+CAPTURE_OFFSETS = (0., .05, .20)
 
 
 def _player(listing: bytes, index: int) -> int | None:
@@ -106,13 +106,14 @@ class FrameReader:
             return None
         started = time.monotonic()
         deadline = started + timeout
-        # 模拟器偶尔还没刷新。只为完整的重复帧重取一次，共用原时限，始终丢弃旧画面。
-        for attempt in range(2):
-            if attempt and timeout > REFRESH_INTERVAL:
-                # 读图只用十几毫秒时，立即再取常常还在同一次刷新里。
-                delay = started + REFRESH_INTERVAL - time.monotonic()
-                if delay > 0:
-                    time.sleep(delay)
+        # 只为完整的重复帧等待刷新。短暂停帧先等 50 毫秒，仍相同再等到 200 毫秒。
+        # 空帧、超时或通道中断都不重试，所有读取共用原时限。
+        for offset in CAPTURE_OFFSETS:
+            if offset >= timeout:
+                break
+            delay = started + offset - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
             if time.monotonic() >= deadline:
                 break
             try:
@@ -124,6 +125,8 @@ class FrameReader:
             if not data or time.monotonic() >= deadline:
                 break
             if data != self.previous:
+                if offset == CAPTURE_OFFSETS[-1]:
+                    LOGGER.info('雷电截图短暂停帧后已刷新，继续使用新画面')
                 self.previous = data
                 return data
         else:
