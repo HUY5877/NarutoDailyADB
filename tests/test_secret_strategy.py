@@ -820,6 +820,26 @@ def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direc
     assert not plan.decide(Scene(), 12).move
 
 
+@pytest.mark.parametrize('player,enemy,expected', [
+    ((922, 449), (354, 524), (-1, 1, 1050)),
+    ((120, 490), (805, 380), (1, -1, 1200)),
+    ((922, 478), (550, 402), (-1, -1, 846)),
+])
+def test_thunder_diagonal_pursuit_accounts_for_horizontal_gap_after_stall(player, enemy, expected):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 20.
+    assert plan.decide(Scene(player=player, enemy=enemy), 31).move == expected
+
+
+@pytest.mark.parametrize('progress,cue,x', [
+    (0., None, 354), (25., None, 354), (20., 'countdown', 354), (20., None, 640),
+])
+def test_thunder_preserves_short_alignment_before_stall_during_countdown_or_nearby(progress, cue, x):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = progress
+    assert plan.decide(Scene(player=(922, 449), enemy=(x, 524), cue=cue), 31).move == (-1, 1, 510)
+
+
 @pytest.mark.parametrize('color,side', [('black', -1), ('white', 1)])
 def test_yin_yang_blocked_return_detours_below_the_healing_puppet(color, side):
     plan = Strategy('阴阳秘境')

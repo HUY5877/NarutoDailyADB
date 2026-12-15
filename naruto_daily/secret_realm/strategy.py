@@ -905,6 +905,12 @@ class Strategy:
                     if (not s.danger and self.last_hp is not None and self.last_hp <= 35 and t-at < 3.3
                             and abs(s.enemy[1]-row) < 48 and abs(s.player[1]-row) > 49):
                         return strike('暂留在刚躲开的地火外侧')
+                # 被雷球推到场边后，两人可能只差一排却隔着半个场地。短滑常被技能后摇吃掉。
+                # 确认已停伤且没有落雷提示时才延长斜走，同时限制纵向距离，避免冲过头。
+                if (self.realm == '雷霆秘境' and not s.cue and abs(dx) > 360
+                        and self.progress_at > 0 and t-self.progress_at > 6):
+                    duration = min(1200, (abs(dx)-90)*3, abs(dy)*14)
+                    return walk('雷霆停伤，斜走靠近远端首领', _direction(dx), _direction(dy), duration)
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
             if self.realm == '烈炎秘境' and 184 < abs(dx) <= 350 and t-self.progress_at < 6:
