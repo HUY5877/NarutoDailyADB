@@ -155,13 +155,17 @@ def test_out_of_memory_releases_active_inputs_and_native_capture(monkeypatch):
     assert closed == [device.index] and device.closed == 1
 
 
+@pytest.mark.parametrize('use_bmp', [False, True])
 @pytest.mark.parametrize('frame, reason', [
     ('result', '秘境结算翻牌说明'), ('ninja_selected', '秘境更换忍者页'),
     ('reward_overlay', '秘境恭喜你获得奖励弹层'), ('reward_room', '秘境房间出战'),
     ('yinyang_battle', DEFEAT), ('poison_unreleased_failure', DEFEAT),
 ])
-def test_first_frame_ended_never_prepares_or_sends_inputs(frame, reason):
-    device = Device(fixture(frame))
+def test_first_frame_ended_never_prepares_or_sends_inputs(frame, reason, use_bmp):
+    image = fixture(frame)
+    if use_bmp:
+        image = cv2.imencode('.bmp', cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR))[1].tobytes()
+    device = Device(image)
     device.battle_capture = lambda verify: pytest.fail('非战斗页不应启动雷电战斗截图')
     end = play(device, before_attack=lambda _: pytest.fail('不应开始战斗'))
     assert not device.sent and end.taps == 0 and end.end_target == reason

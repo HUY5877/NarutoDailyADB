@@ -135,6 +135,7 @@ def test_native_flips_bgr_checks_first_frame_and_releases_on_exception(monkeypat
 
     with pytest.raises(RuntimeError, match='模拟中断'), client.battle_capture(verify):
         first = client.battle_screenshot()
+        assert first.startswith(b'BM')
         assert first == client.battle_screenshot()
         assert checks == [first] and reader.budgets == [3, 1]
         raise RuntimeError('模拟中断')
@@ -176,6 +177,8 @@ def test_room_capture_only_replaces_room_snapshots_and_always_releases(monkeypat
     with pytest.raises(RuntimeError, match='停止复查'), client.secret_room_capture(lambda png: active):
         first = client.screenshot()
         assert (first != b'adb') == active
+        if active:
+            assert first.startswith(b'\x89PNG')
         assert client.screenshot() == first
         raise RuntimeError('停止复查')
     assert client.screenshot() == b'adb'

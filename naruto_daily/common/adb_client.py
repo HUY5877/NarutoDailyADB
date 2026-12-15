@@ -237,22 +237,25 @@ class AdbClient:
         if data:
             # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 确认的页面相符。
             bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
-            ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+            if self._room_capture:
+                ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+            else:
+                ok, encoded = cv2.imencode('.bmp', bgr)
             if ok:
-                png = encoded.tobytes()
-                if self._verify_first is None or self._verify_first(png):
+                frame = encoded.tobytes()
+                if self._verify_first is None or self._verify_first(frame):
                     if self._verify_first:
                         logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
                                                          '房间' if self._room_capture else '地图')
                         self._verify_first = None
                     check_execution()
-                    return png
+                    return frame
         self._battle_reader = None
         logging.getLogger(__name__).info('未取得可信的新画面，本阶段改回 ADB 重新截图')
         return None
 
     def battle_screenshot(self) -> bytes:
-        """秘境需要频繁观察。直接传原始帧，在主机编码；不兼容的设备沿用普通截图。"""
+        """战斗内部用无损 BMP，避免每次观察都做 PNG 滤波。普通截图回退仍为 PNG。"""
         check_execution()
         if self._battle_reader is not None:
             frame = self._ld_frame()
@@ -280,7 +283,7 @@ class AdbClient:
             if (width, height) == (1920, 1080) and header in (12, 16) and pixel_format in (1, 2):
                 rgba = np.frombuffer(raw, np.uint8, offset=header).reshape(height, width, 4)
                 bgr = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
-                ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+                ok, encoded = cv2.imencode('.bmp', bgr)
                 if ok:
                     check_execution()
                     return encoded.tobytes()
