@@ -678,6 +678,21 @@ def _bar_percent(hsv, bars):
     return round(float(filled.mean()) * 100)
 
 
+def _water_feet_behind_bar(hsv):
+    # 最下排的脚环会被首领血条切成两段。下方只露出一小截亮青色弧线，
+    # 血条上方的同侧还要有侧弧，避免把河水或整片技能光当成脚环。
+    cyan = cv2.inRange(hsv[466:], (86, 140, 156), (97, 255, 255))
+    strip = cv2.morphologyEx(cyan[46:, 144:540], cv2.MORPH_CLOSE, np.ones((3, 9), np.uint8))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]:
+        if y <= 2 and 32 <= w <= 72 and 3 <= h <= 9 and 47 <= area <= 285:
+            center = 144 + int(x + w//2)
+            arc = cyan[:28, center-63:center+64]
+            if (60 <= cv2.countNonZero(arc) < 720
+                    and max(cv2.countNonZero(arc[:, :42]), cv2.countNonZero(arc[:, -42:])) >= 45):
+                return center, 495
+    return None
+
+
 def _lower_bubbles(hsv):
     """下排飘来的黄绿色小泡会把角色抓起来吸血。用成群的小圆环定位，排除零星水花。"""
     bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
@@ -975,6 +990,8 @@ def observe(screen, gray, realm):
         enemy = _poison_edge_core(hsv)
     water = realm == '水牢秘境' and not trapped
     lower = _lower_bubbles(hsv) if water else None
+    if lower is not None and not player:
+        player = _water_feet_behind_bar(hsv)
     upper = None
     if water and lower is None and bars and bars <= 9 and player and 335 <= player[1] < 490:
         lower = _faint_bubbles(hsv, upper=False)

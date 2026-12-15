@@ -2332,6 +2332,21 @@ def test_water_prison_cut_off_at_the_top_needs_a_colored_arc(color, caught):
     assert _bubble(hsv, feet=(390, 342)) is caught
 
 
+@pytest.mark.parametrize('side,hue,value,expected', [
+    (-1, 91, 212, (310, 495)), (1, 91, 212, (310, 495)),
+    (0, 91, 212, None),   # 只有正上方的亮点，没有侧弧
+    (-1, 96, 131, None),  # 河水
+    (1, 105, 220, None),  # 蓝色道具
+])
+def test_water_feet_split_by_the_boss_bar_need_both_arcs(side, hue, value, expected):
+    from naruto_daily.secret_realm.vision import _water_feet_behind_bar
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[512:517, 286:334] = (hue, 190, value)
+    x = 310+side*42
+    hsv[479:491, x-6:x+6] = (hue, 190, value)
+    assert _water_feet_behind_bar(hsv) == expected
+
+
 @pytest.mark.parametrize('upper,bottom,expected', [
     (110, 320, None),   # 上排泡群的下沿
     (None, 320, 264),   # 下排下半部分被特效挡住
