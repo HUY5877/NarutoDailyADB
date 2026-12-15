@@ -944,6 +944,9 @@ class Strategy:
         if horizontal:
             return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
         if abs(dx) > 45 and _direction(dx) != self.facing:
+            # 转身后镜头还会平移。脚环从出土前一秒就被遮住时，不凭旧坐标掉头，先朝原方向出招。
+            if self.stone_started-self.position_at > 1 and t-self.last_move < 2.6:
+                return None
             self.stone_turn = (t, dx, self.rock_target) if s.player else None
             return walk('转向石像', _direction(dx), 0, 175)
         # 转身可能被石柱击飞打断。石像未换位而脚环反向远离时，只补走一次。

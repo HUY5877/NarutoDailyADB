@@ -3296,6 +3296,42 @@ def test_rock_flying_slash_does_not_replace_a_just_hit_target():
 
 
 @pytest.mark.parametrize('side', [-1, 1])
+def test_stone_spawn_after_pan_ignores_old_feet_only_until_reacquired(side):
+    # 镜头还在平移，旧坐标让角色看起来在石像的另一侧。
+    plan = Strategy('落岩秘境')
+    def x(v):
+        return v if side == -1 else 960-v
+    turn = Scene(cue='statues', player=(x(268), 449), enemy=(x(146), 446))
+    plan.facing = -side
+    assert plan.decide(turn, 21.17).move == (side, 0, 175)
+    plan.decide(Scene(cue='statues', player=(x(560), 436), enemy=(x(491), 432)), 21.95)
+    plan.decide(Scene(cue='statues', enemy=(x(552), 446)), 22.22)
+    stone = ((x(624), 440),)
+    hit = plan.decide(Scene(statues=stone), 23.39)
+    assert '一技能' in hit.keys and plan.facing == side
+    assert plan.decide(Scene(player=(x(688), 440), statues=stone), 23.59).keys
+    assert plan.decide(Scene(player=(x(528), 440), statues=stone), 23.77).move == (-side, 0, 175)
+
+
+@pytest.mark.parametrize('walked,seen,turn', [
+    (49.14, 49.14, False),   # 已经按过一技能，第二帧仍看不见脚环
+    (49.14, 49.74, True),    # 出土前一秒内读到的脚环仍可用
+    (47.14, 49.14, True),    # 镜头已停稳
+])
+def test_stone_after_first_strike_uses_the_age_of_the_pre_spawn_position(walked, seen, turn):
+    plan = Strategy('落岩秘境')
+    plan.facing = -1
+    plan.stone_waves = 1
+    plan.last_move = walked
+    plan.last_position, plan.position_at = (327, 479), seen
+    first = plan.decide(Scene(statues=((409, 442),)), 50.48)
+    cmd = plan.decide(Scene(statues=((418, 440),)), 50.63)
+    assert ((1, 0, 175) in (first.move, cmd.move)) == turn
+    if not turn:
+        assert '一技能' in cmd.keys and plan.facing == -1
+
+
+@pytest.mark.parametrize('side', [-1, 1])
 def test_rock_turn_keeps_hidden_stone_nearby_when_camera_pans(side):
     # 转身后先看见脚环，石像仍被烟尘和脚环遮住。不能向转身前的坐标长走。
     plan = Strategy('落岩秘境')
