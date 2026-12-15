@@ -143,11 +143,21 @@ def ground_scroll(gray, *, mirrored=False):
     return None
 
 
-def poison_scroll_glow(gray, player):
+def poison_scroll_glow(gray, hsv, player):
     """毒雾可能盖住卷轴边框。只在疑似脚环附近看卷心，不据此拾取或判定施术者死亡。"""
     x, y = player
-    area = gray[y-124:y+35, max(0, x-76):x+76]
-    return _score(area, _templates()['caster_drop'][5:28, 6:29]) >= .82
+    top, left = max(0, y-124), max(0, x-76)
+    area = gray[top:y+35, left:x+76]
+    icon = _templates()['caster_drop'][5:28, 6:29]
+    _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(area, icon, cv2.TM_CCOEFF_NORMED))
+    if score >= .82:
+        return True
+    if score < .75:
+        return False
+    # 卷心被特效冲淡时，额外核对同一位置的青色。单独降低相似度会误伤真实脚环。
+    x, y = left+dx, top+dy
+    core = hsv[y:y+icon.shape[0], x:x+icon.shape[1]]
+    return cv2.countNonZero(cv2.inRange(core, (81, 70, 80), (101, 255, 255))) >= 125
 
 
 def pain_tendo_visible(gray):

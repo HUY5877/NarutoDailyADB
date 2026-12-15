@@ -225,6 +225,36 @@ def _enemy_arrow(hsv):
     return None
 
 
+def _puppet_wrap(feet):
+    # 白绑腿的上下都有深蓝裤脚或鞋子。单看白斑会把伤害数字当作傀儡。
+    wrap = cv2.inRange(feet, (0, 0, 146), (179, 65, 255))
+    leg = cv2.inRange(feet, (100, 28, 30), (148, 255, 244))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(wrap)[2][1:]:
+        if 5 <= w <= 19 and 5 <= h <= 20 and area >= 32 and 6 <= y and y+h+5 <= len(leg):
+            patch = leg[:, x:x+w]
+            if min(patch[y-6:y].mean(), patch[y+h:y+h+5].mean()) >= 102:
+                return True
+    return False
+
+
+def _poison_edge_boss(hsv):
+    # 分身也有绑腿，但只有真身脚下有红圈。贴边时黄心已经出画，只剩一小段红弧。
+    for start in (906, 0):
+        strip = hsv[:, start:start+54]
+        red = cv2.inRange(strip, (0, 110, 150), (10, 255, 255)) | cv2.inRange(strip, (172, 110, 150), (179, 255, 255))
+        joined = cv2.morphologyEx(red[270:], cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
+        for x, y, w, h, area in cv2.connectedComponentsWithStats(joined)[2][1:]:
+            near_edge = x+w >= 45 if start else x <= 9
+            if not (near_edge and 12 <= w < 50 and 12 <= h <= 35 and area >= 110):
+                continue
+            y = int(y) + 270
+            if cv2.countNonZero(red[y-24:y]) + cv2.countNonZero(red[y+h:y+h+22]) >= 80:
+                continue
+            if _puppet_wrap(strip[y-52:y]):
+                return (954 if start else 6), int(y+h//2)
+    return None
+
+
 def _edge_ring(hsv):
     # 白圈紧邻技能键，通常只露出脚下蓝圈的右侧。只取按键外缘的像素。
     for x in (910, 0):
@@ -573,12 +603,16 @@ def observe(screen, gray, realm):
     if poison and wall is None and player:
         # 两排卷轴的蓝光像脚环。整卷被挡住时仍可排除蓝光，再找真正的青色下弧。
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
-        if near_scroll or (boss_bar and poison_scroll_glow(gray, player)):
+        if near_scroll or (boss_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
     danger = _fire_lane(mini) if fire or poison else None
     if fire and player and danger is None:
         danger = _fire_circle(mini, player)
     bars = boss_bars(gray)
+    arrow = _enemy_arrow(hsv)
+    if (poison and player and not enemy and not arrow and danger is None
+            and boss_bar and bars and bars <= 7):
+        enemy = _poison_edge_boss(hsv)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
@@ -589,6 +623,6 @@ def observe(screen, gray, realm):
         danger=danger, pickup=pickup,
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
-        arrow=_enemy_arrow(hsv), barrier=barrier,
+        arrow=arrow, barrier=barrier,
         bubbles_x=_lower_bubbles(hsv) if realm == '水牢秘境' and not trapped else None,
     )

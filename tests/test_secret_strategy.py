@@ -1462,6 +1462,49 @@ def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet
         assert seen.player is None
 
 
+def test_poison_faded_scroll_requires_cyan_at_the_matching_core():
+    from naruto_daily.secret_realm.hud import _templates, poison_scroll_glow
+
+    gray = blank()
+    gray[274:297, 788:811] = _templates()['caster_drop'][5:28, 6:29]
+    gray[274:277, 788:811] = 202
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[270:292, 735:760] = (92, 123, 211)
+    assert not poison_scroll_glow(gray, hsv, (760, 270))
+    hsv[276:296, 790:810] = (92, 123, 211)
+    assert poison_scroll_glow(gray, hsv, (760, 270))
+
+
+@pytest.mark.parametrize('left', [False, True])
+@pytest.mark.parametrize('bars, ring, wrap, leg, visible', [
+    (6, True, True, True, True),
+    (6, False, True, True, False),  # 分身
+    (6, True, False, True, False),
+    (6, True, True, False, False),  # 白色伤害数字
+    (12, True, True, True, False),  # 仍可能是墙外施术者
+])
+def test_poison_tracks_only_the_real_puppet_at_the_edge(left, bars, ring, wrap, leg, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if leg:
+        hsv[327:369, 916:929] = (122, 71, 67)
+    if wrap:
+        hsv[342:354, 917:927] = (0, 0, 204)
+    if ring:
+        cv2.ellipse(hsv, (963, 381), (33, 13), 0, 0, 360, (4, 195, 211), 7)
+    if left:
+        hsv = cv2.flip(hsv, 1)
+    cv2.ellipse(hsv, (520, 380), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar'+str(bars)][:, :, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.player and seen.bars == bars
+    if visible:
+        assert seen.enemy == pytest.approx((6 if left else 954, 381), abs=3)
+    else:
+        assert seen.enemy is None
+
+
 @pytest.mark.parametrize('feet', [None, (700, 400), (260, 472)])
 def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
