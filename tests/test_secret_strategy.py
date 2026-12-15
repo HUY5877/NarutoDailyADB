@@ -1312,6 +1312,23 @@ def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling
     assert plan.decide(ranged, 27).move[0] == 1
 
 
+@pytest.mark.parametrize('hp, enemy_y, elapsed, wait', [
+    (17, 326, 1.8, True), (35, 326, 2.8, True), (36, 326, 1.8, False),
+    (17, 274, 1.8, False), (17, 326, 3.4, False),
+])
+def test_fire_does_not_walk_back_into_the_flames_right_after_dodging(hp, enemy_y, elapsed, wait):
+    plan = Strategy('烈炎秘境')
+    for t in (77, 78, 79):
+        plan.decide(Scene(hp=hp), t)
+    assert plan.decide(Scene(hp=hp, player=(649, 335), danger=328), 79.2).move[:2] == (0, 1)
+    safe = Scene(hp=hp, player=(631, 396), enemy=(798, enemy_y))
+    command = plan.decide(safe, 79.2+elapsed)
+    if wait:
+        assert command.keys and not command.move
+    else:
+        assert command.move[:2] == (0, -1)
+
+
 def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
     plan = Strategy('烈炎秘境')
     for t in (29, 30, 31):

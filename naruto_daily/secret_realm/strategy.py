@@ -102,6 +102,7 @@ class Strategy:
         self.lane_step = 0
         self.last_pickup = -100.
         self.cursed_at = -100.
+        self.last_fire = (-100., 0)
         self.cleanse_until = -100.
         self.last_cue = None
         self.cue_at = -100.
@@ -278,6 +279,8 @@ class Strategy:
                 player = self.last_position
             if player and abs(player[1] - s.danger) < 75:
                 self.last_dodge = t
+                if self.realm == '烈炎秘境':
+                    self.last_fire = t, s.danger
                 reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
                 direction = 1 if s.danger < 345 else -1
                 if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
@@ -790,9 +793,14 @@ class Strategy:
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
                 # 已经躲开的地火可能仍在首领脚下。等火焰熄灭或首领离开再追。
-                if (self.realm == '烈炎秘境' and _crosses_danger(s, s.enemy)
-                        and abs(s.player[1]-s.danger) >= 75):
-                    return strike('追击路线有地火，在安全侧出招')
+                if self.realm == '烈炎秘境':
+                    if _crosses_danger(s, s.enemy) and abs(s.player[1]-s.danger) >= 75:
+                        return strike('追击路线有地火，在安全侧出招')
+                    # 红圈先消失，紧接着才喷火。残血刚躲到旁边时不要立刻折返。
+                    at, row = self.last_fire
+                    if (not s.danger and self.last_hp is not None and self.last_hp <= 35 and t-at < 3.3
+                            and abs(s.enemy[1]-row) < 48 and abs(s.player[1]-row) > 49):
+                        return strike('暂留在刚躲开的地火外侧')
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
             if self.realm == '烈炎秘境' and 184 < abs(dx) <= 350 and t-self.progress_at < 6:
