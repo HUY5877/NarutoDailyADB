@@ -309,8 +309,10 @@ class Strategy:
         if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > scroll_interval:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
+            # 陨石可能在三秒内连中五次。首次替身没按出去，木桩仍亮且再掉血才补按。
+            escape_interval = 1.25 if t-self.stone_seen < 6 else 3
             if (s.substitute and s.hp is not None and self.last_hp is not None
-                    and self.last_hp-s.hp >= 7 and t-self.last_escape > 3):
+                    and self.last_hp-s.hp >= 7 and t-self.last_escape > escape_interval):
                 self.last_escape = self.last_dodge = t
                 return strike('陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:

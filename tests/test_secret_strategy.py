@@ -722,6 +722,21 @@ def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     assert plan.decide(Scene(hp=53, substitute=True), 71).keys != ('替身',)
 
 
+@pytest.mark.parametrize('at,hp,available,retry', [
+    (71.4, 60, True, True), (71.4, 71, True, False),
+    (71.4, 60, False, False), (76.0, 60, True, False),
+])
+def test_rock_retries_failed_substitution_only_during_meteor_hits(at, hp, available, retry):
+    plan = Strategy('落岩秘境')
+    for t in (66, 67, 68):
+        plan.decide(Scene(hp=81, statues=((289, 477),)), t)
+    first = at-1.4
+    assert plan.decide(Scene(hp=71, substitute=True), first).keys == ('替身',)
+    plan.decide(Scene(hp=71, substitute=True), first+.3)
+    cmd = plan.decide(Scene(hp=hp, substitute=available), at)
+    assert (cmd.keys == ('替身',)) is retry
+
+
 @pytest.mark.parametrize('player, vertical', [(None, 0), ((934, 473), -1), ((693, 385), -1), ((692, 339), 0)])
 def test_rock_pursues_a_distant_visible_boss_after_a_stall(player, vertical):
     plan = Strategy('落岩秘境')
