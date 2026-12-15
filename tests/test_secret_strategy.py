@@ -752,8 +752,21 @@ def test_fire_moves_across_one_lane_for_a_distant_scroll_only_after_stalling():
         state = dict(hp=53, player=(270, 289), pickup=(734, 263))
         return plan.decide(Scene(**(state | changes)), 59)
     assert act().move == (1, 0, 1392)
+    assert act(player=(265, 351), pickup=(729, 262)).move == (1, 0, 1392)
     for command in (act(hp=95), act(danger=420), act(progress=58), act(pickup=(730, 427)), act(scroll=True)):
         assert '对侧赤炎散' not in command.reason
+
+
+def test_fire_low_health_prefers_an_adjacent_scroll_while_still_dealing_damage():
+    def act(**changes):
+        plan = Strategy('烈炎秘境')
+        plan.progress_at = 72
+        state = dict(player=(530, 361), pickup=(386, 263), hp=21)
+        return plan.decide(Scene(**(state | changes)), 72.4)
+
+    assert act().move[:2] == (-1, -1)
+    for action in (act(hp=62), act(danger=275), act(scroll=True), act(pickup=(290, 263))):
+        assert '掉落秘卷' not in action.reason
 
 
 def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():

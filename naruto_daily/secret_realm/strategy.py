@@ -316,7 +316,9 @@ class Strategy:
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
             crosses_danger = _crosses_danger(s, s.pickup)
             fire = self.realm == '烈炎秘境'
-            close = fire and abs(dx) < 95 and abs(dy) < 100
+            # 残血时即使仍在打中首领，也优先捡一步能到的赤炎散。
+            reach_x = 150 if s.hp is not None and s.hp <= 35 else 95
+            close = fire and abs(dx) < reach_x and abs(dy) < 100
             if (close and not crosses_danger and self.last_move == self.last_pickup
                     and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
                 return strike('已到秘卷落点，原地攻击等拾取生效')
@@ -326,7 +328,7 @@ class Strategy:
                 return _fire_pickup(dx, dy, correction=True)
             # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
             if (fire and not s.danger and s.hp is not None and s.hp <= 65
-                    and 370 <= abs(dx) <= 570 and abs(dy) <= 73 and t-self.progress_at > 4
+                    and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4
                     and t-self.last_pickup > 6):
                 self.last_pickup = t
                 return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
