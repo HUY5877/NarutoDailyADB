@@ -39,6 +39,7 @@ class Device(AdbClient):
         self.ordinary_barrier = Barrier(3, action=self._finish_ordinary_batch, timeout=3)
         self.model_checks, self.realm_checks, self.paused_batches = [], [], None
         self.moves, self.pending_checks, self.capture_counts = [], [], []
+        self.memory_checks = []
         payload = json.loads((ROOT / 'config.example.json').read_text(encoding='utf-8'))
         task = 'abundance' if kind == 'abundance' else 'secret_realm'
         self.action = deepcopy(next(action for action in payload['tasks'][task]
@@ -56,6 +57,9 @@ class Device(AdbClient):
         self.clock.advance(seconds)
 
     def _command(self, *arguments, **kwargs):
+        if arguments == ('shell', 'cat', '/proc/meminfo'):
+            self.memory_checks.append(self.state)
+            return CommandResult(0, 'MemTotal: 4040328 kB\nMemAvailable: 2048000 kB\n', '')
         if arguments[:3] == ('shell', 'getevent', '-lp'):
             return CommandResult(0, CAPS, '')
         if arguments[:2] == ('shell', 'od'):
@@ -233,6 +237,7 @@ def test_real_abundance_uses_three_ordinary_threads_without_rate_floor_or_fast_c
     assert device.taps[0] == CHALLENGE
     assert set(device.taps[1:]) == expected
     assert summary.taps == len(device.taps) - 1 == 1440
+    assert device.memory_checks == []
     assert device.processes == device.batches == []
     assert not device.active_taps
     assert device.action == original
@@ -245,6 +250,8 @@ def test_real_secret_handler_keeps_one_touch_connection_across_pending_frames(mo
     summary = execute(monkeypatch, device)
 
     assert device.model_checks == device.realm_checks == []
+    assert device.memory_checks[:2] == ['room', 'battle']
+    assert device.memory_checks.count('room') == 1
     assert len(device.pending_checks) == 2
     first, second = device.pending_checks
     assert second == first + 1 and device.capture_counts[first][0] == 2
