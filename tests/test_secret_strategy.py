@@ -850,6 +850,37 @@ def test_fire_uses_last_feet_only_until_a_move_or_the_position_expires():
     assert '地火' not in plan.decide(Scene(danger=257), 15.7).reason
 
 
+def test_fire_can_see_a_scroll_using_one_curse_bar_without_inventing_a_foot_ring():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    purple = cv2.cvtColor(np.uint8([[[141, 166, 104]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    screen[295:300, 675:726] = purple
+    screen[186:242, 424:480] = PATCHES['green_scroll']
+
+    def read():
+        return observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+
+    scene = read()
+    assert scene.cursed and scene.player is None and scene.curse_estimate == (694, 465)
+    assert scene.pickup == (452, 259)
+    screen[245:250, 275:324] = purple
+    assert read().cursed and read().curse_estimate is None
+
+
+@pytest.mark.parametrize('change, expected', [
+    ({}, (-1, -1, 1100)), ({'hp': 90}, None), ({'danger': 335}, None),
+    ({'scroll': True}, None), ({'pickup': (452, 406)}, None), ({'pickup': None}, None),
+    ({'pickup': (170, 260)}, None),
+])
+def test_fire_only_uses_a_curse_to_change_rows_once_on_a_clear_path(change, expected):
+    plan = Strategy('烈炎秘境')
+    scene = Scene(**(dict(hp=41, curse_estimate=(694, 465), cursed=True, pickup=(452, 259)) | change))
+    for t in (44, 45, 46):
+        plan.decide(Scene(hp=scene.hp), t)
+    action = plan.decide(scene, 47)
+    assert (action.move if '黑祸遮住脚环' in action.reason else None) == expected
+    assert '黑祸遮住脚环' not in plan.decide(scene, 49).reason
+
+
 def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_feet():
     from naruto_daily.secret_realm.vision import _fire_curse
     hsv = np.zeros((540, 960, 3), np.uint8)

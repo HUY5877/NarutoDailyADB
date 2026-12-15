@@ -229,6 +229,15 @@ class Strategy:
             if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
                 self.cleanse_until = -100.
                 return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
+            # 火光挡住脚环时，紫条只能判断方向。只向明显错排的卷轴走一段，再重新看图。
+            if (not s.player and s.curse_estimate and s.pickup and not s.scroll and not s.danger
+                    and self.last_hp is not None and self.last_hp <= 65 and t-self.last_pickup > 6
+                    and t-self.progress_at > 2.2 and t-self.last_move > 1):
+                dx, dy = s.pickup[0]-s.curse_estimate[0], s.pickup[1]-s.curse_estimate[1]
+                if abs(dx) < 340 and abs(dy) > 110:
+                    self.last_pickup = t
+                    return walk('黑祸遮住脚环，先向赤炎散所在排移动', _direction(dx) if abs(dx) > 100 else 0,
+                                _direction(dy), 1100)
             if (self.opening == 1 and t < 4.5 and self.last_attack < 0
                     and s.player and s.player[1] < 303 and not s.danger):
                 # 快速截图可能比卷轴刷新早一帧。此时空放技能会把角色锁在落点上方。

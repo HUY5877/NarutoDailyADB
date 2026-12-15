@@ -38,6 +38,7 @@ class Scene:
     barrier: Point | None = None
     arrow: int | None = None
     bubbles_x: int | None = None
+    curse_estimate: Point | None = None
 
 
 def yin_yang(hsv):
@@ -325,15 +326,18 @@ def _fire_lane(hsv):
 
 
 def _fire_curse(hsv, player):
-    """黑祸持续时角色头顶有细紫条。脚环被火光遮住时只接受较长的完整色条。"""
+    """黑祸紫条从右向左填充。用右端估计所在排，不能代替脚环精确瞄准。"""
     if player:
         x, y = player
-        region = hsv[y-170:y-108, max(0, x-55):x+56]
+        left, top = max(0, x-55), y-210
+        region = hsv[top:y-108, left:x+56]
     else:
+        left, top = 40, 95
         region = hsv[95:365, 40:915]
     mask = cv2.inRange(region, (131, 92, 43), (159, 255, 204))
-    return any((15 if player else 30) <= w <= 75 and 3 <= h <= 8 and area > .65*w*h
-               for _, _, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:])
+    return tuple((int(left+x+w-32), int(top+y+170))
+                 for x, y, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:]
+                 if (15 if player else 30) <= w <= 75 and 3 <= h <= 8 and area > .65*w*h)
 
 
 def _player_hp(hsv):
@@ -528,10 +532,12 @@ def observe(screen, gray, realm):
                  and ((hotkey[:, :, 0] < 96) & (hotkey[:, :, 1] > 68)).mean() > .15)
     if fire and cool_scroll_visible(gray):
         available = True
+    curses = _fire_curse(hsv, player) if fire else ()
+    estimate = curses[0] if not player and len(curses) == 1 else None
     pickup = None
-    if not available and player:
+    if not available and (player or estimate):
         if fire:
-            pickup = fire_scroll(gray, hsv, player)
+            pickup = fire_scroll(gray, hsv, player or estimate)
         elif realm == '落岩秘境':
             pickup = armor
         elif realm in ('罡体秘境', '毒风秘境'):
@@ -548,7 +554,7 @@ def observe(screen, gray, realm):
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, bars=bars, bar_percent=_bar_percent(hsv, bars),
         boss_bar=boss_bar, scroll=bool(available),
-        cursed=fire and _fire_curse(hsv, player),
+        cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, pickup=pickup,
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
