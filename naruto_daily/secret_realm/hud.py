@@ -21,7 +21,7 @@ def _templates():
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
-                                                'armor_drop', 'rock_mask', 'stone_flash',
+                                                'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -185,12 +185,16 @@ def caster_drop(gray):
     return None
 
 
+def _both_directions(field, template):
+    return np.maximum(*(cv2.matchTemplate(field, face, cv2.TM_CCOEFF_NORMED)
+                        for face in (template, cv2.flip(template, 1))))
+
+
 def rock_mask_target(gray):
     """盘坐时面具中心比红圈高约 179 像素。摇杆或技能键遮住红圈时仍能找到面具。"""
     mask = _templates()['rock_mask']
     field = gray[210:296]
-    scores = np.maximum(*(cv2.matchTemplate(field, face, cv2.TM_CCOEFF_NORMED)
-                          for face in (mask, cv2.flip(mask, 1))))
+    scores = _both_directions(field, mask)
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
     if score >= .80:
         return x + mask.shape[1]//2, y + 210 + mask.shape[0]//2 + 179
@@ -205,9 +209,13 @@ def statue_targets(gray):
     """落岩的第二轮可能没有横幅。石像左右朝向不同，返回落脚点，供走位使用。"""
     stone = _templates()['stone']
     field = gray[176:482]
-    scores = np.maximum(*(cv2.matchTemplate(field, face, cv2.TM_CCOEFF_NORMED)
-                          for face in (stone, cv2.flip(stone, 1))))
+    scores = _both_directions(field, stone)
     points = []
+
+    def add_if_new(x, y):
+        if all(abs(x-px) > 46 or abs(y-py) > 43 for px, py in points):
+            points.append((x, y))
+
     for _ in range(6):
         _, score, _, (x, y) = cv2.minMaxLoc(scores)
         if score < .82:
@@ -215,15 +223,19 @@ def statue_targets(gray):
         points.append((x + stone.shape[1] // 2, y + 176 + 109))
         scores[max(0, y-43):y+44, max(x-46, 0):x+47] = 0
     if len(points) < 3:
+        # 左上排的头部会被「伤害占比」遮住，只在这一小块核对下方合拢的双手。
+        hands = _both_directions(gray[254:358, :226], _templates()['stone_hands'])
+        _, score, _, (x, y) = cv2.minMaxLoc(hands)
+        if score >= .82:
+            add_if_new(x + 32, y + 254 + 84)
+    if len(points) < 3:
         # 刚出土时三座石像在同一排。命中后头肩闪白，石纹会消失一两帧。
         row = cv2.resize(gray[314:404], (480, 45), interpolation=cv2.INTER_AREA)
         bright = cv2.threshold(row, 195, 255, cv2.THRESH_BINARY)[1]
         match = cv2.matchTemplate(bright, _templates()['stone_flash'], cv2.TM_CCOEFF_NORMED)
         _, score, _, (x, y) = cv2.minMaxLoc(match)
         if score >= .90:
-            foot = (2*x + 45, 314 + 2*y + 118)
-            if all(abs(foot[0]-px) > 46 or abs(foot[1]-py) > 43 for px, py in points):
-                points.append(foot)
+            add_if_new(2*x + 45, 314 + 2*y + 118)
     return tuple(points)
 
 

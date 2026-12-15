@@ -827,6 +827,18 @@ def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
     assert observe(screen, gray, '水牢秘境').enemy is None
 
 
+@pytest.mark.parametrize('flipped', [False, True])
+def test_rock_uses_hands_only_below_the_damage_panel_when_it_covers_the_head(flipped):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    gray[245:265, 20:152] = 155
+    hands = _templates()['stone_hands']
+    gray[268:328, 128:192] = cv2.flip(hands, 1) if flipped else hands
+    assert statue_targets(gray) == ((160, 352),)
+    assert not statue_targets(np.roll(gray, 300, axis=1))
+
+
 def test_rock_finds_a_flashing_statue_between_two_decoys_only_in_the_spawn_row():
     from naruto_daily.secret_realm.hud import _templates
 
