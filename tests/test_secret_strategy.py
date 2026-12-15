@@ -2818,6 +2818,47 @@ def test_water_does_not_miss_the_next_bubbles_after_an_unrelated_dodge():
     assert '小气泡' not in plan.decide(approach, 35.2).reason
 
 
+def test_water_retries_once_if_getting_up_interrupted_the_first_dodge():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.decide(Scene(player=(268, 449), enemy=(380, 444)), 27)
+    assert plan.decide(Scene(bubbles_x=534, enemy=(324, 448)), 27.1).move == (0, -1, 1251)
+    assert not plan.decide(Scene(bubbles_x=487, enemy=(380, 444)), 28.7).move
+    retry = plan.decide(Scene(player=(275, 409), bubbles_x=482), 28.9)
+    assert retry.move == (0, -1, 891) and '补走' in retry.reason
+    assert '小气泡' not in plan.decide(Scene(player=(275, 415), bubbles_x=391), 30.6).reason
+    assert plan.decide(Scene(player=(271, 422), bubbles_x=451), 32.8).move[:2] == (0, -1)
+
+
+@pytest.mark.parametrize('scene, delay', [
+    (Scene(player=(275, 409), bubbles_x=482), 1),
+    (Scene(player=(275, 392), bubbles_x=482), 1.8),
+    (Scene(player=(275, 409), bubbles_x=540), 1.8),
+    (Scene(player=(275, 409), bubbles_x=250), 1.8),
+    (Scene(player=(275, 409), bubbles_x=482, upper_bubbles_x=330), 1.8),
+    (Scene(player=(275, 409), bubbles_x=482, trapped=True), 1.8),
+    (Scene(bubbles_x=482), 1.8),
+])
+def test_water_requires_fresh_feet_and_approaching_first_wave_to_retry(scene, delay):
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(268, 449), bubbles_x=534), 27).move[:2] == (0, -1)
+    assert '补走' not in plan.decide(scene, 27 + delay).reason
+
+
+@pytest.mark.parametrize('step', ['last_move', 'last_escape'])
+def test_water_does_not_retry_across_a_move_or_substitution(step):
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(268, 449), bubbles_x=534), 27).move[:2] == (0, -1)
+    setattr(plan, step, 28)
+    assert '补走' not in plan.decide(Scene(player=(275, 409), bubbles_x=482), 28.9).reason
+
+
+def test_water_does_not_repeat_the_early_escape_when_both_rows_can_arrive():
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(268, 449), bubbles_x=534), 34).move[:2] == (0, -1)
+    assert '补走' not in plan.decide(Scene(player=(275, 409), bubbles_x=482), 35.5).reason
+
+
 @pytest.mark.parametrize('feet, bubbles, delay', [
     ((268, 444), 596, 1.7), ((267, 449), 467, 2.8), ((414, 350), 162, 5.5),
 ])

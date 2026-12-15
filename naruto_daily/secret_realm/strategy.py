@@ -347,13 +347,15 @@ class Strategy:
                 if s.player[1] <= 395 and t-max(self.last_bubble_dodge, self.last_upper_dodge) > 3.5:
                     self.last_upper_dodge = self.last_dodge = t
                     return walk('下移避开上排小气泡', 0, 1, min(1350, (465-s.player[1])*9))
-            if s.bubbles_x is not None and t-self.last_bubble_dodge > 3.5:
+            if s.bubbles_x is not None:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
                     player = self.last_position
                 if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
+                    retry = t-self.last_bubble_dodge <= 3.5
                     self.last_bubble_dodge = self.last_dodge = t
-                    return walk('上移避开下排小气泡', 0, -1, min(1400, max(600, (player[1]-310)*9)))
+                    reason = '起身后仍在下排，补走避开小气泡' if retry else '上移避开下排小气泡'
+                    return walk(reason, 0, -1, min(1400, max(600, (player[1]-310)*9)))
         if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
             # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
             # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。
@@ -475,6 +477,12 @@ class Strategy:
         # 从最下排上移需要一秒多。同侧泡群连续靠近时提前躲，避免等到贴脸才走。
         gap = player[0] - s.bubbles_x
         at, previous = self.lower_wave
+        if t-self.last_bubble_dodge <= 3.5:
+            # 刚起身时上移可能只走几十像素。首波右侧气泡仍逼近且脚环还在下排，补走一次。
+            # 保留首次躲避的读数，补走后 last_move 改变，同一波不会连续补走。
+            return (t <= 35 and s.player is not None and player[1] >= 400 and s.upper_bubbles_x is None
+                    and at == self.last_bubble_dodge == self.last_move and at > self.last_escape
+                    and t-at > 1 and -300 < gap < 0 and gap-previous >= 6)
         self.lower_wave = t, gap
         if (player[1] >= 400 and s.upper_bubbles_x is None and t-at < .4
                 and at > max(self.last_move, self.last_escape) and previous*gap > 0
