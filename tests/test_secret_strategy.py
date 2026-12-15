@@ -636,7 +636,7 @@ def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     assert p and abs(p[0]-686) < 9 and abs(p[1]-436) < 10
 
 
-@pytest.mark.parametrize('realm', ['毒风秘境', '落岩秘境'])
+@pytest.mark.parametrize('realm', ['毒风秘境', '落岩秘境', '雷霆秘境'])
 def test_enemy_search_ignores_orange_clothes_and_finds_the_other_ring(realm):
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (310, 342), (46, 17), 0, 0, 360, (10, 186, 238), -1)
@@ -647,6 +647,15 @@ def test_enemy_search_ignores_orange_clothes_and_finds_the_other_ring(realm):
     cv2.ellipse(hsv, (608, 412), (27, 11), 0, 0, 360, (21, 130, 232), -1)
     x, y = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), realm).enemy
     assert abs(x-608) < 8 and abs(y-412) < 6
+
+
+def test_lightning_keeps_a_ring_with_only_a_thin_red_rim_in_the_flash():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (310, 342), (46, 17), 0, 0, 360, (3, 185, 226), -1)
+    cv2.ellipse(hsv, (310, 342), (40, 11), 0, 0, 360, (13, 122, 235), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    assert observe(screen, blank(), '雷霆秘境').enemy == pytest.approx((310, 342), abs=5)
+    assert observe(screen, blank(), '毒风秘境').enemy is None
 
 
 def test_rock_recovers_boss_when_a_pillar_covers_the_center_of_the_red_ring():
