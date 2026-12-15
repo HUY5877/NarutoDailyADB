@@ -356,6 +356,29 @@ def _poison_edge_boss(hsv):
     return None
 
 
+def _poison_edge_core(hsv):
+    # 真身的红圈刚好被边界切开时，场外箭头可能指向另一侧的分身。
+    # 看见黄心和绑腿才采信，红光向上下延伸的预警带不算。
+    for target, strip in ((6, hsv[:, :80]), (954, cv2.flip(hsv[:, 880:], 1))):
+        red = cv2.inRange(strip, (0, 110, 150), (10, 255, 255)) | cv2.inRange(strip, (172, 110, 150), (179, 255, 255))
+        if cv2.countNonZero(red[300:480]) < 220:
+            continue
+        warm = cv2.inRange(strip, (11, 50, 198), (37, 242, 255))
+        glow = cv2.morphologyEx((red | warm)[290:491], cv2.MORPH_CLOSE, np.ones((4, 6), np.uint8))
+        for x, y, w, h, area in cv2.connectedComponentsWithStats(glow)[2][1:]:
+            if not (x <= 8 and w >= 25 and 21 <= h <= 53 and area >= 390):
+                continue
+            top = int(y) + 290
+            mid = top + int(h)//2
+            if cv2.countNonZero(warm[mid-11:mid+11, :36]) < 70 or cv2.countNonZero(red[top:top+h]) < 220:
+                continue
+            if cv2.countNonZero(red[top-21:top]) + cv2.countNonZero(red[top+h:top+h+20]) >= 117:
+                continue
+            if _puppet_wrap(strip[mid-68:mid]):
+                return target, mid
+    return None
+
+
 def _black_circle_player(mini):
     # 左摇杆压在黑圈上，脚环会变暗。只在圈内放宽亮度，左右都要能看见青色弧线。
     field = mini[160:238, :150]
@@ -899,6 +922,8 @@ def observe(screen, gray, realm):
                     player = feet
             if player:
                 enemy = edge
+    if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
+        enemy = _poison_edge_core(hsv)
     water = realm == '水牢秘境' and not trapped
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),

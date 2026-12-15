@@ -2131,6 +2131,40 @@ def test_poison_checks_wrap_over_red_arc_but_ignores_a_thin_tornado_rim(left, he
         assert scene.enemy is None
 
 
+@pytest.mark.parametrize('left', [False, True])
+@pytest.mark.parametrize('missing,bars,visible', [
+    ('', 6, True), ('', 10, False), ('center', 6, False), ('wrap', 6, False),
+    ('ring', 6, False), ('thin', 6, False), ('warning', 6, False),
+])
+def test_poison_checks_visible_boss_against_an_opposite_clone_arrow(left, missing, bars, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[326:368, 12:25] = (122, 71, 67)
+    if missing != 'wrap':
+        hsv[344:354, 13:24] = (0, 0, 204)
+    if missing != 'ring':
+        height = {'thin': 8, 'warning': 35}.get(missing, 19)
+        cv2.ellipse(hsv, (10, 381), (46, height), 0, 0, 360, (4, 195, 211), -1)
+    if missing != 'center':
+        cv2.ellipse(hsv, (10, 381), (22, 8), 0, 0, 360, (21, 135, 237), -1)
+    arrow = np.zeros((60, 50, 3), np.uint8)
+    cv2.fillPoly(arrow, [np.int32([(7, 8), (46, 34), (7, 59), (16, 34)])], (10, 215, 220))
+    if left:
+        hsv[240:300, 815:865] = arrow
+    else:
+        hsv = cv2.flip(hsv, 1)
+        hsv[240:300, 24:74] = cv2.flip(arrow, 1)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar'+str(bars)][:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert scene.arrow == (1 if left else -1)
+    assert scene.bars == bars and scene.player is None
+    if visible:
+        assert scene.enemy == pytest.approx((6 if left else 954, 381), abs=2)
+    else:
+        assert scene.enemy is None
+
+
 @pytest.mark.parametrize('row,upper,ring,found', [
     (335, True, True, True),
     (424, True, True, False),  # 两排错开
