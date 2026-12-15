@@ -584,6 +584,27 @@ def test_poison_tendo_keeps_attacking_when_damage_outpaces_healing(second):
     assert plan.charge_at is None and plan.pursue_until > 30
 
 
+def test_poison_tendo_uses_the_next_attempt_in_place_when_just_back_at_the_boss():
+    plan = Strategy('毒风秘境')
+    plan.unsealed, plan.wall_side = True, -1
+    plan.pain_rounds, plan.charge_at = 2, 21.9
+    plan.decide(Scene(bars=13, boss_bar=True, enemy=(678, 372)), 67.7)
+    cmd = plan.decide(Scene(bars=13, boss_bar=True, player=(326, 336)), 71)
+    assert cmd.keys == ('二技能', '一技能', '普攻')
+    assert plan.pain_rounds == 3 and plan.charge_at == 71
+    assert plan.decide(Scene(bars=13, ultimate_ready=True), 77).move == (-1, 0, 1790)
+
+
+@pytest.mark.parametrize('rounds, at, last_seen', [(3, 71, 70), (2, 111, 110), (2, 71, 65)])
+def test_poison_charge_timeout_still_limits_attempts_and_searches_for_a_lost_target(rounds, at, last_seen):
+    plan = Strategy('毒风秘境')
+    plan.unsealed, plan.wall_side = True, -1
+    plan.pain_rounds, plan.charge_at = rounds, at-49
+    plan.last_enemy = last_seen
+    assert plan.decide(Scene(bars=13, boss_bar=True), at).move == (-1, 0, 1790)
+    assert plan.pain_rounds == rounds and plan.charge_at is None
+
+
 def test_poison_tendo_does_not_chase_an_unknown_wall_or_charge_forever():
     plan = Strategy('毒风秘境')
     normal = Strategy('毒风秘境').decide(Scene(boss_bar=True, bars=13), 7)

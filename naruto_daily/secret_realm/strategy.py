@@ -471,9 +471,16 @@ class Strategy:
                 self.charge_at = self.wall_since = None
                 self.pursue_until = t + 24
                 return None
-            if s.ultimate_ready and low_bars and (not s.bars or s.bars <= 9) and t-self.charge_at < 49:
+            timed_out = t-self.charge_at >= 49
+            if s.ultimate_ready and low_bars and (not s.bars or s.bars <= 9) and not timed_out:
                 return Command('蓄满时首领已大幅掉血，再看一帧')
-            if s.ultimate_ready or t-self.charge_at >= 49:
+            # 旋风可能拖慢攒点。刚找回首领但还没蓄满时，直接在场内用下一次机会，
+            # 避免空跑到墙边等待。沿用原有的次数和时间上限。
+            if (timed_out and can_retry and not s.ultimate_ready
+                    and s.wall is None and s.boss_bar and t-self.last_enemy < 5):
+                self.pain_rounds += 1
+                self.charge_at = t
+            elif s.ultimate_ready or timed_out:
                 self.charge_at = None
                 self.aim_at = self.wall_since = self.lane_at = t
                 self.lane_step = 0
