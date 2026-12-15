@@ -573,6 +573,10 @@ class Strategy:
             self.color_step = 4
             if offset is not None and offset < -49:
                 return walk('途中被打断，继续贴近属性圈', side, 0, min(1370, -offset*3+90))
+            # 开局替身落回左下角时，第二段只走到右下按键后。此时还没有越过白圈。
+            if (not s.player and s.cue == 'white' and t < 9 and t-self.last_escape < 3.5
+                    and t-self.position_at < 2.8 and self.last_position[0] < 380 and self.last_position[1] >= 435):
+                return walk('替身后沿下方补走到白圈', 1, 0, 960)
         if self.color_step == 4:
             # 还在另一侧的下沿时，先横穿再上移。提前对准高度会重新走回忍偶中间。
             if (offset is not None and offset < -190 and s.player[1] >= 435 and self.crossings < 2):
@@ -612,6 +616,9 @@ class Strategy:
             if (offset is None and t-self.position_at < 2.4
                     and (self.last_position[0]-480)*side < 150):
                 return strike('上次还没到属性圈，先清理围攻再确认位置')
+            # 首次从场边回走时还没有受到围攻，按正常速度走。走满 370 毫秒会越过圈心。
+            if t < 10 and s.cue == self.color and offset is not None and offset >= 75:
+                return walk('开场向内短走至属性圈中心', -side, 0, offset*2+22)
             if offset is None or offset > 35:
                 return walk('向场内走到属性圈中心', -side, 0, 285 if offset is None else min(370, offset*3+90))
             return strike('尝试从围攻中脱身' if offset < -40 else '已站到属性圈内，试探伤害',

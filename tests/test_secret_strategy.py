@@ -208,6 +208,30 @@ def test_yin_yang_reenters_early_only_when_knocked_away_and_damage_stalls(color,
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_uses_short_return_from_edge_only_during_opening(color, side):
+    plan = Strategy('阴阳秘境')
+    edge = Scene(cue=color, player=(480+side*451, 388))
+    plan.color, plan.color_step = color, 4
+    assert plan.decide(edge, 7.1).move == (-side, 0, 230)
+    plan.color_step = 4
+    assert plan.decide(edge, 78).move == (-side, 0, 370)
+
+
+@pytest.mark.parametrize('x, at, direction', [(308, 6.4, 1), (580, 6.4, 0), (308, 8.4, 0)])
+def test_yin_yang_does_not_reverse_when_buttons_hide_first_crossing_after_escape(x, at, direction):
+    plan = Strategy('阴阳秘境')
+    plan.decide(Scene(player=(279, 331), hp=100), .4)
+    plan.decide(Scene(cue='white', player=(267, 475), hp=100), 2.2)
+    attacked = Scene(cue='white', player=(342, 476), hp=91, substitute=True)
+    assert plan.decide(attacked, 4.1).keys == ('替身',)
+    assert plan.decide(Scene(cue='white', player=(x, 476), hp=91), 4.4).move[0] == 1
+    hidden = Scene(cue='white', hp=91)
+    assert plan.decide(hidden, at).move[0] == direction
+    # 不能盲走第二次，脚环重现时先对准高度。
+    assert plan.decide(Scene(cue='white', player=(931, 469), hp=91), at+1.3).move[:2] == (0, -1)
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_corrects_an_interrupted_crossing_using_actual_feet(color, side):
     # 实测白圈时，三次向右的滑动被打断，脚底仍在 x=276。黑圈做对称回放。
     plan = Strategy('阴阳秘境')
