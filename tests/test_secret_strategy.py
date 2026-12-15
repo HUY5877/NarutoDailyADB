@@ -799,6 +799,25 @@ def test_fire_saves_the_first_scroll_and_skills_until_the_boss_catches_up():
     assert '地火' in opener().decide(Scene(**ready, danger=308), 2.8).reason
 
 
+def test_fire_waits_for_the_first_scroll_to_appear_instead_of_casting_into_empty_space():
+    plan = Strategy('烈炎秘境')
+    plan.decide(Scene(player=(346, 306), hp=100), .54)
+    empty = plan.decide(Scene(player=(439, 278), hp=100), 2.09)
+    assert not empty.keys and not empty.move
+    near = Scene(player=(486, 278), pickup=(481, 292), enemy=(898, 374), hp=100)
+    assert plan.decide(near, 2.64).move == (0, 1, 300)
+    assert plan.decide(near, 3).move != (0, 1, 300)
+
+
+@pytest.mark.parametrize('change', [dict(enemy=(480, 287)), dict(hp=80), dict(danger=300)])
+def test_fire_does_not_wait_for_the_scroll_under_attack(change):
+    plan = Strategy('烈炎秘境')
+    plan.decide(Scene(player=(300, 310)), .5)
+    scene = Scene(**({'player': (439, 278), 'hp': 100} | change))
+    action = plan.decide(scene, 2.1)
+    assert action.keys or action.move
+
+
 def test_spawn_fire_can_hide_the_player_until_after_the_first_damage_ticks():
     plan = Strategy('烈炎秘境')
     assert plan.decide(Scene(danger=393), .3).move is None

@@ -229,11 +229,19 @@ class Strategy:
             if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
                 self.cleanse_until = -100.
                 return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
-            if (self.opening == 1 and t < 4.5 and self.last_attack < 0 and s.scroll
-                    and s.player and s.player[1] < 303 and not s.enemy and not s.danger):
-                # 左上拾卷后常与首领错开一整排，先向下错开出生点，留技能给追来的首领。
-                self.opening = 2
-                return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
+            if (self.opening == 1 and t < 4.5 and self.last_attack < 0
+                    and s.player and s.player[1] < 303 and not s.danger):
+                # 快速截图可能比卷轴刷新早一帧。此时空放技能会把角色锁在落点上方。
+                if (t < 2.6 and not s.enemy and not s.scroll and not s.pickup
+                        and s.hp is not None and s.hp >= 90):
+                    return Command('等待赤炎散出现')
+                if (t < 3.1 and s.pickup and not s.scroll and abs(s.player[0]-s.pickup[0]) < 35
+                        and 0 <= s.pickup[1]-s.player[1] < 35 and (not s.enemy or abs(s.player[0]-s.enemy[0]) > 330)):
+                    self.opening = 2
+                    return walk('向下走过赤炎散落点再出招', 0, 1, 300)
+                if s.scroll and not s.enemy:
+                    self.opening = 2
+                    return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
         if s.danger and t - self.last_dodge > 1.2:
             player = s.player
             if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
