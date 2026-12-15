@@ -3459,7 +3459,40 @@ def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue
     assert '一技能' in plan.decide(Scene(bars=8, enemy=(480, 440)), 24).keys
 
 
-def test_rock_tendo_saves_first_skill_between_second_break_and_third_statue_only():
+def test_rock_tendo_saves_first_skill_after_a_long_first_wave_when_hurt():
+    plan = Strategy('落岩秘境')
+    for at in (3, 4):
+        plan.decide(Scene(pain_tendo=True, bars=12), at)
+    stone = Scene(player=(385, 441), statues=((498, 440),), bars=8, hp=90)
+    for at in (23.3, 30, 36, 39.6):
+        assert '一技能' in plan.decide(stone, at).keys
+    boss = Scene(player=(385, 441), enemy=(498, 440), bars=8, hp=47)
+    plan.decide(boss, 46.5)
+    plan.decide(boss, 46.7)
+    # 首轮陨石打掉近半血。刚见到首领时先用二技能，给第二座真身留抓取。
+    assert plan.decide(boss, 47.7).keys == ('二技能', '大招', '普攻')
+    assert '一技能' not in plan.decide(Scene(bars=5, hp=41, enemy=(498, 440)), 55.3).keys
+    assert plan.decide(stone, 55.8).keys == ('二技能', '一技能', '普攻')
+
+
+@pytest.mark.parametrize('reads,hp,bars,duration,elapsed,save', [
+    (2, 50, 4, 12, 24, True), (1, 40, 8, 12, 24, False), (2, 51, 8, 12, 24, False),
+    (2, 40, 3, 12, 24, False), (2, 40, 8, 2, 24, False), (2, 40, 8, 12, 19, False),
+    (2, 40, 8, 12, 33, False), (2, None, 8, 12, 24, False),
+])
+def test_rock_first_wave_reservation_does_not_delay_a_quick_finish(reads, hp, bars, duration, elapsed, save):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.rock_tendo_reads = reads
+    plan.stone_waves = 1
+    plan.stone_started = 23
+    plan.stone_seen = 23 + duration
+    plan.last_hp, plan.bars = hp, bars
+    cmd = plan.decide(Scene(player=(385, 441), enemy=(498, 440), hp=hp, bars=bars), 23 + elapsed)
+    assert ('一技能' not in cmd.keys) == save
+
+
+def test_rock_tendo_saves_first_skill_after_second_break_until_third_statue():
     plan = Strategy('落岩秘境')
     for at in (3, 4):
         plan.decide(Scene(pain_tendo=True, bars=12), at)

@@ -1041,9 +1041,17 @@ class Strategy:
         return walk('沿场外箭头追敌', s.arrow, 0, 1150)
 
     def _boss_strike(self, reason, t):
+        if self.rock_tendo_reads < 2 or not self.bars:
+            return strike(reason)
+        # 首轮拖到陨石后只剩半血时，首领重现到第二波出土常不足一次抓取冷却。
+        # 只在这段空隙留招，石像迟迟没来或首领快倒下就恢复输出。
+        if (self.stone_waves == 1 and self.stone_seen-self.stone_started >= 9
+                and 20 <= t-self.stone_started < 33 and self.bars >= 4
+                and self.last_hp is not None and self.last_hp <= 50):
+            return strike('陨石后血量偏低，留一技能打第二轮', '二技能', '大招', '普攻')
         # 天道在第二轮破招后一技能往往已恢复。留给下一轮，
         # 但打不动首领、快收尾或石像还没破时都正常出招。
-        if (self.rock_tendo_reads >= 2 and self.stone_waves == 2 and self.bars and 3 <= self.bars <= 6
+        if (self.stone_waves == 2 and 3 <= self.bars <= 6
                 and self.progress_at > self.stone_seen and t-self.progress_at < 8):
             return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
         return strike(reason)
