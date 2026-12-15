@@ -585,7 +585,8 @@ class Strategy:
         age = t - self.rock_at
         anchor = self.rock_target if age < 2.8 else None
         x, y = anchor or player or (480, 390)
-        tracking = anchor is not None and .2 <= age < STONE_FLASH_SECONDS and self.last_move < self.rock_at
+        # 雷电相邻两帧常只差 0.16 秒。首个受击闪白也要保留目标，不能转追仍可见的分身。
+        tracking = anchor is not None and 0 < age < STONE_FLASH_SECONDS and self.last_move < self.rock_at
         if tracking:
             vx, vy = self.rock_velocity
             x += vx * min(age, .65)

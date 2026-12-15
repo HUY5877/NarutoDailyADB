@@ -1449,6 +1449,18 @@ def test_white_hit_flash_does_not_switch_to_a_distant_clone_or_hold_forever():
     assert plan.rock_target in sides.statues
 
 
+def test_fast_capture_does_not_chase_a_copy_during_the_first_hit_flash():
+    plan = Strategy('落岩秘境')
+    near = Scene(player=(632, 416), statues=((585, 439), (318, 440)))
+    plan.facing = -1
+    assert plan.decide(near, 59.53).keys
+    side = Scene(player=(632, 416), statues=((318, 440),))
+    assert plan.decide(side, 59.70).keys
+    assert plan.rock_target == (585, 439)
+    assert plan.rock_at == 59.53
+    assert plan.decide(side, 61.1).move[0] == -1
+
+
 @pytest.mark.parametrize('boss, visible, center', [(380, 567, 297), (580, 393, 663)])
 def test_first_visible_stone_can_be_the_side_copy(boss, visible, center):
     plan = Strategy('落岩秘境')
