@@ -1292,6 +1292,23 @@ def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
     assert observe(screen, gray, '水牢秘境').enemy is None
 
 
+@pytest.mark.parametrize('x,top,flipped,occlusion,found', [
+    (118, 253, False, 105, True), (30, 255, True, 105, True),
+    (270, 253, False, 105, False), (118, 231, False, 105, False),
+    (118, 253, True, 0, False),
+])
+def test_rock_checks_the_lower_mask_only_at_the_damage_bar(x, top, flipped, occlusion, found):
+    from naruto_daily.secret_realm.hud import _templates, rock_mask_target
+
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    gray = blank()
+    region = gray[top:top+h, x-w//2:x-w//2+w]
+    region[:] = cv2.flip(mask, 1) if flipped else mask
+    region[:10] = occlusion
+    assert rock_mask_target(gray) == ((x, top+h//2+179) if found else None)
+
+
 @pytest.mark.parametrize('flipped', [False, True])
 def test_rock_uses_hands_only_below_the_damage_panel_when_it_covers_the_head(flipped):
     from naruto_daily.secret_realm.hud import _templates
