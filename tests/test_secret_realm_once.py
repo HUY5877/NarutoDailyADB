@@ -111,8 +111,26 @@ def test_round_timing_includes_failed_attempts_but_counts_only_confirmed_rewards
     first, second = [e['message'] for e in events if '场回房，地图' in e['message']]
     assert '本场 76.0 秒（准备 3.0，战斗 70.0，结算 3.0）' in first
     assert '累计 78.0 秒，已确认 0 场奖励' in first
+    assert '每次领奖平均' not in first
     assert '本场 71.0 秒' in second
     assert '累计 150.0 秒，已确认 1 场奖励' in second
+    assert '含重试每次领奖平均 150.0 秒' in second
+
+
+def test_average_uses_confirmed_rewards_even_after_another_loss(monkeypatch):
+    scenario = Scenario([SUCCESS, SUCCESS, (BattlePreparation.READY, {'failure'}, handler.DEFEAT)])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([3, 3, 2, 2, 1, 1, 0])
+    ticks = iter([20, 21, 23, 76, 80, 81, 85, 158, 161, 162, 165, 206, 210, 211])
+    monkeypatch.setattr(handler, 'time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    events = []
+    with forward_task_logs(events.append):
+        assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                           sleep=lambda _: None) == 3
+    first, second, third = [e['message'] for e in events if '场回房，地图' in e['message']]
+    assert '每次领奖平均 60.0 秒' in first
+    assert '每次领奖平均 70.5 秒' in second
+    assert '已确认 2 场奖励，含重试每次领奖平均 95.0 秒' in third
 
 
 @pytest.mark.parametrize('counts', [[0], [99, 0]], ids=['room-zero', 'pre-deploy-zero'])

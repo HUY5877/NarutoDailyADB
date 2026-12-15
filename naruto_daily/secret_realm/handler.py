@@ -346,11 +346,13 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         completed += 1
         rewards += int(reward_seen)
         returned = time.monotonic()
+        elapsed = returned-started
+        average = f'，含重试每次领奖平均 {elapsed/rewards:.1f} 秒' if rewards else ''
         LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s。本场 %.1f 秒（准备 %.1f，战斗 %.1f，结算 %.1f），'
-                    '累计 %.1f 秒，已确认 %d 场奖励', completed, strategy.realm or '未确认',
+                    '累计 %.1f 秒，已确认 %d 场奖励%s', completed, strategy.realm or '未确认',
                     target or '未确认', '已确认奖励' if reward_seen else '未确认奖励',
                     returned-round_started, battle_started-round_started, battle_ended-battle_started,
-                    returned-battle_ended, returned-started, rewards)
+                    returned-battle_ended, elapsed, rewards, average)
         if secret_realm_once and first_success_reported:
             # 结算返回大厅时可能只刚点击建房；退出前再确认实际已回房，不再读券或出战。
             _wait_for_room(images, action)
