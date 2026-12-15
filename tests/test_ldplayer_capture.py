@@ -173,10 +173,24 @@ def test_native_flips_bgr_checks_first_frame_and_releases_on_exception(monkeypat
     assert client._battle_reader is None
 
 
-@pytest.mark.parametrize('missing', [False, True])
-def test_native_bad_orientation_or_lost_frame_reacquires_with_adb(monkeypatch, missing):
+def test_native_battle_wraps_bottom_up_pixels_without_reencoding(monkeypatch):
+    image = np.random.default_rng(13).integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+    expected = cv2.imencode('.bmp', image)[1].tobytes()
+    pixels = np.ascontiguousarray(image[::-1]).tobytes()
+    reader = SimpleNamespace(capture=lambda timeout: pixels)
+    monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
+    monkeypatch.setattr(cv2, 'imencode', lambda *a: pytest.fail('战斗截图不应重复编码'))
+    client = AdbClient(Path('adb.exe'))
+    with client.battle_capture(lambda frame: True):
+        assert client.battle_screenshot() == expected
+
+
+@pytest.mark.parametrize('failure', ['orientation', 'missing', 'short'])
+def test_native_bad_orientation_or_lost_frame_reacquires_with_adb(monkeypatch, failure):
     reader = StubReader()
-    if missing:
+    if failure == 'short':
+        reader.capture = lambda timeout: b'incomplete'
+    elif failure == 'missing':
         reader.capture = lambda timeout: None
     monkeypatch.setattr(ld, 'open_frames', lambda *a: nullcontext(reader))
     calls = []
@@ -186,7 +200,7 @@ def test_native_bad_orientation_or_lost_frame_reacquires_with_adb(monkeypatch, m
         return 0, b'new-adb-frame', b''
 
     client = AdbClient(Path('adb.exe'), 'emulator-5556', run_binary=fallback)
-    with client.battle_capture(lambda png: False):
+    with client.battle_capture(lambda png: failure != 'orientation'):
         assert client.battle_screenshot() == b'new-adb-frame'
         assert client._battle_reader is None
     assert calls == [['adb.exe', '-s', 'emulator-5556', 'exec-out', 'screencap'],

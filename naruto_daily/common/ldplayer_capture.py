@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -14,6 +15,9 @@ from threading import Thread
 
 LOGGER = logging.getLogger('naruto_daily')
 FRAME_SIZE = 1920 * 1080 * 3
+# 雷电返回从下往上的 24 位 BGR，行宽 5760 字节已按四字节对齐。
+# 直接加 14 字节文件头和 40 字节位图信息头，像素顺序与无压缩 BMP 一致。
+BMP_HEADER = struct.pack('<2sI4xIIiiHH24x', b'BM', 54 + FRAME_SIZE, 54, 40, 1920, 1080, 1, 24)
 CAPTURE_OFFSETS = (0., .05, .20)
 
 

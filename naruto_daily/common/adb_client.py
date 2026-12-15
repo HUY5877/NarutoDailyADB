@@ -259,32 +259,34 @@ class AdbClient:
                 self._room_capture = False
 
     def _ld_data(self, timeout):
+        from .ldplayer_capture import FRAME_SIZE
+
         budget = current_execution()
         data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
         check_execution()
-        return data
+        return data if data and len(data) == FRAME_SIZE else None
 
     def _ld_frame(self) -> bytes | None:
-        import cv2
-        import numpy as np
+        from .ldplayer_capture import BMP_HEADER
 
         data = self._ld_data(3 if self._verify_first else 1)
         if data:
-            # 雷电返回自下向上的 BGR。首帧必须与刚从 ADB 确认的页面相符。
-            bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
             if self._room_capture:
+                import cv2
+                import numpy as np
+
+                bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
                 ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+                frame = encoded.tobytes() if ok else None
             else:
-                ok, encoded = cv2.imencode('.bmp', bgr)
-            if ok:
-                frame = encoded.tobytes()
-                if self._verify_first is None or self._verify_first(frame):
-                    if self._verify_first:
-                        logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
-                                                         '秘境页面' if self._room_capture else '地图')
-                        self._verify_first = None
-                    check_execution()
-                    return frame
+                frame = BMP_HEADER + data
+            if frame and (self._verify_first is None or self._verify_first(frame)):
+                if self._verify_first:
+                    logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
+                                                     '秘境页面' if self._room_capture else '地图')
+                    self._verify_first = None
+                check_execution()
+                return frame
         self._battle_reader = None
         logging.getLogger(__name__).info('未取得可信的新画面，改用 ADB 重新截图')
         return None
