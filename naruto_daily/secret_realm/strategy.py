@@ -31,6 +31,11 @@ def _direction(value):
     return int(copysign(1, value))
 
 
+def _approach(reason, dx):
+    # 横向追到目标前约 90 像素时停下，留出出招距离。
+    return walk(reason, _direction(dx), 0, min(915, (abs(dx)-90)*3))
+
+
 def _crosses_danger(scene, target):
     y, end = scene.player[1], target[1]
     return scene.danger is not None and min(y, end)-65 <= scene.danger <= max(y, end)+65
@@ -926,6 +931,8 @@ class Strategy:
                     if self.rock_tendo_reads >= 2 and self.stone_seen < 0 and s.player and 20.1 < t < 22.2:
                         duration = min(1120, round(3.5*(abs(dx)-80)))
                         return walk('按落地距离贴近首座石像', _direction(dx), 0, duration)
+                    if self.stone_waves and s.player and abs(dx) > 325:
+                        return _approach('贴近后续远端石像再抓', dx)
                     return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
                 if dx*self.facing < -55:
                     return walk('提前转向即将变身的石像', _direction(dx), 0, 175)
@@ -939,6 +946,10 @@ class Strategy:
                     and self.last_move < self.stone_prompt_at and 330 <= s.enemy[1] <= 510
                     and abs(s.enemy[0]-480) > 310):
                 return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
+            if (not s.enemy and s.player and s.arrow and self.arrow == s.arrow
+                    and self.last_move < self.stone_prompt_at and 1 < t-self.stone_prompt_at < 3.3
+                    and (s.player[0]-480)*s.arrow < -190):
+                return walk('石像出土前沿连续箭头提前追近', s.arrow, 0, 1250)
             return Command('保留范围技能，等待石像现身')
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None
@@ -1066,7 +1077,7 @@ class Strategy:
                     return walk('转向烈炎首领，先在火圈外攻击', _direction(dx), 0, 138)
                 return strike('烈炎先在火圈外攻击')
             if abs(dx) > 184:
-                return walk('接近首领', _direction(dx), 0, min(915, (abs(dx)-90)*3))
+                return _approach('接近首领', dx)
             if abs(dx) > 53 and _direction(dx) != self.facing:
                 return walk('转向首领', _direction(dx), 0, 138)
         if (self.realm == '雷霆秘境' and t - max(self.last_enemy, self.progress_at) > 7

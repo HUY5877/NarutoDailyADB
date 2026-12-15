@@ -3297,6 +3297,35 @@ def test_rock_tendo_only_extends_approach_with_live_feet_after_landing(dx, at, r
     assert plan.decide(scene, at).move == (1 if dx > 0 else -1, 0, duration)
 
 
+@pytest.mark.parametrize('gap,visible,ms', [
+    (325, True, 500), (-354, True, 792), (420, True, 915), (420, False, 500),
+])
+def test_rock_runs_farther_to_later_statues_only_when_both_feet_visible(gap, visible, ms):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(statues=((440, 442),)), 23)
+    plan.decide(Scene(cue='statues', player=(380, 395)), 32)
+    follow = Scene(player=(380, 395) if visible else None, enemy=(380+gap, 444))
+    assert plan.decide(follow, 33).move == (1 if gap > 0 else -1, 0, ms)
+
+
+@pytest.mark.parametrize('x,first,second,at,expected', [
+    (88, 1, 1, 33.2, 1), (812, -1, -1, 33.2, -1), (88, -1, 1, 33.2, None),
+    (88, 1, 1, 32.8, None), (88, 1, 1, 35.5, None), (88, -1, -1, 33.2, None),
+    (451, 1, 1, 33.2, None), (None, 1, 1, 33.2, None),
+])
+def test_rock_pursues_offscreen_boss_once_before_statues_only_after_two_arrows(
+        x, first, second, at, expected):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(statues=((440, 442),)), 21)
+    plan.decide(Scene(cue='statues'), 32)
+    player = (x, 467) if x else None
+    plan.decide(Scene(player=player, arrow=first), at-.4)
+    scene = Scene(player=player, arrow=second)
+    assert plan.decide(scene, at).move == ((expected, 0, 1250) if expected else None)
+    if expected:
+        assert not plan.decide(scene, at+1.5).move
+
+
 @pytest.mark.parametrize('reads,bars,at', [(1, 12, 18), (2, 5, 18), (2, 11, 25), (2, None, 18)])
 def test_rock_does_not_reserve_tendos_first_skill_outside_the_first_slow_wave(reads, bars, at):
     plan = Strategy('落岩秘境')
