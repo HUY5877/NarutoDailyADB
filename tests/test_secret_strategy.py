@@ -847,6 +847,23 @@ def test_yin_yang_can_find_the_player_under_the_ultimate_button():
     assert player and abs(player[0]-740) < 8 and abs(player[1]-480) < 8
 
 
+def test_yin_yang_recovers_a_dim_ring_behind_the_joystick_only_on_black():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (158, 394), (44, 16), 0, 0, 360, (94, 216, 125), 7)
+    cv2.circle(hsv, (162, 412), 26, (30, 45, 206), -1)
+
+    def locate(hue):
+        hsv[116:129, 281:600] = hue, 166, 213
+        screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        return observe(screen, blank(), '阴阳秘境').player
+
+    assert locate(22) is None
+    x, y = locate(67)
+    assert abs(x-158) < 6 and abs(y-394) < 6
+    hsv[320:480, 155:270] = 0
+    assert locate(67) is None
+
+
 def test_yin_yang_blue_skill_flash_above_circle_is_not_a_knockback():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (406, 320), (44, 16), 0, 0, 360, (111, 165, 246), 8)

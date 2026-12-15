@@ -256,6 +256,23 @@ def _poison_edge_boss(hsv):
     return None
 
 
+def _black_circle_player(mini):
+    # 左摇杆压在黑圈上，脚环会变暗。只在圈内放宽亮度，左右都要能看见青色弧线。
+    field = mini[160:238, :150]
+    mask = cv2.inRange(field, (83, 80, 70), (109, 255, 255)) // 255
+    if cv2.countNonZero(mask) < 80:
+        return None
+    kernel, _ = _ring_filter(True)
+    response = cv2.filter2D(mask, cv2.CV_32F, kernel, borderType=cv2.BORDER_CONSTANT)
+    _, score, _, (x, y) = cv2.minMaxLoc(response[14:64, 30:118])
+    x, y = x+30, y+14
+    if score >= 57:
+        arc = cv2.inRange(field[y-11:y+12, x-28:x+29], (86, 126, 99), (99, 255, 255))
+        if min(cv2.countNonZero(arc[:, :17]), cv2.countNonZero(arc[:, -17:])) >= 8:
+            return x*2, (y+160)*2
+    return None
+
+
 def _edge_ring(hsv):
     # 白圈紧邻技能键，通常只露出脚下蓝圈的右侧。只取按键外缘的像素。
     for x in (910, 0):
@@ -594,6 +611,8 @@ def observe(screen, gray, realm):
     if realm == '阴阳秘境':
         # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
         player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
+        if not player and cue == 'black':
+            player = _black_circle_player(mini)
         if player and player[1] < 350:
             # 圈上方的蓝色放射光和傀儡线会导致误回圈，复核脚下的亮青色弧线。
             x, y = player
