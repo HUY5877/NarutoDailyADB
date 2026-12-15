@@ -14,7 +14,7 @@ from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
 from .combat import DEFEAT, run_battle
 from .strategy import Strategy
-from .hud import can_close_victory, dialog_visible, gray_frame, zero_tickets_visible
+from .hud import can_close_victory, dialog_visible, gray_frame, local_ticket_count
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
@@ -191,7 +191,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
 
 
 def confirm_deploy(images, model, action, state):
-    """两次正数读数相同，且模型返回后房间仍在前景，才给出当下的点击坐标。"""
+    """两次正数读数相同，且最新画面仍在房间、券数无冲突，才给出点击坐标。"""
     for _ in range(3):
         images.sleep(action['pre_click_wait_seconds'])
         latest = wait_for_tickets(images, model, action)
@@ -202,8 +202,11 @@ def confirm_deploy(images, model, action, state):
             center = room_button(images, png, action)
             if center is None:
                 raise NonRetryableVisualError('出战前房间已变化或出现弹窗，未点击出战')
-            if zero_tickets_visible(png):
+            count = local_ticket_count(png)
+            if count == 0:
                 return RoomState(0, center)
+            if count is not None and count != latest.tickets:
+                raise NonRetryableVisualError('出战前挑战券数量已变化，未点击出战')
             return RoomState(latest.tickets, center)
         LOGGER.warning('两次读券不一致（%d → %d），不出战，重新核对', state.tickets, latest.tickets)
         state = latest

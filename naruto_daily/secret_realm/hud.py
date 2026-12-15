@@ -20,7 +20,8 @@ def _templates():
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
-                                                'stone', 'barrier', 'zero_tickets', 'armor_drop', 'rock_mask',
+                                                'stone', 'barrier', 'zero_tickets', 'ticket_numbers',
+                                                'armor_drop', 'rock_mask',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -52,19 +53,32 @@ def dialog_visible(png: bytes) -> bool:
     return has_dialog(gray_frame(png))
 
 
-def zero_tickets_visible(png: bytes) -> bool:
-    """只认总券数一行的独立数字 0。下方今日过期数、末位为 0 的多位数都不算。"""
+def local_ticket_count(png: bytes) -> int | None:
+    """按剩余总券数字样定位。只读完整匹配的数字，看不清或超出样本范围时交给模型。"""
     gray = gray_frame(png)
     if gray is None:
-        return False
-    label = _templates()['zero_tickets']
+        return None
+    templates = _templates()
+    label = templates['zero_tickets']
     area = gray[471:507, 235:416]
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area[:, :145], label[:, :131], cv2.TM_CCOEFF_NORMED))
     if score < .92:
-        return False
+        return None
     row = area[y:y+23, x:]
-    return bool(_score(row[:, 133:154], label[:23, 133:154]) > .95
-                and row[8:13, 138:142].max() < 125 and row[3:18, 147:164].max() < 128)
+    if (_score(row[:, 133:154], label[:23, 133:154]) > .95
+            and row[8:13, 138:142].max() < 125 and row[3:18, 147:164].max() < 128):
+        return 0
+    # 连同右侧空白一起比对，防止多位数只认出前缀。保留 0 作为易混字的对照。
+    digits = row[:22, 134:163]
+    best, second, *_ = sorted(((_score(digits, ref), n)
+                              for n, ref in enumerate(templates['ticket_numbers'])), reverse=True)
+    if best[1] and best[0] >= .985 and best[0] - second[0] >= .065 and digits[:, 18:].max() < 128:
+        return best[1]
+    return None
+
+
+def zero_tickets_visible(png: bytes) -> bool:
+    return local_ticket_count(png) == 0
 
 
 def realm_title(gray) -> str | None:

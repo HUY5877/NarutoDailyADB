@@ -38,7 +38,7 @@ def test_positive_tickets_confirm_warning_once_and_wait_for_loading():
     assert wait_after_deploy(ImageRecognition(client, asset_root=ROOT, sleep=waits.append),
                              action(), confirmed_tickets=32, clock=lambda: 0)
     assert len(client.taps) == 1
-    assert sum(waits) == 3  # 只保留点前复查；下一帧已进入烈炎，无需等满加载时间。
+    assert waits == [action()['pre_click_wait_seconds']]  # 已进入烈炎，无需等满加载时间。
 
 
 @pytest.mark.parametrize('fixture', ['secret_flame_battle', 'secret_leave_team_dialog'])
@@ -71,7 +71,8 @@ def test_delayed_warning_is_found_and_loading_wait_restarts_after_confirm():
     client.screenshot = screenshot
     assert wait_after_deploy(ImageRecognition(client, asset_root=ROOT, sleep=waits.append),
                              action(), confirmed_tickets=32, clock=lambda: 0)
-    assert len(client.taps) == 1 and sum(waits) == 9
+    assert len(client.taps) == 1
+    assert sum(waits) == 6 + action()['pre_click_wait_seconds']
 
 
 def test_warning_still_visible_after_confirm_times_out_without_repeat_click():

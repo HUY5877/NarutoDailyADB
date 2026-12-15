@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from naruto_daily.llm.client import MultimodalError
 from naruto_daily.llm.prompts import SECRET_REALM_TICKETS
 from naruto_daily.common.execution import current_execution, stage_timeout
-from .hud import dialog_visible, zero_tickets_visible
+from .hud import dialog_visible, local_ticket_count
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -48,9 +48,10 @@ def wait_for_tickets(images, model, action, *, clock=time.monotonic):
             return None
         if images.elapsed >= deadline:
             raise MultimodalError('秘境挑战券读取超时')
-        if zero_tickets_visible(png):
-            LOGGER.info('本地确认剩余挑战券为 0 张')
-            return RoomState(0, center)
+        count = local_ticket_count(png)
+        if count is not None:
+            LOGGER.info('本地确认剩余挑战券为 %d 张', count)
+            return RoomState(count, center)
         if current_execution() is None and calls >= action['multimodal']['max_calls']:
             raise MultimodalError('秘境挑战券读取达到模型调用上限')
         start = clock()

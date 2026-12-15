@@ -852,9 +852,9 @@
         "type": "handle_secret_realm",
         "max_consecutive_defeats": 2,
         "timeout_seconds": 90,
-        "poll_seconds": 3,
-        "pre_click_wait_seconds": 3,
-        "post_click_wait_seconds": 5,
+        "poll_seconds": 1,
+        "pre_click_wait_seconds": 0.25,
+        "post_click_wait_seconds": 0.65,
         "load_wait_seconds": 9,
         "create_room": {
           "name": "创建房间",

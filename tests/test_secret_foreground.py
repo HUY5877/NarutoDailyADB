@@ -10,7 +10,7 @@ from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from naruto_daily.config import load_settings
 from naruto_daily.secret_realm import handler
-from naruto_daily.secret_realm.hud import dialog_visible, zero_tickets_visible
+from naruto_daily.secret_realm.hud import dialog_visible, local_ticket_count, zero_tickets_visible
 from naruto_daily.secret_realm.recognition import RoomState, room_button
 from naruto_daily.secret_realm.result_fallback import _same_foreground
 
@@ -110,6 +110,51 @@ def zero_room():
     with np.load(FIX / 'secret_settlements.npz') as parts:
         room[942:1014, 470:832] = cv2.resize(parts['zero_tickets'], (362, 72), interpolation=cv2.INTER_NEAREST)
     return room
+
+
+def ticket_room(count):
+    room = zero_room()
+    with np.load(FIX / 'secret_settlements.npz') as parts:
+        row = parts['ticket_rows'][(1, 4, 5, 9, 10, 12, 17).index(count)]
+    room[942:1014, 470:832] = cv2.resize(row, (362, 72), interpolation=cv2.INTER_NEAREST)
+    return room
+
+
+@pytest.mark.parametrize('count', [1, 4, 5, 9, 10, 12, 17])
+def test_recognized_positive_needs_no_model(count):
+    room = encode(ticket_room(count))
+
+    class Device:
+        def screenshot(self):
+            return room
+
+    images = ImageRecognition(Device(), asset_root=ROOT, sleep=lambda _: None)
+    state = handler.wait_for_tickets(images, None, action())
+    assert state.tickets == count
+    assert handler.confirm_deploy(images, None, action(), state) == state
+
+
+def test_partial_digits_or_unseen_count_cannot_authorize_a_local_read():
+    assert local_ticket_count((FIX / 'secret_reward_room.png').read_bytes()) is None  # 34 张
+    room = ticket_room(17)
+    room[956:980, 784:792] = 210
+    assert local_ticket_count(encode(room)) is None
+    room = ticket_room(1)
+    room[942:1014, 470:740] = 0
+    assert local_ticket_count(encode(room)) is None
+
+
+def test_changed_positive_after_two_matches_blocks_deploy():
+    frames = iter(encode(ticket_room(n)) for n in (5, 5, 4))
+
+    class Device:
+        def screenshot(self):
+            return next(frames)
+
+    images = ImageRecognition(Device(), asset_root=ROOT, sleep=lambda _: None)
+    state = handler.wait_for_tickets(images, None, action())
+    with pytest.raises(NonRetryableVisualError, match='数量已变化'):
+        handler.confirm_deploy(images, None, action(), state)
 
 
 def test_confirmed_zero_needs_no_model_and_overrules_an_old_positive(monkeypatch):

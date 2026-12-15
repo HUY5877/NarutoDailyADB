@@ -79,7 +79,9 @@ def fake_battle_after_prepare(args, kwargs, attack):
     return attack()
 
 
-def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_main(monkeypatch, caplog):
+@pytest.mark.parametrize('waits,total', [({}, 20.7), (dict(pre_click_wait_seconds=3, post_click_wait_seconds=5,
+                                                         poll_seconds=3), 42)])
+def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_main(monkeypatch, caplog, waits, total):
     import logging
     from naruto_daily import runner
     from naruto_daily.secret_realm import handler
@@ -90,7 +92,7 @@ def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_
     monkeypatch.setattr(runner, "return_to_main", lambda *a, **kw: returned.append(True))
     caplog.set_level(logging.INFO, logger='naruto_daily')
     summary = runner.ActionRunner(client, template_matcher=secret_matcher, sleep=sleeps.append).run([
-        secret_action(), {"type": "return_to_main"}, {"type": "wait", "seconds": 99}])
+        dict(secret_action(), **waits), {"type": "return_to_main"}, {"type": "wait", "seconds": 99}])
     assert client.taps == [(1443, 791), (1787, 920), (1787, 920)]
     assert len(battles) == 2 and returned == [] and len(calls) == 5
     assert summary.action_count == 1
@@ -100,7 +102,7 @@ def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_
     assert all('check_interval_seconds' not in kwargs for _, kwargs in battles)
     assert battles[0][1]['strategy'] is not battles[1][1]['strategy']
     # 两次9秒加载现在分段等待，期间检查出战提示。
-    assert sum(sleeps) == pytest.approx(42, abs=.1)
+    assert sum(sleeps) == pytest.approx(total, abs=.1)
 
 
 def test_zero_tickets_never_deploys_or_starts_battle(monkeypatch):

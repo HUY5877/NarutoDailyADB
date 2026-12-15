@@ -56,9 +56,10 @@ def test_result_return_is_rechecked_then_waits_through_unknown_frames():
     client = Client([RESULT, RESULT, set(), set(), ROOM])
     sleeps = []
     images = ImageRecognition(client, matcher, sleep=sleeps.append)
-    finish_secret_result(client, images, action())
+    config = action()
+    finish_secret_result(client, images, config)
     assert client.taps == [(209, 1010)]
-    assert 5 in sleeps
+    assert sleeps[:2] == [config['pre_click_wait_seconds'], config['post_click_wait_seconds']]
 
 
 def test_countdown_auto_return_during_click_wait_does_not_click_room_back():
@@ -168,16 +169,18 @@ def test_overlay_requires_multiple_taps_and_room_stops_further_taps():
     assert client.taps == [(209, 1010), (960, 900), (960, 900)]
 
 
-def test_screen_taps_stop_at_timeout_if_room_never_appears():
+@pytest.mark.parametrize('poll,timeout', [(1, 8), (3, 13)])
+def test_screen_taps_stop_at_timeout_if_room_never_appears(poll, timeout):
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([RESULT, RESULT, {'secret_reward_overlay'}])
     config = action()
-    config['timeout_seconds'] = 13
+    # 先覆盖第十轮模型复查之前的本地点击上限，复查另由 test_secret_result_fallback 覆盖。
+    config.update(poll_seconds=poll, timeout_seconds=timeout)
     waits = []
     with pytest.raises(VisualError, match='结算返回房间超时'):
         finish_secret_result(client, ImageRecognition(client, matcher, sleep=waits.append), config)
     assert client.taps[0] == (209, 1010)
-    assert 1 < len(client.taps) <= 4
+    assert len(client.taps) == 4
     assert all(point == (960, 900) for point in client.taps[1:])
 
 
