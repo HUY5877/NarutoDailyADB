@@ -355,7 +355,8 @@ class Strategy:
             # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
             recent_stone = t-self.stone_seen < 6
             escape_interval = 1.25 if recent_stone else 3
-            falling = recent_stone and not s.statues and not s.enemy and s.substitute
+            # 陨石已经命中时，横幅和最后一座分身还会多显示一两帧。
+            falling = recent_stone and not s.enemy and s.substitute and (not s.statues or s.cue == 'statues')
             if not falling:
                 self.checking_rock_escape = False
             elif t-self.last_escape < (1. if s.hp is None else .45):
@@ -363,11 +364,13 @@ class Strategy:
                 return Command('复查陨石命中后的替身状态')
             elif self.checking_rock_escape:
                 escape_interval = .45
+            # 首领在场外也能击飞角色。连续两帧箭头一致时，替身可以直接追到它身边。
+            offscreen = not s.enemy and not s.statues and s.arrow and s.arrow == self.arrow
             if (s.substitute and s.hp is not None and self.last_hp is not None
-                    and self.last_hp-s.hp >= 7 and t-self.last_escape > escape_interval):
+                    and self.last_hp-s.hp >= (4 if offscreen else 7) and t-self.last_escape > escape_interval):
                 self.checking_rock_escape = False
                 self.last_escape = self.last_dodge = t
-                return strike('陨石连续命中，尝试替身脱离', '替身')
+                return strike('受击后替身追场外首领' if offscreen else '陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
             stone = self._statues(s, t)

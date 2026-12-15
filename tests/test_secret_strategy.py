@@ -1281,6 +1281,36 @@ def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     assert plan.decide(Scene(hp=53, substitute=True), 71).keys != ('替身',)
 
 
+def test_rock_checks_escape_even_if_the_last_statue_and_banner_linger():
+    plan = Strategy('落岩秘境')
+
+    def scene(hp):
+        return Scene(hp=hp, substitute=True, player=(680, 409), cue='statues', statues=((146, 346),))
+
+    for t in (38, 39, 40):
+        plan.decide(scene(90), t)
+    assert plan.decide(scene(78), 41.05).keys == ('替身',)
+    check = plan.decide(scene(78), 41.19)
+    assert not check.move and not check.keys
+    assert plan.decide(Scene(hp=68, substitute=True), 41.91).keys == ('替身',)
+
+
+@pytest.mark.parametrize('hit, escape', [
+    (Scene(hp=90, substitute=True, arrow=1), True),
+    (Scene(hp=91, substitute=True, arrow=1), True),
+    (Scene(hp=92, substitute=True, arrow=1), False),
+    (Scene(hp=90, substitute=True, arrow=-1), False),
+    (Scene(hp=90, substitute=False, arrow=1), False),
+    (Scene(hp=90, substitute=True, arrow=1, enemy=(670, 400)), False),
+    (Scene(hp=90, substitute=True, arrow=1, statues=((260, 400),)), False),
+])
+def test_rock_substitutes_on_a_smaller_hit_only_when_boss_stays_offscreen(hit, escape):
+    plan = Strategy('落岩秘境')
+    for t in (30, 31, 31.7):
+        plan.decide(Scene(hp=95, arrow=1), t)
+    assert (plan.decide(hit, 33.2).keys == ('替身',)) is escape
+
+
 @pytest.mark.parametrize('at,hp,available,retry', [
     (71.4, 60, True, True), (71.4, 71, True, False),
     (71.4, 60, False, False), (76.0, 60, True, False),
