@@ -88,7 +88,16 @@ def _lightning_ring(hsv, x, y):
     return min(cv2.countNonZero(arc[:, :22]), cv2.countNonZero(arc[:, 23:])) >= 10
 
 
-def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False):
+def _red_glow(hsv, x, y):
+    # 橙色衣服、分身和技能光效也有亮心。核对红色外圈，红圈较淡时还要看到黄心。
+    patch = hsv[y-12:y+13, x-25:x+26]
+    red = cv2.inRange(patch, (0, 123, 114), (8, 255, 255)) | cv2.inRange(patch, (165, 123, 114), (179, 255, 255))
+    count = cv2.countNonZero(red)
+    warm = cv2.inRange(hsv[y-5:y+6, x-12:x+13], (16, 40, 212), (40, 255, 255))
+    return count >= 320 or (count >= 65 and cv2.countNonZero(warm) >= 18)
+
+
+def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False, check_red=False):
     if blue:
         low = (85, 130, 237) if icy else (85, 57, 157)
         mask = cv2.inRange(hsv, low, (114, 255, 255))
@@ -125,7 +134,8 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
                 return 2*x, 2*y
         else:
             core = cv2.inRange(hsv[y-5:y+6, x-12:x+13], (8, 40, 218), (40, 255, 255))
-            if core.mean() > 62 and area[radius > 1.35].mean() < .18:
+            if (core.mean() > 62 and area[radius > 1.35].mean() < .18
+                    and (not check_red or _red_glow(hsv, x, y))):
                 return 2*x, 2*y
         cv2.ellipse(response, (x, y), (30, 16), 0, 0, 360, 0, -1)
     return None
@@ -491,7 +501,7 @@ def observe(screen, gray, realm):
                 and min(abs(player[1]-290), abs(player[1]-390)) < 42):
             player = None  # 施术者固定蓝色法阵，不能拿来修正自己的站位。
     fire = realm == '烈炎秘境'
-    enemy = _fire_boss(mini) if fire else _ring(mini, False)
+    enemy = _fire_boss(mini) if fire else _ring(mini, False, check_red=poison or realm == '落岩秘境')
     if realm == '落岩秘境':
         mask = rock_mask_target(gray)
         enemy = mask or enemy or _rock_boss(mini)
