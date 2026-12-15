@@ -885,6 +885,11 @@ class Strategy:
                     return walk('提前对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
                                 _direction(dy), min(700, 6*abs(dy)))
                 if abs(dx) > 235:
+                    # 天道首轮落地后距真身常有三四百像素。留出约 80 像素出招，
+                    # 别在击飞中沿用旧坐标长走，也别走过石像换位的时机。
+                    if self.rock_tendo_reads >= 2 and self.stone_seen < 0 and s.player and 20.1 < t < 22.2:
+                        duration = min(1120, round(3.5*(abs(dx)-80)))
+                        return walk('按落地距离贴近首座石像', _direction(dx), 0, duration)
                     return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
                 if dx*self.facing < -55:
                     return walk('提前转向即将变身的石像', _direction(dx), 0, 175)

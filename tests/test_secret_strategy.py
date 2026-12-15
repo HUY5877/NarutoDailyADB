@@ -2854,6 +2854,22 @@ def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue
     assert '一技能' in plan.decide(Scene(bars=8, enemy=(480, 440)), 24).keys
 
 
+@pytest.mark.parametrize('dx,at,reads,visible,duration', [
+    (-353, 21.3, 2, True, 956), (-236, 21.4, 2, True, 546), (450, 21, 2, True, 1120),
+    (353, 19.8, 2, True, 500), (353, 22.3, 2, True, 500), (353, 21, 1, True, 500),
+    (353, 21, 2, False, 500),
+])
+def test_rock_tendo_only_extends_approach_with_live_feet_after_landing(dx, at, reads, visible, duration):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True, bars=12), 3+i)
+    player = (411, 442)
+    plan.decide(Scene(cue='statues', player=player, bars=8), at-.2)
+    scene = Scene(cue='statues', player=player if visible else None, enemy=(411+dx, 444), bars=8)
+    assert plan.decide(scene, at).move == (1 if dx > 0 else -1, 0, duration)
+
+
 @pytest.mark.parametrize('reads,bars,at', [(1, 12, 18), (2, 5, 18), (2, 11, 25), (2, None, 18)])
 def test_rock_does_not_reserve_tendos_first_skill_outside_the_first_slow_wave(reads, bars, at):
     plan = Strategy('落岩秘境')
