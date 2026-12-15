@@ -93,6 +93,7 @@ class Strategy:
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.last_detour = -100.
         self.stone_chase = (-100., 0)
+        self.stone_turn = None
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -632,7 +633,16 @@ class Strategy:
         if horizontal:
             return walk('缩短与石像的距离', _direction(dx), 0, min(1500, 3*(abs(dx)-100)))
         if abs(dx) > 45 and _direction(dx) != self.facing:
+            self.stone_turn = (t, dx, self.rock_target) if s.player else None
             return walk('转向石像', _direction(dx), 0, 175)
+        # 转身可能被石柱击飞打断。石像未换位而脚环反向远离时，只补走一次。
+        if self.stone_turn and s.player:
+            at, gap, target = self.stone_turn
+            if (t-at < 3.5 and t-self.last_move > .75 and dx*gap > 0
+                    and abs(dx) >= max(95, abs(gap)+25)
+                    and abs(self.rock_target[0]-target[0]) < 55 and abs(self.rock_target[1]-target[1]) < 45):
+                self.stone_turn = None
+                return walk('转身后反而远离石像，向石像补走一步', _direction(dx), 0, min(530, abs(dx)*3))
         return None
 
     def _statues(self, s, t):

@@ -1461,6 +1461,28 @@ def test_fast_capture_does_not_chase_a_copy_during_the_first_hit_flash():
     assert plan.decide(side, 61.1).move[0] == -1
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_stone_turn_interrupted_by_a_hit_can_be_corrected_from_visible_feet(side):
+    plan = Strategy('落岩秘境')
+    plan.facing = -side
+    stone = ((382, 436),)
+    before = Scene(player=(382-side*66, 387), statues=stone)
+    after = Scene(player=(382-side*113, 454), statues=stone)
+    assert plan.decide(before, 68.8).move == (side, 0, 175)
+    assert plan.decide(after, 69.3).keys
+    assert plan.decide(after, 71.8).move == (side, 0, 339)
+    assert plan.decide(after, 72.8).keys
+
+
+@pytest.mark.parametrize('feet,x,t', [(None, 382, 71), ((346, 454), 382, 71),
+                                      ((269, 454), 460, 71), ((269, 454), 382, 75)])
+def test_stone_turn_correction_requires_a_current_same_target_and_growing_gap(feet, x, t):
+    plan = Strategy('落岩秘境')
+    plan.facing = -1
+    assert plan.decide(Scene(player=(316, 387), statues=((382, 436),)), 68.8).move
+    assert plan.decide(Scene(player=feet, statues=((x, 436),)), t).keys
+
+
 @pytest.mark.parametrize('boss, visible, center', [(380, 567, 297), (580, 393, 663)])
 def test_first_visible_stone_can_be_the_side_copy(boss, visible, center):
     plan = Strategy('落岩秘境')
