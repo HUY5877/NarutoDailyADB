@@ -32,7 +32,7 @@ def stop_on_memory_error():
     except (MemoryError, cv2.error) as exc:
         if not is_memory_error(exc):
             raise
-        _decode_frame.cache_clear()
+        clear_frame_cache()
         raise NonRetryableVisualError("系统内存不足，已停止当前任务。请释放内存后重试") from exc
 
 
@@ -55,6 +55,11 @@ def _decode_frame(data: bytes, mode: int) -> np.ndarray:
         raise VisualError("无法解析 ADB 截图")
     image.setflags(write=False)
     return image
+
+
+def clear_frame_cache() -> None:
+    """释放最近的截图及其解码结果，保留静态模板。"""
+    _decode_frame.cache_clear()
 
 
 def _decode_png(data: bytes) -> np.ndarray:

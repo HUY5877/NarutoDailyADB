@@ -99,6 +99,25 @@ def play(device, **kwargs):
                       clock=device.clock, end_detector=_ninja_selection_end, **kwargs)
 
 
+@pytest.mark.parametrize('interrupt', [False, True])
+def test_battle_drops_decoded_frames_on_completion_and_error(interrupt):
+    from naruto_daily.common.visual import _decode_frame
+
+    device = Device(battle_frame(), battle_frame(victory=True))
+
+    def check(png):
+        assert _decode_frame.cache_info().currsize > 0
+        if interrupt:
+            raise NonRetryableVisualError('取消战斗')
+
+    if interrupt:
+        with pytest.raises(NonRetryableVisualError, match='取消战斗'):
+            play(device, before_attack=check)
+    else:
+        assert play(device, before_attack=check).end_target == VICTORY
+    assert _decode_frame.cache_info().currsize == 0
+
+
 def test_android_memory_decline_releases_controls_and_stops_before_the_next_frame():
     device = Device(battle_frame('罡体秘境'))
     samples = iter([(1999, 440), (1999, 166), (1999, 120)])

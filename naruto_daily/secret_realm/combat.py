@@ -13,7 +13,8 @@ from naruto_daily.battle import BattleSummary
 from naruto_daily.common.execution import check_execution, retry_observation
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import (
-    NonRetryableVisualError, TemplateConfigurationError, VisualError, _decode_png, find_template_in_png,
+    NonRetryableVisualError, TemplateConfigurationError, VisualError, _decode_png, clear_frame_cache,
+    find_template_in_png,
 )
 from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
@@ -190,6 +191,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         return 'play', scene, taken
 
     with ExitStack() as stack:
+        stack.callback(clear_frame_cache)
         checks = stack.enter_context(ThreadPoolExecutor(max_workers=2, thread_name_prefix='secret-frame'))
         controls = Controls(client, battle, stack, prefer_fast_taps)
         while remaining() > 0:
