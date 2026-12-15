@@ -15,7 +15,8 @@ from naruto_daily.llm.client import MultimodalClient
 from .recognition import RoomState, room_button, wait_for_tickets
 from .combat import DEFEAT, VICTORY, run_battle
 from .strategy import Strategy
-from .hud import can_close_victory, dialog_visible, gray_frame, has_dialog, local_ticket_count, victory_animation
+from .hud import (can_close_victory, dialog_visible, gray_frame, has_dialog, local_ticket_count,
+                  ticket_row, victory_animation)
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
@@ -248,11 +249,17 @@ def _wait_for_room(images, action):
 
 
 def handle_secret_realm(client, action, *, template_matcher=find_template_in_png,
-                        asset_root=Path('.'), sleep=time.sleep, secret_realm_once=False):
+                        asset_root=Path('.'), sleep=time.sleep, secret_realm_once=False, resume_room=False):
     """循环挑战；券为0或按用户设置完成首次成功并回房时正常返回。"""
     started = time.monotonic()
     images = ImageRecognition(client, template_matcher, asset_root, sleep)
-    _enter_room(client, images, action)
+    if resume_room:
+        png = client.screenshot()
+        if room_button(images, png, action) is None or ticket_row(png) is None:
+            raise NonRetryableVisualError('未确认当前秘境房间，未点击。请在房间内选好忍者，关掉弹窗后再试')
+        del png
+    else:
+        _enter_room(client, images, action)
     model = MultimodalClient(action['multimodal'], asset_root=asset_root)
     completed = rewards = 0
     last_tickets = None

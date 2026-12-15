@@ -49,7 +49,8 @@ def test_card_marker_in_both_layouts(tmp_path, name, y, legacy):
 
 
 @pytest.mark.parametrize('solo', [True, False])
-def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatch, solo):
+@pytest.mark.parametrize('resume', [True, False])
+def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatch, solo, resume):
     """只替换设备和读券服务。房间一直有券，首胜确认回房后必须停。"""
     room, battle, cards, reward = [
         (FIX / f'secret_{name}.png').read_bytes()
@@ -112,7 +113,7 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
     replay = Replay()
     monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: replay)
     completed = handler.handle_secret_realm(replay, action(), asset_root=ROOT, sleep=lambda _: None,
-                                            secret_realm_once=True)
+                                            secret_realm_once=True, resume_room=resume)
     assert completed == 1 and replay.reads == 2 and replay.page == room
     assert not replay.loading and not replay.settling
     assert replay.taps == [(1787, 921), (209, 1010), (960, 900)]
@@ -207,6 +208,39 @@ def test_changed_positive_after_two_matches_blocks_deploy():
     state = handler.wait_for_tickets(images, None, action())
     with pytest.raises(NonRetryableVisualError, match='数量已变化'):
         handler.confirm_deploy(images, None, action(), state)
+
+
+@pytest.mark.parametrize('frame', ['leave_team_dialog', 'deploy_warning', 'flame_battle', 'no_label', 'no_button'])
+def test_resume_requires_unobstructed_room_with_both_label_and_button(frame, monkeypatch):
+    if frame in ('no_label', 'no_button'):
+        img = zero_room()
+        if frame == 'no_label':
+            img[942:1014, 470:740] = 0
+        else:
+            img[770:, 1600:] = 0
+        screen = encode(img)
+    else:
+        screen = (FIX / f'secret_{frame}.png').read_bytes()
+
+    class Device:
+        def screenshot(self):
+            return screen
+
+    monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: pytest.fail('不应请求读券'))
+    with pytest.raises(NonRetryableVisualError, match='未确认当前秘境房间'):
+        handler.handle_secret_realm(Device(), action(), asset_root=ROOT, resume_room=True)
+
+
+def test_resume_room_at_zero_does_not_navigate_or_deploy(monkeypatch):
+    room = encode(zero_room())
+
+    class Device:
+        def screenshot(self):
+            return room
+
+    monkeypatch.setattr(handler, '_enter_room', lambda *a, **kw: pytest.fail('不应建房'))
+    monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: None)
+    assert handler.handle_secret_realm(Device(), action(), asset_root=ROOT, resume_room=True) == 0
 
 
 def test_confirmed_zero_needs_no_model_and_overrules_an_old_positive(monkeypatch):

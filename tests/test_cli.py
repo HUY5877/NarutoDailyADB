@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -254,6 +255,41 @@ def test_unavailable_adb_reports_the_override_option(tmp_path, capsys):
     missing = tmp_path / 'missing' / 'adb.exe'
     assert main(['check', '--config', str(config_path(tmp_path)), '--adb-path', str(missing)]) == 2
     assert '--adb-path' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('args', [['all'], ['login'], ['secret_realm', '--secret-mode', 'skip']])
+def test_resume_room_rejects_another_task_or_skipping_before_connecting(args, capsys):
+    def no_device(*a, **kw):
+        pytest.fail("不应连接设备")
+    assert main(["run", *args, "--resume-room", "--config", "unused.json"], client_factory=no_device) == 2
+    assert "--resume-room" in capsys.readouterr().err
+
+
+def test_resume_room_requires_one_handler(tmp_path, capsys):
+    client = FakeClient(["a"])
+    assert main(["run", "secret_realm", "--resume-room", "--dry-run", "--config", str(config_path(tmp_path))],
+                client_factory=factory_for(client)) == 2
+    assert "handle_secret_realm" in capsys.readouterr().err
+    assert not client.inputs
+
+
+@pytest.mark.parametrize("mode", ["all", "once"])
+def test_resume_room_uses_only_the_existing_handler_and_keeps_the_mode(monkeypatch, capsys, mode):
+    from naruto_daily import runner
+    seen = []
+    client = FakeClient(["a"], size=(1920, 1080))
+    config = Path(__file__).parents[1] / "config.example.json"
+    monkeypatch.setattr(runner, "enter_secret_realm", lambda *a, **kw: pytest.fail("不应打开每日卡片"))
+    monkeypatch.setattr(runner, "handle_secret_realm", lambda device, action, **kw:
+                        seen.append((device, action["type"], kw["resume_room"], kw["secret_realm_once"])))
+    args = ["run", "secret_realm", "--resume-room", "--config", str(config), "--secret-mode", mode]
+    assert main(args+["--dry-run"], client_factory=factory_for(client)) == 0
+    preview = capsys.readouterr().out
+    assert "1 个动作" in preview and "当前秘境房间" in preview and "挑战券" in preview
+    assert not seen
+    assert main(args, client_factory=factory_for(client)) == 0
+    assert seen == [(client, "handle_secret_realm", True, mode == "once")]
+    assert not client.inputs
 
 
 @pytest.mark.parametrize('args', [['secret_realm_farm'], ['secret_realm', '--qr-login']])

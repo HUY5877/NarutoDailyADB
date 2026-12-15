@@ -53,18 +53,26 @@ def dialog_visible(png: bytes) -> bool:
     return has_dialog(gray_frame(png))
 
 
-def local_ticket_count(png: bytes) -> int | None:
-    """按剩余总券数字样定位。只读完整匹配的数字，看不清或超出样本范围时交给模型。"""
+def ticket_row(png: bytes) -> np.ndarray | None:
+    """定位剩余挑战券一行，不依赖具体券数。"""
     gray = gray_frame(png)
     if gray is None:
         return None
-    templates = _templates()
-    label = templates['zero_tickets']
+    label = _templates()['zero_tickets']
     area = gray[471:507, 235:416]
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area[:, :145], label[:, :131], cv2.TM_CCOEFF_NORMED))
     if score < .92:
         return None
-    row = area[y:y+23, x:]
+    return area[y:y+23, x:]
+
+
+def local_ticket_count(png: bytes) -> int | None:
+    """只读完整匹配的数字，看不清或超出样本范围时交给模型。"""
+    row = ticket_row(png)
+    if row is None:
+        return None
+    templates = _templates()
+    label = templates['zero_tickets']
     if (_score(row[:, 133:154], label[:23, 133:154]) > .95
             and row[8:13, 138:142].max() < 125 and row[3:18, 147:164].max() < 128):
         return 0

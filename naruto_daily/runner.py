@@ -37,7 +37,7 @@ ACTION_NAMES = {
     "handle_ichiraku_takeout": "判断并领取一乐外卖",
     "handle_equipment_upgrade": "优先最低装备扫荡材料、合成和进阶",
     "enter_secret_realm": "进入秘境探险",
-    "handle_secret_realm": "创建秘境房间并按挑战券循环出战",
+    "handle_secret_realm": "确认秘境房间并按挑战券出战",
     "handle_abundance": "挑战丰饶之间并执行通用战斗",
     "handle_survival_challenge": "执行生存挑战扫荡并按重置次数循环",
     "handle_squad_assault": "取消四倍奖励并循环匹配小队突袭",
@@ -67,12 +67,14 @@ class ActionRunner:
         template_matcher: Callable = find_template_in_png,
         asset_root: Path = Path("."),
         user_options: UserOptions | None = None,
+        resume_secret_room: bool = False,
     ):
         self.client = client
         self.sleep = lambda seconds: execution_sleep(seconds, sleep)
         self.dry_run = dry_run
         self.template_matcher = template_matcher
         self.asset_root = Path(asset_root)
+        self.resume_secret_room = resume_secret_room
         self.user_options = parse_user_options({} if user_options is None else user_options)
 
     def run(self, actions: Sequence[dict]) -> RunSummary:
@@ -187,6 +189,7 @@ class ActionRunner:
                 elif action_type == "handle_secret_realm":
                     handle_secret_realm(self.client, action, template_matcher=self.template_matcher,
                                         asset_root=self.asset_root, sleep=self.sleep,
+                                        resume_room=self.resume_secret_room,
                                         secret_realm_once=self.user_options['secretRealmMode'] == 'once')
                     # 秘境处理器正常返回代表已用完券，或已按用户设置完成首次成功及结算收尾。
                     action_count = index
