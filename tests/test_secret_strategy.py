@@ -3073,6 +3073,30 @@ def test_ice_switches_to_combat_if_the_first_scroll_is_not_collected():
     assert plan.decide(Scene(scroll=True), 4).keys == ('特殊秘卷',)
 
 
+@pytest.mark.parametrize('feet', [None, (254, 422)])
+def test_ice_faces_the_boss_while_first_scroll_icon_is_still_flashing(feet):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(292, 346)), .42)
+    turning = plan.decide(Scene(player=feet, enemy=(558, 394)), 1.84)
+    assert turning.move == (1, 0, 145) and not turning.keys
+    assert plan.decide(Scene(scroll=True), 2.27).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('feet,boss,turn', [
+    (None, None, False), (None, (305, 415), False),
+    ((280, 346), (490, 384), False), (None, (690, 402), True),
+])
+def test_ice_only_turns_once_and_never_casts_an_unconfirmed_scroll(feet, boss, turn):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(292, 346)), .42)
+    scene = Scene(player=feet, enemy=boss)
+    first = plan.decide(scene, 1.78)
+    assert (first.reason == '转向结界再开秘卷') is turn
+    assert '特殊秘卷' not in first.keys
+    following = plan.decide(scene, 2.2)
+    assert following.keys and '特殊秘卷' not in following.keys
+
+
 @pytest.mark.parametrize('scroll,barrier,retry', [
     (True, (455, 400), True), (False, (455, 400), False), (True, None, False),
 ])
