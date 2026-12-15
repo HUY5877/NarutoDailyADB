@@ -497,6 +497,11 @@ class Strategy:
                 return walk('被吹回墙边，回场内继续攒奥义点', -side, 0, 1390)
             command = self._duel(s, t)
             if '大招' in command.keys:
+                # 首轮奥义后还在回血，普攻末段会穿过首领，让下一次小技能打空。
+                # 刚接近时照常起手，久未攒满也恢复普攻。
+                if (self.pain_rounds >= 2 and 0 < self.cast_at <= self.healing_at
+                        and self.bars and self.bars >= 11 and 3 < t-self.charge_at < 28):
+                    return strike('首领在回血，蓄力时不用普攻穿身', '二技能', '一技能')
                 return strike('先用小技能攒奥义点', '二技能', '一技能', '普攻')
             return command
 

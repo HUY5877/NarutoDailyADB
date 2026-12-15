@@ -546,6 +546,30 @@ def test_tendo_saves_the_next_ultimate_when_the_wall_is_hidden_and_boss_heals(si
     assert plan.decide(Scene(wall=480, outside=side, ultimate_ready=True), 59).keys == ('大招',)
 
 
+@pytest.mark.parametrize('age,rounds,cast,heal,bars,attacks', [
+    (3, 2, 15, 19, 12, True), (3.1, 2, 15, 19, 11, False),
+    (27.9, 2, 15, 19, 13, False), (28, 2, 15, 19, 12, True),
+    (8, 1, 15, 19, 13, True), (8, 2, -100, 19, 13, True),
+    (8, 2, 15, 10, 13, True), (8, 2, 15, 19, 10, True),
+])
+def test_tendo_avoids_crossing_a_healing_boss_only_during_recharge(age, rounds, cast, heal, bars, attacks):
+    plan = Strategy('毒风秘境')
+    plan.unsealed, plan.wall_side = True, -1
+    plan.pain_rounds, plan.charge_at = rounds, 22
+    plan.cast_at, plan.healing_at, plan.bars = cast, heal, bars
+    cmd = plan.decide(Scene(bars=bars, enemy=(530, 360), player=(480, 360)), 22+age)
+    assert cmd.keys == (('二技能', '一技能', '普攻') if attacks else ('二技能', '一技能'))
+
+
+def test_tendo_can_reposition_and_cast_during_recharge():
+    plan = Strategy('毒风秘境')
+    plan.unsealed, plan.wall_side = True, -1
+    plan.pain_rounds, plan.charge_at = 2, 22
+    plan.cast_at, plan.healing_at, plan.bars = 15, 19, 12
+    assert plan.decide(Scene(bars=12, player=(290, 360), enemy=(690, 360)), 29).move == (1, 0, 915)
+    assert plan.decide(Scene(bars=12, ultimate_ready=True), 38).move == (-1, 0, 1790)
+
+
 @pytest.mark.parametrize('time, bars, rounds, cue', [
     (20, 13, 1, None), (28, 10, 1, None), (28, 13, 3, None),
     (111, 13, 1, None), (28, 13, 1, 'venom'),
