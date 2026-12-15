@@ -20,7 +20,7 @@ def _templates():
         with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
-                                                'stone', 'barrier', 'zero_tickets', 'ticket_numbers',
+                                                'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
                                                 'armor_drop', 'rock_mask',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
@@ -195,6 +195,10 @@ def rock_mask_target(gray):
     if score >= .80:
         return x + mask.shape[1]//2, y + 210 + mask.shape[0]//2 + 179
     return None
+
+
+def stone_label_visible(gray):
+    return _score(gray[4:32, 782:842], _templates()['stone_label']) >= .85
 
 
 def statue_targets(gray):

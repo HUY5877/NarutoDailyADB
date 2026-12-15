@@ -9,7 +9,7 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, rock_mask_target, statue_targets,
+    help_button_visible, rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -524,6 +524,9 @@ def observe(screen, gray, realm):
         mask = rock_mask_target(gray)
         enemy = mask or enemy or _rock_boss(mini)
         cast = _rock_cast(hsv) if cue in (None, 'statues') else None
+        # 石像受击时整座闪白。右上仍写着“石像”且首领面具没出现，忽略奥义里的假红圈和蓝光。
+        if not mask and (enemy or cast) and stone_label_visible(gray):
+            enemy = cast = None
         # 奥义闪光也可能分成两团。首领面具清晰可见时，蓝光应在他身旁。
         if cast and (not mask or abs(cast[0]-mask[0]) < 90):
             cue, enemy = 'statues', enemy or cast

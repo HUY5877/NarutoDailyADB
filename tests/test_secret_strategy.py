@@ -770,6 +770,25 @@ def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
     assert observe(screen, gray, '水牢秘境').enemy is None
 
 
+def test_rock_skill_glow_is_not_the_boss_while_stone_health_is_visible():
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for point in ((334, 222), (417, 229)):
+        cv2.circle(hsv, point, 15, (100, 125, 248), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    assert observe(screen, gray, '落岩秘境').enemy
+    gray[8:28, 794:831] = _templates()['stone_label']
+    seen = observe(screen, gray, '落岩秘境')
+    assert seen.enemy is None and seen.cue is None
+    # 真身已经现身的帧里，石像血条可能尚未消失。
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    gray[250:250+h, 100:100+w] = mask
+    assert observe(screen, gray, '落岩秘境').enemy == (100+w//2, 250+h//2+179)
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):
