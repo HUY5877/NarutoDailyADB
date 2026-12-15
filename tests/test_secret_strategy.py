@@ -433,6 +433,32 @@ def test_slow_progress_within_one_bar_and_healing_are_distinct():
     assert s.healing_at == 12 and s.progress_at == 9
 
 
+@pytest.mark.parametrize('previous,bars,percent', [(3, None, None), (31, 2, 83)])
+def test_keep_attacking_during_a_bar_change_without_extending_damage_time(previous, bars, percent):
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    plan.bars, plan.bar_percent, plan.progress_at = 3, previous, 129.2
+    scene = Scene(boss_bar=True, bars=bars, bar_percent=percent)
+    assert plan.decide(scene, 131.5).keys
+    assert plan.progress_at == 129.2 and plan.bars == 3
+    # 等待有上限，读不到后续伤害就照常寻找目标。
+    assert plan.decide(Scene(boss_bar=True), 133.3).move
+
+
+@pytest.mark.parametrize('bars,percent,healed,scene', [
+    (3, 3, False, Scene()), (3, 15, False, Scene(boss_bar=True)),
+    (1, 3, False, Scene(boss_bar=True)), (3, 3, True, Scene(boss_bar=True)),
+    (3, 3, False, Scene(boss_bar=True, player=(235, 402))),
+    (3, 3, False, Scene(boss_bar=True, bars=3, bar_percent=3)),
+])
+def test_bar_flash_does_not_block_normal_search(bars, percent, healed, scene):
+    plan = Strategy('罡体秘境')
+    plan.bars, plan.bar_percent, plan.progress_at = bars, percent, 19
+    if healed:
+        plan.healing_at = 20
+    assert plan.decide(scene, 22).move
+
+
 def test_poison_no_attacks_before_unsealing_and_recheck_after_movement():
     s = Strategy('毒风秘境')
     locked = Scene(cue='seal', player=(274, 414))

@@ -1048,5 +1048,13 @@ class Strategy:
             if player and abs(player[0] - 480) > 210:
                 return walk('雷霆长时间没打中，离开场边向内找首领', self._inward(player), 0, 1580)
         if t > 6 and t - max(self.last_move, self.last_enemy) > 5:
+            # 换管的闪光会同时遮住目标和脚环，下一管数字要再读一帧才算数。
+            # 只延后盲走，不用这次模糊读数刷新伤害时间。
+            if (not s.player and s.boss_bar and self.bars and self.bars > 1
+                    and self.progress_at > self.healing_at and t-self.progress_at < 4):
+                dropping = s.bars and s.bars < self.bars
+                flashing = s.bar_percent is None and self.bar_percent is not None and self.bar_percent <= 5
+                if dropping or flashing:
+                    return self._boss_strike('首领正在换血条，先原地补招', t)
             return walk('失去目标，向场内重新靠近', self._inward(s.player), 0, 760)
         return self._boss_strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察', t)
