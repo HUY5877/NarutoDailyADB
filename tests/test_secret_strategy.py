@@ -423,6 +423,68 @@ def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outsid
     assert plan.decide(wall, 32).move[1] == 1
 
 
+def test_poison_checks_tendos_name_and_all_four_gold_cells_only_on_this_map():
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    gray[12:27, 63:116] = _templates()['pain_tendo']
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[38:48, 52:82] = (15, 186, 244)
+    partial = observe(screen, gray, '毒风秘境')
+    assert partial.pain_tendo and not partial.ultimate_ready
+    screen[38:48, 82:92] = (15, 186, 244)
+    assert observe(screen, gray, '毒风秘境').ultimate_ready
+    assert not observe(screen, blank(), '毒风秘境').pain_tendo
+    assert not observe(screen, gray, '罡体秘境').pain_tendo
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(side):
+    plan = Strategy('毒风秘境')
+    wall = dict(wall=480, outside=side, bars=13, pain_tendo=True)
+    assert plan.decide(Scene(**wall), 6.4).move == (-side, 0, 1390)
+    assert plan.decide(Scene(bars=13, boss_bar=True), 8).keys == ('二技能', '一技能', '普攻')
+    assert plan.decide(Scene(bars=12, ultimate_ready=True), 10.8).move == (side, 0, 1790)
+    ready = dict(wall, ultimate_ready=True)
+    assert plan.decide(Scene(**ready, player=(480-side*300, 317)), 13).move[0] == side
+    x = 480-side*136
+    assert plan.decide(Scene(**ready, player=(x, 415)), 14).move[:2] == (0, -1)
+    aim = Scene(**ready, player=(x, 340))
+    assert plan.decide(aim, 15).keys == ('大招',)
+    assert not plan.decide(aim, 15.2).keys
+    assert not plan.decide(Scene(), 16).move
+    assert plan.decide(Scene(**wall, drop=-1), 21).move[0] == -side
+    assert plan.decide(Scene(bars=12, ultimate_ready=True), 37).move[0] == side
+    assert plan.decide(aim, 39).move[:2] == (0, 1)
+    assert plan.decide(Scene(**ready, player=(x, 390)), 40).keys == ('大招',)
+    assert plan.decide(Scene(cue='venom'), 44).move[0] == -side
+    assert plan.dueling_boss
+    assert plan.decide(Scene(**wall), 48).keys
+
+
+@pytest.mark.parametrize('second', [8, 9])
+def test_poison_tendo_keeps_attacking_when_damage_outpaces_healing(second):
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=470, outside=-1, bars=13, pain_tendo=True), 7)
+    assert not plan.decide(Scene(bars=9, ultimate_ready=True), 11).move
+    assert '大招' in plan.decide(Scene(bars=second, ultimate_ready=True), 11.3).keys
+    assert plan.charge_at is None and plan.pursue_until > 30
+
+
+def test_poison_tendo_does_not_chase_an_unknown_wall_or_charge_forever():
+    plan = Strategy('毒风秘境')
+    normal = Strategy('毒风秘境').decide(Scene(boss_bar=True, bars=13), 7)
+    assert plan.decide(Scene(boss_bar=True, bars=13, pain_tendo=True), 7) == normal
+    wall = Scene(wall=470, outside=-1, bars=13, pain_tendo=True)
+    assert plan.decide(wall, 8).move[0] == 1
+    assert plan.decide(Scene(bars=13), 57).move[0] == -1
+    assert plan.charge_at is None
+    plan.decide(wall, 70)
+    assert plan.decide(Scene(bars=13), 120).move[0] == -1
+    plan.decide(wall, 133)
+    assert plan.charge_at is None and plan.pain_rounds == 2
+
+
 def test_poison_does_not_chase_a_distant_wall_when_the_side_is_unclear():
     plan = Strategy('毒风秘境')
     plan.decide(Scene(wall=540, outside=-1, player=(660, 292)), 8)

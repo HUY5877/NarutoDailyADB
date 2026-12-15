@@ -21,7 +21,7 @@ def _templates():
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
-                                                'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands',
+                                                'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands', 'pain_tendo',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -148,6 +148,11 @@ def poison_scroll_glow(gray, player):
     x, y = player
     area = gray[y-124:y+35, max(0, x-76):x+76]
     return _score(area, _templates()['caster_drop'][5:28, 6:29]) >= .82
+
+
+def pain_tendo_visible(gray):
+    # 左上角角色栏的「佩恩[天道]」字样，其他形态不能沿用他的奥义范围。
+    return _score(gray[8:31, 60:120], _templates()['pain_tendo']) >= .86
 
 
 def fire_scroll(gray, hsv, player):

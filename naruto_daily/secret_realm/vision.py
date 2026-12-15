@@ -9,7 +9,7 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_target, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, poison_scroll_glow, rock_mask_target, statue_targets, stone_label_visible,
+    help_button_visible, pain_tendo_visible, poison_scroll_glow, rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -43,6 +43,8 @@ class Scene:
     bubbles_x: int | None = None
     curse_estimate: Point | None = None
     wall_top: bool = False
+    pain_tendo: bool = False
+    ultimate_ready: bool = False
 
 
 def yin_yang(hsv):
@@ -347,6 +349,12 @@ def _fire_curse(hsv, player):
                  if (15 if player else 30) <= w <= 75 and 3 <= h <= 8 and area > .65*w*h)
 
 
+def _ultimate_ready(hsv):
+    # 未满时是蓝色菱形。四格都变成金色才向结界折返，避免把单格亮光当作蓄满。
+    gold = cv2.inRange(hsv[38:48, 52:92], (10, 95, 192), (42, 255, 255))
+    return bool((np.count_nonzero(gold.reshape(10, 4, 10), axis=(0, 2)) >= 12).all())
+
+
 def _player_hp(hsv):
     # 半分辨率下血条从 x=55 起。技能闪光和查克拉动画会盖住中间，不能把缺口算成掉血。
     strip = hsv[30:34, 55:133]
@@ -574,6 +582,7 @@ def observe(screen, gray, realm):
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
+        pain_tendo=poison and pain_tendo_visible(gray), ultimate_ready=poison and _ultimate_ready(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,

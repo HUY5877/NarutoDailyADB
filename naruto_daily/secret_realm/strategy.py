@@ -89,6 +89,9 @@ class Strategy:
         self.pursue_until = 0.
         self.defeated = set()
         self.dueling_boss = False
+        self.pain_rounds = 0
+        self.charge_at = self.aim_at = None
+        self.cast_at = -100.
         self.last_position = self.rock_target = None
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
@@ -407,6 +410,66 @@ class Strategy:
         self.explore += 1
         return walk(reason, 0, 1 if down else -1, 485)
 
+    def _pain_wall(self, s, t, side):
+        """天道的小技能够不到墙外。打首领攒点，贴回结界再放地爆天星。"""
+        if self.charge_at is not None:
+            # 高战力能压过回血。血条可能从九管直接跳到八管，不要求两帧完全相同。
+            low_bars = sum(1 for n in self.recent_bars if n and n <= 9)
+            if low_bars >= 2:
+                self.charge_at = self.wall_since = None
+                self.pursue_until = t + 24
+                return None
+            if s.ultimate_ready and low_bars and (not s.bars or s.bars <= 9) and t-self.charge_at < 49:
+                return Command('蓄满时首领已大幅掉血，再看一帧')
+            if s.ultimate_ready or t-self.charge_at >= 49:
+                self.charge_at = None
+                self.aim_at = self.wall_since = self.lane_at = t
+                self.lane_step = 0
+                self.lane = 1 if -1 in self.defeated else -1
+                return walk('蓄力结束，返回墙边', side, 0, 1790)
+            command = self._duel(s, t)
+            if '大招' in command.keys:
+                return strike('先用小技能攒奥义点', '二技能', '一技能', '普攻')
+            return command
+
+        if self.aim_at is not None:
+            age = t-self.aim_at
+            fired = self.cast_at >= self.aim_at
+            if fired and (not s.ultimate_ready or t-self.cast_at < 1.1):
+                if t-self.cast_at < 4.5:
+                    return Command('奥义期间不追丢失的结界')
+                self.aim_at = None
+            elif age >= 12:
+                self.aim_at = None
+            elif s.wall is None or s.outside != side:
+                if age < 7:
+                    return walk('重新找到结界正面', side, 0, 870)
+            else:
+                if s.player and (s.wall-s.player[0])*side > 180:
+                    return walk('向墙边补走到奥义范围', side, 0, 650)
+                # 未知存活排时瞄两排中间。看见掉落后只打另一排。
+                target = 390 if -1 in self.defeated else 292 if 1 in self.defeated else 343
+                if s.player and abs(s.player[1]-target) > 14 and age < 6 and not fired:
+                    dy = target-s.player[1]
+                    return walk('对准剩余施术者', 0, _direction(dy), min(685, max(148, abs(dy)*8)))
+                if s.ultimate_ready:
+                    if self.facing != side or self.last_move <= self.aim_at:
+                        return walk('朝施术者方向转身', side, 0, 385)
+                    self.cast_at = t
+                    return strike('对准墙外施术者使用奥义', '大招')
+                if age < 6:
+                    return Command('确认奥义点')
+
+        first = not self.pain_rounds and t < 17 and not self.defeated
+        retry = 0 < self.pain_rounds < 3 and self.aim_at is None and t-self.cast_at >= 5.5 and t < 111
+        if (first or retry) and s.wall is not None and s.outside == side and s.bars and s.bars >= 10:
+            self.pain_rounds += 1
+            self.charge_at = t
+            self.pursue_until = 0.
+            self.opening = 3
+            return walk('施术者仍在，向首领蓄力', -side, 0, 1390)
+        return None
+
     def _poison(self, s, t):
         if s.drop:
             self.defeated.add(s.drop)
@@ -444,6 +507,10 @@ class Strategy:
                 return Command('等待解封或首领出现')
             self.seal_step += 1
             return walk('沿封印路线重新寻找蓝圈', 1, (0, 1, 0, -1)[self.seal_step % 4], 610)
+        if self.wall_side and t >= self.pursue_until and (s.pain_tendo or self.pain_rounds):
+            action = self._pain_wall(s, t, side)
+            if action is not None:
+                return action
         if t < self.pursue_until:
             return None
         if self.pursue_until:
