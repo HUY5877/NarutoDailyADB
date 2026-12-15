@@ -208,6 +208,27 @@ def test_yin_yang_reenters_early_only_when_knocked_away_and_damage_stalls(color,
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_returns_from_the_opposite_circle_instead_of_chasing_the_arrow(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.progress_at = color, 6, 30.3
+    plan.last_enemy = 30.3
+    plan.bars, plan.bar_percent = 6, 77
+    away = Scene(cue=color, player=(480-side*444, 389), bars=6, bar_percent=77, arrow=-side)
+    assert plan.decide(away, 33).keys
+    assert plan.decide(away, 33.5).move == (side, 0, 1450)
+
+
+@pytest.mark.parametrize('percent, enemy', [(None, None), (50, None), (77, (140, 390))])
+def test_yin_yang_early_return_needs_a_stalled_bar_and_no_visible_enemy(percent, enemy):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.progress_at = 'white', 6, 30.3
+    plan.last_enemy = 30.3
+    plan.bars, plan.bar_percent = 6, 77
+    away = Scene(cue='white', player=(36, 389), bars=6, bar_percent=percent, enemy=enemy)
+    assert plan.decide(away, 33.5).keys
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_uses_short_return_from_edge_only_during_opening(color, side):
     plan = Strategy('阴阳秘境')
     edge = Scene(cue=color, player=(480+side*451, 388))

@@ -629,8 +629,11 @@ class Strategy:
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
         retry_up = (near_circle and s.player[1] >= 480 and s.bars and self.alignments < 4
                     and t-self.last_move > 2)
+        # 连招会把人一路带到反色圈。确认血条停住且附近没有目标时，早于场外箭头回圈。
+        opposite = (offset is not None and offset < -600 and not s.enemy
+                    and s.bars and s.bar_percent is not None and self.bar_percent is not None)
         if (self.color_step == 6 and s.cue == self.color and offset is not None and (offset < -110 or retry_up)
-                and t - max(self.color_at, self.progress_at) > 6):
+                and t - max(self.color_at, self.progress_at) > (3 if opposite else 6)):
             # 首领血条刚发生大幅变化时多看一帧，避免平滑读数尚未更新就打断连招。
             if self.bars and s.bars and (s.bars < self.bars or (
                     s.bars == self.bars and s.bar_percent is not None and self.bar_percent is not None
