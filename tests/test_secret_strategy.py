@@ -1035,6 +1035,22 @@ def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet)
         assert seen.player is None
 
 
+@pytest.mark.parametrize('feet', [None, (458, 369), (872, 420)])
+def test_poison_after_wall_finds_lower_arc_instead_of_high_tornado(feet):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[496:505, 182:552] = (5, 226, 199)
+    cv2.ellipse(hsv, (304, 238), (44, 15), 0, 0, 360, (105, 88, 211), 6)
+    if feet:
+        cv2.ellipse(hsv, feet, (48, 14), 0, 0, 180, (94, 220, 235), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.boss_bar and seen.wall is None
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=6)
+    else:
+        assert seen.player is None
+
+
 def test_poison_caster_blue_seal_is_not_a_player_and_cannot_trigger_pickup():
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)
     screen[:, 525:] = (90, 51, 76)

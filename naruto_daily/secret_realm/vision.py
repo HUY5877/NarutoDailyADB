@@ -519,6 +519,9 @@ def observe(screen, gray, realm):
             player = None
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
+    if poison and boss_bar and wall is None and (not player or player[1] < 250):
+        # 破墙后，画面上方的旋风会遮住真正的脚环。只补认地面上鲜亮的青色下弧。
+        player = _saturated_ring(hsv, None)
     # 冰墙出现前，部分忍者的脚环偏淡。双方都在开场位置时才放宽蓝色亮度。
     if (realm == '罡体秘境' and not player and not barrier and not boss_bar and enemy
             and 520 <= enemy[0] <= 670 and 375 <= enemy[1] <= 415):
