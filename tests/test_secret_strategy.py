@@ -1103,6 +1103,31 @@ def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     assert abs(x-370) < 5 and abs(y-380) < 5
 
 
+def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
+    plan = Strategy('雷霆秘境')
+    for t in (28, 29, 30):
+        plan.decide(Scene(hp=77, bars=10), t)
+    plan.progress_at = 29.9
+    hit = Scene(hp=72, substitute=True, player=(261, 479))
+    assert plan.decide(hit, 37.1).keys == ('替身',)
+    assert '替身' not in plan.decide(hit, 37.3).keys
+    assert '替身' not in plan.decide(Scene(hp=65, substitute=True), 37.9).keys
+
+
+@pytest.mark.parametrize('hp,ready,progress,cue', [
+    (73, True, 10, None), (72, False, 10, None), (72, True, 0, None),
+    (72, True, 16, None), (None, True, 10, None), (72, True, 10, 'lightning'),
+    (72, True, 10, 'needle'),
+])
+def test_lightning_preserves_substitute_during_progress_or_a_warning(hp, ready, progress, cue):
+    plan = Strategy('雷霆秘境')
+    for t in (6, 7, 8):
+        plan.decide(Scene(hp=77, bars=10), t)
+    plan.progress_at = progress
+    scene = Scene(hp=hp, substitute=ready, cue=cue, player=(261, 479))
+    assert '替身' not in plan.decide(scene, 20).keys
+
+
 def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
     def player(color):
         screen = np.zeros((540, 960, 3), np.uint8)

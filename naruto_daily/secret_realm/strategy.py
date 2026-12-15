@@ -327,6 +327,12 @@ class Strategy:
                 return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
             if s.cue == 'needle' and t - self.last_dodge > 10:
                 return self._dodge(s, t, '纵向避雷针')
+            # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。
+            # 已经打不中首领时，用本帧血量和前几帧的中位数比较。
+            if (s.substitute and s.hp and self.last_hp and self.last_hp-s.hp >= 5
+                    and self.progress_at > 0 and t-self.progress_at > 4 and t-self.last_escape > 3):
+                self.last_escape = self.last_dodge = t
+                return strike('被电球击退且打不中，先用替身', '替身')
         if self.realm == '水牢秘境':
             if s.trapped:
                 if not s.substitute or t - self.last_escape < 1.5:
