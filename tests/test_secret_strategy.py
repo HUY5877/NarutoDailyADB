@@ -1960,6 +1960,33 @@ def test_poison_recovers_player_from_two_arcs_behind_skill_buttons(upper, lower,
         assert seen.player is None
 
 
+@pytest.mark.parametrize('missing', [None, 'belt', 'shirt', 'pants', 'left', 'right', 'boss_bar', 'wall'])
+def test_poison_requires_both_red_arcs_and_belt_when_skill_button_covers_boss(missing):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (295, 344), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    if missing != 'boss_bar':
+        hsv[494:506, 218:537] = (10, 233, 212)
+    if missing == 'wall':
+        hsv[54:476, 550:559] = (148, 180, 210)
+    if missing != 'belt':
+        hsv[278:298, 730:768] = (139, 36, 218)
+    if missing != 'shirt':
+        hsv[250:278, 735:765] = (131, 133, 86)
+    if missing != 'pants':
+        hsv[298:330, 735:765] = (131, 133, 86)
+    if missing != 'left':
+        cv2.ellipse(hsv, (713, 372), (16, 11), 0, 0, 360, (4, 195, 211), -1)
+    if missing != 'right':
+        cv2.ellipse(hsv, (809, 372), (11, 11), 0, 0, 360, (4, 195, 211), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '毒风秘境')
+    assert scene.player
+    if missing is None:
+        assert scene.enemy == (749, 372)
+        assert Strategy('毒风秘境').decide(scene, 70).move[0] == 1
+    else:
+        assert scene.enemy is None
+
+
 def test_poison_tornado_across_the_boss_cannot_reverse_the_player():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (744, 314), (45, 15), 0, 0, 360, (101, 98, 212), 6)

@@ -277,6 +277,26 @@ def _poison_foot_at_skills(hsv):
     return None
 
 
+def _poison_boss_at_skills(hsv):
+    # 二技能键挡住红圈中心。先找白腰带，再核对深紫色衣裤和按键两侧露出的红弧。
+    band = hsv[215:350, 675:850]
+    white = cv2.inRange(band, (0, 0, 137), (179, 91, 255))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(white)[2][1:]:
+        if not (29 <= w <= 49 and 14 <= h <= 33 and 340 <= area <= 985):
+            continue
+        x, y = int(x+w//2) + 675, int(y+h//2) + 215
+        if not (728 <= x <= 802 and 252 <= y <= 320):
+            continue
+        cloth = cv2.inRange(hsv[y-36:y+40, x-17:x+18], (100, 50, 24), (152, 255, 176))
+        if min(cv2.countNonZero(cloth[:20]), cv2.countNonZero(cloth[-20:])) < 210:
+            continue
+        feet = hsv[y+67:y+103, 675:850]
+        red = cv2.inRange(feet, (0, 100, 128), (10, 255, 255)) | cv2.inRange(feet, (172, 100, 128), (179, 255, 255))
+        if min(cv2.countNonZero(red[:, :53]), cv2.countNonZero(red[:, 125:])) >= 155:
+            return x, y + 84
+    return None
+
+
 def _poison_wind(hsv, player, enemy):
     x, y = enemy
     # 最下排的预警只露出首领血条下方的箭头。脚环不会横贯大半个屏幕。
@@ -831,9 +851,11 @@ def observe(screen, gray, realm):
         if circle:
             fire_center_x, danger = circle
     arrow = _enemy_arrow(hsv)
-    if (poison and player and not enemy and not arrow and danger is None
-            and boss_bar and bars and bars <= 7):
-        enemy = _poison_edge_boss(hsv)
+    if poison and player and not enemy and not arrow and danger is None and boss_bar:
+        if wall is None:
+            enemy = _poison_boss_at_skills(hsv)
+        if not enemy and bars and bars <= 7:
+            enemy = _poison_edge_boss(hsv)
     water = realm == '水牢秘境' and not trapped
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
