@@ -487,7 +487,7 @@ def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outsid
     assert plan.decide(wall, 32).move[1] == 1
 
 
-def test_poison_checks_tendos_name_and_all_four_gold_cells_only_on_this_map():
+def test_only_poison_and_rock_check_tendos_name_and_only_poison_checks_four_gold_cells():
     from naruto_daily.secret_realm.hud import _templates
 
     gray = blank()
@@ -498,6 +498,8 @@ def test_poison_checks_tendos_name_and_all_four_gold_cells_only_on_this_map():
     assert partial.pain_tendo and not partial.ultimate_ready
     screen[38:48, 82:92] = (15, 186, 244)
     assert observe(screen, gray, '毒风秘境').ultimate_ready
+    rock = observe(screen, gray, '落岩秘境')
+    assert rock.pain_tendo and not rock.ultimate_ready
     assert not observe(screen, blank(), '毒风秘境').pain_tendo
     assert not observe(screen, gray, '罡体秘境').pain_tendo
 
@@ -2788,6 +2790,34 @@ def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
     plan.decide(s, 2)
     plan.decide(s, 4)
     assert plan.decide(s, 10).move[:2] == (-1, 1)
+
+
+def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue_appears():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    seen = Scene(pain_tendo=True, bars=12)
+    plan.decide(seen, 3)
+    plan.decide(seen, 4)
+    # 奥义点满时名字可能被遮住。仍应沿用本场已确认的忍者。
+    assert plan.decide(Scene(bars=12), 6).keys == ('大招', '二技能', '一技能', '普攻')
+    assert plan.decide(Scene(bars=10, enemy=(480, 440)), 15.8).keys == ('二技能', '一技能', '普攻')
+    assert plan.decide(Scene(bars=8, enemy=(480, 440)), 18).keys == ('二技能', '普攻')
+    assert not plan.decide(Scene(cue='statues', bars=8), 19).keys
+    stone = Scene(player=(365, 441), statues=((510, 440),), bars=8)
+    assert '一技能' in plan.decide(stone, 23.5).keys
+    assert '一技能' in plan.decide(Scene(bars=8, enemy=(480, 440)), 24).keys
+
+
+@pytest.mark.parametrize('reads,bars,at', [(1, 12, 18), (2, 5, 18), (2, 11, 25), (2, None, 18)])
+def test_rock_does_not_reserve_tendos_first_skill_outside_the_first_slow_wave(reads, bars, at):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(pain_tendo=True, bars=bars), 3)
+    plan.decide(Scene(pain_tendo=reads == 2, bars=bars), 4)
+    boss = Scene(bars=bars, enemy=(480, 440))
+    if reads == 1:
+        assert plan.decide(boss, 7).keys == ('二技能', '一技能', '普攻')
+    assert '一技能' in plan.decide(boss, at).keys
 
 
 def test_rock_saves_ultimate_for_first_statue_only_when_early_damage_is_low():

@@ -838,7 +838,8 @@ def observe(screen, gray, realm):
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
-        pain_tendo=poison and pain_tendo_visible(gray), ultimate_ready=poison and _ultimate_ready(hsv),
+        pain_tendo=(poison or realm == '落岩秘境') and pain_tendo_visible(gray),
+        ultimate_ready=poison and _ultimate_ready(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,

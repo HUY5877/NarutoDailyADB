@@ -102,6 +102,7 @@ class Strategy:
         self.stone_turn = None
         self.checking_rock_escape = False
         self.reserve_ultimate = False
+        self.rock_tendo_reads = 0
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -152,13 +153,11 @@ class Strategy:
             self.last_position, self.position_at = scene.player, now
 
         cmd = self._choose(scene, now)
-        # 开场十二秒后仍有九管以上，首轮很难直接打完。此时刚到八管就交奥义，
-        # 会在石像出现时仍处于冷却。只剩五管或石像迟迟未出现就放开。
-        if self.realm == '落岩秘境' and self.stone_seen < 0 and 5 <= now < 27 and self.bars:
-            if now >= 12.5 and self.bars >= 9:
-                self.reserve_ultimate = True
-            if self.bars >= (6 if self.reserve_ultimate else 9) and '大招' in cmd.keys:
-                cmd = strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
+        if self.realm == '落岩秘境' and self.stone_seen < 0 and now < 27:
+            # 出招闪光会遮住名字。只在本场开局两次读到天道后用他的连招。
+            if scene.pain_tendo:
+                self.rock_tendo_reads += 1
+            cmd = self._rock_opening(cmd, now)
         self.arrow = scene.arrow
         if cmd.move:
             self.last_move = now
@@ -780,6 +779,24 @@ class Strategy:
                 and t-self.progress_at < 5):
             return strike('圈边仍能打中，先清理围攻的忍偶')
         return None
+
+    def _rock_opening(self, cmd, t):
+        if not self.bars or t < 5:
+            return cmd
+        if t >= 12.5 and self.bars >= 9:
+            self.reserve_ultimate = True
+        slow = self.bars >= (6 if self.reserve_ultimate else 9)
+        if self.rock_tendo_reads >= 2:
+            # 天道的奥义动画很长，石像刚出现时放容易让真身跑出范围。
+            # 先用奥义打首领。约第 18 秒一技能恢复时别抢放，出土后再抓。
+            if t < 15 and slow and '大招' in cmd.keys:
+                return strike('天道开场先用奥义打首领', '大招', '二技能', '一技能', '普攻')
+            if 16.55 <= t < 24.5 and self.bars >= 6 and '一技能' in cmd.keys:
+                return strike('天道保留一技能打首轮石像', '二技能', '普攻')
+        # 首轮伤害不足时，降到八管仍留奥义。只剩五管或石像迟迟未出现就放开。
+        if slow and '大招' in cmd.keys:
+            return strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
+        return cmd
 
     def _follow_stone(self, candidates, player, t):
         """短时间内按前两帧估计交叉方向。走位后镜头会移动，不能沿用旧速度。"""
