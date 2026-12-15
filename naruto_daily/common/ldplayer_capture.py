@@ -105,6 +105,13 @@ class FrameReader:
         finally:
             self.frames.put(None)
 
+    def _capture_offsets(self):
+        yield from CAPTURE_OFFSETS
+        # 秘境回房时会短暂全黑。仅在常规复查仍重复后才检查像素，
+        # 给黑屏转场多一次刷新机会，绝不把重复帧交给点击逻辑。
+        if self.previous and self.previous.count(0) == len(self.previous):
+            yield .75
+
     def capture(self, timeout):
         if self.failed:
             return None
@@ -112,7 +119,7 @@ class FrameReader:
         deadline = started + timeout
         # 只为完整的重复帧等待刷新。短暂停帧先等 50 毫秒，仍相同再等到 200 毫秒。
         # 空帧、超时或通道中断都不重试，所有读取共用原时限。
-        for offset in CAPTURE_OFFSETS:
+        for offset in self._capture_offsets():
             if offset >= timeout:
                 break
             delay = started + offset - time.monotonic()
@@ -129,7 +136,7 @@ class FrameReader:
             if not data or time.monotonic() >= deadline:
                 break
             if data != self.previous:
-                if offset == CAPTURE_OFFSETS[-1]:
+                if offset >= CAPTURE_OFFSETS[-1]:
                     LOGGER.info('雷电截图短暂停帧后已刷新，继续使用新画面')
                 self.previous = data
                 return data

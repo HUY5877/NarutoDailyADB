@@ -133,6 +133,35 @@ def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch
     assert now[0] <= timeout
 
 
+@pytest.mark.parametrize('previous, timeout, refreshed, expected, attempts', [
+    (bytes(12), 1., True, b'B'*12, [0., .05, .20, .75]),
+    (bytes(12), 1., False, None, [0., .05, .20, .75]),
+    (bytes(12), .6, True, None, [0., .05, .20]),
+    (bytes(11)+b'A', 1., True, None, [0., .05, .20]),
+])
+def test_black_transition_may_refresh_once_within_the_existing_deadline(
+        monkeypatch, previous, timeout, refreshed, expected, attempts):
+    now = [0.]
+    reads = []
+
+    def read(timeout):
+        reads.append(now[0])
+        return b'B'*12 if refreshed and now[0] >= .5 else previous
+
+    def advance(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
+    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BytesIO()))
+    reader.reader.join(timeout=1)
+    reader.frames = SimpleNamespace(get=read)
+    reader.previous = previous
+    assert reader.capture(timeout) == expected
+    assert reads == pytest.approx(attempts)
+    assert reader.previous == expected
+    assert reader.failed == (expected is None)
+
+
 def test_stalled_native_capture_is_closed_without_waiting_for_the_next_frame():
     process = subprocess.Popen([sys.executable, '-I', '-c', 'import time;time.sleep(30)'],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
