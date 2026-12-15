@@ -657,11 +657,18 @@ class Strategy:
                     and t-self.position_at < 2.8 and self.last_position[0] < 380 and self.last_position[1] >= 435):
                 return walk('替身后沿下方补走到白圈', 1, 0, 960)
         if self.color_step == 4:
-            # 还在另一侧的下沿时，先横穿再上移。提前对准高度会重新走回忍偶中间。
-            if (offset is not None and offset < -190 and s.player[1] >= 435 and self.crossings < 2):
-                self.crossings += 1
-                self.alignments = 0
-                return walk('沿下沿继续穿过忍偶，再对准属性圈', side, 0, min(1500, -offset*3+90))
+            # 替身落地时脚环可能还在圈的斜下方。先横走到圈下，再上移，避免被中路的回血忍偶挡住。
+            if offset is not None and self.crossings < 2:
+                y = s.player[1]
+                escaped = .45 < t-self.last_escape < 2.8 and s.cue == self.color
+                if y >= 435 and (offset < -190 or (escaped and y >= 470 and offset < -110)):
+                    self.crossings += 1
+                    self.alignments = 0
+                    return walk('沿下沿继续穿过忍偶，再对准属性圈', side, 0, min(1500, -offset*3+90))
+                if escaped and offset < -190 and 390 <= y < 435:
+                    self.crossings += 1
+                    self.alignments = 0
+                    return walk('替身后沿斜下方绕过忍偶', side, 1, min(1500, -offset*3+410))
             # 技能键遮挡时前两次可能只是在试走。确认已到目标侧、仍在圈下方，
             # 再给一次看得见脚环的校正机会，避免直接横移后在圈外空打。
             below_circle = offset is not None and offset >= -50 and s.player[1] >= 450

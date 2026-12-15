@@ -261,6 +261,32 @@ def test_yin_yang_stays_low_after_being_knocked_back_and_does_not_reverse_blindl
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_uses_actual_landing_after_an_escape_before_climbing(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 66
+    plan.last_escape = 70.7
+    low = Scene(cue=color, player=(480+side*198, 524))
+    assert plan.decide(low, 73.1).move == (side, 0, 537)
+    plan.last_escape = 77.3
+    blocked = Scene(cue=color, player=(480+side*138, 432))
+    assert plan.decide(blocked, 79.1).move == (side, 1, 1037)
+    assert plan.decide(blocked, 79.8).move[:2] == (0, -1)
+    assert plan.crossings == 2
+
+
+@pytest.mark.parametrize('time, cue', [(70.2, 'black'), (73.5, 'black'), (71.7, None)])
+def test_yin_yang_no_diagonal_before_landing_after_timeout_or_with_hidden_cue(time, cue):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 66
+    plan.cue_at, plan.last_escape = 70, 70
+    command = plan.decide(Scene(cue=cue, player=(342, 432)), time)
+    if cue is None:
+        assert command.move is None and '复查' in command.reason
+    else:
+        assert command.move[:2] == (0, -1)
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_finishes_climbing_to_the_circle_after_buttons_hide_the_feet(color, side):
     plan = Strategy('阴阳秘境')
     plan.color, plan.color_step, plan.color_at = color, 4, 11
