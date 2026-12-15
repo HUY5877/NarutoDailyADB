@@ -773,10 +773,10 @@ def observe(screen, gray, realm):
         # 奥义闪光也可能分成两团。首领面具清晰可见时，蓝光应在他身旁。
         if cast and (not mask or abs(cast[0]-mask[0]) < 90):
             cue, enemy = 'statues', enemy or cast
-        # 首领在场边召唤石像时，身上的蓝光会落入只看局部弧线的边缘检测区。
-        if (cue == 'statues' and enemy and player and (player[0] < 50 or player[0] >= 910)
+        # 召唤时双手和身旁的蓝光都可能被当成脚环。只在首领上方复核亮青色下弧。
+        if (cue == 'statues' and enemy and player
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
-            player = None
+            player = _saturated_ring(hsv, player)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:

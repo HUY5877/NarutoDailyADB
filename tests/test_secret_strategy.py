@@ -2453,6 +2453,25 @@ def test_rock_does_not_take_the_glow_at_the_edge_for_the_players_feet(x, y, igno
     assert scene.player == (None if ignore else (x, y))
 
 
+@pytest.mark.parametrize('x,y,bright,keep', [
+    (297, 310, False, False), (453, 310, False, False), (375, 236, False, False),
+    (297, 310, True, True), (298, 440, False, True), (165, 310, False, True),
+])
+def test_rock_checks_for_a_cyan_arc_above_the_casting_boss(x, y, bright, keep):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for hand in (333, 417):
+        cv2.circle(hsv, (hand, 224), 15, (100, 125, 248), -1)
+    color = (92, 253, 248) if bright else (99, 127, 205)
+    cv2.ellipse(hsv, (x, y), (48, 17), 0, 0, 360, color, 4)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert scene.cue == 'statues'
+    if keep:
+        assert scene.player == pytest.approx((x, y), abs=7)
+    else:
+        assert scene.player is None
+
+
 @pytest.mark.parametrize('x,direction', [(58, -1), (899, 1)])
 def test_rock_can_approach_once_when_the_feet_are_hidden_during_the_cast(x, direction):
     plan = Strategy('落岩秘境')
