@@ -105,6 +105,7 @@ class Strategy:
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.stone_started = self.last_detour = -100.
         self.estimated_stone_at = -100.
+        self.last_impact = -100.
         self.stone_waves = 0
         self.stone_chase = (-100., 0)
         self.stone_turn = None
@@ -377,6 +378,16 @@ class Strategy:
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
         if self.realm == '落岩秘境':
+            # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
+            # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
+            if s.hp is None:
+                if (s.hit_from is not None and s.substitute and not s.enemy and self.last_hp is not None
+                        and abs(self.last_hp-s.hit_from) <= 4 and 14 <= t-self.stone_started < 24
+                        and t-self.progress_at > 5 and t-self.last_impact > .4):
+                    self.last_impact = self.last_dodge = t
+                    return strike('陨石命中血条闪白，提前替身', '替身')
+                if t-self.last_impact < .4:
+                    return Command('复查受击后替身状态')
             # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
             # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
             # 石像换位后可能在镜头外停留十秒。确认这轮确实出过石像且首领

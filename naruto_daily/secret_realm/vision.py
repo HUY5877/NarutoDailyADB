@@ -48,6 +48,7 @@ class Scene:
     fire_center_x: int | None = None
     upper_bubbles_x: int | None = None
     first_skill_soon: bool = False
+    hit_from: int | None = None  # 落岩受击白条的末端，只用于核对受击前的血量
 
 
 def yin_yang(hsv):
@@ -641,13 +642,34 @@ def _ultimate_ready(hsv):
     return bool((np.count_nonzero(gold.reshape(10, 4, 10), axis=(0, 2)) >= 12).all())
 
 
-def _player_hp(hsv):
-    # 半分辨率下血条从 x=55 起。技能闪光和查克拉动画会盖住中间，不能把缺口算成掉血。
-    strip = hsv[30:34, 55:133]
+def _red_length(strip):
+    # 技能闪光和查克拉动画会盖住中间，不能把缺口算成掉血。
     red = cv2.inRange(strip, (2, 130, 94), (17, 255, 255))
     filled = np.count_nonzero(red, axis=0) >= 2
     length = int(filled.sum())
-    if length < 2 or not filled[0] or not filled[:length].all():
+    return length if length >= 2 and filled[:length].all() else 0
+
+
+def _rock_hit_from(hsv):
+    # 陨石刚命中时，红条末端有一段约一成血宽的白色拖尾。右侧仍须是暗槽。
+    strip = hsv[30:34, 55:133]
+    length = _red_length(strip)
+    if not length:
+        return None
+    pale = cv2.inRange(strip, (0, 0, 145), (180, 87, 255))
+    xs = np.flatnonzero(np.count_nonzero(pale, axis=0) >= 2)
+    if not 6 <= len(xs) <= 11 or not length <= xs[0] <= length+2:
+        return None
+    end = int(xs[-1])+1
+    if end-xs[0] != len(xs) or np.count_nonzero(strip[:, end:, 2] > 146) > 4:
+        return None
+    return round(100 * end / strip.shape[1])
+
+
+def _player_hp(hsv):
+    strip = hsv[30:34, 55:133]
+    length = _red_length(strip)
+    if not length:
         return None
     # 查克拉点亮时的橙光会和残血连成一条，甚至把 5% 读成 53%。
     # 血条下沿本应是暗边，整段被照亮时等下一帧。
@@ -660,7 +682,7 @@ def _player_hp(hsv):
     if (np.count_nonzero(tail < 14) > 48
             and cv2.countNonZero(cv2.inRange(hsv[10:50, 133:210], (0, 0, 222), (180, 44, 255))) > 100):
         return None
-    return round(100 * length / len(filled))
+    return round(100 * length / strip.shape[1])
 
 
 def _bar_percent(hsv, bars):
@@ -1077,8 +1099,13 @@ def observe(screen, gray, realm):
         upper = _upper_bubbles(hsv, right_edge=player[0] < 700 and player[1] <= 395)
         if upper is None and player[1] <= 395:
             upper = _faint_bubbles(hsv, upper=True)
+    hp = _player_hp(hsv)
+    substitute = cv2.countNonZero(log) > 460
+    hit_from = None
+    if realm == '落岩秘境' and hp is None and substitute and not enemy:
+        hit_from = _rock_hit_from(hsv)
     return Scene(
-        player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
+        player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
         pain_tendo=(poison or realm == '落岩秘境') and pain_tendo_visible(gray),
         ultimate_ready=poison and _ultimate_ready(hsv),
@@ -1086,7 +1113,7 @@ def observe(screen, gray, realm):
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, fire_center_x=fire_center_x, pickup=pickup,
-        trapped=trapped, substitute=cv2.countNonZero(log) > 460,
+        trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,
         bubbles_x=lower,

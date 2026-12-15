@@ -1529,6 +1529,76 @@ def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     assert plan.decide(Scene(hp=53, substitute=True), 71).keys != ('替身',)
 
 
+@pytest.mark.parametrize('realm,width,gap,feature,expected', [
+    ('落岩', 8, 0, '', 38),
+    ('落岩', 6, 2, '', 38),
+    ('落岩', 11, 0, '', 42),
+    ('落岩', 5, 0, '', None),
+    ('落岩', 12, 0, '', None),
+    ('落岩', 8, 3, '', None),
+    ('落岩', 8, 0, '断红', None),
+    ('落岩', 8, 0, '断白', None),
+    ('落岩', 8, 0, '亮尾', None),
+    ('落岩', 8, 0, '冷却', None),
+    ('罡体', 8, 0, '', None),
+])
+def test_only_a_short_white_meteor_trail_estimates_pre_hit_hp(realm, width, gap, feature, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    strip = hsv[30:34, 55:133]
+    strip[:] = (175, 150, 42)
+    strip[:, :22] = (8, 225, 250)
+    strip[:, 22+gap:22+gap+width] = (4, 30, 232)
+    if feature == '断红':
+        strip[:, 10] = 0
+    if feature == '断白':
+        strip[:, 26] = 0
+    if feature == '亮尾':
+        strip[:, 50:53] = (110, 162, 248)
+    if feature != '冷却':
+        hsv[461:499, 633:668] = (23, 164, 157)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), realm+'秘境')
+    assert seen.hp is None
+    assert seen.hit_from == expected
+
+
+@pytest.mark.parametrize('age,idle,hp,enemy,available,escape', [
+    (19.36, 22.8, 38, None, True, True),
+    (14, 6, 34, None, True, True),
+    (13.9, 6, 38, None, True, False),
+    (24, 6, 38, None, True, False),
+    (19, 5, 38, None, True, False),
+    (19, 6, 33, None, True, False),
+    (19, 6, 38, (502, 441), True, False),
+    (19, 6, 38, None, False, False),
+    (19, 6, None, None, True, False),
+])
+def test_rock_only_preempts_a_walk_for_a_matching_hit_during_meteors(age, idle, hp, enemy, available, escape):
+    plan = Strategy('落岩秘境')
+    plan.stone_started = 95.4-age
+    plan.stone_seen, plan.rock_target = 94, (804, 430)
+    plan.progress_at = 95.4-idle
+    plan.last_hp = hp
+    scene = Scene(player=(468, 430), enemy=enemy, hit_from=38, substitute=available)
+    cmd = plan.decide(scene, 95.4)
+    assert (cmd.keys == ('替身',)) == escape
+    assert plan.last_hp == hp
+
+
+@pytest.mark.parametrize('ready', [True, False])
+def test_rock_hit_trail_waits_for_new_evidence_but_allows_normal_escape(ready):
+    plan = Strategy('落岩秘境')
+    for t in (76, 84, 92):
+        plan.decide(Scene(hp=38, statues=((662, 440),)), t)
+    hit = Scene(substitute=True, hit_from=38)
+    assert plan.decide(hit, 95.4).keys == ('替身',)
+    for t in (95.55, 95.7):
+        cmd = plan.decide(hit, t)
+        assert not cmd.move and not cmd.keys
+    assert plan.last_hp == 38
+    assert (plan.decide(Scene(hp=27, substitute=ready), 95.74).keys == ('替身',)) == ready
+
+
 def test_rock_checks_escape_even_if_the_last_statue_and_banner_linger():
     plan = Strategy('落岩秘境')
 
