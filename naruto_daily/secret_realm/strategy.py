@@ -78,6 +78,7 @@ class Strategy:
         self.wall_since = None
         self.wall_seen = -100.
         self.wall_side = -1
+        self.wall_at_edge = False
         self.wall_misses = 0
         self.pursue_until = 0.
         self.defeated = set()
@@ -382,6 +383,8 @@ class Strategy:
                 self.wall_since = self.lane_at = t
                 self.lane_step, self.lane = 0, -1
                 self.wall_side = s.outside or -1
+            # 被风吹回场内时，结界会从原来的一侧滑出画面。只在内外方向也吻合时追墙。
+            self.wall_at_edge = s.outside == self.wall_side and (s.wall-480)*self.wall_side >= 275
             # 第一轮技能打残施术者后，留出第二轮冷却时间。换排后也要给剩下的目标完整的窗口。
             if t - self.wall_since >= 46 and (not self.defeated or t - self.lane_at >= 24):
                 # 近战忍者够不到外侧时给首领留出完整的输出窗口，再复核结界。
@@ -427,6 +430,8 @@ class Strategy:
                 return Command('复查结界是否解除')
             self.wall_since = None
             self.opening = 3
+            if self.wall_at_edge and not self.defeated:
+                return walk('结界从画面边缘消失，沿原侧找回施术者', self.wall_side, 0, 1540)
             return walk('未再见结界，回场找首领', -self.wall_side, 0, 950)
         return None
 

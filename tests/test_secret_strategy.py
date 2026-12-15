@@ -347,6 +347,31 @@ def test_poison_does_not_chase_a_distant_wall_when_the_side_is_unclear():
         assert not plan.decide(Scene(wall=100, outside=outside, player=(690, 292)), t).move
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_poison_follows_casters_once_when_blown_away_from_the_wall(side):
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=480, outside=side), 12)
+    plan.decide(Scene(wall=480+side*340, outside=side), 16)
+    missing = Scene(boss_bar=True)
+    for t in (16.5, 17, 18):
+        assert not plan.decide(missing, t).move
+    assert plan.decide(missing, 18.6).move == (side, 0, 1540)
+    assert not plan.decide(missing, 20.5).move
+
+
+@pytest.mark.parametrize('last', [
+    Scene(wall=100, outside=None), Scene(wall=100, outside=1), Scene(wall=500, outside=-1),
+    Scene(wall=100, outside=-1, drop=1),
+])
+def test_poison_returns_to_boss_after_drop_or_uncertain_wall(last):
+    plan = Strategy('毒风秘境')
+    plan.decide(Scene(wall=120, outside=-1), 9)
+    plan.decide(last, 10)
+    for t in (11, 12):
+        assert not plan.decide(Scene(), t).move
+    assert plan.decide(Scene(), 13).move == (1, 0, 950)
+
+
 def test_low_damage_poison_stays_for_a_second_cast_then_switches_on_drop():
     plan = Strategy('毒风秘境')
     upper = Scene(wall=575, outside=-1, boss_bar=True, player=(704, 292))
