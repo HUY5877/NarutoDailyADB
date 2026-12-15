@@ -67,6 +67,7 @@ class Strategy:
         self.opening = 0
         self.explore = 0
         self.color = None
+        self.color_gap = None
         self.color_step = 0
         self.alignments = 0
         self.crossings = 0
@@ -423,21 +424,34 @@ class Strategy:
 
     def _yin_yang(self, s, t):
         if s.cue in ('white', 'black') and self.color != s.cue:
-            at_bottom = not self.color and self.opening == 1 and s.player and s.player[1] >= 435
+            prepared = self.color_gap is not None or (not self.color and self.opening == 1)
+            at_bottom = prepared and s.player and s.player[1] >= 435
+            self.alignments = self.crossings = 0
             self.color, self.color_step, self.color_at = s.cue, 1 if at_bottom else 0, t
+        if s.cue or t-self.cue_at >= 5:
+            self.color_gap = None
         if not self.color:
             if t < 7:
                 return Command('等待阴阳属性提示')
             return None
         # 换圈时也会被连续击飞。等三帧中位数降到残血再按替身，往往已错过受击窗口。
+        crossing = self.color_step < 6 or self.color_gap is not None
         if (s.substitute and s.hp is not None and self.last_hp is not None
-                and self.last_hp - s.hp >= 5 and t - self.last_escape > 3):
+                and self.last_hp - s.hp >= (3 if crossing else 5) and t - self.last_escape > 3):
             self.last_escape = self.last_dodge = t
             return strike('阴阳受击，先替身脱身再找圈', '替身')
+        # 首轮换色前横幅会消失约四秒，此时追怪容易被困在中路。先下移避开冲刺，
+        # 新颜色仍须实际看见，单帧漏读不走位，长时间没有提示也不无限等待。
+        if not s.cue and self.cue_at >= 55 and t-self.cue_at < 5:
+            if self.color_gap is None:
+                self.color_gap = t
+                return Command('复查阴阳换色提示')
+            if self.last_move < self.color_gap and (not s.player or s.player[1] < 435):
+                return walk('换色前先到下沿，保留技能', 0, 1, 980)
+            return Command('等待新属性，确认后再横穿')
         side = 1 if self.color == 'white' else -1
         if self.color_step == 0:
             self.color_step = 1
-            self.alignments = self.crossings = 0
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
         # 白圈中心约在 x=827，黑圈约在 x=133。受击后即便滑动结束也可能仍在另一侧。
         offset = (s.player[0]-480)*side-347 if s.player else None
@@ -503,6 +517,7 @@ class Strategy:
             return strike('在属性圈边缘试探', '二技能', '一技能', '普攻')
         if s.cue == self.color and t - max(self.color_at, self.progress_at) > 16:
             self.color_at, self.color_step = t, 0
+            self.alignments = self.crossings = 0
             return Command('未见首领掉血，再次核对属性')
         if (s.cue == self.color and offset is not None and -145 < offset < 105
                 and abs(s.player[1]-390) <= 45 and self.progress_at > self.healing_at

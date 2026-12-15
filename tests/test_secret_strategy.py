@@ -113,6 +113,44 @@ def test_yin_yang_escapes_a_hit_mid_crossing_without_losing_the_new_color():
     assert plan.decide(Scene(hp=72, cue='black'), 5).move[0] == -1
 
 
+def test_yin_yang_uses_gap_before_switch_without_guessing_the_next_color():
+    plan = Strategy('阴阳秘境')
+    white = Scene(cue='white', player=(815, 392))
+    for t in (61, 62, 64, 66.7):
+        plan.decide(white, t)
+    # 佩恩在 66.9 秒遇到空档，旧逻辑会跟进中路，被围攻到 98 秒才到黑圈。
+    gap = Scene(player=(685, 400), enemy=(318, 392))
+    assert not plan.decide(gap, 66.9).move
+    assert plan.decide(gap, 67.2).move[:2] == (0, 1)
+    bottom = Scene(player=(648, 480))
+    assert not plan.decide(bottom, 69).move
+    assert plan.color == 'white'
+    assert plan.decide(Scene(cue='black', player=bottom.player), 71).move[:2] == (-1, 0)
+
+
+def test_yin_yang_does_not_leave_on_one_missing_frame_or_wait_forever():
+    plan = Strategy('阴阳秘境')
+    white = Scene(cue='white', player=(820, 395), enemy=(900, 390))
+    for t in (58, 59, 60, 62):
+        plan.decide(white, t)
+    assert not plan.decide(Scene(), 62.3).move
+    assert plan.decide(white, 62.6).keys
+    plan.decide(Scene(), 63)
+    assert plan.decide(Scene(), 63.3).move[1] == 1
+    assert plan.decide(Scene(player=(820, 390), enemy=(900, 390)), 69).keys
+
+
+def test_yin_yang_breaks_a_small_hit_during_crossing_only():
+    plan = Strategy('阴阳秘境')
+    for t in (61, 62, 64, 66):
+        plan.decide(Scene(cue='white', player=(830, 390), hp=53), t)
+    assert '替身' not in plan.decide(Scene(cue='white', hp=50, substitute=True), 66.3).keys
+    plan.decide(Scene(cue='black', player=(567, 400), hp=50), 71)
+    hit = Scene(cue='black', player=(366, 388), hp=47, substitute=True)
+    assert plan.decide(hit, 72.2).keys == ('替身',)
+    assert plan.decide(hit, 72.6).move[0] == -1
+
+
 @pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
 def test_yin_yang_reenters_early_only_when_knocked_away_and_damage_stalls(color, side):
     plan = Strategy('阴阳秘境')
