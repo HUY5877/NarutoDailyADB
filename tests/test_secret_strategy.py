@@ -846,6 +846,18 @@ def test_rock_skill_glow_is_not_the_boss_while_stone_health_is_visible():
     assert observe(screen, gray, '落岩秘境').enemy == (100+w//2, 250+h//2+179)
 
 
+def test_rock_saves_armor_until_after_the_statue_and_escape():
+    plan = Strategy('落岩秘境')
+    statue = Scene(scroll=True, hp=82, statues=((289, 477),))
+    for t in (71, 72, 73):
+        assert '大招' in plan.decide(statue, t).keys
+    # 石像短暂闪白，不能因此用掉霸体。受到重击时替身优先。
+    assert '特殊秘卷' not in plan.decide(Scene(scroll=True, hp=82), 73.7).keys
+    hit = Scene(scroll=True, hp=71, substitute=True)
+    assert plan.decide(hit, 74).keys == ('替身',)
+    assert plan.decide(Scene(scroll=True, enemy=(390, 401)), 78).keys == ('特殊秘卷',)
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):

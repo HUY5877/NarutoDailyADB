@@ -312,10 +312,6 @@ class Strategy:
                 return strike('罡体连续受击，尝试替身脱身', '替身')
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
-        # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
-        scroll_interval = 1.2 if self.realm == '罡体秘境' and s.barrier else 3
-        if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > scroll_interval:
-            return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if self.realm == '落岩秘境':
             # 陨石可能在三秒内连中五次。首次替身没按出去，木桩仍亮且再掉血才补按。
             escape_interval = 1.25 if t-self.stone_seen < 6 else 3
@@ -328,6 +324,11 @@ class Strategy:
             stone = self._statues(s, t)
             if stone:
                 return stone
+        # 落岩先躲陨石、追石像，不能让霸体占掉替身或破招的时机。
+        # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
+        scroll_interval = 1.2 if self.realm == '罡体秘境' and s.barrier else 3
+        if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > scroll_interval:
+            return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
