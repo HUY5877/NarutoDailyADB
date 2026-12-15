@@ -872,6 +872,12 @@ class Strategy:
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
             dx = self.rock_target[0] - player[0]
             if abs(dx) > 200:
+                # 石像破碎后，首领可能在镜头的另一侧重现。两帧箭头都指向反面时，
+                # 不再按石像的旧坐标绕路。刚闪白或正在挨陨石时仍保留原来的处理。
+                if (s.player and not s.cue and s.arrow and self.arrow == s.arrow and dx*s.arrow < 0
+                        and t-self.stone_seen >= 1.5 and t-self.last_move > 1 and t-self.progress_at > 6
+                        and t >= self.under_attack_until and s.hp is not None and s.hp >= max(self.health)):
+                    return self._follow_arrow(s, t)
                 return self._chase_stone(s, player, dx, 0, t)
         elif t-self.last_move > 3.5:
             return walk('石像暂时不可见，回到场内', self._inward(player), 0, 650)
@@ -882,6 +888,14 @@ class Strategy:
             return 1 if player[0] < 480 else -1
         self.explore += 1
         return -1 if self.explore % 2 else 1
+
+    def _follow_arrow(self, s, t):
+        if self.realm == '落岩秘境' and t-self.progress_at > 6:
+            # 石柱通常挡住下排。横向顶在原地时斜向切入，下一帧再向首领所在行靠拢。
+            player = s.player or (self.last_position if t-self.position_at < 2 else None)
+            if player and player[1] >= 430:
+                return walk('沿场外箭头绕过下排石柱', s.arrow, -1, 1090)
+        return walk('沿场外箭头追敌', s.arrow, 0, 1150)
 
     def _duel(self, s, t):
         if self.realm == '落岩秘境' and self.opening < 2:
@@ -897,12 +911,7 @@ class Strategy:
             return strike('首领持续掉血，保持当前位置')
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
                 and t - self.last_move > 2.5 and t - self.progress_at > 3):
-            if self.realm == '落岩秘境' and t-self.progress_at > 6:
-                # 石柱通常挡住下排。横向顶在原地时斜向切入，下一帧再向首领所在行靠拢。
-                player = s.player or (self.last_position if t-self.position_at < 2 else None)
-                if player and player[1] >= 430:
-                    return walk('沿场外箭头绕过下排石柱', s.arrow, -1, 1090)
-            return walk('沿场外箭头追敌', s.arrow, 0, 1150)
+            return self._follow_arrow(s, t)
         if (self.realm == '落岩秘境' and s.enemy and t - self.progress_at > 6
                 and t - self.last_detour > 3 and t - self.last_move > 1 and abs(s.enemy[0]-480) > 245):
             # 对准首领的短步也会卡在石柱上，不能用短步反复重置绕路的等待时间。

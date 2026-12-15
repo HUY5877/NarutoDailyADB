@@ -2234,6 +2234,33 @@ def test_stalled_rock_chase_leaves_the_lower_lane_after_confirming_the_arrow():
     assert cmd.move[:2] == (1, -1)
 
 
+@pytest.mark.parametrize('side, row, vertical', [(1, 441, -1), (-1, 380, 0)])
+def test_rock_follows_two_opposite_arrows_after_the_statue_breaks(side, row, vertical):
+    plan = Strategy('落岩秘境')
+    plan.rock_target = (480-side*360, row)
+    plan.stone_seen = plan.rock_at = 32.64
+    plan.facing = -side
+    plan.last_move = 34.19
+    scene = Scene(player=(480+side*150, row), hp=90, arrow=side)
+    assert not plan.decide(scene, 35.62).move
+    assert plan.decide(scene, 35.77).move[:2] == (side, vertical)
+
+
+@pytest.mark.parametrize('age, cue, hp, previous', [
+    (.9, None, 90, 1), (2, 'statues', 90, 1), (2, None, 87, 1),
+    (2, None, None, 1), (2, None, 90, -1), (2, None, 90, None),
+])
+def test_rock_keeps_the_statue_during_flashes_damage_or_uncertain_arrows(age, cue, hp, previous):
+    plan = Strategy('落岩秘境')
+    plan.rock_target = (49, 389)
+    plan.stone_seen = plan.rock_at = 32
+    plan.stone_prompt_at = 28
+    plan.arrow = previous
+    plan.health.extend([90, 90])
+    scene = Scene(player=(692, 441), hp=hp, cue=cue, arrow=1)
+    assert plan.decide(scene, 32+age).move[0] == -1
+
+
 @pytest.mark.parametrize('side', [1, -1])
 def test_rock_corrects_a_turn_lost_during_knockback_once_before_statues(side):
     plan = Strategy('落岩秘境')
