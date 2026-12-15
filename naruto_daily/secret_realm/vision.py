@@ -756,7 +756,7 @@ def _small_bubble_rim():
     return (np.abs(np.hypot(axis[:, None], axis) - 8.5) <= 1.9).astype(np.uint8)
 
 
-def _upper_bubbles(hsv):
+def _upper_bubbles(hsv, *, right_edge=False):
     # 瀑布和树叶会把上排小泡连在一起。找成群的绿白细环，排除金色伤害数字。
     field = hsv[72:263]
     green = cv2.inRange(field, (35, 20, 177), (90, 235, 255))
@@ -768,7 +768,7 @@ def _upper_bubbles(hsv):
         return int(np.median(centers)) + 12
     # 奥义结束时泡边变淡。放宽轮廓要求时要在每个圆环内核对绿色，排除白色技能字和伤害数字。
     y, x = np.nonzero((scores >= .35) & (scores == peaks))
-    if len(x) < 8:
+    if len(x) < (5 if right_edge else 8):
         return None
     colored = np.array([cv2.countNonZero(green[j+2:j+23, i+2:i+23]) >= 80 for j, i in zip(y, x)])
     centers = x[colored]
@@ -777,6 +777,13 @@ def _upper_bubbles(hsv):
         centers = x[colored & (y < 135)]
     if len(centers) >= 8 and 60 < np.ptp(centers) < 480:
         return int(np.median(centers)) + 12
+    # 从右边进场时只露出半簇。限制在右上角，至少有五个绿环、分布在不同行，
+    # 且有一个轮廓清楚。是否向玩家靠近由战斗策略再核对。
+    if right_edge:
+        edge = colored & (x >= 688)
+        if (np.count_nonzero(edge) >= 5 and x[edge].max() >= 888 and np.ptp(x[edge]) > 60
+                and np.ptp(y[edge]) > 55 and scores[y[edge], x[edge]].max() >= .42):
+            return int(np.median(x[edge])) + 12
     return None
 
 
@@ -996,7 +1003,7 @@ def observe(screen, gray, realm):
     if water and lower is None and bars and bars <= 9 and player and 335 <= player[1] < 490:
         lower = _faint_bubbles(hsv, upper=False)
     if water and player and bars and bars <= 7:
-        upper = _upper_bubbles(hsv)
+        upper = _upper_bubbles(hsv, right_edge=player[0] < 700 and player[1] <= 395)
         if upper is None and player[1] <= 395:
             upper = _faint_bubbles(hsv, upper=True)
     return Scene(

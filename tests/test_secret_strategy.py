@@ -2488,6 +2488,19 @@ def test_water_separates_a_distant_lower_wave_from_the_upper_lane(upper_count, e
     assert _upper_bubbles(hsv) == expected
 
 
+@pytest.mark.parametrize('count, left, dy, hue, expected', [
+    (5, 791, 36, 50, 855), (4, 825, 36, 50, None), (5, 628, 36, 50, None),
+    (5, 791, 15, 50, None), (5, 791, 36, 25, None),
+])
+def test_water_can_see_half_a_wave_entering_from_the_upper_right(count, left, dy, hue, expected):
+    from naruto_daily.secret_realm.vision import _upper_bubbles
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for i in range(count):
+        cv2.circle(hsv, (left+32*i, 105+dy*(i % 3)), 9, (hue, 134, 235), 3)
+    assert _upper_bubbles(hsv) is None
+    assert _upper_bubbles(hsv, right_edge=True) == expected
+
+
 def test_water_avoids_upper_wave_and_does_not_immediately_go_back():
     plan = Strategy('水牢秘境')
     scene = Scene(player=(421, 385), upper_bubbles_x=167, bars=6)
