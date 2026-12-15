@@ -296,8 +296,8 @@ class AdbClient:
             frame = self._ld_frame()
             if frame is not None:
                 return frame
-            # 只有已经核对过地图、随后断开的战斗通道才尝试重建一次。本帧始终用 ADB。
-            if self._verify_first is None and self._restart_battle_capture is not None:
+            # 首帧也可能丢失或还在加载。只在 ADB 复核同一地图后重建一次，本帧始终用 ADB。
+            if self._restart_battle_capture is not None:
                 restart, self._restart_battle_capture = self._restart_battle_capture, None
                 frame = self._adb_battle_screenshot()
                 restart(frame)

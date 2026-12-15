@@ -224,12 +224,13 @@ def test_room_capture_only_replaces_room_snapshots_and_always_releases(monkeypat
 
 
 @pytest.mark.parametrize('fault', ['none', 'changed_adb', 'changed_native', 'no_refresh', 'no_reader'])
-def test_verified_battle_recovers_once_only_after_adb_and_a_fresh_native_match(monkeypatch, fault):
+@pytest.mark.parametrize('first', ['verified', 'missing', 'unconfirmed'])
+def test_battle_recovers_once_only_after_adb_and_a_fresh_native_match(monkeypatch, fault, first):
     client = AdbClient(Path('adb.exe'))
     opened, checked, reads, closed = [], [], [], []
-    # 第一条通道在首帧核对后断开。第二条必须先丢弃一张，不能直接按初始画面出招。
+    # 无论开头还是中途出错，第二条通道都必须先丢弃一张，不能直接按初始画面出招。
     pixel = bytes(ld.FRAME_SIZE)
-    initial = iter([pixel, None])
+    initial = iter([None] if first == 'missing' else [pixel, None])
     resumed = iter([pixel, None if fault == 'no_refresh' else pixel, None])
 
     @contextmanager
@@ -248,22 +249,27 @@ def test_verified_battle_recovers_once_only_after_adb_and_a_fresh_native_match(m
             closed.append(generation)
 
     def verify(frame):
-        checked.append('native' if frame.startswith(b'BM') else 'adb')
-        return not ((fault == 'changed_adb' and len(checked) == 2)
-                    or (fault == 'changed_native' and len(checked) == 3))
+        if frame.startswith(b'BM'):
+            checked.append('initial' if len(opened) == 1 else 'fresh')
+            return first == 'verified' if len(opened) == 1 else fault != 'changed_native'
+        checked.append('adb')
+        return fault != 'changed_adb'
 
     monkeypatch.setattr(ld, 'open_frames', source)
     monkeypatch.setattr(client, '_adb_battle_screenshot', lambda: b'confirmed-by-adb')
     with client.battle_capture(verify):
-        assert client.battle_screenshot().startswith(b'BM')
+        if first == 'verified':
+            assert client.battle_screenshot().startswith(b'BM')
         assert client.battle_screenshot() == b'confirmed-by-adb'
         assert client.battle_screenshot().startswith(b'BM') == (fault == 'none')
         assert client.battle_screenshot() == b'confirmed-by-adb'
         assert client.battle_screenshot() == b'confirmed-by-adb'
     assert opened == closed == ([0] if fault == 'changed_adb' else [0, 1])
-    assert checked == ['native', 'adb'] + (['native'] if fault in ('none', 'changed_native') else [])
+    expected = ['adb'] if first == 'missing' else ['initial', 'adb']
+    assert checked == expected + (['fresh'] if fault in ('none', 'changed_native') else [])
     if fault == 'none':
-        assert reads == [(0, 3), (0, 1), (1, 1), (1, 3), (1, 1)]
+        original = [(0, 3), (0, 1)] if first == 'verified' else [(0, 3)]
+        assert reads == original + [(1, 1), (1, 3), (1, 1)]
     assert client._battle_reader is None and client._restart_battle_capture is None
 
 
