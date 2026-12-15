@@ -228,10 +228,11 @@ def _wait_for_room(images, action):
 def handle_secret_realm(client, action, *, template_matcher=find_template_in_png,
                         asset_root=Path('.'), sleep=time.sleep, secret_realm_once=False):
     """循环挑战；券为0或按用户设置完成首次成功并回房时正常返回。"""
+    started = time.monotonic()
     images = ImageRecognition(client, template_matcher, asset_root, sleep)
     _enter_room(client, images, action)
     model = MultimodalClient(action['multimodal'], asset_root=asset_root)
-    completed = 0
+    completed = rewards = 0
     last_tickets = None
     unchanged = 0
     defeat_limit = action.get('max_consecutive_defeats', 2)
@@ -251,6 +252,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
                         extra={'secret_realm_completed': True})
 
     while True:
+        round_started = time.monotonic()
         LOGGER.info('[秘境探险 第%d轮] 读取剩余挑战券；大于0则复查后出战，等战斗结束回房间；为0则直接结束本次任务', completed+1)
         state = wait_for_tickets(images, model, action)
         if state.tickets == 0:
@@ -293,10 +295,12 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
             return None
 
         # 战斗模块在首轮确认名称，重新截图后才输入。
+        battle_started = time.monotonic()
         battle_summary = run_battle(client, action['battle'], template_matcher=template_matcher,
                                     asset_root=asset_root, sleep=sleep, model=model, strategy=strategy,
                                     end_detector=_ninja_selection_end, before_attack=check_realm,
                                     prefer_fast_taps=True)
+        battle_ended = time.monotonic()
         # 保留战斗层的结束证据；更换忍者页仍只允许识别并点击该页返回。
         target = battle_summary.end_target if battle_summary is not None else None
         result_confirmed = target is not None and target not in {'秘境更换忍者页', action['deploy_button']['name']}
@@ -316,8 +320,13 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         else:
             defeats.clear()
         completed += 1
-        LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s', completed, strategy.realm or '未确认',
-                    target or '未确认', '已确认奖励' if reward_seen else '未确认奖励')
+        rewards += int(reward_seen)
+        returned = time.monotonic()
+        LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s。本场 %.1f 秒（准备 %.1f，战斗 %.1f，结算 %.1f），'
+                    '累计 %.1f 秒，已确认 %d 场奖励', completed, strategy.realm or '未确认',
+                    target or '未确认', '已确认奖励' if reward_seen else '未确认奖励',
+                    returned-round_started, battle_started-round_started, battle_ended-battle_started,
+                    returned-battle_ended, returned-started, rewards)
         if secret_realm_once and first_success_reported:
             # 结算返回大厅时可能只刚点击建房；退出前再确认实际已回房，不再读券或出战。
             _wait_for_room(images, action)

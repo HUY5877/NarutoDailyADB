@@ -73,6 +73,22 @@ def install(monkeypatch, scenario):
 SUCCESS = (BattlePreparation.READY, RESULT, '秘境结算翻牌说明')
 
 
+def test_round_timing_includes_failed_attempts_but_counts_only_confirmed_rewards(monkeypatch):
+    scenario = Scenario([(BattlePreparation.READY, {'failure'}, handler.DEFEAT), SUCCESS])
+    install(monkeypatch, scenario)
+    ticks = iter([10, 12, 15, 85, 88, 89, 91, 155, 160])
+    monkeypatch.setattr(handler, 'time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    events = []
+    with forward_task_logs(events.append):
+        assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                           sleep=lambda _: None, secret_realm_once=True) == 2
+    first, second = [e['message'] for e in events if '场回房，地图' in e['message']]
+    assert '本场 76.0 秒（准备 3.0，战斗 70.0，结算 3.0）' in first
+    assert '累计 78.0 秒，已确认 0 场奖励' in first
+    assert '本场 71.0 秒' in second
+    assert '累计 150.0 秒，已确认 1 场奖励' in second
+
+
 @pytest.mark.parametrize('counts', [[0], [99, 0]], ids=['room-zero', 'pre-deploy-zero'])
 def test_once_with_no_tickets_normally_finishes_the_whole_daily(monkeypatch, counts):
     scenario = Scenario([])
