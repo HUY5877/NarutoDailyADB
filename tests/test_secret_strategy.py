@@ -2506,6 +2506,34 @@ def test_poison_running_puppet_needs_player_and_both_sides_of_diagonal_wrap(side
         assert scene.enemy == pytest.approx((6 if side == -1 else 954, 443), abs=3)
 
 
+@pytest.mark.parametrize('effect', ['visible', 'bottom', 'glow', 'bright', 'scroll', 'no_boss', 'unknown'])
+def test_poison_recovers_the_right_half_of_a_ring_only_below_dark_blue_clothing(effect):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if effect != 'no_boss':
+        cv2.ellipse(hsv, (348, 374), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+        cv2.ellipse(hsv, (348, 374), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    cyan = (93, 215, 234)
+    cv2.ellipse(hsv, (800, 371), (54, 19), 0, -30, 90, cyan, 7)
+    if effect == 'bottom':  # 只剩下弧，无法确认半环
+        hsv[330:369, 760:870] = 0
+    if effect == 'glow':
+        hsv[363:381, 810:851] = cyan
+    if effect != 'scroll':  # 卷轴的青色底光上方没有衣摆
+        hsv[288:340, 785:818] = (117, 85, 58)
+    if effect == 'bright':
+        hsv[282:346, 756:844] = (0, 0, 205)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if effect != 'unknown':
+        screen[462:535, 120:218] = PATCHES['bar6'][:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    if effect == 'visible':
+        assert scene.player == pytest.approx((800, 371), abs=4)
+        assert scene.enemy == pytest.approx((348, 374), abs=4)
+    else:
+        assert scene.player is None
+
+
 @pytest.mark.parametrize('row,upper,ring,found', [
     (335, True, True, True),
     (424, True, True, False),  # 两排错开

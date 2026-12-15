@@ -292,6 +292,23 @@ def _poison_foot_at_skills(hsv):
     return None
 
 
+def _poison_right_half_ring(hsv):
+    # 二技能遮住左半环时，右半环仍有清楚的上下弧。卷轴底光也像半环，再核对深蓝衣摆。
+    cyan = cv2.inRange(hsv[318:414, 760:899], (85, 130, 149), (99, 255, 255))
+    rim = _skill_foot_rim()[:, 61:]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCORR_NORMED))
+    if score < .54:
+        return None
+    ring = cyan[y:y+43, x:x+62]
+    arc = ring & rim
+    cx, cy = 760+x, 339+y
+    coat = cv2.inRange(hsv[cy-75:cy-26, cx-24:cx+24], (95, 28, 15), (158, 197, 120))
+    if (cv2.countNonZero(arc[:16]) >= 38 and cv2.countNonZero(arc[25:]) >= 160
+            and cv2.countNonZero(ring[15:27, 22:44]) <= 36 and cv2.countNonZero(coat) >= 200):
+        return cx, cy
+    return None
+
+
 def _ice_boss_at_skills(hsv):
     # 冰墙消失后，右侧按键会盖住首领脚环。近卫也有白腰带，需同时看到绿领、深色上衣和脚下红圈。
     white = cv2.inRange(hsv[174:425, 544:], (0, 0, 137), (179, 91, 255))
@@ -1036,6 +1053,8 @@ def observe(screen, gray, realm):
             player = _saturated_ring(hsv, None)
             if not player and enemy:
                 player = _poison_foot_at_skills(hsv)
+                if not player and bars and bars <= 7 and enemy[0] < 670:
+                    player = _poison_right_half_ring(hsv)
         elif enemy and bars and bars >= 10:
             # 离墙找首领时，旋风底座和脚环可能分居首领两侧。用鲜亮的青色下弧确认位置再转身。
             feet = _saturated_ring(hsv, player)
