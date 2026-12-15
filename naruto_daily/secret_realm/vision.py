@@ -320,11 +320,18 @@ def _poison_boss_at_skills(hsv):
 
 def _poison_wind(hsv, player, enemy):
     x, y = enemy
-    # 最下排的预警只露出首领血条下方的箭头。脚环不会横贯大半个屏幕。
-    if y >= 510:
+    # 最下排预警的上沿也会形成红弧。血条挡在中间，改看血条下方的整排红带。
+    if y >= 480:
         lane = cv2.inRange(hsv[516:], (0, 115, 94), (13, 255, 255))
         if cv2.countNonZero(lane) > .60 * lane.size:
             return True
+        # 血条下方还会露出旋风的底座。左侧能直接核对旋风与裤脚，右侧技能键会遮住腿。
+        if y >= 510 and x < 560:
+            swirl = cv2.inRange(hsv[y-100:y+10, max(0, x-115):x+115], (0, 0, 154), (179, 75, 255))
+            if cv2.countNonZero(swirl) > .27 * swirl.size:
+                legs = cv2.inRange(hsv[y-80:y-30, x-31:x+32], (100, 28, 30), (148, 255, 244))
+                if cv2.countNonZero(legs) < .015 * legs.size:
+                    return True
     # 红带消失后，旋风底部仍有一圈红光。只在准备跨排或远追时复查，
     # 避免近身连击的白色闪光遮住真身。分身也有绑腿，仍须先找到红圈。
     if not player or (abs(x-player[0]) <= 184 and abs(y-player[1]) <= 49):

@@ -2077,12 +2077,30 @@ def test_poison_checks_distant_red_rings_for_wind_before_chasing(x, y, wind, leg
 
 @pytest.mark.parametrize('x, y, width, visible', [
     (900, 520, 960, False), (705, 524, 790, False),
+    (90, 482, 910, False), (90, 482, 90, True),
     (900, 520, 130, True), (705, 524, 0, True),
     (610, 412, 960, True),
 ])
 def test_poison_bottom_wind_arrows_do_not_act_like_a_boss_ring(x, y, width, visible):
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[516:, :width] = (6, 170, 135)
+    cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    assert observe(screen, gray, '阴阳秘境').enemy == pytest.approx((x, y), abs=6)
+    assert bool(observe(screen, gray, '毒风秘境').enemy) is visible
+
+
+@pytest.mark.parametrize('x,y,leg,visible', [
+    (250, 526, False, False), (250, 526, True, True),
+    (750, 526, False, True), (250, 382, False, True),
+])
+def test_poison_checks_the_tornado_base_under_the_health_bar(x, y, leg, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[y-98:y-20, x-81:x+82] = (0, 12, 201)
+    if leg:
+        hsv[y-78:y-24, x-12:x+1] = (122, 71, 67)
     cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
     cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
     screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
