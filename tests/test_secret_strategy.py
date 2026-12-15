@@ -934,6 +934,37 @@ def test_rock_retries_failed_substitution_only_during_meteor_hits(at, hp, availa
     assert (cmd.keys == ('替身',)) is retry
 
 
+@pytest.mark.parametrize('hp, available, retry', [(36, True, False), (24, True, True), (24, False, False)])
+def test_rock_waits_for_substitution_before_swiping_toward_a_vanished_statue(hp, available, retry):
+    plan = Strategy('落岩秘境')
+    for t in (131, 132, 133):
+        plan.decide(Scene(hp=68, statues=((110, 440),)), t)
+    hit = Scene(hp=36, substitute=True, player=(500, 376))
+    assert plan.decide(hit, 135.6).keys == ('替身',)
+    check = plan.decide(hit, 135.8)
+    assert not check.move and not check.keys
+    again = Scene(hp=hp, substitute=available, player=(500, 376))
+    cmd = plan.decide(again, 136.2)
+    assert (cmd.keys == ('替身',)) is retry
+    if not retry:
+        assert cmd.move[0] == -1
+
+
+@pytest.mark.parametrize('changed', [
+    Scene(hp=50, substitute=False), Scene(hp=50, substitute=True, enemy=(310, 440)),
+    Scene(hp=50, substitute=True, statues=((262, 440),)),
+])
+def test_rock_quick_retry_stops_when_the_icon_darkens_or_a_target_returns(changed):
+    plan = Strategy('落岩秘境')
+    for t in (70, 71, 72):
+        plan.decide(Scene(hp=68, statues=((262, 440),)), t)
+    hit = Scene(hp=50, substitute=True)
+    assert plan.decide(hit, 73).keys == ('替身',)
+    plan.decide(hit, 73.2)
+    plan.decide(changed, 73.55)
+    assert plan.decide(Scene(hp=40, substitute=True), 73.8).keys != ('替身',)
+
+
 @pytest.mark.parametrize('player, vertical', [(None, 0), ((934, 473), -1), ((693, 385), -1), ((692, 339), 0)])
 def test_rock_pursues_a_distant_visible_boss_after_a_stall(player, vertical):
     plan = Strategy('落岩秘境')

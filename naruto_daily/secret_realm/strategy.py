@@ -95,6 +95,7 @@ class Strategy:
         self.stone_prompt_at = self.last_detour = -100.
         self.stone_chase = (-100., 0)
         self.stone_turn = None
+        self.checking_rock_escape = False
         self.reserve_ultimate = False
         self.lane = -1
         self.lane_at = 0.
@@ -313,10 +314,21 @@ class Strategy:
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
         if self.realm == '落岩秘境':
-            # 陨石可能在三秒内连中五次。首次替身没按出去，木桩仍亮且再掉血才补按。
-            escape_interval = 1.25 if t-self.stone_seen < 6 else 3
+            # 石像消失后陨石约每半秒命中一次。木桩仍亮时先看替身有没有生效，
+            # 此时沿旧位置追石像会让一次长滑挡住后面几次受击。再掉血才补按。
+            recent_stone = t-self.stone_seen < 6
+            escape_interval = 1.25 if recent_stone else 3
+            falling = recent_stone and not s.statues and not s.enemy and s.substitute
+            if not falling:
+                self.checking_rock_escape = False
+            elif t-self.last_escape < .45:
+                self.checking_rock_escape = True
+                return Command('复查陨石命中后的替身状态')
+            elif self.checking_rock_escape:
+                escape_interval = .45
             if (s.substitute and s.hp is not None and self.last_hp is not None
                     and self.last_hp-s.hp >= 7 and t-self.last_escape > escape_interval):
+                self.checking_rock_escape = False
                 self.last_escape = self.last_dodge = t
                 return strike('陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
