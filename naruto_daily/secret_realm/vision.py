@@ -47,6 +47,7 @@ class Scene:
     ultimate_ready: bool = False
     fire_center_x: int | None = None
     upper_bubbles_x: int | None = None
+    first_skill_soon: bool = False
 
 
 def yin_yang(hsv):
@@ -148,6 +149,13 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
                 return 2*x, 2*y
         cv2.ellipse(response, (x, y), (30, 16), 0, 0, 360, 0, -1)
     return None
+
+
+def _first_skill_soon(hsv):
+    """一技能按键正中只剩黄色的 1，不把 10、11、12 或按钮发光当成即将就绪。"""
+    digit = cv2.inRange(hsv[462:494, 730:770], (15, 77, 150), (39, 255, 255))
+    x, y, w, h = cv2.boundingRect(digit)
+    return 16 <= x <= 20 and 5 <= y <= 9 and 5 <= w <= 9 and 15 <= h <= 21
 
 
 def _rock_boss(hsv):
@@ -1058,7 +1066,7 @@ def observe(screen, gray, realm):
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, fire_center_x=fire_center_x, pickup=pickup,
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
-        statues=statues,
+        statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,
         bubbles_x=lower,
         upper_bubbles_x=upper,

@@ -110,6 +110,7 @@ class Strategy:
         self.checking_rock_escape = False
         self.reserve_ultimate = False
         self.rock_tendo_reads = 0
+        self.rock_pull_until = -100.
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -394,6 +395,8 @@ class Strategy:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
             stone = self._statues(s, t)
             if stone:
+                if t < self.rock_pull_until and '一技能' in stone.keys:
+                    return strike('一技能即将转好，石像换位前先抓', '一技能')
                 return stone
         # 落岩先躲陨石、追石像，不能让霸体占掉替身或破招的时机。
         # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
@@ -966,6 +969,9 @@ class Strategy:
             if t-self.stone_seen > 9:
                 self.stone_waves += 1
                 self.stone_started = t
+                # 第二轮有时只差零点几秒转好。先按抓取，别让普攻或二技能占住出招时间。
+                if self.stone_waves == 2 and self.rock_tendo_reads >= 2 and s.first_skill_soon:
+                    self.rock_pull_until = t + .75
             target = self._follow_stone(s.statues, player, t)
             self.stone_seen = t
             if target is None:

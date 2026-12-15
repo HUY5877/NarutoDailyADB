@@ -1334,6 +1334,27 @@ def test_rock_checks_the_lower_mask_only_at_the_damage_bar(x, top, flipped, occl
     assert rock_mask_target(gray) == ((x, top+h//2+179) if found else None)
 
 
+@pytest.mark.parametrize('x,w,h,hue,second,found', [
+    (17, 7, 18, 24, False, True), (17, 7, 18, 24, True, False),
+    (11, 7, 18, 24, False, False), (17, 7, 18, 105, False, False),
+    (17, 14, 18, 24, False, False), (17, 6, 8, 24, False, False),
+])
+def test_rock_checks_the_yellow_one_only_on_a_statue_frame(x, w, h, hue, second, found):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    key = hsv[462:494, 730:770]
+    key[7:7+h, x:x+w] = (hue, 160, 235)
+    if second:
+        key[7:25, 28:33] = (hue, 160, 235)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = blank()
+    assert not observe(screen, gray, '落岩秘境').first_skill_soon
+    gray[331:379, 393:425] = _templates()['stone']
+    assert observe(screen, gray, '落岩秘境').first_skill_soon is found
+    assert not observe(screen, gray, '水牢秘境').first_skill_soon
+
+
 @pytest.mark.parametrize('flipped', [False, True])
 def test_rock_uses_hands_only_below_the_damage_panel_when_it_covers_the_head(flipped):
     from naruto_daily.secret_realm.hud import _templates
@@ -3361,6 +3382,28 @@ def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
             assert keys[-3:] == ('二技能', '一技能', '普攻')
         # 一直看见同一个目标时，不应重复延后奥义。
         assert '大招' in plan.decide(stone, start+2).keys
+
+
+@pytest.mark.parametrize('reads,soon,expected', [(2, True, True), (1, True, False), (2, False, False)])
+def test_rock_short_grab_window_starts_once_on_the_second_wave(reads, soon, expected):
+    plan = Strategy('落岩秘境')
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True, bars=12), 3+i)
+    stone = Scene(player=(385, 441), statues=((498, 440),), first_skill_soon=soon)
+    grab = ('一技能',)
+    assert plan.decide(stone, 23).keys != grab
+    assert (plan.decide(stone, 49.7).keys == grab) == expected
+    assert (plan.decide(stone, 50.3).keys == grab) == expected
+    assert plan.decide(stone, 50.5).keys != grab
+    assert plan.decide(stone, 78).keys != grab
+
+
+def test_rock_short_grab_does_not_replace_walk_to_a_distant_statue():
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = 2
+    plan.decide(Scene(statues=((600, 440),)), 23)
+    far = Scene(player=(215, 442), statues=((620, 440),), first_skill_soon=True)
+    assert plan.decide(far, 44).move[0] == 1
 
 
 @pytest.mark.parametrize('dx,at,reads,visible,duration', [
