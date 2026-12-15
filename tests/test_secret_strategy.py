@@ -254,6 +254,34 @@ def test_yin_yang_finishes_climbing_to_the_circle_after_buttons_hide_the_feet(co
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_realigns_once_when_feet_reappear_below_the_circle(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 6, 11.89
+    plan.alignments, plan.last_move = 3, 15.97
+    for t in (16.6, 17, 17.5, 18):
+        plan.decide(Scene(cue=color, bars=12, bar_percent=100), t)
+    x = 480 + side*298
+    bottom = Scene(cue=color, player=(x, 526), bars=12, bar_percent=100)
+    assert plan.decide(Scene(cue=color, player=(x, 457), bars=12), 18.5).keys
+    assert plan.decide(bottom, 19.09).move == (0, -1, 1224)
+    assert plan.decide(bottom, 22).keys
+
+
+def test_yin_yang_recheck_below_circle_does_not_break_fresh_hits_or_repeat_a_move():
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'white', 6, 12
+    plan.alignments, plan.last_move = 3, 17
+    plan.bars, plan.bar_percent = 12, 100
+    bottom = Scene(cue='white', player=(921, 531), bars=12, bar_percent=100)
+    assert plan.decide(bottom, 18.7).keys
+    hit = Scene(cue='white', player=bottom.player, bars=12, bar_percent=75)
+    assert plan.decide(hit, 19.5).keys
+    plan.progress_at = 19.8
+    assert plan.decide(hit, 21.3).keys
+    assert plan.alignments == 3
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_clears_nearby_enemies_without_interrupting_a_hit(color, side):
     plan = Strategy('阴阳秘境')
     entered = Scene(player=(480+side*347, 390), cue=color, bars=12, bar_percent=100)

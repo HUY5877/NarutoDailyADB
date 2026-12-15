@@ -528,13 +528,19 @@ class Strategy:
         if self.color_step == 0:
             self.color_step = 1
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
-        if (self.color_step == 6 and s.cue == self.color and offset is not None and offset < -110
+        retry_up = (near_circle and s.player[1] >= 480 and s.bars and self.alignments < 4
+                    and t-self.last_move > 2)
+        if (self.color_step == 6 and s.cue == self.color and offset is not None and (offset < -110 or retry_up)
                 and t - max(self.color_at, self.progress_at) > 6):
             # 首领血条刚发生大幅变化时多看一帧，避免平滑读数尚未更新就打断连招。
             if self.bars and s.bars and (s.bars < self.bars or (
                     s.bars == self.bars and s.bar_percent is not None and self.bar_percent is not None
                     and s.bar_percent < self.bar_percent-10)):
                 return strike('刚打中首领，复查掉血再决定是否回圈')
+            # 被击到下沿时脚环可能在试探阶段才重新露出。沿用本轮最后一次高度校正。
+            if retry_up:
+                self.alignments = 4
+                return walk('被击退到属性圈下方，补走回圈', 0, -1, min(1260, (s.player[1]-390)*9))
             self.color_at, self.color_step = t, 4
             self.alignments = self.crossings = 0
             return walk('被打离属性圈且伤害停滞，沿原侧回圈', side, 0, min(1450, -offset*3+90))
