@@ -687,6 +687,35 @@ def _lower_bubbles(hsv):
 
 
 @lru_cache(maxsize=1)
+def _faint_bubble_rim():
+    # 远处的透明气泡半径约六像素，左上角比其余泡边更亮。
+    y, x = np.ogrid[-10:11, -10:11]
+    rim = np.exp(-.5*((np.hypot(x, y)-6)/1.02)**2)
+    light = np.exp(-((y+3.6)**2+(x+3)**2)/10)
+    shape = rim*(1+1.25*light)
+    return np.uint8(shape*(250/shape.max()))
+
+
+def _faint_lower_bubbles(hsv):
+    # 河面上刚出现的泡群还没变黄。先确认仍能看见草地或河水，排除奥义中的发光碎石。
+    floor = cv2.inRange(hsv[230:441, :600], (33, 53, 47), (103, 255, 247))
+    if cv2.countNonZero(floor) < .18*floor.size:
+        return None
+    value = hsv[287:467, :, 2]
+    scores = cv2.matchTemplate(value, _faint_bubble_rim(), cv2.TM_CCOEFF_NORMED)
+    peaks = cv2.dilate(scores, np.ones((13, 13), np.uint8))
+    y, x = np.nonzero((scores >= .5) & (scores == peaks))
+    if len(x) < 7:
+        return None
+    # 伤害数字和技能按钮明暗差大，且常排成一条横线。
+    valid = np.array([5 <= cv2.meanStdDev(value[j:j+21, i:i+21])[1][0, 0] <= 57 for j, i in zip(y, x)])
+    x, y = x[valid], y[valid]
+    if len(x) >= 7 and 75 < np.ptp(x) < 430 and np.ptp(y) > 62 and scores[y, x].max() > .58:
+        return int(np.median(x)) + 10
+    return None
+
+
+@lru_cache(maxsize=1)
 def _small_bubble_rim():
     axis = np.arange(-12, 13)
     return (np.abs(np.hypot(axis[:, None], axis) - 8.5) <= 1.9).astype(np.uint8)
@@ -925,6 +954,9 @@ def observe(screen, gray, realm):
     if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv)
     water = realm == '水牢秘境' and not trapped
+    lower = _lower_bubbles(hsv) if water else None
+    if water and lower is None and bars and bars <= 9 and player and 335 <= player[1] < 490:
+        lower = _faint_lower_bubbles(hsv)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
@@ -937,6 +969,6 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=cv2.countNonZero(log) > 460,
         statues=statue_targets(gray) if realm == '落岩秘境' else (),
         arrow=arrow, barrier=barrier,
-        bubbles_x=_lower_bubbles(hsv) if water else None,
+        bubbles_x=lower,
         upper_bubbles_x=_upper_bubbles(hsv) if water and player and bars and bars <= 7 else None,
     )

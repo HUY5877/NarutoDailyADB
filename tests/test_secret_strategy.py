@@ -2314,6 +2314,25 @@ def test_water_prison_cut_off_at_the_top_needs_a_colored_arc(color, caught):
     assert _bubble(hsv, feet=(390, 342)) is caught
 
 
+@pytest.mark.parametrize('count,hue,dy,gap,radius,expected', [
+    (8, 97, 36, 31, 6, 523), (7, 55, 36, 31, 6, 508),
+    (6, 97, 36, 31, 6, None),   # 零散水花
+    (8, 9, 36, 31, 6, None),    # 奥义动画
+    (8, 97, 0, 31, 6, None),    # 一排数字
+    (8, 97, 36, 66, 6, None),   # 相距过远
+    (8, 97, 36, 31, 13, None),  # 按钮光圈
+])
+def test_water_faint_bubbles_before_they_turn_yellow(count, hue, dy, gap, radius, expected):
+    from naruto_daily.secret_realm.vision import _faint_lower_bubbles, _lower_bubbles
+    hsv = np.full((540, 960, 3), (hue, 95, 113), np.uint8)
+    for i in range(count):
+        x, y = 415+gap*i, 335+dy*(i % 3)
+        cv2.circle(hsv, (x, y), radius, (62, 95, 170), 2, cv2.LINE_AA)
+        cv2.circle(hsv, (x-3, y-4), 2, (62, 95, 200), cv2.FILLED, cv2.LINE_AA)
+    assert _lower_bubbles(hsv) is None
+    assert _faint_lower_bubbles(hsv) == expected
+
+
 @pytest.mark.parametrize('count,hue,expected', [(8, 50, 206), (5, 50, None), (10, 18, None)])
 def test_water_upper_lane_requires_a_cluster_of_green_rings(count, hue, expected):
     from naruto_daily.secret_realm.vision import _upper_bubbles
