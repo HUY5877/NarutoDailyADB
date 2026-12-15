@@ -53,6 +53,11 @@ def dialog_visible(png: bytes) -> bool:
     return has_dialog(gray_frame(png))
 
 
+def room_ticket_label_visible(gray) -> bool:
+    """回房时挑战券栏会从右侧滑入。只用来阻止误点，不放宽读券范围。"""
+    return gray is not None and _score(gray[471:507, 230:], _templates()['zero_tickets'][:, :131]) >= .85
+
+
 def ticket_row(png: bytes) -> np.ndarray | None:
     """定位剩余挑战券一行，不依赖具体券数。"""
     gray = gray_frame(png)

@@ -103,6 +103,48 @@ def test_confirmed_return_disappears_into_room_during_recheck_without_click():
     assert client.taps == []
 
 
+@pytest.mark.parametrize('offset', [0, 156, 520])
+def test_room_sliding_in_does_not_authorize_result_return(offset):
+    import cv2
+    import numpy as np
+    from naruto_daily.secret_realm.handler import finish_secret_result
+    from naruto_daily.secret_realm.hud import ticket_row
+
+    room = (ROOT / 'tests/fixtures/secret_reward_room.png').read_bytes()
+    # 回房动画中左下角返回已出现，挑战券一栏还在横移，出战按钮尚未进屏。
+    frame = cv2.imdecode(np.frombuffer(room, np.uint8), cv2.IMREAD_COLOR)
+    frame[920:, 440+offset:] = frame[920:, 440:1920-offset].copy()
+    frame[920:, 440:440+offset] = 0
+    frame[750:, 1630:] = 0
+    moving = cv2.imencode('.png', frame)[1].tobytes()
+    config = action()
+    client = Client([moving] * 10 + [room])
+    waits = []
+    images = ImageRecognition(client, asset_root=ROOT, sleep=waits.append)
+    assert images.match(moving, config['result_return'])[0]
+    assert images.match(moving, config['deploy_button'])[0] is None
+    if offset:
+        assert ticket_row(moving) is None
+    finish_secret_result(client, images, config, result_confirmed=True)
+    assert client.last == room
+    assert client.taps == []
+    assert waits == [config['pre_click_wait_seconds']] * 10
+
+
+def test_return_moving_between_checks_must_settle_before_tap():
+    from naruto_daily.secret_realm.handler import finish_secret_result
+
+    def sliding_match(frame, path, *args):
+        if 'sliding' in frame and path.stem == 'secret_result_return':
+            return (155, 1011), .96
+        return matcher(frame, path, *args)
+
+    client = Client([{'secret_result_return'}, {'sliding'}, ROOM])
+    finish_secret_result(client, ImageRecognition(client, sliding_match, sleep=lambda _: None),
+                         action(), result_confirmed=True)
+    assert client.taps == []
+
+
 @pytest.mark.parametrize('page, expected_taps', [
     ('secret_deploy', []),
     ('secret_create_room', [(1443, 791)]),

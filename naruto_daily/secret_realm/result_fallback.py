@@ -15,7 +15,7 @@ from .hud import gray_frame
 
 LOGGER = logging.getLogger('naruto_daily')
 SECRET_RESULT_FALLBACK_INTERVAL = 10
-_LOCAL_PRIORITY = {'room', 'lobby', 'ninja_selection', 'dialog'}
+LOCAL_PRIORITY = {'room', 'room_transition', 'lobby', 'ninja_selection', 'dialog'}
 
 
 def _same_foreground(before, after):
@@ -46,7 +46,7 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
         png = client.screenshot()
         state = probe(png)
         remaining()
-        if state is not None and state[0] in _LOCAL_PRIORITY:
+        if state is not None and state[0] in LOCAL_PRIORITY:
             LOGGER.info('[秘境结算兜底] 新截图已由本地识别为 %s，跳过模型', state[0])
             return state
 

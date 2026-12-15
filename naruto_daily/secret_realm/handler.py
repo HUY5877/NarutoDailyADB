@@ -16,11 +16,11 @@ from .recognition import RoomState, room_button, wait_for_tickets
 from .combat import DEFEAT, VICTORY, run_battle
 from .strategy import Strategy
 from .hud import (can_close_victory, dialog_visible, gray_frame, has_dialog, local_ticket_count,
-                  ticket_row, victory_animation)
+                  room_ticket_label_visible, ticket_row, victory_animation)
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
-from .result_fallback import SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
+from .result_fallback import LOCAL_PRIORITY, SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
 from .ninja_selection import find_ninja_selection_return
 from .memory import check_android_memory
 
@@ -117,9 +117,11 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
             return 'room', None
         if images.match(png, action['create_room'])[0] is not None:
             return 'lobby', None
+        gray = gray_frame(png)
+        if room_ticket_label_visible(gray):
+            return 'room_transition', None
         if secret_failure_visible(png):
             return 'failure', None
-        gray = gray_frame(png)
         if can_close_victory(gray):
             return 'victory', None
         result_visible = images.match(png, action['result_marker'])[0] is not None
@@ -148,7 +150,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                     deadline-images.elapsed)
         state = check()
         recheck = round_number % SECRET_RESULT_FALLBACK_INTERVAL == 0
-        if recheck and (state is None or state[0] not in {'room', 'lobby', 'ninja_selection', 'dialog'}):
+        if recheck and (state is None or state[0] not in LOCAL_PRIORITY):
             LOGGER.info('[秘境结算 第%d轮] 仍未确认回到房间，每 %d 轮调用一次模型重新识别当前前景',
                         round_number, SECRET_RESULT_FALLBACK_INTERVAL)
             if model is None:
@@ -176,12 +178,17 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
         if state and state[0] == 'result' and not return_clicked:
             if not scoped and images.elapsed + action['pre_click_wait_seconds'] >= deadline:
                 break
+            previous = state[1]
             images.sleep(action['pre_click_wait_seconds'])
             state = check()
             if state and state[0] == 'ninja_selection':
                 dismiss_enabled = False
                 continue
             if state and state[0] == 'result' and images.elapsed < deadline:
+                if state[1] != previous:
+                    # 房间和结算共用返回图标。转场中不能点返回，也不能落到下方的空白点击。
+                    images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
+                    continue
                 LOGGER.info('再次确认秘境结算页，点击左下角返回 (%d, %d)', *state[1])
                 client.tap(*state[1])
                 last_layer = None
@@ -210,7 +217,10 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                 LOGGER.info('已点击屏幕下方空白处 (960, 900)，继续检查是否回到秘境房间')
                 if blank_taps == 3:
                     LOGGER.info('已连续点击三次，若同一类弹层仍在，等下次前景复核后再试')
-        images.sleep(min(action['poll_seconds'], max(0, deadline-images.elapsed)))
+        delay = action['poll_seconds']
+        if state and state[0] == 'room_transition':
+            delay = min(delay, action['pre_click_wait_seconds'] or delay)
+        images.sleep(min(delay, max(0, deadline-images.elapsed)))
     raise VisualError('秘境结算返回房间超时，未继续出战')
 
 
