@@ -1,5 +1,6 @@
 """按帧运行真实的秘境循环，不给设备下发实际输入。"""
 from contextlib import contextmanager
+from threading import Event, current_thread
 from types import SimpleNamespace
 
 import cv2
@@ -151,6 +152,42 @@ def test_failed_allocation_during_defeat_check_stops_combat(monkeypatch):
 
     monkeypatch.setattr(cv2, 'matchTemplate', detect)
     with pytest.raises(cv2.error, match='out of memory'):
+        play(device)
+    assert device.index == 1 and not device.sent
+
+
+def test_both_end_checks_finish_on_the_same_frame_before_any_input(monkeypatch):
+    frame = battle_frame()
+    device = Device(frame)
+    ready = Event()
+    threads = []
+
+    def defeat(data):
+        threads.append(current_thread())
+        assert data is frame and ready.wait(4)
+        assert device.index == 1 and not device.sent
+        return True
+
+    def victory(gray):
+        threads.append(current_thread())
+        ready.set()
+        return True
+
+    monkeypatch.setattr('naruto_daily.secret_realm.combat.secret_failure_visible', defeat)
+    monkeypatch.setattr('naruto_daily.secret_realm.combat.victory_animation', victory)
+    assert play(device).end_target == DEFEAT
+    assert len(set(threads)) == 2 and all(not thread.is_alive() for thread in threads)
+    assert not device.sent
+
+
+def test_victory_check_memory_error_is_not_lost_when_the_reward_is_visible(monkeypatch):
+    device = Device(fixture('reward_overlay'))
+
+    def fail(gray):
+        raise MemoryError('胜利识别内存不足')
+
+    monkeypatch.setattr('naruto_daily.secret_realm.combat.victory_animation', fail)
+    with pytest.raises(MemoryError, match='胜利识别内存不足'):
         play(device)
     assert device.index == 1 and not device.sent
 

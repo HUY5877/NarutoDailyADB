@@ -1,6 +1,7 @@
 """秘境独立战斗循环。先看前景、再决定一个动作，不跨页面排队发招。"""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import logging
 from pathlib import Path
@@ -11,7 +12,9 @@ import cv2
 from naruto_daily.battle import BattleSummary
 from naruto_daily.common.execution import check_execution, retry_observation
 from naruto_daily.common.recognition import ImageRecognition
-from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
+from naruto_daily.common.visual import (
+    NonRetryableVisualError, TemplateConfigurationError, VisualError, _decode_png, find_template_in_png,
+)
 from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from .hud import battle_controls_visible, gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
@@ -116,13 +119,29 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
             end = end_detector(png)
             if end:
                 return 'end', end, taken
-        if secret_failure_visible(png):
+        # 两组缩放匹配只读本帧，设备操作始终留在主线程。异常重拍前也等两项结束。
+        failure = checks.submit(secret_failure_visible, png)
+        victory = checks.submit(victory_animation, gray)
+        target_name = None
+        try:
+            for target in battle['end_targets']:
+                if (images.match(png, target)[0] is not None
+                        or (target.get('template') == 'assets/secret_reward_overlay.png'
+                            and reward_under_lightning(gray))):
+                    target_name = target['name']
+                    break
+        except TemplateConfigurationError:
+            # 低分辨率失败页能识别「失败」，但可能放不下固定大小的奖励模板。
+            if not failure.result():
+                raise
+        finally:
+            wait((failure, victory))
+        lost, won = failure.result(), victory.result()
+        if lost:
             return 'end', DEFEAT, taken
-        for target in battle['end_targets']:
-            if (images.match(png, target)[0] is not None
-                    or (target.get('template') == 'assets/secret_reward_overlay.png' and reward_under_lightning(gray))):
-                return 'end', target['name'], taken
-        if victory_animation(gray):
+        if target_name is not None:
+            return 'end', target_name, taken
+        if won:
             return 'end', VICTORY, taken
         if waiting_for_result(gray):
             resume_frames = 3
@@ -171,6 +190,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         return 'play', scene, taken
 
     with ExitStack() as stack:
+        checks = stack.enter_context(ThreadPoolExecutor(max_workers=2, thread_name_prefix='secret-frame'))
         controls = Controls(client, battle, stack, prefer_fast_taps)
         while remaining() > 0:
             if entered and elapsed() >= next_memory_check:
