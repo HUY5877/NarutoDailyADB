@@ -1912,6 +1912,31 @@ def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet
         assert seen.player is None
 
 
+@pytest.mark.parametrize('upper,lower,boss,found', [
+    (True, True, True, True),
+    (False, True, True, False),
+    (True, False, True, False),
+    (True, True, False, False),
+])
+def test_poison_recovers_player_from_two_arcs_behind_skill_buttons(upper, lower, boss, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if upper:
+        cv2.ellipse(hsv, (794, 346), (49, 19), 0, 185, 243, (93, 215, 234), 5)
+    if lower:
+        cv2.ellipse(hsv, (794, 346), (49, 19), 0, 25, 93, (93, 215, 234), 6)
+    if boss:
+        cv2.ellipse(hsv, (468, 346), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+        cv2.ellipse(hsv, (468, 346), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(screen, blank(), '毒风秘境')
+    if found:
+        assert seen.player == pytest.approx((794, 346), abs=7)
+        assert Strategy('毒风秘境').decide(seen, 70).move[0] == -1
+    else:
+        assert seen.player is None
+
+
 def test_poison_tornado_across_the_boss_cannot_reverse_the_player():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (744, 314), (45, 15), 0, 0, 360, (101, 98, 212), 6)

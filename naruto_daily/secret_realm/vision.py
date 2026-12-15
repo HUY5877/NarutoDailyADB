@@ -261,6 +261,22 @@ def _puppet_wrap(feet):
     return False
 
 
+def _poison_foot_at_skills(hsv):
+    # 二技能会切断脚环的左下段，奥义键挡住右上段。左上、右下仍能看到两截青色弧线。
+    cyan = cv2.inRange(hsv[277:414, 670:917], (85, 130, 149), (99, 255, 255))
+    closed = cv2.morphologyEx(cyan, cv2.MORPH_CLOSE, np.ones((5, 9), np.uint8))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(closed)[2][1:]:
+        if not (24 <= w <= 63 and 7 <= h <= 26 and 125 <= area < 970):
+            continue
+        x, y = int(x + w//2), int(y + h)
+        if not (95 <= x <= 185 and 48 <= y <= 131):
+            continue
+        upper = cyan[y-48:y-22, x-78:x-32]
+        if cv2.countNonZero(upper) >= 65:
+            return 670 + x - 23, 277 + y - 21
+    return None
+
+
 def _poison_wind(hsv, player, enemy):
     x, y = enemy
     # 最下排的预警只露出首领血条下方的箭头。脚环不会横贯大半个屏幕。
@@ -771,6 +787,8 @@ def observe(screen, gray, realm):
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:
             player = _saturated_ring(hsv, None)
+            if not player and enemy:
+                player = _poison_foot_at_skills(hsv)
         elif enemy and bars and bars >= 10:
             # 离墙找首领时，旋风底座和脚环可能分居首领两侧。用鲜亮的青色下弧确认位置再转身。
             feet = _saturated_ring(hsv, player)
