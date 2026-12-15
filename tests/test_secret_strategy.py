@@ -1350,6 +1350,31 @@ def test_statue_hint_does_not_waste_skills_before_targets_appear():
     assert '等待' not in hidden.decide(soon, 26).reason
 
 
+def test_ice_takes_the_near_scroll_and_turns_to_the_barrier_before_using_it():
+    plan = Strategy('罡体秘境')
+    spawn = Scene(player=(290, 346), enemy=(574, 400))
+    assert plan.decide(spawn, .45).move == (-1, 1, 1070)
+    assert not plan.decide(spawn, 1.4).move
+    scroll = Scene(player=(198, 408), scroll=True)
+    assert plan.decide(scroll, 1.9).move == (1, 0, 145)
+    assert plan.decide(scroll, 2.4).keys == ('特殊秘卷',)
+    assert not plan.decide(scroll, 2.7).move
+
+
+@pytest.mark.parametrize('player', [None, (690, 345), (290, 420)])
+def test_ice_does_not_guess_the_scroll_route_when_away_from_spawn(player):
+    plan = Strategy('罡体秘境')
+    assert not plan.decide(Scene(player=player), .5).move
+    assert plan.decide(Scene(player=(290, 346), scroll=True), 2).keys == ('特殊秘卷',)
+
+
+def test_ice_switches_to_combat_if_the_first_scroll_is_not_collected():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(280, 350)), .5)
+    assert plan.decide(Scene(player=(285, 396), barrier=(451, 400)), 2).keys
+    assert plan.decide(Scene(scroll=True), 4).keys == ('特殊秘卷',)
+
+
 def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits():
     plan = Strategy('罡体秘境')
     def at_barrier(hp):
