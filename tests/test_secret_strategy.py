@@ -2145,6 +2145,44 @@ def test_water_steps_away_from_approaching_bubbles_before_the_grab():
     assert plan.decide(held, 46).keys == ('替身',)
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_water_leaves_the_bottom_lane_early_for_an_approaching_wave(side):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.progress_at = 30
+    feet = (480, 453)
+    assert not plan.decide(Scene(player=feet, bubbles_x=480+411*side), 30.77).move
+    # 技能特效短暂盖住脚环，沿用刚看清的位置。
+    assert plan.decide(Scene(bubbles_x=480+402*side), 30.91).move == (0, -1, 1287)
+    assert not plan.decide(Scene(player=feet, bubbles_x=480+310*side), 31.3).move
+
+
+@pytest.mark.parametrize('before, after, y, dt, upper', [
+    (391, 405, 438, .16, None), (403, 401, 438, .16, None),  # 远离或仅轻微抖动
+    (422, -391, 438, .18, None), (422, 393, 438, .6, None),  # 不同侧或间隔太长
+    (451, 437, 438, .18, None), (419, 390, 355, .18, None),
+    (419, 390, 438, .18, 190),  # 上排还有气泡
+])
+def test_water_does_not_expand_the_dodge_range_without_a_clear_approach(before, after, y, dt, upper):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.progress_at = 80
+    feet = (480, y)
+    plan.decide(Scene(player=feet, bubbles_x=480+before), 80)
+    cmd = plan.decide(Scene(player=feet, bubbles_x=480+after, upper_bubbles_x=upper), 80+dt)
+    assert not cmd.move
+
+
+@pytest.mark.parametrize('step', ['last_move', 'last_escape'])
+def test_water_forgets_distance_from_before_moving_or_substituting(step):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.progress_at = 80
+    plan.decide(Scene(player=(722, 430), bubbles_x=306), 80)
+    setattr(plan, step, 80.05)
+    assert not plan.decide(Scene(player=(693, 431), bubbles_x=316), 80.14).move
+
+
 def test_water_does_not_dodge_using_feet_from_before_a_move():
     plan = Strategy('水牢秘境')
     assert plan.decide(Scene(player=(310, 445)), 2).move

@@ -59,6 +59,7 @@ class Strategy:
         self.last_move = self.last_scroll = self.last_dodge = -100.
         self.last_bubble_dodge = -100.
         self.last_upper_dodge = -100.
+        self.lower_wave = (-100., 0)
         self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
         self.arrow = None
@@ -334,9 +335,7 @@ class Strategy:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
                     player = self.last_position
-                # 普通受击闪避常被打断。重新看见脚环仍在气泡路径上时，不让它占用躲泡的间隔。
-                # 中排也可能被水龙推入下排，距离更近时再上移，给上排气泡留出空间。
-                if player and player[1] >= 335 and abs(player[0]-s.bubbles_x) < (360 if player[1] >= 370 else 280):
+                if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
                     self.last_bubble_dodge = self.last_dodge = t
                     return walk('上移避开下排小气泡', 0, -1, min(1400, max(600, (player[1]-310)*9)))
         if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
@@ -433,6 +432,18 @@ class Strategy:
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
             return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
+
+    def _lower_wave_near(self, s, player, t):
+        # 从最下排上移需要一秒多。同侧泡群连续靠近时提前躲，避免等到贴脸才走。
+        gap = player[0] - s.bubbles_x
+        at, previous = self.lower_wave
+        self.lower_wave = t, gap
+        if (player[1] >= 400 and s.upper_bubbles_x is None and t-at < .4
+                and at > max(self.last_move, self.last_escape) and previous*gap > 0
+                and abs(previous)-abs(gap) >= 6):
+            return abs(gap) < 430
+        # 中排给上排气泡留出空间。普通受击闪避不会占用躲泡的间隔。
+        return abs(gap) < (360 if player[1] >= 370 else 280)
 
     def _dodge(self, s, t, reason):
         self.last_dodge = t
