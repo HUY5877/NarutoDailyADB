@@ -77,6 +77,7 @@ class Strategy:
         self.color_step = 0
         self.alignments = 0
         self.crossings = 0
+        self.last_crossing = (-100., 0)
         self.color_at = 0.
         self.seal_step = 0
         self.unsealed = False
@@ -568,6 +569,13 @@ class Strategy:
             if offset is not None and offset < -40 and self.crossings < 2:
                 self.crossings += 1
                 self.color_step = 4
+                at, gap = self.last_crossing
+                self.last_crossing = (t, offset)
+                # 回圈时可能被回血忍偶挡在中路。上一步几乎没走动，第二步斜向下绕开再校准高度。
+                if (self.crossings == 2 and self.color_at <= at and t-at < 3 and abs(gap-offset) < 45
+                        and offset < -175 and 325 <= s.player[1] < 435 and t-self.progress_at > 6):
+                    self.alignments = 0
+                    return walk('回圈受阻，从下方绕过忍偶', side, 1, min(1550, -offset*3+590))
                 return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
             self.color_step = 6
             self.opening = 3

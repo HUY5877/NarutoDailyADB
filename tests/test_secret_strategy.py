@@ -571,6 +571,26 @@ def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direc
     assert not plan.decide(Scene(), 12).move
 
 
+@pytest.mark.parametrize('color,side', [('black', -1), ('white', 1)])
+def test_yin_yang_blocked_return_detours_below_the_healing_puppet(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = color, 4
+    blocked = Scene(player=(480+110*side, 390), cue=color)
+    assert plan.decide(blocked, 81).move == (side, 0, 801)
+    assert plan.decide(blocked, 82.1).move == (side, 1, 1301)
+    below = Scene(player=(480+352*side, 482), cue=color)
+    assert plan.decide(below, 83.8).move[:2] == (0, -1)
+    assert not plan.decide(blocked, 85).move
+
+
+@pytest.mark.parametrize('x,t', [(288, 82), (370, 86)])
+def test_yin_yang_can_keep_crossing_if_already_moving_or_last_step_expired(x, t):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = 'black', 4
+    assert plan.decide(Scene(player=(370, 390), cue='black'), 81).move
+    assert plan.decide(Scene(player=(x, 390), cue='black'), t).move[:2] == (-1, 0)
+
+
 def test_yin_yang_can_find_the_player_under_the_ultimate_button():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (740, 480), (52, 16), 0, 0, 180, (231, 194, 29), 6)
