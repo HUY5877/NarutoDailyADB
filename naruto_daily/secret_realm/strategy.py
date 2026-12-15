@@ -31,6 +31,11 @@ def _direction(value):
     return int(copysign(1, value))
 
 
+def _crosses_danger(scene, target):
+    y, end = scene.player[1], target[1]
+    return scene.danger is not None and min(y, end)-65 <= scene.danger <= max(y, end)+65
+
+
 def _fire_pickup(dx, dy, *, correction=False):
     # 斜走时横向速度约为纵向的四倍。按高度一直斜走会越过近处的卷轴。
     # 横向距离很短时先调高度，否则到卷轴所在列就停，再按新画面修正一次。
@@ -309,8 +314,7 @@ class Strategy:
         if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
             dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
-            crosses_danger = (s.danger is not None and
-                              min(s.player[1], s.pickup[1])-65 <= s.danger <= max(s.player[1], s.pickup[1])+65)
+            crosses_danger = _crosses_danger(s, s.pickup)
             fire = self.realm == '烈炎秘境'
             close = fire and abs(dx) < 95 and abs(dy) < 100
             if (close and not crosses_danger and self.last_move == self.last_pickup
@@ -707,6 +711,10 @@ class Strategy:
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
+                # 已经躲开的地火可能仍在首领脚下。等火焰熄灭或首领离开再追。
+                if (self.realm == '烈炎秘境' and _crosses_danger(s, s.enemy)
+                        and abs(s.player[1]-s.danger) >= 75):
+                    return strike('追击路线有地火，在安全侧出招')
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
             if self.realm == '烈炎秘境' and 184 < abs(dx) <= 350 and t-self.progress_at < 6:

@@ -774,6 +774,23 @@ def test_fire_does_not_walk_into_danger_to_pick_up_a_scroll():
     assert '掉落' in strategy.decide(Scene(**scene), 7).reason
 
 
+@pytest.mark.parametrize('player,enemy,fire', [
+    ((655, 289), (424, 390), 418),
+    ((270, 421), (490, 308), 306),
+    ((396, 450), (240, 260), 338),
+])
+def test_fire_does_not_chase_a_boss_back_through_ground_fire(player, enemy, fire):
+    plan = Strategy('烈炎秘境')
+    state = dict(player=player, enemy=enemy)
+    assert plan.decide(Scene(**state, danger=fire), 59).keys
+    assert plan.decide(Scene(**state), 60).move[1] == (1 if enemy[1] > player[1] else -1)
+
+
+def test_fire_still_tracks_boss_when_both_are_on_the_safe_side():
+    state = Scene(player=(650, 269), enemy=(424, 325), danger=418)
+    assert Strategy('烈炎秘境').decide(state, 59).move[1] == 1
+
+
 def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band():
     plan = Strategy('烈炎秘境')
     player = (274, 310)
