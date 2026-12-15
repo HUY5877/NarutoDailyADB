@@ -60,6 +60,7 @@ class Strategy:
         self.last_bubble_dodge = -100.
         self.last_upper_dodge = -100.
         self.lower_wave = (-100., 0)
+        self.upper_wave = (-100., 0, 0)
         self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
         self.arrow = None
@@ -325,9 +326,8 @@ class Strategy:
                     return Command('水牢中等待解控机会')
                 self.last_escape = t
                 return strike('被水牢困住，尝试替身解控', '替身')
-            # 后半场上排泡群从左向右飘。被抓后人物升空，首领还会回血，要在接触前离开。
-            if (t > 35 and s.player and s.upper_bubbles_x is not None
-                    and -45 < s.player[0]-s.upper_bubbles_x < 320):
+            # 后半场两侧都可能来泡。被抓后人物升空，首领还会回血，要在接触前离开。
+            if t > 35 and s.player and s.upper_bubbles_x is not None and self._upper_wave_near(s, t):
                 if s.bubbles_x is not None and abs(s.player[0]-s.bubbles_x) < 360:
                     return strike('两排气泡交叠，原地攻击')
                 if s.player[1] <= 395 and t-max(self.last_bubble_dodge, self.last_upper_dodge) > 3.5:
@@ -441,6 +441,19 @@ class Strategy:
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
             return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
+
+    def _upper_wave_near(self, s, t):
+        at, previous, player = self.upper_wave
+        x = s.player[0]
+        center = s.upper_bubbles_x
+        self.upper_wave = t, center, x
+        gap = center-x
+        if -320 < gap < 45:
+            return True
+        # 右侧也可能是已经飘过去的泡群。只在人物没换位、泡心向左且距离缩短时提前下移。
+        return (s.player[1] <= 395 and 45 <= gap < 360 and 0 < t-at < .5
+                and at > max(self.last_move, self.last_escape) and abs(x-player) < 45
+                and 6 <= previous-center < 80 and previous-player > gap)
 
     def _lower_wave_near(self, s, player, t):
         # 从最下排上移需要一秒多。同侧泡群连续靠近时提前躲，避免等到贴脸才走。

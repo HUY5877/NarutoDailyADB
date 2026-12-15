@@ -2505,6 +2505,39 @@ def test_water_avoids_crossing_between_overlapping_waves_and_prioritizes_escape(
     assert plan.decide(held, 92.5).keys == ('替身',)
 
 
+@pytest.mark.parametrize('first, second, gap, lower, dodge', [
+    (861, 847, .14, None, True),    # 右上刚进场，角色还在打分身
+    (950, 934, .32, None, True),
+    (847, 861, .14, None, False),   # 正在远离
+    (861, 858, .14, None, False),   # 泡心晃动
+    (861, 727, .14, None, False),   # 突然换目标
+    (861, 847, .61, None, False),
+    (861, 847, .14, 635, False),    # 下排同时来泡
+])
+def test_water_checks_motion_before_leaving_the_upper_lane(first, second, gap, lower, dodge):
+    plan = Strategy('水牢秘境')
+    plan.opening, plan.progress_at = 1, 102
+    assert plan.decide(Scene(player=(579, 283), upper_bubbles_x=first), 103).keys
+    now = Scene(player=(579, 283), upper_bubbles_x=second, bubbles_x=lower)
+    command = plan.decide(now, 103+gap)
+    assert command.move == ((0, 1, 1350) if dodge else None)
+
+
+@pytest.mark.parametrize('player, moved, escaped', [
+    ((654, 330), False, False), ((543, 330), False, False), ((579, 410), False, False),
+    ((580, 330), True, False), ((580, 330), False, True),
+])
+def test_water_does_not_mistake_camera_or_player_motion_for_incoming_bubbles(player, moved, escaped):
+    plan = Strategy('水牢秘境')
+    plan.opening, plan.progress_at = 1, 102
+    plan.decide(Scene(player=(579, 330), upper_bubbles_x=861), 103)
+    if moved:
+        plan.last_move = 103
+    if escaped:
+        plan.last_escape = 103
+    assert plan.decide(Scene(player=player, upper_bubbles_x=847), 103.16).keys
+
+
 @pytest.mark.parametrize('time,feet,center', [
     (14, (411, 340), 224), (66, (411, 430), 224), (66, (411, 345), 730), (66, (700, 345), 130),
 ])
