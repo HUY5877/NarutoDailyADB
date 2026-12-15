@@ -597,6 +597,11 @@ class Strategy:
                     return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
                 if dx*self.facing < -55:
                     return walk('提前转向即将变身的石像', _direction(dx), 0, 175)
+            # 火焰会连续遮住脚环。等击飞落地，只向仍能看见的远端首领走一次。
+            if (not player and s.enemy and 1.2 < t-self.stone_prompt_at < 4
+                    and self.last_move < self.stone_prompt_at and 330 <= s.enemy[1] <= 510
+                    and abs(s.enemy[0]-480) > 310):
+                return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
             return Command('保留范围技能，等待石像现身')
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None

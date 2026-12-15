@@ -495,6 +495,10 @@ def observe(screen, gray, realm):
         # 奥义闪光也可能分成两团。首领面具清晰可见时，蓝光应在他身旁。
         if cast and (not mask or abs(cast[0]-mask[0]) < 90):
             cue, enemy = 'statues', enemy or cast
+        # 首领在场边召唤石像时，身上的蓝光会落入只看局部弧线的边缘检测区。
+        if (cue == 'statues' and enemy and player and (player[0] < 50 or player[0] >= 910)
+                and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
+            player = None
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     # 替身可用时木桩是棕黄色，冷却中和次数用完时都是灰色。
     log = cv2.inRange(hsv[461:499, 633:668], (14, 86, 60), (39, 255, 205))

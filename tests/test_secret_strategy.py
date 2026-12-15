@@ -1175,6 +1175,37 @@ def test_rock_cast_requires_two_raised_blue_lights_in_the_same_row(second, expec
     assert observe(screen, gray, '雷霆秘境').cue is None
 
 
+@pytest.mark.parametrize('x,y,ignore', [(12, 319, True), (940, 318, True), (16, 442, False)])
+def test_rock_does_not_take_the_glow_at_the_edge_for_the_players_feet(x, y, ignore):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for hand in ((15, 105) if x < 480 else (855, 945)):
+        cv2.circle(hsv, (hand, 220), 15, (100, 125, 248), -1)
+    cv2.circle(hsv, (x, y), 10, (96, 135, 220), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert scene.cue == 'statues'
+    assert scene.player == (None if ignore else (x, y))
+
+
+@pytest.mark.parametrize('x,direction', [(58, -1), (899, 1)])
+def test_rock_can_approach_once_when_the_feet_are_hidden_during_the_cast(x, direction):
+    plan = Strategy('落岩秘境')
+    cast = Scene(cue='statues', enemy=(x, 444))
+    assert not plan.decide(cast, 20).move
+    assert not plan.decide(cast, 21).move
+    assert plan.decide(cast, 21.5).move == (direction, 0, 920)
+    assert not plan.decide(cast, 23.5).move
+    assert '大招' in plan.decide(Scene(statues=((x, 440),)), 24.3).keys
+
+
+@pytest.mark.parametrize('enemy', [None, (480, 444), (50, 235)])
+def test_rock_holds_skills_without_a_clear_distant_target(enemy):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(cue='statues'), 20)
+    action = plan.decide(Scene(enemy=enemy), 22)
+    assert not action.move and not action.keys
+
+
 def test_next_statue_wave_keeps_skills_after_the_blue_lights_fade():
     plan = Strategy('落岩秘境')
     plan.opening = 2
