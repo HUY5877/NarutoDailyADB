@@ -1573,6 +1573,27 @@ def test_fast_capture_does_not_chase_a_copy_during_the_first_hit_flash():
     assert plan.decide(side, 61.1).move[0] == -1
 
 
+def test_rock_does_not_follow_alternating_clones_after_camera_moves():
+    plan = Strategy('落岩秘境')
+    assert plan.decide(Scene(player=(395, 438), statues=((231, 440), (502, 439))), 24.53).keys
+    assert plan.decide(Scene(player=(366, 434), statues=((198, 440),)), 24.69).keys
+    right = Scene(player=(344, 432), statues=((715, 440),))
+    assert plan.decide(right, 24.84).keys
+    assert plan.rock_target == (502, 439)
+    assert plan.decide(right, 25.34).move[0] == 1
+
+
+def test_rock_flying_slash_does_not_replace_a_just_hit_target():
+    plan = Strategy('落岩秘境')
+    assert plan.decide(Scene(player=(275, 408), statues=((377, 439),)), 56.92).keys
+    slash = Scene(player=(277, 408), enemy=(322, 294))
+    plan.decide(slash, 57.08)
+    assert plan.rock_target == (377, 439)
+    assert plan.rock_at == 56.92
+    plan.decide(slash, 58.2)
+    assert plan.rock_target == (322, 294)
+
+
 @pytest.mark.parametrize('side', [-1, 1])
 def test_stone_turn_interrupted_by_a_hit_can_be_corrected_from_visible_feet(side):
     plan = Strategy('落岩秘境')

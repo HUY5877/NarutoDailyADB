@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import copysign
 from statistics import median
 
@@ -123,6 +123,10 @@ class Strategy:
                     and (self.last_cue != scene.cue or now-self.cue_at > 4)):
                 self.stone_prompt_at = now
             self.last_cue, self.cue_at = scene.cue, now
+        # 石像刚被打白时，头顶的火焰斩击偶尔先于右上血条出现。短暂保留原落点。
+        if (self.realm == '落岩秘境' and scene.enemy and scene.enemy[1] < 390 and not scene.statues
+                and now-self.stone_seen < .65 and self.last_attack >= self.rock_at):
+            scene = replace(scene, enemy=None)
         if scene.enemy:
             self.last_enemy = now
             if self.realm == '落岩秘境' and not scene.statues:
@@ -625,7 +629,9 @@ class Strategy:
             dx = target[0]-x
             if 170 < abs(dx) < 370:
                 target = target[0]-270*_direction(dx), target[1]
-        if tracking and distance(target) > 220 and self.last_attack >= self.rock_at:
+        # 镜头仍在横移时，左右分身可能交替出现，离旧位置也会比通常的 270 像素近。
+        if (tracking and self.last_attack >= self.rock_at
+                and (distance(target) > 220 or (age < .45 and abs(target[0]-x) > 180))):
             # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
             return None
         if tracking and distance(target) < 180:
