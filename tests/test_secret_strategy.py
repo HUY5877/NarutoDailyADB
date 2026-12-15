@@ -1615,6 +1615,29 @@ def test_ice_prefers_an_available_substitute_when_many_small_hits_add_up():
     assert plan.decide(Scene(hp=74, substitute=True), 34.1).keys != ('替身',)
 
 
+def test_ice_waits_for_substitution_before_chasing_from_the_new_position():
+    plan = Strategy('罡体秘境')
+    for t in (84, 84.3, 84.6):
+        plan.decide(Scene(hp=51), t)
+    assert plan.decide(Scene(hp=47, substitute=True), 85.6).keys == ('替身',)
+    before = Scene(hp=47, substitute=True, player=(133, 354), enemy=(428, 362))
+    assert not plan.decide(before, 85.77).move
+    after = Scene(hp=47, player=(566, 360), enemy=(230, 362))
+    assert plan.decide(after, 85.98).move[0] == -1
+
+
+@pytest.mark.parametrize('available,hp,expected', [(True, 46, True), (False, 46, False), (True, 51, False)])
+def test_ice_only_retries_a_blocked_substitute_on_fresh_damage(available, hp, expected):
+    plan = Strategy('罡体秘境')
+    for t in (80, 80.3, 80.6):
+        plan.decide(Scene(hp=56), t)
+    assert plan.decide(Scene(hp=53, substitute=True), 81.8).keys == ('替身',)
+    assert plan.decide(Scene(hp=51, substitute=True), 82.8).keys != ('替身',)
+    plan.decide(Scene(hp=51, substitute=True), 83)
+    command = plan.decide(Scene(hp=hp, substitute=available), 83.8)
+    assert (command.keys == ('替身',)) is expected
+
+
 @pytest.mark.parametrize('case', ['old', 'progress', 'barrier', 'unknown', 'other', 'single_glitch'])
 def test_small_hits_dont_force_a_move_out_of_an_attack_or_use_old_health(case):
     plan = Strategy('雷霆秘境' if case == 'other' else '罡体秘境')

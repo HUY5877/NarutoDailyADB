@@ -183,6 +183,9 @@ class Strategy:
 
     def _choose(self, s, t):
         if self.realm == '罡体秘境':
+            # 替身后要等木桩进入冷却再按新位置追人，否则会从旧位置向反方向长走。
+            if s.substitute and t-self.last_escape < .45:
+                return Command('复查罡体替身落点')
             # 左下卷轴比首轮冰封早出现。只从出生点抢卷，拾取后先面向右侧冰墙。
             if not self.opening and t < 1.5 and not s.scroll and at_ice_spawn(s.player):
                 self.opening = 1
@@ -294,7 +297,8 @@ class Strategy:
             loss = max(hp for _, hp in self.ice_health) - self.last_hp
             combo = loss >= 4 and s.hp < self.last_hp and t >= self.under_attack_until
             threshold = 2 if s.barrier or s.hp <= 20 else 3
-            if s.substitute and t-self.last_escape > 3 and (combo or self.last_hp-s.hp >= threshold):
+            # 连招中第一次可能按不出去。木桩仍亮且再次受伤时，尽早再试。
+            if s.substitute and t-self.last_escape > 1.25 and (combo or self.last_hp-s.hp >= threshold):
                 self.last_escape = self.last_dodge = t
                 return strike('罡体连续受击，尝试替身脱身', '替身')
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
