@@ -479,6 +479,20 @@ def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(sid
     assert plan.decide(Scene(**wall), 48).keys
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_tendo_pushed_back_to_wall_looks_inside_only_while_charging(side):
+    plan = Strategy('毒风秘境')
+    x = 480-side*215
+    wall = dict(player=(x, 343), wall=x+side*120, outside=side, bars=13, pain_tendo=True)
+    assert plan.decide(Scene(**wall), 6.5).move == (-side, 0, 1390)
+    assert not plan.decide(Scene(**wall), 9).move
+    assert plan.decide(Scene(**wall), 12).move == (-side, 0, 1390)
+    assert not plan.decide(Scene(**wall), 14).move
+    # 已找回首领时不能因为身后有墙就继续往前走。
+    assert not plan.decide(Scene(**wall, enemy=(x-side*100, 343)), 18).move
+    assert plan.decide(Scene(**wall, ultimate_ready=True), 23).move == (side, 0, 1790)
+
+
 @pytest.mark.parametrize('second', [8, 9])
 def test_poison_tendo_keeps_attacking_when_damage_outpaces_healing(second):
     plan = Strategy('毒风秘境')
@@ -1494,6 +1508,20 @@ def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet
         assert seen.player == pytest.approx(feet, abs=6)
     else:
         assert seen.player is None
+
+
+def test_poison_tornado_across_the_boss_cannot_reverse_the_player():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (744, 314), (45, 15), 0, 0, 360, (101, 98, 212), 6)
+    cv2.ellipse(hsv, (382, 344), (49, 14), 0, 0, 180, (93, 218, 234), 7)
+    cv2.ellipse(hsv, (598, 332), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (598, 332), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar13'][:, :, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.enemy == pytest.approx((598, 332), abs=6)
+    assert seen.player == pytest.approx((382, 344), abs=5)
 
 
 def test_poison_faded_scroll_requires_cyan_at_the_matching_core():

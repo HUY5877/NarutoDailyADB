@@ -432,6 +432,10 @@ class Strategy:
                 self.lane_step = 0
                 self.lane = 1 if -1 in self.defeated else -1
                 return walk('蓄力结束，返回墙边', side, 0, 1790)
+            # 被旋风吹回墙边时，镜头的中心可能在墙外。失去首领后沿已确认的内侧重新靠近。
+            if (s.wall is not None and s.outside == side and s.player and 0 < (s.wall-s.player[0])*side < 200
+                    and t-max(self.charge_at, self.last_move, self.last_enemy, self.progress_at) > 4.5):
+                return walk('被吹回墙边，回场内继续攒奥义点', -side, 0, 1390)
             command = self._duel(s, t)
             if '大招' in command.keys:
                 return strike('先用小技能攒奥义点', '二技能', '一技能', '普攻')
