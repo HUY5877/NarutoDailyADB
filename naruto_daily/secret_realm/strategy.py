@@ -98,6 +98,7 @@ class Strategy:
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.last_detour = -100.
+        self.stone_waves = 0
         self.stone_chase = (-100., 0)
         self.stone_turn = None
         self.checking_rock_escape = False
@@ -918,6 +919,9 @@ class Strategy:
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None
         if s.statues:
+            # 闪白、遮挡和换位会让同一批石像短暂消失。只在隔了足够久后算下一轮。
+            if t-self.stone_seen > 9:
+                self.stone_waves += 1
             target = self._follow_stone(s.statues, player, t)
             self.stone_seen = t
             if target is None:
@@ -961,6 +965,14 @@ class Strategy:
                 return walk('沿场外箭头绕过下排石柱', s.arrow, -1, 1090)
         return walk('沿场外箭头追敌', s.arrow, 0, 1150)
 
+    def _boss_strike(self, reason, t):
+        # 天道在第二轮破招后一技能往往已恢复。留给下一轮，
+        # 但打不动首领、快收尾或石像还没破时都正常出招。
+        if (self.rock_tendo_reads >= 2 and self.stone_waves == 2 and self.bars and 4 <= self.bars <= 6
+                and self.progress_at > self.stone_seen and t-self.progress_at < 8):
+            return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
+        return strike(reason)
+
     def _duel(self, s, t):
         if self.realm == '落岩秘境' and self.opening < 2:
             self.opening += 1
@@ -972,7 +984,7 @@ class Strategy:
             if self.realm in ('雷霆秘境', '烈炎秘境', '水牢秘境') and not s.enemy:
                 return walk('开场接近首领', 1, 0, 930)
         if self.progress_at > self.healing_at and t - self.progress_at < 2.2:
-            return strike('首领持续掉血，保持当前位置')
+            return self._boss_strike('首领持续掉血，保持当前位置', t)
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5
                 and t - self.last_move > 2.5 and t - self.progress_at > 3):
             return self._follow_arrow(s, t)
@@ -1037,4 +1049,4 @@ class Strategy:
                 return walk('雷霆长时间没打中，离开场边向内找首领', self._inward(player), 0, 1580)
         if t > 6 and t - max(self.last_move, self.last_enemy) > 5:
             return walk('失去目标，向场内重新靠近', self._inward(s.player), 0, 760)
-        return strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察')
+        return self._boss_strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察', t)

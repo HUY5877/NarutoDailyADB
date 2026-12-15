@@ -3057,6 +3057,43 @@ def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue
     assert '一技能' in plan.decide(Scene(bars=8, enemy=(480, 440)), 24).keys
 
 
+def test_rock_tendo_saves_first_skill_between_second_break_and_third_statue_only():
+    plan = Strategy('落岩秘境')
+    for at in (3, 4):
+        plan.decide(Scene(pain_tendo=True, bars=12), at)
+    stone = Scene(player=(385, 441), statues=((498, 440),), bars=7)
+    boss = Scene(player=(385, 441), enemy=(498, 440), bars=6)
+    for at in (23, 23.2, 27, 27.2):
+        assert '一技能' in plan.decide(stone, at).keys
+    plan.decide(boss, 30)
+    assert '一技能' in plan.decide(boss, 30.2).keys
+    for at in (42, 42.2):
+        assert '一技能' in plan.decide(stone, at).keys
+    assert '一技能' in plan.decide(Scene(bars=7, enemy=(498, 440)), 44).keys
+    plan.decide(boss, 45)
+    for at in (45.2, 48):
+        assert plan.decide(boss, at).keys == ('二技能', '大招', '普攻')
+    assert '一技能' in plan.decide(boss, 53.2).keys
+    assert '一技能' in plan.decide(stone, 61).keys
+    plan.decide(stone, 61.2)
+    plan.decide(boss, 64)
+    assert '一技能' in plan.decide(boss, 64.2).keys
+
+
+@pytest.mark.parametrize('reads,bars,reserve', [
+    (1, 5, False), (2, 3, False), (2, 4, True), (2, 5, True), (2, 7, False),
+])
+def test_rock_late_reservation_only_in_range_for_confirmed_tendo(reads, bars, reserve):
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = reads
+    plan.opening = 2
+    for at in (23, 23.2, 42, 42.2):
+        plan.decide(Scene(statues=((500, 440),), bars=8), at)
+    boss = Scene(bars=bars, enemy=(500, 440))
+    plan.decide(boss, 45)
+    assert ('一技能' not in plan.decide(boss, 45.2).keys) == reserve
+
+
 @pytest.mark.parametrize('dx,at,reads,visible,duration', [
     (-353, 21.3, 2, True, 956), (-236, 21.4, 2, True, 546), (450, 21, 2, True, 1120),
     (353, 19.8, 2, True, 500), (353, 22.3, 2, True, 500), (353, 21, 1, True, 500),
