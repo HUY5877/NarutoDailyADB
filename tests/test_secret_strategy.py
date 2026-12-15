@@ -2239,6 +2239,29 @@ def test_water_upper_lane_requires_a_cluster_of_green_rings(count, hue, expected
     assert _upper_bubbles(hsv) == expected
 
 
+@pytest.mark.parametrize('count,color,expected', [
+    (8, (50, 134, 235), 206), (7, (50, 134, 235), None),
+    (8, (0, 0, 250), None), (8, (18, 134, 235), None),
+])
+def test_water_partial_bubbles_need_color_in_each_rim(count, color, expected):
+    from naruto_daily.secret_realm.vision import _upper_bubbles
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for i in range(count):
+        cv2.ellipse(hsv, (105+29*i, 130+32*(i % 3)), (11, 11), 0, 10, 200, color, 2)
+    assert _upper_bubbles(hsv) == expected
+
+
+@pytest.mark.parametrize('upper_count,expected', [(8, 206), (6, None)])
+def test_water_separates_a_distant_lower_wave_from_the_upper_lane(upper_count, expected):
+    from naruto_daily.secret_realm.vision import _upper_bubbles
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for i in range(upper_count):
+        cv2.circle(hsv, (105+29*i, 130+32*(i % 3)), 9, (50, 134, 235), 3)
+    for i in range(5):
+        cv2.circle(hsv, (675+29*i, 240), 9, (50, 134, 235), 3)
+    assert _upper_bubbles(hsv) == expected
+
+
 def test_water_avoids_upper_wave_and_does_not_immediately_go_back():
     plan = Strategy('水牢秘境')
     scene = Scene(player=(421, 385), upper_bubbles_x=167, bars=6)

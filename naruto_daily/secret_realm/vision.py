@@ -651,12 +651,23 @@ def _small_bubble_rim():
 def _upper_bubbles(hsv):
     # 瀑布和树叶会把上排小泡连在一起。找成群的绿白细环，排除金色伤害数字。
     field = hsv[72:263]
-    bright = cv2.inRange(field, (35, 20, 177), (90, 235, 255))
-    bright |= cv2.inRange(field, (0, 0, 226), (179, 54, 255))
+    green = cv2.inRange(field, (35, 20, 177), (90, 235, 255))
+    bright = green | cv2.inRange(field, (0, 0, 226), (179, 54, 255))
     scores = cv2.matchTemplate(bright, _small_bubble_rim(), cv2.TM_CCOEFF_NORMED)
     peaks = cv2.dilate(scores, np.ones((15, 15), np.uint8))
     centers = np.nonzero((scores >= .4) & (scores == peaks))[1]
     if len(centers) >= 8 and 60 < centers.max()-centers.min() < 480:
+        return int(np.median(centers)) + 12
+    # 奥义结束时泡边变淡。放宽轮廓要求时要在每个圆环内核对绿色，排除白色技能字和伤害数字。
+    y, x = np.nonzero((scores >= .35) & (scores == peaks))
+    if len(x) < 8:
+        return None
+    colored = np.array([cv2.countNonZero(green[j+2:j+23, i+2:i+23]) >= 80 for j, i in zip(y, x)])
+    centers = x[colored]
+    if len(centers) >= 8 and np.ptp(centers) >= 480:
+        # 两排相向经过时，下排顶部也会进入视野。只用画面上方的泡群定位。
+        centers = x[colored & (y < 135)]
+    if len(centers) >= 8 and 60 < np.ptp(centers) < 480:
         return int(np.median(centers)) + 12
     return None
 
