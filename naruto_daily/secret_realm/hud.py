@@ -239,11 +239,17 @@ def boss_bars(gray):
 @lru_cache(maxsize=1)
 def _victory_scales():
     word = _templates()['victory']
-    return tuple(cv2.resize(word, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-                 for s in (1, .92, .8, .7, .6, .5, .45, .4, .3, .2, .175))
+    regions = []
+    # 字样从画面中心向上放大，最终左上角约在 (380, 116)。小图全屏搜索会把闪电交点认成胜利。
+    for scale in (1, .92, .8, .7, .6, .5, .45, .4, .3, .2, .175):
+        template = cv2.resize(word, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        h, w = template.shape
+        x, y = round(480-100*scale), round(270-154*scale)
+        regions.append((np.s_[y-18:y+h+18, x-18:x+w+18], template))
+    return tuple(regions)
 
 
 def victory_animation(gray) -> bool:
     """胜利放大动画只用于停手。它在无券练习中也会出现，不能据此报奖励。"""
-    return gray is not None and any(_score(gray[60:320, 310:675], word) >= .70
-                                    for word in _victory_scales())
+    return gray is not None and any(_score(gray[region], word) >= .70
+                                    for region, word in _victory_scales())

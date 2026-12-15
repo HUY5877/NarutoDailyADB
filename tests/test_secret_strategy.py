@@ -55,6 +55,28 @@ def test_victory_alone_does_not_authorize_dismissal():
     assert not can_close_victory(gray)
 
 
+@pytest.mark.parametrize('scale,center', [(.175, (482, 253)), (.4, (483, 232)),
+                                           (.7, (486, 209)), (1., (488, 176))])
+def test_victory_animation_stays_on_its_enlargement_path(scale, center):
+    from naruto_daily.secret_realm.hud import _templates
+
+    word = cv2.resize(_templates()['victory'], None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    h, w = word.shape
+    x, y = center[0]-w//2, center[1]-h//2
+    gray = blank()
+    gray[y:y+h, x:x+w] = word
+    assert victory_animation(gray)
+
+
+def test_small_victory_shape_at_lightning_intersection_does_not_end_combat():
+    from naruto_daily.secret_realm.hud import _templates
+
+    # 雷霆中闪电交汇点 (511, 207) 能匹配缩小到 20% 的胜利字样，却不在其放大路径上。
+    gray = blank()
+    gray[195:219, 490:533] = cv2.resize(_templates()['victory'], (43, 24), interpolation=cv2.INTER_AREA)
+    assert not victory_animation(gray)
+
+
 @pytest.mark.parametrize('n', [1, 2, 6, 10, 12, 13])
 def test_bars_are_read_only_from_the_bottom(n):
     gray = blank()
