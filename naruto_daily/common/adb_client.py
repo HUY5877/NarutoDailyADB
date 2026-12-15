@@ -151,6 +151,21 @@ class AdbClient:
     def tap(self, x: int, y: int) -> None:
         self._command("shell", "input", "tap", str(x), str(y))
 
+    def android_memory_mib(self) -> tuple[int, int] | None:
+        """安卓总内存和可用内存，包含可回收缓存。旧内核可能没有 MemAvailable。"""
+        try:
+            with execution_phase_scope(2):
+                text = self._command('shell', 'cat', '/proc/meminfo').stdout
+        except (PhaseDeadlineExceeded, subprocess.TimeoutExpired, AdbError):
+            check_execution()
+            return None
+        values = dict(re.findall(r'^(MemTotal|MemAvailable):[ \t]+(\d+)[ \t]+kB\s*$', text, re.M))
+        total = int(values.get('MemTotal', 0))
+        available = int(values.get('MemAvailable', -1))
+        if not 0 <= available <= total or total < 1024:
+            return None
+        return total // 1024, available // 1024
+
     def battle_tap(self, x: int, y: int) -> None:
         # A numeric -H makes adb return on connection failure instead of
         # launching a second local server. Plain tap keeps its original path.

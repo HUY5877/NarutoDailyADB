@@ -19,6 +19,34 @@ class FakeRunner:
         return self.results.pop(0)
 
 
+@pytest.mark.parametrize('available, expected', [
+    ('MemAvailable:    2176292 kB', (3945, 2125)),
+    ('MemAvailable:\t0 kB', (3945, 0)),
+    ('MemAvailable: 5040328 kB', None),
+    ('MemAvailable: 200 bytes', None),
+    ('', None),
+])
+def test_android_memory_reads_available_instead_of_free(available, expected):
+    text = f'MemTotal:        4040328 kB\r\nMemFree:    12504 kB\r\n{available}\r\nBuffers: 50 kB\r\n'
+    runner = FakeRunner([CommandResult(0, text, '')])
+    client = AdbClient(Path('adb.exe'), 'emulator-5554', run_command=runner)
+    assert client.android_memory_mib() == expected
+    assert runner.commands == [['adb.exe', '-s', 'emulator-5554', 'shell', 'cat', '/proc/meminfo']]
+
+
+def test_android_memory_probe_cannot_swallow_outer_deadline():
+    now = [0]
+
+    def expire(command):
+        now[0] += 3
+        raise subprocess.TimeoutExpired(command, 2)
+
+    client = AdbClient(Path('adb.exe'), run_command=expire)
+    assert client.android_memory_mib() is None
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(4, clock=lambda: now[0]):
+        client.android_memory_mib()
+
+
 @pytest.mark.parametrize('extra, fmt', [(b'', 1), (bytes(4), 2)])
 def test_battle_capture_checks_layout_and_converts_rgba(extra, fmt):
     import struct

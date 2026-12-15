@@ -98,6 +98,32 @@ def play(device, **kwargs):
                       clock=device.clock, end_detector=_ninja_selection_end, **kwargs)
 
 
+def test_android_memory_decline_releases_controls_and_stops_before_the_next_frame():
+    device = Device(battle_frame('罡体秘境'))
+    samples = iter([(1999, 440), (1999, 166), (1999, 120)])
+    checks = []
+
+    def measure():
+        checks.append((device.index, device.time))
+        return next(samples)
+
+    device.android_memory_mib = measure
+    with pytest.raises(NonRetryableVisualError, match='复查剩余 120 MiB.*停止战斗输入'):
+        play(device)
+    assert device.sent and device.closed > 0
+    assert checks[1][1] - checks[0][1] >= 5
+    assert checks[2][1] - checks[1][1] == pytest.approx(1)
+    assert device.index == checks[1][0] == checks[2][0]
+
+
+def test_recovered_android_memory_requires_fresh_foreground_before_input():
+    device = Device(battle_frame('水牢秘境'), battle_frame('水牢秘境', victory=True))
+    samples = iter([(3945, 180), (3945, 320)])
+    device.android_memory_mib = lambda: next(samples)
+    assert play(device).end_target == VICTORY
+    assert not device.sent and device.index == 2
+
+
 @pytest.mark.parametrize('detect', [gray_frame, _ninja_selection_end, secret_failure_visible, poison_boss_visible])
 def test_out_of_memory_is_not_a_missing_marker(monkeypatch, detect):
     error = cv2.error('out of memory')

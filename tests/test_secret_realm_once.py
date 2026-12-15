@@ -73,6 +73,32 @@ def install(monkeypatch, scenario):
 SUCCESS = (BattlePreparation.READY, RESULT, '秘境结算翻牌说明')
 
 
+@pytest.mark.parametrize('again', [(1999, 280), None])
+def test_low_android_memory_stops_before_deploy_and_does_not_use_tickets(monkeypatch, again):
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    samples = iter([(1999, 362), again])
+    scenario.android_memory_mib = lambda: next(samples)
+    waits = []
+    with pytest.raises(handler.NonRetryableVisualError, match='安卓内存不足.*未点击出战'):
+        handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher, sleep=waits.append)
+    assert waits == [2]
+    assert scenario.events.count(('tickets',)) == 1
+    assert not any(event[0] == 'tap' for event in scenario.events)
+
+
+def test_memory_recovery_requires_another_ticket_read_before_deploy(monkeypatch):
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([1, 0])
+    samples = iter([(1999, 408), (1999, 535)])
+    scenario.android_memory_mib = lambda: next(samples)
+    assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                       sleep=lambda _: None) == 0
+    assert scenario.events.count(('tickets',)) == 2
+    assert not any(event[0] == 'tap' for event in scenario.events)
+
+
 def test_round_timing_includes_failed_attempts_but_counts_only_confirmed_rewards(monkeypatch):
     scenario = Scenario([(BattlePreparation.READY, {'failure'}, handler.DEFEAT), SUCCESS])
     install(monkeypatch, scenario)
@@ -92,6 +118,8 @@ def test_round_timing_includes_failed_attempts_but_counts_only_confirmed_rewards
 @pytest.mark.parametrize('counts', [[0], [99, 0]], ids=['room-zero', 'pre-deploy-zero'])
 def test_once_with_no_tickets_normally_finishes_the_whole_daily(monkeypatch, counts):
     scenario = Scenario([])
+    if counts == [0]:
+        scenario.android_memory_mib = lambda: pytest.fail('零券不应再查询内存')
     scenario.ticket_values = iter(counts)
     install(monkeypatch, scenario)
     events = []
