@@ -437,10 +437,17 @@ class Strategy:
             if t < 7:
                 return Command('等待阴阳属性提示')
             return None
-        # 换圈时也会被连续击飞。等三帧中位数降到残血再按替身，往往已错过受击窗口。
+        side = 1 if self.color == 'white' else -1
+        # 白圈中心约在 x=827，黑圈约在 x=133。替身会移到攻击者背后，可能横跨整个场地。
+        offset = (s.player[0]-480)*side-347 if s.player else None
+        near_circle = s.cue == self.color and offset is not None and offset >= -90
+        # 横穿途中尽早解控。已经到圈边或圈下方时，只有残血或重击才值得冒折返风险。
         crossing = self.color_step < 6 or self.color_gap is not None
+        threshold = 3 if crossing else 5
+        if near_circle and s.hp is not None and s.hp > 35:
+            threshold = 10
         if (s.substitute and s.hp is not None and self.last_hp is not None
-                and self.last_hp - s.hp >= (3 if crossing else 5) and t - self.last_escape > 3):
+                and self.last_hp - s.hp >= threshold and t - self.last_escape > 3):
             self.last_escape = self.last_dodge = t
             return strike('阴阳受击，先替身脱身再找圈', '替身')
         # 首轮换色前横幅会消失约四秒，此时追怪容易被困在中路。先下移避开冲刺，
@@ -452,12 +459,9 @@ class Strategy:
             if self.last_move < self.color_gap and (not s.player or s.player[1] < 435):
                 return walk('换色前先到下沿，保留技能', 0, 1, 980)
             return Command('等待新属性，确认后再横穿')
-        side = 1 if self.color == 'white' else -1
         if self.color_step == 0:
             self.color_step = 1
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
-        # 白圈中心约在 x=827，黑圈约在 x=133。受击后即便滑动结束也可能仍在另一侧。
-        offset = (s.player[0]-480)*side-347 if s.player else None
         if (self.color_step == 6 and s.cue == self.color and offset is not None and offset < -110
                 and t - max(self.color_at, self.progress_at) > 6):
             # 首领血条刚发生大幅变化时多看一帧，避免平滑读数尚未更新就打断连招。

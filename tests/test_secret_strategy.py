@@ -151,6 +151,26 @@ def test_yin_yang_breaks_a_small_hit_during_crossing_only():
     assert plan.decide(hit, 72.6).move[0] == -1
 
 
+@pytest.mark.parametrize('color, x', [('black', 101), ('white', 859)])
+def test_yin_yang_stays_at_destination_instead_of_substituting_across_the_map(color, x):
+    plan = Strategy('阴阳秘境')
+    for t in (66, 68, 70):
+        plan.decide(Scene(cue=color, player=(x, 504), hp=81), t)
+    # 须佐鼬刚到黑圈下方，替身会从 x=101 回到 x=774。
+    hit = Scene(cue=color, player=(x, 483), hp=74, substitute=True)
+    assert plan.decide(hit, 71.4).move[:2] == (0, -1)
+    assert plan.decide(Scene(cue=color, player=(480, 400), hp=67, substitute=True), 72).keys == ('替身',)
+
+
+@pytest.mark.parametrize('hp, loss', [(81, 11), (40, 6)])
+def test_yin_yang_still_escapes_heavy_hits_or_low_health_at_destination(hp, loss):
+    plan = Strategy('阴阳秘境')
+    for t in (66, 68, 70):
+        plan.decide(Scene(cue='black', player=(101, 504), hp=hp), t)
+    hit = Scene(cue='black', player=(101, 483), hp=hp-loss, substitute=True)
+    assert plan.decide(hit, 71.4).keys == ('替身',)
+
+
 @pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
 def test_yin_yang_reenters_early_only_when_knocked_away_and_damage_stalls(color, side):
     plan = Strategy('阴阳秘境')
