@@ -3331,6 +3331,45 @@ def test_first_visible_stone_can_be_the_side_copy(boss, visible, center):
     assert plan.rock_target == (center+5, 439)
 
 
+@pytest.mark.parametrize('side', [1, -1])
+def test_next_stone_wave_without_banner_keeps_facing_the_recent_boss(side):
+    def x(p):
+        return 480 + side*(p-480)
+
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.rock_tendo_reads = 2
+    plan.facing = side
+    plan.decide(Scene(statues=((480, 440),)), 23)
+    plan.decide(Scene(player=(x(354), 420), enemy=(x(452), 444)), 54.7)
+    plan.decide(Scene(player=(x(332), 417)), 54.9)
+    # 第一帧只看见另一侧的石像。不要转身，石像闪白时也不改追分身。
+    cmd = plan.decide(Scene(statues=((x(242), 440),)), 55.4)
+    assert plan.rock_target == (x(512), 440)
+    assert cmd.keys == ('二技能', '一技能', '普攻')
+    assert plan.decide(Scene(player=(x(301), 416), statues=((x(167), 440),)), 55.9).keys
+    both = Scene(player=(x(267), 415), statues=((x(421), 440), (x(152), 440)))
+    assert plan.decide(both, 56.3).keys
+    assert plan.rock_target == (x(421), 440)
+    # 推算点和刚露出的真身相差 91 像素，不能把这段误差当成横移速度。
+    assert plan.decide(Scene(player=(x(272), 420), statues=((x(137), 440),)), 57.2).keys
+    assert plan.rock_target == (x(421), 440)
+
+
+@pytest.mark.parametrize('age,first,walked', [(2, (242, 440), False), (.7, (242, 365), False),
+                                               (.7, (242, 440), True), (.7, (435, 440), False)])
+def test_unannounced_stone_wave_needs_fresh_stationary_same_row_anchor(age, first, walked):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(statues=((480, 440),)), 23)
+    plan.decide(Scene(enemy=(452, 444)), 55-age)
+    if walked:
+        plan.last_move = 54.8
+    plan.decide(Scene(statues=(first,)), 55)
+    # 出现在另一排的远处石像仍沿用原来的闪白保护，不按横向间距推算位置。
+    assert plan.rock_target == ((452, 444) if first[1] == 365 else first)
+
+
 @pytest.mark.parametrize('when, point', [(41, (567, 440)), (38.9, (567, 353)), (38.9, (391, 445))])
 def test_rock_never_projects_a_copy_after_the_opening_or_outside_the_row(when, point):
     plan = Strategy('落岩秘境')

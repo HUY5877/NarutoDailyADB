@@ -104,6 +104,7 @@ class Strategy:
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.stone_started = self.last_detour = -100.
+        self.estimated_stone_at = -100.
         self.stone_waves = 0
         self.stone_chase = (-100., 0)
         self.stone_turn = None
@@ -889,19 +890,24 @@ class Strategy:
 
         target = min(candidates, key=distance)
         self.rock_velocity = (0., 0.)
-        if (anchor and self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6
+        announced = self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6
+        # 后续波次可能没有横幅。仅在出土首帧且刚看见过变身前的首领时沿用它的位置。
+        unannounced = self.stone_waves >= 2 and self.stone_seen < self.stone_started and tracking
+        if (anchor and (announced or unannounced)
                 and self.last_move < self.rock_at and abs(target[1]-y) < 25):
             # 刚出土的三座石像相隔约 270 像素。中间一座被人物挡住时，
             # 从可见的分身倒推落点。只在第一帧用，之后石像会交叉移动。
             dx = target[0]-x
             if 170 < abs(dx) < 370:
                 target = target[0]-270*_direction(dx), target[1]
+                self.estimated_stone_at = t
         # 镜头仍在横移时，左右分身可能交替出现，离旧位置也会比通常的 270 像素近。
         if (tracking and self.last_attack >= self.rock_at
                 and (distance(target) > 220 or (age < .45 and abs(target[0]-x) > 180))):
             # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
             return None
-        if tracking and distance(target) < 180:
+        # 不能把推算点和实际位置的偏差当作速度。直接看见的两帧仍可用于跟踪交叉。
+        if tracking and self.rock_at > self.estimated_stone_at and distance(target) < 180:
             dx, dy = target[0]-anchor[0], target[1]-anchor[1]
             self.rock_velocity = (dx / max(age, .5), dy / max(age, .5))
         self.rock_target, self.rock_at = target, t
