@@ -151,7 +151,9 @@ class Strategy:
                 self.rock_target, self.rock_at = scene.enemy, now
                 self.rock_velocity = (0., 0.)
         if scene.player:
-            if scene.statues and self.rock_target and self.last_position and now-self.position_at < 2.6:
+            # 转向时石像常被烟尘遮住，脚环先于石像重现。只补偿转向那一帧锁定的旧目标。
+            turning = self.stone_turn and self.stone_turn[0] == self.last_move == self.rock_at
+            if (scene.statues or turning) and self.rock_target and self.last_position and now-self.position_at < 2.6:
                 # 转身后镜头会把角色和三座石像一起推向转身的反方向。先平移旧目标，
                 # 否则离旧坐标最近的通常是另一座。角色实际向前走时不作补偿。
                 dx = scene.player[0] - self.last_position[0]

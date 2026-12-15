@@ -3296,6 +3296,36 @@ def test_rock_flying_slash_does_not_replace_a_just_hit_target():
 
 
 @pytest.mark.parametrize('side', [-1, 1])
+def test_rock_turn_keeps_hidden_stone_nearby_when_camera_pans(side):
+    # 转身后先看见脚环，石像仍被烟尘和脚环遮住。不能向转身前的坐标长走。
+    plan = Strategy('落岩秘境')
+    plan.facing = -side
+    def x(v):
+        return v if side == -1 else 960-v
+    start = Scene(player=(x(282), 397), statues=((x(221), 440),))
+    assert plan.decide(start, 61.48).move == (side, 0, 175)
+    assert plan.decide(Scene(player=(x(450), 388)), 62).keys
+    assert plan.decide(Scene(player=(x(520), 388)), 62.17).keys
+    assert plan.rock_target == (x(389), 440)
+    assert plan.rock_at == 61.48
+
+
+@pytest.mark.parametrize('player,enemy,time', [
+    ((450, 388), (642, 444), 62),  # 首领已经重现
+    ((450, 388), None, 63.5),      # 转身已结束
+    ((450, 462), None, 62),        # 被击飞到另一排
+    ((156, 388), None, 62),        # 角色确实向前走了
+])
+def test_rock_hidden_turn_does_not_move_an_unrelated_target(player, enemy, time):
+    plan = Strategy('落岩秘境')
+    plan.facing = 1
+    start = Scene(player=(282, 397), statues=((221, 440),))
+    assert plan.decide(start, 61.48).move == (-1, 0, 175)
+    plan.decide(Scene(player=player, enemy=enemy), time)
+    assert plan.rock_target == (enemy or (221, 440))
+
+
+@pytest.mark.parametrize('side', [-1, 1])
 def test_stone_turn_interrupted_by_a_hit_can_be_corrected_from_visible_feet(side):
     plan = Strategy('落岩秘境')
     plan.facing = -side
