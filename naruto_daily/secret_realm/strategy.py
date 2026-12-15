@@ -98,7 +98,7 @@ class Strategy:
         self.last_position = self.rock_target = None
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
-        self.stone_prompt_at = self.last_detour = -100.
+        self.stone_prompt_at = self.stone_started = self.last_detour = -100.
         self.stone_waves = 0
         self.stone_chase = (-100., 0)
         self.stone_turn = None
@@ -946,6 +946,7 @@ class Strategy:
             # 闪白、遮挡和换位会让同一批石像短暂消失。只在隔了足够久后算下一轮。
             if t-self.stone_seen > 9:
                 self.stone_waves += 1
+                self.stone_started = t
             target = self._follow_stone(s.statues, player, t)
             self.stone_seen = t
             if target is None:
@@ -956,6 +957,9 @@ class Strategy:
                 if approach:
                     return approach
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
+                # 后几波出土后很快换位。先让天道用小技能抓真身，避免奥义动画占住这段时间。
+                if self.rock_tendo_reads >= 2 and self.stone_waves >= 2 and t-self.stone_started < 1.9:
+                    return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack
               and self.rock_at <= self.stone_seen and t-self.rock_at < STONE_FLASH_SECONDS):
@@ -992,7 +996,7 @@ class Strategy:
     def _boss_strike(self, reason, t):
         # 天道在第二轮破招后一技能往往已恢复。留给下一轮，
         # 但打不动首领、快收尾或石像还没破时都正常出招。
-        if (self.rock_tendo_reads >= 2 and self.stone_waves == 2 and self.bars and 4 <= self.bars <= 6
+        if (self.rock_tendo_reads >= 2 and self.stone_waves == 2 and self.bars and 3 <= self.bars <= 6
                 and self.progress_at > self.stone_seen and t-self.progress_at < 8):
             return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
         return strike(reason)

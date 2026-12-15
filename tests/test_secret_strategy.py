@@ -3252,7 +3252,7 @@ def test_rock_tendo_saves_first_skill_between_second_break_and_third_statue_only
 
 
 @pytest.mark.parametrize('reads,bars,reserve', [
-    (1, 5, False), (2, 3, False), (2, 4, True), (2, 5, True), (2, 7, False),
+    (1, 5, False), (2, 2, False), (2, 3, True), (2, 4, True), (2, 6, True), (2, 7, False),
 ])
 def test_rock_late_reservation_only_in_range_for_confirmed_tendo(reads, bars, reserve):
     plan = Strategy('落岩秘境')
@@ -3263,6 +3263,22 @@ def test_rock_late_reservation_only_in_range_for_confirmed_tendo(reads, bars, re
     boss = Scene(bars=bars, enemy=(500, 440))
     plan.decide(boss, 45)
     assert ('一技能' not in plan.decide(boss, 45.2).keys) == reserve
+
+
+@pytest.mark.parametrize('reads', [0, 1, 2])
+def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
+    plan = Strategy('落岩秘境')
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True, bars=12), 3+i)
+    stone = Scene(player=(385, 441), statues=((498, 440),), bars=7)
+    assert '大招' in plan.decide(stone, 23).keys
+    for start in (42, 76):
+        for offset in (0, .3, 1.8):
+            keys = plan.decide(stone, start+offset).keys
+            assert ('大招' in keys) == (reads < 2)
+            assert keys[-3:] == ('二技能', '一技能', '普攻')
+        # 一直看见同一个目标时，不应重复延后奥义。
+        assert '大招' in plan.decide(stone, start+2).keys
 
 
 @pytest.mark.parametrize('dx,at,reads,visible,duration', [
