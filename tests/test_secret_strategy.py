@@ -2131,6 +2131,32 @@ def test_poison_checks_wrap_over_red_arc_but_ignores_a_thin_tornado_rim(left, he
         assert scene.enemy is None
 
 
+@pytest.mark.parametrize('row,upper,ring,found', [
+    (335, True, True, True),
+    (424, True, True, False),  # 两排错开
+    (335, False, True, False),  # 只剩脚环下弧
+    (335, True, False, False),  # 分身没有红圈
+])
+def test_poison_pairs_partial_player_ring_with_boss_at_right_edge(row, upper, ring, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if upper:
+        cv2.ellipse(hsv, (794, 346), (49, 19), 0, 185, 243, (93, 215, 234), 5)
+    cv2.ellipse(hsv, (794, 346), (49, 19), 0, 25, 93, (93, 215, 234), 6)
+    hsv[row-29:row+13, 914:927] = (122, 71, 67)
+    hsv[row-13:row-1, 915:926] = (0, 0, 204)
+    if ring:
+        hsv[row-10:row+11, 934:] = (4, 195, 211)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[462:535, 120:218] = PATCHES['bar6'][:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    if found:
+        assert scene.player == pytest.approx((794, 346), abs=7)
+        assert scene.enemy == (954, row)
+    else:
+        assert scene.player is scene.enemy is None
+
+
 @pytest.mark.parametrize('feet', [None, (700, 400), (260, 472)])
 def test_poison_ignores_tornado_and_recovers_player_on_either_side_of_wall(feet):
     screen = np.full((540, 960, 3), (44, 95, 123), np.uint8)

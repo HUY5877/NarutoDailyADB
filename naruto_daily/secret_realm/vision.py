@@ -887,11 +887,18 @@ def observe(screen, gray, realm):
         if circle:
             fire_center_x, danger = circle
     arrow = _enemy_arrow(hsv)
-    if poison and player and not enemy and not arrow and danger is None and boss_bar:
-        if wall is None:
+    if poison and not enemy and not arrow and danger is None and boss_bar:
+        if player and wall is None:
             enemy = _poison_boss_at_skills(hsv)
         if not enemy and bars and bars <= 7:
-            enemy = _poison_edge_boss(hsv)
+            edge = _poison_edge_boss(hsv)
+            # 贴着右边打分身时，技能键会把玩家脚环也切成两段。双方在同一排才同时补回。
+            if edge and edge[0] > 900 and not player and wall is None:
+                feet = _poison_foot_at_skills(hsv)
+                if feet and abs(feet[1]-edge[1]) < 50:
+                    player = feet
+            if player:
+                enemy = edge
     water = realm == '水牢秘境' and not trapped
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=_player_hp(hsv),
