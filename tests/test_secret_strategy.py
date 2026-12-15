@@ -3167,6 +3167,23 @@ def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():
     assert abs(observe(screen, blank(), '罡体秘境').barrier[0]-686) < 10
 
 
+@pytest.mark.parametrize('missing', [None, 'belt', 'shirt', 'collar', 'glow', 'rim'])
+def test_ice_boss_by_the_skill_buttons_requires_clothing_and_both_foot_colors(missing):
+    from naruto_daily.secret_realm.vision import _ice_boss_at_skills
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    parts = {
+        'belt': (hsv[287:307, 791:821], (0, 12, 217)),
+        'shirt': (hsv[260:279, 792:820], (120, 78, 73)),
+        'collar': (hsv[234:251, 776:805], (57, 156, 115)),
+        'glow': (hsv[374:388, 794:824], (25, 130, 238)),
+        'rim': (hsv[387:396, 784:811], (5, 148, 213)),
+    }
+    for name, (region, color) in parts.items():
+        if name != missing:
+            region[:] = color
+    assert _ice_boss_at_skills(hsv) == (None if missing else (806, 381))
+
+
 def test_barrier_target_is_prioritized_only_while_stalled():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:244, 600:770] = PATCHES['barrier']

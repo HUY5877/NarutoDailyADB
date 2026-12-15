@@ -277,6 +277,27 @@ def _poison_foot_at_skills(hsv):
     return None
 
 
+def _ice_boss_at_skills(hsv):
+    # 冰墙消失后，右侧按键会盖住首领脚环。近卫也有白腰带，需同时看到绿领、深色上衣和脚下红圈。
+    white = cv2.inRange(hsv[174:425, 544:], (0, 0, 137), (179, 91, 255))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(white)[2][1:]:
+        if not (23 <= w <= 49 and 13 <= h <= 33 and 275 <= area <= 965):
+            continue
+        x, y = int(x+w//2) + 544, int(y+h//2) + 174
+        if not (590 <= x <= 930 and 208 <= y <= 396):
+            continue
+        shirt = cv2.inRange(hsv[y-45:y-15, x-18:x+19], (100, 34, 23), (153, 255, 175))
+        collar = cv2.inRange(hsv[y-74:y-29, x-49:x+50], (33, 52, 22), (85, 255, 165))
+        if cv2.countNonZero(shirt) < 310 or cv2.countNonZero(collar) < 300:
+            continue
+        feet = hsv[y+62:y+110, x-43:x+44]
+        warm = cv2.inRange(feet, (12, 60, 199), (39, 236, 255))
+        rim = cv2.inRange(feet, (0, 110, 153), (11, 255, 255))
+        if cv2.countNonZero(warm) >= 155 and cv2.countNonZero(rim) >= 200:
+            return x, y + 84
+    return None
+
+
 def _poison_boss_at_skills(hsv):
     # 二技能键挡住红圈中心。先找白腰带，再核对深紫色衣裤和按键两侧露出的红弧。
     band = hsv[215:350, 675:850]
@@ -817,6 +838,8 @@ def observe(screen, gray, realm):
             enemy = _lightning_bottom_boss(hsv)
         enemy = enemy or _lightning_right_boss(hsv) or _lightning_by_substitute(hsv)
     bars = boss_bars(gray)
+    if realm == '罡体秘境' and bars and player and not enemy and not barrier:
+        enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:
             player = _saturated_ring(hsv, None)
