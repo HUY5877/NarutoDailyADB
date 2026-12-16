@@ -9,8 +9,8 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow, rock_mask_target, statue_targets,
-    stone_label_visible,
+    help_button_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow, right_barrier_visible,
+    rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -50,6 +50,7 @@ class Scene:
     upper_bubbles_x: int | None = None
     first_skill_soon: bool = False
     hit_from: int | None = None  # 落岩受击白条的末端，只用于核对受击前的血量
+    right_barrier: bool = False  # 只露出右侧冰墙的一角，没有足够信息定位结界偶忍
 
 
 def yin_yang(hsv):
@@ -1192,6 +1193,7 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,
+        right_barrier=realm == '罡体秘境' and not (barrier or enemy or arrow) and right_barrier_visible(screen),
         bubbles_x=lower,
         upper_bubbles_x=upper,
     )

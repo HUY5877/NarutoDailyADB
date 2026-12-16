@@ -324,6 +324,14 @@ def barrier_targets(screen):
     return (first,)
 
 
+def right_barrier_visible(screen):
+    # 第二面冰墙的中心可能在屏幕外。只在固定高度核对右边缘露出的左上角。
+    corner = screen[191:245, 882:]
+    cyan = cv2.subtract(corner[:, :, 0], corner[:, :, 2])
+    return any(cv2.matchTemplate(cyan, cap[:, :44], cv2.TM_CCOEFF_NORMED).max() >= .91
+               for cap in _templates()['barrier'])
+
+
 def locate_boss_bar(gray):
     """只读底部首领倍率。受击时数字和血条会一起晃动，返回相对静止位置的偏移。"""
     strip = gray[462:535, 120:218]

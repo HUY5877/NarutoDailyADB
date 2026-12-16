@@ -4622,6 +4622,30 @@ def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():
     assert abs(observe(screen, blank(), '罡体秘境').barrier[0]-686) < 10
 
 
+@pytest.mark.parametrize('x,y,visible', [(880, 176, True), (898, 176, True), (905, 176, False),
+                                          (898, 185, False), (898, 155, False)])
+def test_ice_right_edge_alone_only_guides_a_blind_search(x, y, visible):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[y:y+68, x:] = PATCHES['barrier'][:, :960-x]
+    cv2.ellipse(screen, (626, 400), (48, 15), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player and scene.barrier is None
+    assert scene.right_barrier == visible
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 53
+    assert not plan.decide(scene, 54).move
+    assert plan.decide(scene, 55.3).move == (1 if visible else -1, 0, 760)
+
+
+def test_ice_right_edge_does_not_replace_a_complete_barrier_or_apply_elsewhere():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 898:] = PATCHES['barrier'][:, :62]
+    assert not observe(screen, blank(), '落岩秘境').right_barrier
+    screen[176:244, 376:546] = PATCHES['barrier']
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.barrier == (462, 400) and not scene.right_barrier
+
+
 @pytest.mark.parametrize('missing', [None, 'belt', 'shirt', 'collar', 'glow', 'rim'])
 def test_ice_boss_by_the_skill_buttons_requires_clothing_and_both_foot_colors(missing):
     from naruto_daily.secret_realm.vision import _ice_boss_at_skills

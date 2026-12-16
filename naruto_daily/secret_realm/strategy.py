@@ -1233,5 +1233,8 @@ class Strategy:
                 flashing = s.bar_percent is None and self.bar_percent is not None and self.bar_percent <= 5
                 if dropping or flashing:
                     return self._boss_strike('首领正在换血条，先原地补招', t)
-            return walk('失去目标，向场内重新靠近', self._inward(s.player), 0, 760)
+            side = self._inward(s.player)
+            if self.realm == '罡体秘境' and s.right_barrier and side < 0:
+                return walk('失去目标，沿右侧冰墙寻找结界偶忍', 1, 0, 760)
+            return walk('失去目标，向场内重新靠近', side, 0, 760)
         return self._boss_strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察', t)
