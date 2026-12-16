@@ -385,9 +385,8 @@ class Strategy:
             # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
             # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
             if s.hp is None:
-                if (s.hit_from is not None and s.substitute and not s.enemy and self.last_hp is not None
-                        and abs(self.last_hp-s.hit_from) <= 4 and 14 <= t-self.stone_started < 24
-                        and t-self.progress_at > 5 and t-self.last_impact > .4):
+                if (s.hit_from is not None and self.last_hp is not None and abs(self.last_hp-s.hit_from) <= 4
+                        and self._can_escape_meteors(s, t) and t-self.last_impact > .4):
                     self.last_impact = self.last_dodge = t
                     return strike('陨石命中血条闪白，提前替身', '替身')
                 if t-self.last_impact < .4:
@@ -994,6 +993,9 @@ class Strategy:
                 return walk('转身后反而远离石像，向石像补走一步', _direction(dx), 0, min(530, abs(dx)*3))
         return None
 
+    def _can_escape_meteors(self, s, t):
+        return s.substitute and not s.enemy and 14 <= t-self.stone_started < 24 and t-self.progress_at > 5
+
     def _statues(self, s, t):
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
         can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
@@ -1053,9 +1055,12 @@ class Strategy:
                 if approach:
                     return approach
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
-                # 后几波出土后很快换位。先让天道用小技能抓真身，避免奥义动画占住这段时间。
-                if self.rock_tendo_reads >= 2 and self.stone_waves >= 2 and t-self.stone_started < 1.9:
-                    return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
+                if self.rock_tendo_reads >= 2 and self.stone_waves >= 2:
+                    # 出土后很快换位，先用小技能抓真身。陨石将落时放地爆天星会用光替身需要的奥义点。
+                    if t-self.stone_started < 1.9:
+                        return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
+                    if self._can_escape_meteors(s, t):
+                        return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack
               and self.rock_at <= self.stone_seen and t-self.rock_at < STONE_FLASH_SECONDS):

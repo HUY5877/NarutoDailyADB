@@ -4088,6 +4088,33 @@ def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
         assert '大招' in plan.decide(stone, start+2).keys
 
 
+@pytest.mark.parametrize('reads,waves,elapsed,ready,enemy,progress,save', [
+    (2, 2, 14, True, None, 9, True),
+    (2, 2, 16.8, True, None, 20, True),
+    (2, 3, 19, True, None, 12, True),
+    (2, 1, 16, True, None, 15, False),
+    (1, 2, 16, True, None, 15, False),
+    (2, 2, 13.9, True, None, 15, False),
+    (2, 2, 24, True, None, 15, False),
+    (2, 2, 16, False, None, 15, False),
+    (2, 2, 16, True, (495, 441), 15, False),
+    (2, 2, 16, True, None, 5, False),
+])
+def test_rock_tendo_keeps_points_for_substitution_when_meteors_are_due(
+        reads, waves, elapsed, ready, enemy, progress, save):
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = reads
+    plan.stone_waves = waves
+    plan.stone_started = 50
+    now = plan.stone_started + elapsed
+    plan.stone_seen = now - .2
+    plan.progress_at = now - progress
+    stone = Scene(player=(317, 404), statues=((413, 385),), substitute=ready, enemy=enemy)
+    keys = plan.decide(stone, now).keys
+    assert keys[-3:] == ('二技能', '一技能', '普攻')
+    assert ('大招' not in keys) == save
+
+
 @pytest.mark.parametrize('reads,soon,expected', [(2, True, True), (1, True, False), (2, False, False)])
 def test_rock_short_grab_window_starts_once_on_the_second_wave(reads, soon, expected):
     plan = Strategy('落岩秘境')
