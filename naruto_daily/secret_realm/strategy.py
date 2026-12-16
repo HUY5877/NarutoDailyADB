@@ -1016,10 +1016,16 @@ class Strategy:
                 self.color_step = 4
                 at, gap = self.last_crossing
                 self.last_crossing = (t, offset)
-                # 回圈时可能被回血忍偶挡在中路。上一步几乎没走动，第二步斜向下绕开再校准高度。
-                if (self.crossings == 2 and self.color_at <= at and t-at < 3 and abs(gap-offset) < 45
-                        and offset < -175 and 325 <= s.player[1] < 435 and t-self.progress_at > 6):
-                    self.alignments = 0
+                # 横走后仍在反色圈一侧、前面又有同排忍偶时，第一次补走就绕开。
+                # 刚替身时落点还会变，没看清时仍等横移确实受阻。
+                blocked = (self.crossings == 1 and self.last_escape <= self.color_at and 1 < t-self.color_at < 3
+                           and s.cue == self.color and offset < -410 and t-self.progress_at > 4 and s.enemy
+                           and 35 < (s.enemy[0]-s.player[0])*side < 300 and abs(s.enemy[1]-s.player[1]) < 60)
+                stuck = (self.crossings == 2 and self.color_at <= at and t-at < 3 and abs(gap-offset) < 45
+                         and offset < -175 and t-self.progress_at > 6)
+                if 325 <= s.player[1] < 435 and (blocked or stuck):
+                    if stuck:
+                        self.alignments = 0
                     return walk('回圈受阻，从下方绕过忍偶', side, 1, min(1550, -offset*3+590))
                 return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
             self.color_step = 6

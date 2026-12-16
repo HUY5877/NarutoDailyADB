@@ -1140,6 +1140,39 @@ def test_yin_yang_can_keep_crossing_if_already_moving_or_last_step_expired(x, t)
     assert plan.decide(Scene(player=(x, 390), cue='black'), t).move[:2] == (-1, 0)
 
 
+@pytest.mark.parametrize('color,side', [('black', -1), ('white', 1)])
+def test_yin_yang_detours_on_first_retry_when_a_puppet_blocks_midfield(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = color, 6
+    knocked_back = Scene(player=(480-436*side, 394), cue=color)
+    assert plan.decide(knocked_back, 42.86).move == (side, 0, 1450)
+    blocked = Scene(player=(480-148*side, 392), enemy=(480+48*side, 396), cue=color)
+    assert plan.decide(blocked, 44.67).move == (side, 1, 1550)
+    below = Scene(player=(480+35*side, 482), cue=color)
+    assert plan.decide(below, 46.5).move == (side, 0, 1026)
+
+
+@pytest.mark.parametrize('player,enemy,cue', [
+    (332, None, 'white'), (332, (302, 392), 'white'), (332, (350, 392), 'white'),
+    (332, (700, 392), 'white'), (332, (528, 456), 'white'), (432, (528, 392), 'white'),
+    (332, (528, 392), None),
+])
+def test_yin_yang_first_retry_needs_a_clear_obstacle(player, enemy, cue):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'white', 4, 42.86
+    scene = Scene(player=(player, 392), enemy=enemy, cue=cue)
+    assert plan.decide(scene, 44.67).move[:2] == (1, 0)
+
+
+@pytest.mark.parametrize('color_at,escape,progress', [(44, 0, 0), (41, 0, 0), (43, 44.5, 0), (43, 0, 42)])
+def test_yin_yang_first_detour_needs_a_full_move_without_hits_or_substitution(color_at, escape, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'white', 4, color_at
+    plan.last_escape, plan.progress_at = escape, progress
+    blocked = Scene(player=(332, 392), enemy=(528, 396), cue='white')
+    assert plan.decide(blocked, 44.67).move == (1, 0, 1400)
+
+
 def test_yin_yang_can_find_the_player_under_the_ultimate_button():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (740, 480), (52, 16), 0, 0, 180, (231, 194, 29), 6)
