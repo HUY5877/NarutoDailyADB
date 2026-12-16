@@ -3547,6 +3547,21 @@ def test_rock_corrects_a_turn_lost_during_knockback_once_before_statues(side):
     assert not plan.decide(landed, 23.5).move
 
 
+@pytest.mark.parametrize('feet, boss, at, side', [
+    ((267, 438), (127, 444), 1.657, -1),
+    ((692, 443), (861, 442), 1.609, 1),
+])
+def test_rock_corrects_facing_on_the_last_visible_frame_before_the_mask_fades(feet, boss, at, side):
+    plan = Strategy('落岩秘境')
+    plan.facing = side  # 击飞前曾朝这边走，落地后镜头却还朝另一侧。
+    plan.decide(Scene(cue='statues'), 19)
+    landed = Scene(cue='statues', player=feet, enemy=boss)
+    assert not plan.decide(landed, 20.5).move
+    assert plan.decide(landed, 19+at).move == (side, 0, 175)
+    assert not plan.decide(Scene(cue='statues', player=feet), 21).move
+    assert not plan.decide(landed, 22.49).move
+
+
 @pytest.mark.parametrize('x, boss', [(276, 382), (491, 609), (679, 714)])
 def test_rock_does_not_turn_again_when_camera_shifted_or_boss_is_close(x, boss):
     plan = Strategy('落岩秘境')

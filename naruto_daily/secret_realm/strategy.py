@@ -1048,8 +1048,9 @@ class Strategy:
                 if dx*self.facing < -55:
                     return walk('提前转向即将变身的石像', _direction(dx), 0, 175)
                 # 击飞时发出的转向可能无效。落地后镜头会在面朝的一侧留出空地。
-                # 脚环和首领仍挤在同一侧、首领更靠外时，在出土前补转一次。
-                if (s.player and 1.8 < t-self.stone_prompt_at < 3.5 and t-self.last_move > 1.8
+                # 面具可能在提示后约 1.7 秒消失。落地后趁还能看清方向补转，
+                # 时间窗不超过两次移动的间隔，避免同一轮反复转身。
+                if (s.player and 1.6 < t-self.stone_prompt_at < 3.4 and t-self.last_move > 1.8
                         and abs(dx) > 65 and (player[0]-480)*_direction(dx) > 140):
                     return walk('落地后重新转向石像', _direction(dx), 0, 175)
             # 火焰会连续遮住脚环。等击飞落地，只向仍能看见的远端首领走一次。
