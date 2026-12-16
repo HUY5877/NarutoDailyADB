@@ -42,7 +42,7 @@ def _crosses_danger(scene, target):
     return scene.danger is not None and min(y, end)-65 <= scene.danger <= max(y, end)+65
 
 
-def _fire_pickup(dx, dy, *, correction=False):
+def _scroll_step(dx, dy, *, correction=False):
     # 斜走时横向速度约为纵向的四倍。按高度一直斜走会越过近处的卷轴。
     # 横向距离很短时先调高度，否则到卷轴所在列就停，再按新画面修正一次。
     horizontal = abs(dx) > 20 and (correction or abs(dx) >= 95 or abs(dx) >= 2*abs(dy))
@@ -51,7 +51,7 @@ def _fire_pickup(dx, dy, *, correction=False):
         duration = abs(dx) * (3 if vertical else 3.4)
     else:
         duration = abs(dy) * 9
-    return walk('按落脚位置补走到烈炎秘卷' if correction else '靠近掉落秘卷',
+    return walk('按落脚位置补走到秘卷' if correction else '靠近掉落秘卷',
                 _direction(dx) if horizontal else 0, _direction(dy) if vertical else 0,
                 min(930 if horizontal else 1400, max(140, duration)))
 
@@ -125,6 +125,7 @@ class Strategy:
         self.lane_at = 0.
         self.lane_step = 0
         self.last_pickup = -100.
+        self.split_pickup = False
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
         self.last_lightning_lane = (-100., 0)
@@ -577,10 +578,16 @@ class Strategy:
         if (close and not crosses_danger and self.last_move == self.last_pickup
                 and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
             return strike('已到秘卷落点，原地攻击等拾取生效')
-        # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
-        if (close and not crosses_danger and self.last_move == self.last_pickup
+        # 附近没有攻击目标时，落岩和罡体也可以分两步拾取。先对齐所在行或列，复查后只补一次。
+        clear = (self.realm in ('落岩秘境', '罡体秘境') and not (s.enemy or s.arrow or s.barrier)
+                 and t-self.progress_at > 3)
+        adjust = self.split_pickup and clear and abs(dx) < 95 and abs(dy) < 100
+        if ((close or adjust) and not crosses_danger and self.last_move == self.last_pickup
                 and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
-            return _fire_pickup(dx, dy, correction=True)
+            if adjust:
+                self.split_pickup = False
+                self.last_pickup = t
+            return _scroll_step(dx, dy, correction=True)
         # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
         if (fire and not s.danger and s.hp is not None and s.hp <= 65
                 and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4
@@ -597,8 +604,9 @@ class Strategy:
                 if toward and toward*dx < 0:
                     return self._duel(s, t)
             self.last_pickup = t
-            if fire:
-                return _fire_pickup(dx, dy)
+            self.split_pickup = clear and 28 < abs(dx) < 2*abs(dy) and abs(dy) >= 55
+            if fire or self.split_pickup:
+                return _scroll_step(dx, dy)
             return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
                         _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
 

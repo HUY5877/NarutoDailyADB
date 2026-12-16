@@ -2798,6 +2798,43 @@ def test_fire_two_steps_account_for_different_horizontal_and_vertical_speeds(dx,
     assert abs(dx) <= 21 and abs(dy) <= 18
 
 
+@pytest.mark.parametrize('realm,dx,dy,first', [
+    ('落岩秘境', 57, 112, (0, 1, 1008)),
+    ('落岩秘境', 112, 116, (1, 1, 336)),
+    ('罡体秘境', -71, 105, (0, 1, 945)),
+    ('罡体秘境', -102, 68, (-1, 1, 306)),
+])
+def test_steep_scroll_approach_rechecks_position_before_a_single_correction(realm, dx, dy, first):
+    plan = Strategy(realm)
+    plan.opening = 2
+    command = plan.decide(Scene(player=(460, 336), pickup=(460+dx, 336+dy)), 80)
+    assert command.move == first
+    # 使用烈炎实测的摇杆速度推算第一步，第二次必须看新的道具和脚环坐标。
+    x, y, ms = command.move
+    dx -= round(x * ms * .328)
+    dy -= round(y * ms * (.085 if x else .105))
+    near = Scene(player=(510, 400), pickup=(510+dx, 400+dy))
+    step = plan.decide(near, 81.6)
+    assert step.move
+    x, y, ms = step.move
+    assert abs(dx - round(x * ms * (.328 if y else .290))) <= 21
+    assert abs(dy - round(y * ms * (.085 if x else .105))) <= 18
+    assert plan.decide(near, 82.4).move is None
+    assert plan.decide(Scene(scroll=True), 82.7).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('change', [
+    {'pickup': None}, {'player': None}, {'scroll': True}, {'arrow': 1},
+    {'enemy': (700, 425)}, {'barrier': (555, 420)}, {'danger': 405},
+])
+def test_steep_scroll_correction_stops_if_target_changes(change):
+    plan = Strategy('罡体秘境')
+    plan.opening = 2
+    assert plan.decide(Scene(player=(716, 344), pickup=(773, 456)), 80).move == (0, 1, 1008)
+    updated = dict(player=(716, 436), pickup=(773, 456))
+    assert '补走到秘卷' not in plan.decide(Scene(**(updated | change)), 81.5).reason
+
+
 def test_fire_takes_a_longer_vertical_step_only_for_a_clear_nearby_column():
     def act(**changes):
         plan = Strategy('烈炎秘境')
