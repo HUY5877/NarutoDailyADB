@@ -461,6 +461,44 @@ def test_prior_skips_use_joystick_and_stop_immediately_on_win(realm):
     assert n == 4 and kind == 'swipe' and coords[:2] == (327, 825)
 
 
+def other_login_frame(width=1920, *, panel=True, message=True):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = gray_frame(battle_frame('罡体秘境')).copy()
+    if panel:
+        gray[211:329, 276:684] = 255
+    if message:
+        gray[252:268, 293:439] = _templates()['other_login']
+    return png(cv2.resize(gray, (width, width*9//16), interpolation=cv2.INTER_AREA))
+
+
+@pytest.mark.parametrize('width', [1920, 1280, 960, 640])
+def test_other_login_immediately_stops_combat_and_releases_input(width):
+    battle = battle_frame('罡体秘境')
+    device = Device(*([battle]*4), other_login_frame(width), fixture('result'))
+    with pytest.raises(NonRetryableVisualError, match='其他设备登录'):
+        play(device, model=SimpleNamespace())
+    assert device.index == 5 and device.closed == 1
+    assert [i for i, *_ in device.sent] == [4]
+
+
+def test_other_login_prevents_resuming_the_room():
+    from naruto_daily.secret_realm.handler import handle_secret_realm
+
+    device = Device(other_login_frame())
+    with pytest.raises(NonRetryableVisualError, match='其他设备登录'):
+        handle_secret_realm(device, secret_action(), asset_root=ROOT, resume_room=True)
+    assert not device.sent and device.index == 1
+
+
+@pytest.mark.parametrize('panel,message', [(False, True), (True, False)])
+def test_other_login_needs_both_message_and_background(panel, message):
+    from naruto_daily.secret_realm.hud import has_dialog
+
+    gray = gray_frame(other_login_frame(panel=panel, message=message))
+    assert not has_dialog(gray)
+
+
 @pytest.mark.parametrize('stop', ['pause_menu', 'leave_team_dialog', 'exit_dialog', 'deploy_warning'])
 def test_dialog_blocks_covered_hud_and_active_room(stop):
     battle = battle_frame('罡体秘境')

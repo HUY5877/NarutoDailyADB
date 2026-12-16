@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from naruto_daily.common.visual import TemplateConfigurationError, VisualError, _decode_gray_png
+from naruto_daily.common.visual import NonRetryableVisualError, TemplateConfigurationError, VisualError, _decode_gray_png
 
 REALMS = ('雷霆', '罡体', '阴阳', '水牢', '毒风', '落岩', '烈炎')
 _CUES = {'毒风秘境': ('seal', 'wall', 'venom'), '落岩秘境': ('statues', 'pillars'),
@@ -22,6 +22,7 @@ def _templates():
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
                                                 'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands', 'pain_tendo',
+                                                'other_login',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
@@ -46,7 +47,15 @@ def _score(region, template):
 
 def has_dialog(gray) -> bool:
     # 提示框后仍能高分命中出战、暂停等按钮。必须先判断前景。
-    return gray is not None and _score(gray[80:230, 360:600], _templates()['prompt']) >= .80
+    if gray is None:
+        return False
+    # 其他设备登录是安卓的白底弹窗，可能盖在加载、对战或房间上。只核对固定字样，不点确定。
+    if gray[216:323:6, 282:679:6].mean() > 245:
+        message = cv2.GaussianBlur(gray[243:277, 284:452], (5, 5), 1)
+        label = cv2.GaussianBlur(_templates()['other_login'], (5, 5), 1)
+        if _score(message, label) >= .93:
+            raise NonRetryableVisualError('游戏提示当前账号已在其他设备登录，已停止秘境操作')
+    return _score(gray[80:230, 360:600], _templates()['prompt']) >= .80
 
 
 def dialog_visible(png: bytes) -> bool:
