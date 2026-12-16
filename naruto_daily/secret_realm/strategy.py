@@ -63,6 +63,7 @@ class Strategy:
         self.realm = realm
         self.facing = 1
         self.last_move = self.last_scroll = self.last_dodge = -100.
+        self.last_move_horizontal = False
         self.last_bubble_dodge = -100.
         self.last_upper_dodge = -100.
         self.lower_wave = (-100., 0)
@@ -189,6 +190,7 @@ class Strategy:
         self.arrow = scene.arrow
         if cmd.move:
             self.last_move = now
+            self.last_move_horizontal = cmd.move[1] == 0
             if cmd.move[0]:
                 self.facing = cmd.move[0]
         elif cmd.keys:
@@ -383,12 +385,16 @@ class Strategy:
                 self.last_escape = self.last_dodge = t
                 return strike('被电球击退且打不中，先用替身', '替身')
             # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
-            if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2 and t-self.last_move > 1.4
-                    and t >= self.under_attack_until
-                    and (t-self.progress_at > 2.2 or self.last_hp is not None and self.last_hp <= 50)):
+            low_hp = self.last_hp is not None and self.last_hp <= 50
+            # 横向追击不会换排。半血以下刚追上首领时，脚环可能立即被放电红带遮住。
+            horizontal = low_hp and self.last_move_horizontal and t-self.last_move <= 1.4
+            if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2
+                    and (t-self.last_move > 1.4 or horizontal) and t >= self.under_attack_until
+                    and (t-self.progress_at > 2.2 or low_hp)):
                 player = s.player
-                if (not player and self.position_at > max(self.last_move, self.last_escape)
-                        and t-self.position_at < .65):
+                recent = self.position_at > self.last_move and t-self.position_at < .65
+                if (not player and self.position_at > self.last_escape
+                        and (recent or horizontal and self.position_at == self.last_move)):
                     player = self.last_position
                 if player and 270 <= player[1] <= 508 and abs(player[1]-s.danger) < 58:
                     direction = -1 if s.danger >= 350 else 1

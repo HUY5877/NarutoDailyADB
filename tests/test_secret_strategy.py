@@ -1372,6 +1372,41 @@ def test_thunder_dodges_a_lane_only_from_fresh_feet(age, move, hp, progress, cue
     assert (cmd.move[1] if cmd.move else 0) == step
 
 
+@pytest.mark.parametrize('hp,age,row,vertical,escaped,step', [
+    (33, 1.22, 396, False, False, True),
+    (50, .78, 396, False, False, True),
+    (51, 1.22, 396, False, False, False),
+    (33, 1.42, 396, False, False, False),
+    (33, 1.22, 320, False, False, False),
+    (33, 1.22, 396, True, False, False),
+    (33, 1.22, 396, False, True, False),
+])
+def test_thunder_reuses_the_row_of_a_recent_horizontal_chase_at_half_health(
+        hp, age, row, vertical, escaped, step):
+    plan = Strategy('雷霆秘境')
+    plan.health.extend((hp, hp))
+    chase = Scene(hp=hp, player=(634, 398), enemy=(260, 318 if vertical else 398))
+    assert bool(plan.decide(chase, 87.1).move[1]) == vertical
+    if escaped:
+        plan.last_escape = 87.3
+    warning = Scene(hp=hp, danger=row)
+    command = plan.decide(warning, 87.1+age)
+    assert (command.move == (0, -1, 565)) == step
+    if step:
+        assert not plan.decide(warning, 87.1+age+.4).move
+
+
+def test_thunder_uses_new_feet_and_prioritizes_substitution_after_a_chase():
+    plan = Strategy('雷霆秘境')
+    plan.health.extend((24, 24))
+    plan.progress_at = 94.
+    chase = Scene(hp=24, player=(114, 368), enemy=(302, 394))
+    assert plan.decide(chase, 102).move == (1, 0, 294)
+    assert not plan.decide(Scene(hp=24, player=(152, 290), danger=395), 102.65).move
+    hit = Scene(hp=18, danger=395, substitute=True)
+    assert plan.decide(hit, 102.8).keys == ('替身',)
+
+
 @pytest.mark.parametrize('feet,row,dy', [(412, 412, -1), (311, 312, 1), (391, 364, 1), (304, 330, -1)])
 def test_thunder_lane_step_does_not_delay_substitute(feet, row, dy):
     plan = Strategy('雷霆秘境')
