@@ -1332,6 +1332,78 @@ def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(
     assert '雷针' not in plan.decide(cue, now+.3).reason
 
 
+def test_thunder_sees_the_horizontal_discharge_before_the_bolt():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[386:434, 10:830] = (7, 166, 151)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.danger == pytest.approx(410, abs=3)
+    hsv[:, 245:] = 0
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
+
+@pytest.mark.parametrize('extra', ['满屏', '两条', '红色背景'])
+def test_thunder_rejects_red_skill_effects(extra):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (6, 188, 156)
+    hsv[390:430, 200:700] = color
+    if extra == '满屏':
+        hsv[220:430] = color
+    elif extra == '两条':
+        hsv[242:270, 70:590] = color
+    else:
+        hsv[220:400, 260:466] = color
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
+@pytest.mark.parametrize('age,move,hp,progress,cue,step', [
+    (.3, False, 40, 1, None, -1), (.3, False, 90, 4, None, -1),
+    (.3, False, 90, 1, None, 0), (.8, False, 40, 4, None, 0),
+    (.2, True, 40, 3, None, 0), (.2, False, 40, 3, 'weak', 0),
+])
+def test_thunder_dodges_a_lane_only_from_fresh_feet(age, move, hp, progress, cue, step):
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=hp, player=(350, 413), enemy=(395, 412)), t)
+    plan.progress_at = 32+age-progress
+    if move:
+        plan.last_move = 32.05
+    cmd = plan.decide(Scene(danger=412, hp=hp, cue=cue), 32+age)
+    assert (cmd.move[1] if cmd.move else 0) == step
+
+
+@pytest.mark.parametrize('feet,row,dy', [(412, 412, -1), (311, 312, 1), (391, 364, 1), (304, 330, -1)])
+def test_thunder_lane_step_does_not_delay_substitute(feet, row, dy):
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=30), t)
+    plan.progress_at = 33.
+    cmd = plan.decide(Scene(hp=30, player=(301, feet), danger=row), 34.)
+    assert cmd.move == (0, dy, 565)
+    plan.decide(Scene(hp=24), 35.3)
+    assert plan.decide(Scene(hp=24, substitute=True), 35.5).keys == ('替身',)
+
+
+@pytest.mark.parametrize('player,enemy,row', [
+    ((730, 322), (584, 412), 409), ((800, 296), (630, 374), 372), ((358, 445), (810, 340), 341),
+])
+def test_thunder_does_not_chase_back_into_a_fading_discharge(player, enemy, row):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 76.
+    warning = Scene(player=player, enemy=enemy, danger=row)
+    assert plan.decide(warning, 87.3).keys == ('一技能', '二技能', '普攻')
+    clear = Scene(player=player, enemy=enemy)
+    assert plan.decide(clear, 89.3).move is None
+    assert plan.decide(clear, 89.6).move
+
+
+def test_thunder_can_keep_chasing_in_a_different_lane_or_when_boss_is_weak():
+    plan = Strategy('雷霆秘境')
+    scene = Scene(player=(730, 322), enemy=(548, 412), danger=409, cue='weak')
+    assert plan.decide(scene, 87).move
+    assert plan.decide(Scene(player=(730, 322), enemy=(548, 250)), 88.6).move
+
+
 def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
     plan = Strategy('雷霆秘境')
     for t in (28, 29, 30):

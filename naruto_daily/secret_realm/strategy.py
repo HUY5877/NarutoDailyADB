@@ -124,6 +124,7 @@ class Strategy:
         self.last_pickup = -100.
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
+        self.last_lightning_lane = (-100., 0)
         self.checking_fire_escape = False
         self.cleanse_until = -100.
         self.last_cue = None
@@ -329,7 +330,9 @@ class Strategy:
                     if s.fire_exit_left:
                         return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
                     return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
-        if s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
+        if self.realm == '雷霆秘境' and s.danger:
+            self.last_lightning_lane = t, s.danger
+        elif s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
             player = s.player
             if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
                     and t-self.position_at < 1.2):
@@ -364,6 +367,19 @@ class Strategy:
                     and self.progress_at > 0 and t-self.progress_at > 4 and t-self.last_escape > 3):
                 self.last_escape = self.last_dodge = t
                 return strike('被电球击退且打不中，先用替身', '替身')
+            # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
+            if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2 and t-self.last_move > 1.4
+                    and t >= self.under_attack_until
+                    and (t-self.progress_at > 2.2 or self.last_hp is not None and self.last_hp <= 50)):
+                player = s.player
+                if (not player and self.position_at > max(self.last_move, self.last_escape)
+                        and t-self.position_at < .65):
+                    player = self.last_position
+                if player and 270 <= player[1] <= 508 and abs(player[1]-s.danger) < 58:
+                    direction = -1 if s.danger >= 350 else 1
+                    if 300 < player[1] < 420 and abs(player[1]-s.danger) > 16:
+                        direction = _direction(player[1]-s.danger)
+                    return walk('离开雷霆放电红带', 0, direction, 565)
         if self.realm == '水牢秘境':
             if s.trapped:
                 if not s.substitute or t - self.last_escape < 1.5:
@@ -1273,6 +1289,12 @@ class Strategy:
             if (self.realm == '落岩秘境' and t-self.progress_at > 6 and abs(dx) > 145 and 20 < abs(dy) < 50):
                 return walk('绕开挡路石柱，斜向靠近首领', _direction(dx), _direction(dy), 630)
             if abs(dy) > 49:
+                if self.realm == '雷霆秘境' and s.cue != 'weak':
+                    # 红带消失后才放电。双方还在不同排时，不要为追首领立即走回去。
+                    at, row = self.last_lightning_lane
+                    gap = s.player[1]-row
+                    if t-at < 2.2 and abs(gap) >= 60 and gap*dy < 0 and abs(s.enemy[1]-row) < 48:
+                        return strike('暂留在放电红带外侧', '一技能', '二技能', '普攻')
                 if (self.realm == '水牢秘境' and dy < 0 and s.player[1] >= 400
                         and t-self.last_upper_dodge < 2.4):
                     return strike('躲过上排气泡后暂留在下方攻击')

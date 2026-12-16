@@ -811,11 +811,14 @@ def _fire_lane_visible(hsv, player):
     return max((edge >= 30).sum(1).max(), (edge <= -30).sum(1).max()) >= 120
 
 
-def _fire_lane(hsv, player=None):
+def _fire_lane(hsv, player=None, *, lightning=False):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
     danger = np.flatnonzero(rows >= 132)
     if len(danger) < 7:
+        return None
+    # 雷霆的放电预警是一条平直窄带。天道等忍者的奥义能染红大半屏幕。
+    if lightning and (danger[-1]-danger[0] > 30 or np.count_nonzero(rows > 75) > 36):
         return None
     row = 220 + int(danger[0] + danger[-1])
     # 只复核会触发闪避的窄红带。上下沿可能只露出一截，保留原判断。
@@ -1299,8 +1302,8 @@ def observe(screen, gray, realm):
                 fire_center_x, danger = circle
         if available and player and not enemy and danger is None:
             fire_exit_left = _fire_left_exit(screen, player)
-    elif poison:
-        danger = _fire_lane(mini)
+    elif poison or realm == '雷霆秘境':
+        danger = _fire_lane(mini, lightning=not poison)
     arrow = _enemy_arrow(hsv)
     if poison and not enemy and not arrow and danger is None and boss_bar:
         if player and wall is None:
