@@ -228,6 +228,37 @@ class Strategy:
             self.bar_percent = percent
 
     def _choose(self, s, t):
+        # 开场、地图机制、通用出招依次处理，一帧只执行一个动作。
+        opening = self._opening_action(s, t)
+        if opening:
+            return opening
+
+        instruction = None
+        if self.realm == '毒风秘境':
+            instruction = self._poison(s, t)
+        elif self.realm == '阴阳秘境':
+            instruction = self._yin_yang(s, t)
+        elif self.realm == '烈炎秘境':
+            instruction = self._fire(s, t)
+        elif self.realm == '雷霆秘境':
+            instruction = self._lightning(s, t)
+        if instruction:
+            return instruction
+
+        # 雷霆的放电红带由雷霆策略判断。其余地图先躲地面预警，再处理特殊攻击。
+        if self.realm != '雷霆秘境' and s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
+            dodge = self._ground_dodge(s, t)
+            if dodge:
+                return dodge
+        if self.realm == '水牢秘境':
+            instruction = self._water(s, t)
+        elif self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
+            instruction = self._ice_escape(s, t)
+        elif self.realm == '落岩秘境':
+            return self._rock(s, t)
+        return instruction or self._engage(s, t)
+
+    def _opening_action(self, s, t):
         if self.realm == '罡体秘境':
             if s.arrow:
                 self.ice_arrow = (s.arrow, t)
@@ -268,236 +299,237 @@ class Strategy:
                     and self._tendo_at_rock_spawn(s, t)):
                 return self._duel(s, t)
             return Command('等待开场')
-        if self.realm == '毒风秘境':
-            instruction = self._poison(s, t)
-            if instruction:
-                return instruction
-        if self.realm == '阴阳秘境':
-            instruction = self._yin_yang(s, t)
-            if instruction:
-                return instruction
-        if self.realm == '烈炎秘境':
-            # 开场约第 5 到 8 秒会介绍黑祸。只看到教程不耗赤炎散，紫条和实际掉血仍处理。
-            cursed = s.cursed or (t >= 9 and s.cue == 'fire')
-            if cursed:
-                self.cursed_at = t
-            damage = self.last_hp - s.hp if s.hp is not None and self.last_hp is not None else 0
-            if self.opening and t < 4 and s.hp is not None and s.hp >= 90:
-                # 出生点持续扣血。刚拿到赤炎散时，不能把入场时的掉血当作黑祸。
-                damage = 0
-            if not s.scroll:
-                self.cleanse_until = -100.
-                # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
-                if t-self.last_scroll < 2 and not cursed:
-                    self.cursed_at = -100.
-            # 击飞时替身可能按不出去。木桩连续亮着且再次掉血才补一次，黑祸仍在时优先驱散。
-            low_hp = s.hp is not None and s.hp <= 25
-            since_escape = t-self.last_escape
-            if not s.substitute or since_escape >= 1.5:
-                self.checking_fire_escape = False
-            elif since_escape < .4:
-                self.checking_fire_escape = True
-            elif (self.checking_fire_escape and damage >= (3 if low_hp else 4)
-                    and (not s.scroll or (t-self.last_scroll < 1.8 and not cursed))):
-                self.checking_fire_escape = False
-                if s.scroll:
-                    self.cleanse_until = t + 4
-                return strike('烈炎替身仍亮且再次受击，补试一次', '替身')
-            # 灼烧可能每次只掉两三点。残血时提早驱散，仍只对重击使用首次替身。
-            cleanse = damage >= (2 if low_hp else 4)
-            if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or cleanse):
-                if cleanse:
-                    self.cleanse_until = t + 4
-                return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
-            if s.substitute and since_escape > 3:
-                if damage >= 4:
-                    self.last_escape = self.last_dodge = t
-                    return strike('烈炎受击，尝试替身离开火圈', '替身')
-                # 赤炎散被连击打断。只用替身解围，下一帧仍能躲地火或补用秘卷。
-                if (low_hp and damage >= 3 and s.scroll and not cursed and not s.danger
-                        and t < self.cleanse_until and .4 <= t-self.last_scroll <= 1.2):
-                    self.last_escape = t
-                    return strike('烈炎残血时赤炎散未生效，再次受击尝试替身', '替身')
-            # 倒地时秘卷按不出去。起身后仍明确持有才补按一次，消失后新捡的卷不能沿用旧指令。
-            if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
-                self.cleanse_until = -100.
-                return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
-            # 火光挡住脚环时，紫条只能判断方向。只向明显错排的卷轴走一段，再重新看图。
-            if (not s.player and s.curse_estimate and s.pickup and not s.scroll and not s.danger
-                    and self.last_hp is not None and self.last_hp <= 65 and t-self.last_pickup > 6
-                    and t-self.progress_at > 2.2 and t-self.last_move > 1):
-                dx, dy = s.pickup[0]-s.curse_estimate[0], s.pickup[1]-s.curse_estimate[1]
-                if abs(dx) < 340 and abs(dy) > 110:
-                    self.last_pickup = t
-                    return walk('黑祸遮住脚环，先向赤炎散所在排移动', _direction(dx) if abs(dx) > 100 else 0,
-                                _direction(dy), 1100)
-            # 开场火焰偶尔盖住出生点。已看到左上卷轴和红区左缘时，不等下一帧再撤。
-            if (self.opening < 2 and t < 4.5 and self.last_attack < 0
-                    and s.scroll and not s.enemy and s.fire_exit_left):
-                self.opening = 2
-                if s.danger:
-                    self.last_dodge = t
-                    self.last_fire = t, s.danger
-                    return walk('拿到赤炎散，斜走避开地火和红区', -1, 1, 560)
-                return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
-            if (self.opening == 1 and t < 4.5 and self.last_attack < 0
-                    and s.player and s.player[1] < 303 and not s.danger):
-                # 快速截图可能比卷轴刷新早一帧。此时空放技能会把角色锁在落点上方。
-                if (t < 2.6 and not s.enemy and not s.scroll and not s.pickup
-                        and s.hp is not None and s.hp >= 90):
-                    return Command('等待赤炎散出现')
-                if (t < 3.1 and s.pickup and not s.scroll and abs(s.player[0]-s.pickup[0]) < 35
-                        and 0 <= s.pickup[1]-s.player[1] < 35 and (not s.enemy or abs(s.player[0]-s.enemy[0]) > 330)):
-                    self.opening = 2
-                    return walk('向下走过赤炎散落点再出招', 0, 1, 300)
-                if s.scroll and not s.enemy:
-                    self.opening = 2
-                    return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
-        if self.realm == '雷霆秘境' and s.danger:
-            self.last_lightning_lane = t, s.danger
-        elif s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
-            player = s.player
-            if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
-                    and t-self.position_at < 1.2):
-                player = self.last_position
-            if player and abs(player[1] - s.danger) < 75:
+
+    def _fire(self, s, t):
+        # 开场约第 5 到 8 秒会介绍黑祸。只看到教程不耗赤炎散，紫条和实际掉血仍处理。
+        cursed = s.cursed or (t >= 9 and s.cue == 'fire')
+        if cursed:
+            self.cursed_at = t
+        damage = self.last_hp - s.hp if s.hp is not None and self.last_hp is not None else 0
+        if self.opening and t < 4 and s.hp is not None and s.hp >= 90:
+            # 出生点持续扣血。刚拿到赤炎散时，不能把入场时的掉血当作黑祸。
+            damage = 0
+        if not s.scroll:
+            self.cleanse_until = -100.
+            # 驱散后紫条还会短暂残留。刚用过一份，图标和紫条都消失才清掉旧提示。
+            if t-self.last_scroll < 2 and not cursed:
+                self.cursed_at = -100.
+        # 击飞时替身可能按不出去。木桩连续亮着且再次掉血才补一次，黑祸仍在时优先驱散。
+        low_hp = s.hp is not None and s.hp <= 25
+        since_escape = t-self.last_escape
+        if not s.substitute or since_escape >= 1.5:
+            self.checking_fire_escape = False
+        elif since_escape < .4:
+            self.checking_fire_escape = True
+        elif (self.checking_fire_escape and damage >= (3 if low_hp else 4)
+                and (not s.scroll or (t-self.last_scroll < 1.8 and not cursed))):
+            self.checking_fire_escape = False
+            if s.scroll:
+                self.cleanse_until = t + 4
+            return strike('烈炎替身仍亮且再次受击，补试一次', '替身')
+        # 灼烧可能每次只掉两三点。残血时提早驱散，仍只对重击使用首次替身。
+        cleanse = damage >= (2 if low_hp else 4)
+        if s.scroll and t-self.last_scroll > 1.2 and (t-self.cursed_at < 2 or cleanse):
+            if cleanse:
+                self.cleanse_until = t + 4
+            return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
+        if s.substitute and since_escape > 3:
+            if damage >= 4:
+                self.last_escape = self.last_dodge = t
+                return strike('烈炎受击，尝试替身离开火圈', '替身')
+            # 赤炎散被连击打断。只用替身解围，下一帧仍能躲地火或补用秘卷。
+            if (low_hp and damage >= 3 and s.scroll and not cursed and not s.danger
+                    and t < self.cleanse_until and .4 <= t-self.last_scroll <= 1.2):
+                self.last_escape = t
+                return strike('烈炎残血时赤炎散未生效，再次受击尝试替身', '替身')
+        # 倒地时秘卷按不出去。起身后仍明确持有才补按一次，消失后新捡的卷不能沿用旧指令。
+        if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
+            self.cleanse_until = -100.
+            return strike('受击后赤炎散仍在，补用一次', '特殊秘卷')
+        # 火光挡住脚环时，紫条只能判断方向。只向明显错排的卷轴走一段，再重新看图。
+        if (not s.player and s.curse_estimate and s.pickup and not s.scroll and not s.danger
+                and self.last_hp is not None and self.last_hp <= 65 and t-self.last_pickup > 6
+                and t-self.progress_at > 2.2 and t-self.last_move > 1):
+            dx, dy = s.pickup[0]-s.curse_estimate[0], s.pickup[1]-s.curse_estimate[1]
+            if abs(dx) < 340 and abs(dy) > 110:
+                self.last_pickup = t
+                return walk('黑祸遮住脚环，先向赤炎散所在排移动', _direction(dx) if abs(dx) > 100 else 0,
+                            _direction(dy), 1100)
+        # 开场火焰偶尔盖住出生点。已看到左上卷轴和红区左缘时，不等下一帧再撤。
+        if (self.opening < 2 and t < 4.5 and self.last_attack < 0
+                and s.scroll and not s.enemy and s.fire_exit_left):
+            self.opening = 2
+            if s.danger:
                 self.last_dodge = t
-                if self.realm == '烈炎秘境':
-                    self.last_fire = t, s.danger
-                    # 靠近场地上下沿时纵移可能只挪几步。只有看清圆心且靠近侧边才横出，横贯全场的火带仍纵移。
-                    if s.fire_center_x is not None and (player[1] < 320 or player[1] > 400):
-                        dx = player[0]-s.fire_center_x
-                        if abs(dx) > 105 and 140 < player[0] < 820:
-                            return walk('从侧面离开地火圈', _direction(dx), 0, max(310, 4*(218-abs(dx))))
-                reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
-                direction = 1 if s.danger < 345 else -1
-                if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
+                self.last_fire = t, s.danger
+                return walk('拿到赤炎散，斜走避开地火和红区', -1, 1, 560)
+            return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
+        if (self.opening == 1 and t < 4.5 and self.last_attack < 0
+                and s.player and s.player[1] < 303 and not s.danger):
+            # 快速截图可能比卷轴刷新早一帧。此时空放技能会把角色锁在落点上方。
+            if (t < 2.6 and not s.enemy and not s.scroll and not s.pickup
+                    and s.hp is not None and s.hp >= 90):
+                return Command('等待赤炎散出现')
+            if (t < 3.1 and s.pickup and not s.scroll and abs(s.player[0]-s.pickup[0]) < 35
+                    and 0 <= s.pickup[1]-s.player[1] < 35 and (not s.enemy or abs(s.player[0]-s.enemy[0]) > 330)):
+                self.opening = 2
+                return walk('向下走过赤炎散落点再出招', 0, 1, 300)
+            if s.scroll and not s.enemy:
+                self.opening = 2
+                return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
+
+    def _ground_dodge(self, s, t):
+        player = s.player
+        if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
+                and t-self.position_at < 1.2):
+            player = self.last_position
+        if player and abs(player[1] - s.danger) < 75:
+            self.last_dodge = t
+            if self.realm == '烈炎秘境':
+                self.last_fire = t, s.danger
+                # 靠近场地上下沿时纵移可能只挪几步。只有看清圆心且靠近侧边才横出，横贯全场的火带仍纵移。
+                if s.fire_center_x is not None and (player[1] < 320 or player[1] > 400):
+                    dx = player[0]-s.fire_center_x
+                    if abs(dx) > 105 and 140 < player[0] < 820:
+                        return walk('从侧面离开地火圈', _direction(dx), 0, max(310, 4*(218-abs(dx))))
+            reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
+            direction = 1 if s.danger < 345 else -1
+            if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
+                direction = _direction(player[1]-s.danger)
+            return walk(reason, 0, direction, 610)
+
+    def _lightning(self, s, t):
+        if s.danger:
+            self.last_lightning_lane = t, s.danger
+        if s.cue == 'lightning' and t - self.last_dodge > 2.2:
+            return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
+        if s.cue == 'needle' and t - self.last_dodge > 10:
+            # 第一轮雷针常遮住脚环。满血且刚才还在下排时向上躲，避免走到底边再反复换排。
+            if (t < 6 and not s.player and s.hp == 100 and self.last_position
+                    and self.last_position[1] >= 420 and self.last_move < self.position_at
+                    and t-self.position_at < 1.6):
+                s = replace(s, player=self.last_position)
+            return self._dodge(s, t, '纵向避雷针')
+        # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。
+        # 已经打不中首领时，用本帧血量和前几帧的中位数比较。
+        if (s.substitute and s.hp and self.last_hp and self.last_hp-s.hp >= 5
+                and self.progress_at > 0 and t-self.progress_at > 4 and t-self.last_escape > 3):
+            self.last_escape = self.last_dodge = t
+            return strike('被电球击退且打不中，先用替身', '替身')
+        # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
+        low_hp = self.last_hp is not None and self.last_hp <= 50
+        # 横向追击不会换排。半血以下刚追上首领时，脚环可能立即被放电红带遮住。
+        horizontal = low_hp and self.last_move_horizontal and t-self.last_move <= 1.4
+        if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2
+                and (t-self.last_move > 1.4 or horizontal) and t >= self.under_attack_until
+                and (t-self.progress_at > 2.2 or low_hp)):
+            player = s.player
+            recent = self.position_at > self.last_move and t-self.position_at < .65
+            if (not player and self.position_at > self.last_escape
+                    and (recent or horizontal and self.position_at == self.last_move)):
+                player = self.last_position
+            if player and 270 <= player[1] <= 508 and abs(player[1]-s.danger) < 58:
+                direction = -1 if s.danger >= 350 else 1
+                if 300 < player[1] < 420 and abs(player[1]-s.danger) > 16:
                     direction = _direction(player[1]-s.danger)
-                return walk(reason, 0, direction, 610)
-        if self.realm == '雷霆秘境':
-            if s.cue == 'lightning' and t - self.last_dodge > 2.2:
-                return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
-            if s.cue == 'needle' and t - self.last_dodge > 10:
-                # 第一轮雷针常遮住脚环。满血且刚才还在下排时向上躲，避免走到底边再反复换排。
-                if (t < 6 and not s.player and s.hp == 100 and self.last_position
-                        and self.last_position[1] >= 420 and self.last_move < self.position_at
-                        and t-self.position_at < 1.6):
-                    s = replace(s, player=self.last_position)
-                return self._dodge(s, t, '纵向避雷针')
-            # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。
-            # 已经打不中首领时，用本帧血量和前几帧的中位数比较。
-            if (s.substitute and s.hp and self.last_hp and self.last_hp-s.hp >= 5
-                    and self.progress_at > 0 and t-self.progress_at > 4 and t-self.last_escape > 3):
-                self.last_escape = self.last_dodge = t
-                return strike('被电球击退且打不中，先用替身', '替身')
-            # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
-            low_hp = self.last_hp is not None and self.last_hp <= 50
-            # 横向追击不会换排。半血以下刚追上首领时，脚环可能立即被放电红带遮住。
-            horizontal = low_hp and self.last_move_horizontal and t-self.last_move <= 1.4
-            if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2
-                    and (t-self.last_move > 1.4 or horizontal) and t >= self.under_attack_until
-                    and (t-self.progress_at > 2.2 or low_hp)):
-                player = s.player
-                recent = self.position_at > self.last_move and t-self.position_at < .65
-                if (not player and self.position_at > self.last_escape
-                        and (recent or horizontal and self.position_at == self.last_move)):
-                    player = self.last_position
-                if player and 270 <= player[1] <= 508 and abs(player[1]-s.danger) < 58:
-                    direction = -1 if s.danger >= 350 else 1
-                    if 300 < player[1] < 420 and abs(player[1]-s.danger) > 16:
-                        direction = _direction(player[1]-s.danger)
-                    return walk('离开雷霆放电红带', 0, direction, 565)
-        if self.realm == '水牢秘境':
-            if s.trapped:
-                if not s.substitute or t - self.last_escape < 1.5:
-                    return Command('水牢中等待解控机会')
-                self.last_escape = t
-                return strike('被水牢困住，尝试替身解控', '替身')
-            # 后半场两侧都可能来泡。被抓后人物升空，首领还会回血，要在接触前离开。
-            if t > 35 and s.player and s.upper_bubbles_x is not None and self._upper_wave_near(s, t):
-                if s.bubbles_x is not None and abs(s.player[0]-s.bubbles_x) < 360:
-                    return strike('两排气泡交叠，原地攻击')
-                if s.player[1] <= 395 and t-max(self.last_bubble_dodge, self.last_upper_dodge) > 3.5:
-                    self.last_upper_dodge = self.last_dodge = t
-                    return walk('下移避开上排小气泡', 0, 1, min(1350, (465-s.player[1])*9))
-            if s.bubbles_x is not None:
-                player = s.player
-                if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
-                    player = self.last_position
-                if not player and s.water_edge_x is not None:
-                    player = (s.water_edge_x, 530)
-                if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
-                    retry = t-self.last_bubble_dodge <= 3.5
-                    self.last_bubble_dodge = self.last_dodge = t
-                    reason = '起身后仍在下排，补走避开小气泡' if retry else '上移避开下排小气泡'
-                    return walk(reason, 0, -1, min(1400, max(600, (player[1]-310)*9)))
-            # 水柱连续击退时每次只掉一两点血，等大幅掉血时可能已经被困住。
-            if (s.cue == 'water_jet' and s.substitute and s.hp and self.last_hp and s.hp < self.last_hp
-                    and 0 < self.progress_at < t-3 and t-self.last_escape > 3):
-                self.last_escape = t
-                return strike('水柱连续击退，先用替身', '替身')
-        if self.realm == '罡体秘境' and s.hp is not None and self.last_hp is not None:
-            # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
-            # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。
-            loss = max(hp for _, hp in self.ice_health) - self.last_hp
-            combo = loss >= 4 and s.hp < self.last_hp and t >= self.under_attack_until
-            threshold = 2 if s.barrier or s.hp <= 20 else 3
-            # 连招中第一次可能按不出去。木桩仍亮且再次受伤时，尽早再试。
-            if s.substitute and t-self.last_escape > 1.25 and (combo or self.last_hp-s.hp >= threshold):
-                self.last_escape = self.last_dodge = t
-                return strike('罡体连续受击，尝试替身脱身', '替身')
-            if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
-                return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
-        if self.realm == '落岩秘境':
-            # 首次击飞时替身会花掉奥义点。只在血量充足时留点，场外追击和后续陨石照常替身。
-            if (self.gaara_reads >= 2 and not self.stone_waves and 17 <= t < 20.5
-                    and s.substitute and not s.arrow and s.ultimate_ready and self.bars and self.bars >= 9
-                    and s.hp is not None and s.hp >= 80):
-                s = replace(s, substitute=False)
-            # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
-            # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
-            if s.hp is None:
-                if (s.hit_from is not None and self.last_hp is not None and abs(self.last_hp-s.hit_from) <= 4
-                        and self._can_escape_meteors(s, t) and t-self.last_impact > .4):
-                    self.last_impact = self.last_dodge = t
-                    return strike('陨石命中血条闪白，提前替身', '替身')
-                if t-self.last_impact < .4:
-                    return Command('复查受击后替身状态')
-            # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
-            # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
-            # 石像换位后可能在镜头外停留十秒。确认这轮确实出过石像且首领
-            # 一直没再掉血时，召唤后约 22 秒落下的陨石也要复查替身。
-            meteor_window = (self.stone_seen >= self.stone_prompt_at and not s.enemy
-                             and 20 <= t-self.stone_prompt_at < 26 and t-self.progress_at > 6)
-            recent_stone = t-self.stone_seen < 6 or meteor_window
-            escape_interval = 1.25 if recent_stone else 3
-            # 陨石已经命中时，横幅和最后一座分身还会多显示一两帧。
-            falling = recent_stone and not s.enemy and s.substitute and (not s.statues or s.cue == 'statues')
-            if not falling:
-                self.checking_rock_escape = False
-            elif t-self.last_escape < (1. if s.hp is None else .45):
-                self.checking_rock_escape = True
-                return Command('复查陨石命中后的替身状态')
-            elif self.checking_rock_escape:
-                escape_interval = .45
-            # 首领在场外也能击飞角色。连续两帧箭头一致时，替身可以直接追到它身边。
-            offscreen = not s.enemy and not s.statues and s.arrow and s.arrow == self.arrow
-            if (s.substitute and s.hp is not None and self.last_hp is not None
-                    and self.last_hp-s.hp >= (4 if offscreen else 7) and t-self.last_escape > escape_interval):
-                self.checking_rock_escape = False
-                self.last_escape = self.last_dodge = t
-                return strike('受击后替身追场外首领' if offscreen else '陨石连续命中，尝试替身脱离', '替身')
-            if s.cue == 'pillars' and t - self.last_dodge > 3.5:
-                return self._dodge(s, t, '拉开落石与脚下石柱')
-            # 先开霸体时，陨石仍会扣血，替身却可能连续按不出来。等替身用掉或陨石结束再开。
-            # 已持有秘卷时也别折返去捡场上另一瓶。
-            if s.scroll and self._can_escape_meteors(s, t):
-                s = replace(s, scroll=False, pickup=None)
-            stone = self._statues(s, t)
-            if stone:
-                if t < self.rock_pull_until and '一技能' in stone.keys:
-                    return strike('一技能即将转好，石像换位前先抓', '一技能')
-                return stone
+                return walk('离开雷霆放电红带', 0, direction, 565)
+
+    def _water(self, s, t):
+        if s.trapped:
+            if not s.substitute or t - self.last_escape < 1.5:
+                return Command('水牢中等待解控机会')
+            self.last_escape = t
+            return strike('被水牢困住，尝试替身解控', '替身')
+        # 后半场两侧都可能来泡。被抓后人物升空，首领还会回血，要在接触前离开。
+        if t > 35 and s.player and s.upper_bubbles_x is not None and self._upper_wave_near(s, t):
+            if s.bubbles_x is not None and abs(s.player[0]-s.bubbles_x) < 360:
+                return strike('两排气泡交叠，原地攻击')
+            if s.player[1] <= 395 and t-max(self.last_bubble_dodge, self.last_upper_dodge) > 3.5:
+                self.last_upper_dodge = self.last_dodge = t
+                return walk('下移避开上排小气泡', 0, 1, min(1350, (465-s.player[1])*9))
+        if s.bubbles_x is not None:
+            player = s.player
+            if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
+                player = self.last_position
+            if not player and s.water_edge_x is not None:
+                player = (s.water_edge_x, 530)
+            if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
+                retry = t-self.last_bubble_dodge <= 3.5
+                self.last_bubble_dodge = self.last_dodge = t
+                reason = '起身后仍在下排，补走避开小气泡' if retry else '上移避开下排小气泡'
+                return walk(reason, 0, -1, min(1400, max(600, (player[1]-310)*9)))
+        # 水柱连续击退时每次只掉一两点血，等大幅掉血时可能已经被困住。
+        if (s.cue == 'water_jet' and s.substitute and s.hp and self.last_hp and s.hp < self.last_hp
+                and 0 < self.progress_at < t-3 and t-self.last_escape > 3):
+            self.last_escape = t
+            return strike('水柱连续击退，先用替身', '替身')
+
+    def _ice_escape(self, s, t):
+        # 抓取时冰柱常被挡住。近卫的多段攻击每次只掉一两点血，按最近三秒
+        # 的平滑读数累计，当前一帧还在掉血才脱身，避免把单帧闪光算成连击。
+        loss = max(hp for _, hp in self.ice_health) - self.last_hp
+        combo = loss >= 4 and s.hp < self.last_hp and t >= self.under_attack_until
+        threshold = 2 if s.barrier or s.hp <= 20 else 3
+        # 连招中第一次可能按不出去。木桩仍亮且再次受伤时，尽早再试。
+        if s.substitute and t-self.last_escape > 1.25 and (combo or self.last_hp-s.hp >= threshold):
+            self.last_escape = self.last_dodge = t
+            return strike('罡体连续受击，尝试替身脱身', '替身')
+        if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
+            return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
+
+    def _rock(self, s, t):
+        # 首次击飞时替身会花掉奥义点。只在血量充足时留点，场外追击和后续陨石照常替身。
+        if (self.gaara_reads >= 2 and not self.stone_waves and 17 <= t < 20.5
+                and s.substitute and not s.arrow and s.ultimate_ready and self.bars and self.bars >= 9
+                and s.hp is not None and s.hp >= 80):
+            s = replace(s, substitute=False)
+        # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
+        # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
+        if s.hp is None:
+            if (s.hit_from is not None and self.last_hp is not None and abs(self.last_hp-s.hit_from) <= 4
+                    and self._can_escape_meteors(s, t) and t-self.last_impact > .4):
+                self.last_impact = self.last_dodge = t
+                return strike('陨石命中血条闪白，提前替身', '替身')
+            if t-self.last_impact < .4:
+                return Command('复查受击后替身状态')
+        # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
+        # 血条被下一击遮住时最多等一秒，避免一次长走漏掉两段伤害。
+        # 石像换位后可能在镜头外停留十秒。确认这轮确实出过石像且首领
+        # 一直没再掉血时，召唤后约 22 秒落下的陨石也要复查替身。
+        meteor_window = (self.stone_seen >= self.stone_prompt_at and not s.enemy
+                         and 20 <= t-self.stone_prompt_at < 26 and t-self.progress_at > 6)
+        recent_stone = t-self.stone_seen < 6 or meteor_window
+        escape_interval = 1.25 if recent_stone else 3
+        # 陨石已经命中时，横幅和最后一座分身还会多显示一两帧。
+        falling = recent_stone and not s.enemy and s.substitute and (not s.statues or s.cue == 'statues')
+        if not falling:
+            self.checking_rock_escape = False
+        elif t-self.last_escape < (1. if s.hp is None else .45):
+            self.checking_rock_escape = True
+            return Command('复查陨石命中后的替身状态')
+        elif self.checking_rock_escape:
+            escape_interval = .45
+        # 首领在场外也能击飞角色。连续两帧箭头一致时，替身可以直接追到它身边。
+        offscreen = not s.enemy and not s.statues and s.arrow and s.arrow == self.arrow
+        if (s.substitute and s.hp is not None and self.last_hp is not None
+                and self.last_hp-s.hp >= (4 if offscreen else 7) and t-self.last_escape > escape_interval):
+            self.checking_rock_escape = False
+            self.last_escape = self.last_dodge = t
+            return strike('受击后替身追场外首领' if offscreen else '陨石连续命中，尝试替身脱离', '替身')
+        if s.cue == 'pillars' and t - self.last_dodge > 3.5:
+            return self._dodge(s, t, '拉开落石与脚下石柱')
+        # 先开霸体时，陨石仍会扣血，替身却可能连续按不出来。等替身用掉或陨石结束再开。
+        # 已持有秘卷时也别折返去捡场上另一瓶。
+        if s.scroll and self._can_escape_meteors(s, t):
+            s = replace(s, scroll=False, pickup=None)
+        stone = self._statues(s, t)
+        if stone:
+            if t < self.rock_pull_until and '一技能' in stone.keys:
+                return strike('一技能即将转好，石像换位前先抓', '一技能')
+            return stone
+        return self._engage(s, t)
+
+    def _engage(self, s, t):
         # 落岩先躲陨石、追石像，不能让霸体占掉替身或破招的时机。
         # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
         scroll_interval = 1.2 if self.realm == '罡体秘境' and s.barrier else 3
@@ -509,39 +541,9 @@ class Strategy:
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
-            dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
-            crosses_danger = _crosses_danger(s, s.pickup)
-            fire = self.realm == '烈炎秘境'
-            # 残血时即使仍在打中首领，也优先捡一步能到的赤炎散。
-            reach_x = 150 if s.hp is not None and s.hp <= 35 else 95
-            close = fire and abs(dx) < reach_x and abs(dy) < 100
-            if (close and not crosses_danger and self.last_move == self.last_pickup
-                    and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
-                return strike('已到秘卷落点，原地攻击等拾取生效')
-            # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
-            if (close and not crosses_danger and self.last_move == self.last_pickup
-                    and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
-                return _fire_pickup(dx, dy, correction=True)
-            # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
-            if (fire and not s.danger and s.hp is not None and s.hp <= 65
-                    and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4
-                    and t-self.last_pickup > 6):
-                self.last_pickup = t
-                return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
-            # 贴上沿时同一列的赤炎散可能在下方约 140 像素。只放宽直走的距离。
-            reach_y = 165 if fire and abs(dx) < 95 else 125
-            if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
-                    and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25)):
-                # 霸体和风阵壁可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
-                if self.realm in ('落岩秘境', '毒风秘境') and abs(dx) > 100:
-                    toward = s.enemy[0]-s.player[0] if s.enemy else s.arrow or self.arrow
-                    if toward and toward*dx < 0:
-                        return self._duel(s, t)
-                self.last_pickup = t
-                if fire:
-                    return _fire_pickup(dx, dy)
-                return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
-                            _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
+            pickup = self._pick_up_scroll(s, t)
+            if pickup:
+                return pickup
         if t < self.under_attack_until and t - self.last_dodge > 3.5 and s.cue != 'weak':
             if s.substitute and self.last_hp is not None and self.last_hp <= 35 and t - self.last_escape > 3:
                 self.last_escape = t
@@ -564,6 +566,41 @@ class Strategy:
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
             return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
+
+    def _pick_up_scroll(self, s, t):
+        dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]
+        crosses_danger = _crosses_danger(s, s.pickup)
+        fire = self.realm == '烈炎秘境'
+        # 残血时即使仍在打中首领，也优先捡一步能到的赤炎散。
+        reach_x = 150 if s.hp is not None and s.hp <= 35 else 95
+        close = fire and abs(dx) < reach_x and abs(dy) < 100
+        if (close and not crosses_danger and self.last_move == self.last_pickup
+                and t-self.last_pickup < 2 and abs(dx) <= 20 and abs(dy) <= 16):
+            return strike('已到秘卷落点，原地攻击等拾取生效')
+        # 第一段斜走常停在卷轴上方。重拍后只补一次短走，避开地火，也不追逐已经消失的道具。
+        if (close and not crosses_danger and self.last_move == self.last_pickup
+                and t-self.last_pickup < 3 and (abs(dx) > 20 or abs(dy) > 16)):
+            return _fire_pickup(dx, dy, correction=True)
+        # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
+        if (fire and not s.danger and s.hp is not None and s.hp <= 65
+                and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4
+                and t-self.last_pickup > 6):
+            self.last_pickup = t
+            return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
+        # 贴上沿时同一列的赤炎散可能在下方约 140 像素。只放宽直走的距离。
+        reach_y = 165 if fire and abs(dx) < 95 else 125
+        if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
+                and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25)):
+            # 霸体和风阵壁可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
+            if self.realm in ('落岩秘境', '毒风秘境') and abs(dx) > 100:
+                toward = s.enemy[0]-s.player[0] if s.enemy else s.arrow or self.arrow
+                if toward and toward*dx < 0:
+                    return self._duel(s, t)
+            self.last_pickup = t
+            if fire:
+                return _fire_pickup(dx, dy)
+            return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
+                        _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
 
     def _ice_camera_side(self, s, t):
         # 镜头停在场地一端时，中央冰墙的横坐标会固定在 461 或 488 附近。
