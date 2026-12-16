@@ -320,6 +320,31 @@ def test_yin_yang_one_more_crossing_after_substitute_moves_the_player_away(color
     assert plan.decide(landing, 134.4).move[0] == 0
 
 
+@pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
+def test_yin_yang_crosses_below_healers_after_the_detour_lands_far_from_the_circle(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = color, 4, 124.97
+    blocked = Scene(cue=color, player=(480 - side*209, 398))
+    assert plan.decide(blocked, 126.8).move == (side, 0, 1400)
+    assert plan.decide(blocked, 128.6).move == (side, 1, 1550)
+    # 已经绕到忍偶下面，离目标还差近半屏。此处直接上移会再次撞到忍偶。
+    low = Scene(cue=color, player=(480 - side*139, 526))
+    assert plan.decide(low, 130.5).move == (side, 0, 1500)
+    assert plan.decide(low, 132.3).move == (0, -1, 891)
+
+
+@pytest.mark.parametrize('feet, time, progress', [
+    ((619, 435), 130.5, 115), ((316, 526), 130.5, 115),
+    ((619, 526), 132.5, 115), ((619, 526), 130.5, 129),
+])
+def test_yin_yang_does_not_extend_a_stale_or_unnecessary_detour(feet, time, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 125
+    plan.crossings, plan.progress_at = 2, progress
+    plan.last_move, plan.last_crossing = 128.6, (128.6, -556)
+    assert plan.decide(Scene(cue='black', player=feet), time).move[0] == 0
+
+
 @pytest.mark.parametrize('available, x, at, progress', [
     (True, 567, 133.4, 117.8), (False, 285, 133.4, 117.8),
     (False, 567, 132, 117.8), (False, 567, 135, 117.8), (False, 567, 133.4, 131),

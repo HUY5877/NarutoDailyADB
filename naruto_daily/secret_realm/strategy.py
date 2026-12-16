@@ -796,10 +796,13 @@ class Strategy:
         if self.color_step == 4:
             # 替身落地时脚环可能还在圈的斜下方。先横走到圈下，再上移，避免被中路的回血忍偶挡住。
             escaped = .45 < t-self.last_escape < 2.8 and s.cue == self.color
-            # 两次横移后替身又把人带回中路。确认替身已变暗、仍打不中且离圈很远，只补一次。
-            displaced = (self.crossings == 2 and self.color_at <= self.last_crossing[0] < self.last_escape
-                         and escaped and not s.substitute and t-self.progress_at > 6
-                         and offset is not None and offset < -190)
+            # 第二段绕到忍偶下方后可能只走完了纵向距离。此时沿下沿补走一次，避免上移撞回忍偶。
+            crossed_at, _ = self.last_crossing
+            below = (s.cue == self.color and s.player and s.player[1] >= 460
+                     and self.last_escape <= crossed_at == self.last_move and t-crossed_at < 2.8)
+            displaced = (self.crossings == 2 and self.color_at <= crossed_at and t-self.progress_at > 6
+                         and offset is not None and offset < -190
+                         and (below or (crossed_at < self.last_escape and escaped and not s.substitute)))
             if offset is not None and (self.crossings < 2 or displaced):
                 y = s.player[1]
                 if y >= 435 and (offset < -190 or (escaped and y >= 470 and offset < -110)):
