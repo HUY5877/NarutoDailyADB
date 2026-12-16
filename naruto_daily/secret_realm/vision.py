@@ -515,12 +515,15 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
             continue
         if (hsv[y-62:y-23, max(0, x-36):x+37, 2] > 215).mean() > .63:
             continue
-        if icy and y < 320:
-            # 冰柱上方的暴击字样会把蓝光截成短弧。金色数字和大片黑底同时出现才排除。
+        if icy and y < 360:
+            # 暴击字样会盖住冰墙上沿，把蓝光截成短弧。上排也可能有真脚环，
+            # 只有同时看到黑底金字，且弧线过短或高处被大片文字挡住时才排除。
             text = hsv[y-63:y, max(0, x-50):x+50]
-            if (np.count_nonzero(text[:, :, 2] < 39) > 1800
-                    and cv2.countNonZero(cv2.inRange(text, (9, 93, 162), (38, 255, 255))) > 300):
-                continue
+            dark = np.count_nonzero(text[:, :, 2] < 39)
+            if dark > 600 and cv2.countNonZero(cv2.inRange(text, (9, 93, 162), (38, 255, 255))) > 300:
+                rim = cyan[y-top:y-top+25, max(0, x-58):x+59]
+                if (y < 320 and dark > 1800) or np.count_nonzero(rim.any(axis=0)) < 50:
+                    continue
         arc = hsv[y:y+25, max(0, x-38):x+39]
         score = cv2.countNonZero(cv2.inRange(arc, (89, 180, 175), (98, 255, 255)))
         if score > highest:

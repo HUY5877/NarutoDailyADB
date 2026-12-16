@@ -1383,6 +1383,22 @@ def test_ice_damage_text_does_not_hide_another_player_ring():
     assert player and abs(player[0]-620) < 6 and abs(player[1]-425) < 6
 
 
+@pytest.mark.parametrize('text, wide, visible', [(True, False, False), (False, False, True), (True, True, True)])
+def test_ice_rechecks_a_short_arc_cut_out_of_a_barrier_by_damage_numbers(text, wide, visible):
+    from naruto_daily.secret_realm.vision import _saturated_ring
+    hsv = np.full((540, 960, 3), (100, 40, 150), np.uint8)
+    if text:
+        hsv[292:318, 453:497] = (0, 0, 4)
+        hsv[299:312, 459:491] = (22, 232, 230)
+    if wide:
+        cv2.ellipse(hsv, (470, 338), (48, 15), 0, 0, 180, (92, 223, 240), 5)
+    else:
+        hsv[339:351, 455:485] = (92, 223, 240)
+    point = (470, 338)
+    assert (_saturated_ring(hsv, point, icy=True) is not None) == visible
+    assert _saturated_ring(hsv, point) is not None
+
+
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[343:489, :155] = PATCHES['blue_bottle']
