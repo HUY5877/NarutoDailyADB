@@ -8,8 +8,9 @@ import cv2
 import numpy as np
 
 from .hud import (
-    armor_drop, barrier_targets, battle_cue, boss_bars, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
-    help_button_visible, pain_tendo_visible, poison_scroll_glow, rock_mask_target, statue_targets, stone_label_visible,
+    armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
+    help_button_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow, rock_mask_target, statue_targets,
+    stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -717,12 +718,13 @@ def _player_hp(hsv):
     return round(100 * length / strip.shape[1])
 
 
-def _bar_percent(hsv, bars):
+def _bar_percent(hsv, bars, offset=(0, 0)):
     """底部大血条从右向左填充。红、黄、橙三色叠放，白色受击闪光和拖尾不计。"""
     if not bars:
         return None
-    # 每列采中间三行，受击晃动导致整行移位时放弃本帧。
-    band = hsv[499:502, 184:550].astype(np.int16)
+    # 跟着倍率数字取血条中间三行，避免镜头晃动时把黑色边框当作血条已空。
+    dx, dy = offset
+    band = hsv[499+dy:502+dy, 184+dx:550+dx].astype(np.int16)
     h, s, v = cv2.split(band)
     hues = (5, 21, 13)
 
@@ -1057,7 +1059,7 @@ def observe(screen, gray, realm):
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
         enemy = enemy or _lightning_right_boss(hsv, player) or _lightning_by_substitute(hsv)
-    bars = boss_bars(gray)
+    bars, bar_offset = locate_boss_bar(gray)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:
@@ -1143,7 +1145,8 @@ def observe(screen, gray, realm):
         hit_from = _rock_hit_from(hsv)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
-        drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars, bar_percent=_bar_percent(hsv, bars),
+        drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
+        bar_percent=_bar_percent(hsv, bars, bar_offset),
         pain_tendo=(poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray),
         ultimate_ready=poison and _ultimate_ready(hsv),
         boss_bar=boss_bar, scroll=bool(available),

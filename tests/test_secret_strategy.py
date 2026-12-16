@@ -88,6 +88,29 @@ def test_bars_are_read_only_from_the_bottom(n):
     assert boss_bars(gray) == n
 
 
+@pytest.mark.parametrize('dx, dy', [(0, 0), (7, -12), (-9, 6)])
+def test_last_bar_with_bright_fill_behind_the_digit(dx, dy):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    x, y = 120 + dx, 462 + dy
+    height = min(73, screen.shape[0] - y)
+    screen[y:y+height, x:x+98] = cv2.cvtColor(PATCHES['bar1'][:height], cv2.COLOR_GRAY2BGR)
+    # 最后一管刚出现，黄色填充紧靠 ×1，原来的暗底暂时消失。
+    screen[y+34:y+47, x+52:x+433] = (0, 95, 140)
+    screen[y+35:y+46, x+52:x+433] = (0, 187, 255)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert (scene.bars, scene.bar_percent) == (1, 100)
+
+
+@pytest.mark.parametrize('dx, dy', [(5, -14), (-1, 5), (-10, -10)])
+def test_last_bar_does_not_read_the_dark_border_as_empty_during_camera_shake(dx, dy):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    x, y = 120 + dx, 462 + dy
+    screen[y:y+73, x:x+98] = cv2.cvtColor(PATCHES['bar1'], cv2.COLOR_GRAY2BGR)
+    screen[y+35:y+46, x+247:x+430] = (0, 187, 255)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '雷霆秘境')
+    assert (scene.bars, scene.bar_percent) == (1, 50)
+
+
 @pytest.mark.parametrize('color', ['white', 'black'])
 def test_banner_must_be_complete_to_switch_color(color):
     hsv = np.zeros((540, 960, 3), np.uint8)

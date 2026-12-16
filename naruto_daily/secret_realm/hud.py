@@ -324,18 +324,25 @@ def barrier_targets(screen):
     return (first,)
 
 
-def boss_bars(gray):
-    """只认底部首领倍率。上方小怪、伤害数字、动画中的模糊数字均不能代表首领进度。"""
+def locate_boss_bar(gray):
+    """只读底部首领倍率。受击时数字和血条会一起晃动，返回相对静止位置的偏移。"""
     strip = gray[462:535, 120:218]
     contrast = cv2.subtract(strip, cv2.GaussianBlur(strip, (9, 9), 2))
-    # 12、13 有两种不同的字形采样，各取最高分再比较差距。
-    scores = [0.] * 13
-    for n, digit in zip((*range(13), 11, 12), _templates()['bars']):
-        scores[n] = max(scores[n], _score(contrast, digit))
-    top, second = sorted(scores, reverse=True)[:2]
-    if top >= .88 and top - second >= .045:
-        return scores.index(top) + 1
-    return None
+    # 12、13 各有两种字形。最后一管刚出现时，×1 右边紧贴亮黄条，掉血后才变成暗底。
+    matches = {}
+    for count, digit in zip((*range(1, 14), 12, 13, 1), _templates()['bars']):
+        _, score, _, point = cv2.minMaxLoc(cv2.matchTemplate(contrast, digit, cv2.TM_CCOEFF_NORMED))
+        if count not in matches or score > matches[count][0]:
+            matches[count] = score, point
+    best, second = sorted(matches, key=matches.get, reverse=True)[:2]
+    score, (x, y) = matches[best]
+    if score < .88 or score - matches[second][0] < .045:
+        return None, (0, 0)
+    return best, (x - 34, y - 32)
+
+
+def boss_bars(gray):
+    return locate_boss_bar(gray)[0]
 
 
 @lru_cache(maxsize=1)
