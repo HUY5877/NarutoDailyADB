@@ -72,6 +72,7 @@ class Strategy:
         self.last_hp = None
         self.health = deque(maxlen=3)
         self.ice_health = deque()
+        self.ice_arrow = (None, -100.)
         self.recent_bars = deque(maxlen=3)
         self.bars = None
         self.fractions = deque(maxlen=3)
@@ -213,6 +214,8 @@ class Strategy:
 
     def _choose(self, s, t):
         if self.realm == '罡体秘境':
+            if s.arrow:
+                self.ice_arrow = (s.arrow, t)
             # 替身后要等木桩进入冷却再按新位置追人，否则会从旧位置向反方向长走。
             if s.substitute and t-self.last_escape < .45:
                 return Command('复查罡体替身落点')
@@ -426,6 +429,10 @@ class Strategy:
         # 冰墙还在时，风杀阵可能被连招打断。新画面仍持有秘卷才提前补按。
         scroll_interval = 1.2 if self.realm == '罡体秘境' and s.barrier else 3
         if s.scroll and self.realm != '烈炎秘境' and t - self.last_scroll > scroll_interval:
+            if self.realm == '罡体秘境':
+                turn = self._wind_scroll_turn(s, t)
+                if turn:
+                    return turn
             return strike('使用已拾取的特殊秘卷', '特殊秘卷')
         if (s.pickup and s.player and not s.scroll and t >= self.under_attack_until
                 and (self.realm != '毒风秘境' or self.dueling_boss)):
@@ -481,6 +488,26 @@ class Strategy:
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
             return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
+
+    def _wind_scroll_turn(self, s, t):
+        # 捡风杀阵时常会背对结界。捡卷后只转一次，下一帧再核对秘卷。
+        if (not s.player or self.last_move != self.last_pickup or t-self.last_pickup > 2
+                or max(self.last_scroll, self.last_escape) >= self.last_pickup or t-self.progress_at < 3):
+            return None
+        target = s.barrier or s.enemy
+        if target:
+            dx, dy = target[0]-s.player[0], target[1]-s.player[1]
+            if abs(dx) < 100 or abs(dy) > 60:
+                return None
+            side = _direction(dx)
+        else:
+            # 场外箭头会闪烁，只沿用捡卷后刚看到的方向。
+            side, at = self.ice_arrow
+            if at <= self.last_pickup or t-at > .5:
+                return None
+        if side == -self.facing:
+            return walk('捡到风杀阵，转向结界或首领', side, 0, 145)
+        return None
 
     def _upper_wave_near(self, s, t):
         at, previous, player = self.upper_wave

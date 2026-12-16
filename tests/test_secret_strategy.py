@@ -4329,6 +4329,86 @@ def test_ice_only_uses_the_shorter_scroll_retry_with_both_icons(scroll, barrier,
     assert (command.keys == ('特殊秘卷',)) is retry
 
 
+@pytest.mark.parametrize('start,drop,feet,barrier,enemy,side', [
+    ((363, 405), (263, 400), (289, 405), (487, 401), None, 1),
+    ((471, 405), (704, 400), (700, 400), (464, 401), None, -1),
+    ((522, 405), (691, 405), (687, 405), None, (382, 392), -1),
+    ((503, 404), (247, 400), (280, 404), (486, 401), (125, 411), 1),
+])
+def test_ice_faces_the_barrier_or_boss_after_picking_up_another_scroll(start, drop, feet, barrier, enemy, side):
+    plan = Strategy('罡体秘境')
+    assert plan.decide(Scene(player=start, pickup=drop), 25).move[:2] == (-side, 0)
+    held = Scene(player=feet, scroll=True, barrier=barrier, enemy=enemy)
+    turn = plan.decide(held, 26.3)
+    assert turn.move == (side, 0, 145) and not turn.keys
+    assert plan.decide(held, 26.7).keys == ('特殊秘卷',)
+    assert '特殊秘卷' not in plan.decide(held, 27).keys
+
+
+def test_ice_late_pickup_turns_on_recent_arrow_but_rechecks_scroll_after_turning():
+    plan = Strategy('罡体秘境')
+    assert plan.decide(Scene(player=(518, 400), pickup=(263, 400)), 179.44).move[0] == -1
+    # 地上的卷轴被普攻挡住时仍没捡到，箭头和秘卷图标也会交替闪烁。
+    plan.decide(Scene(player=(349, 405), pickup=(264, 401), arrow=1), 180.67)
+    assert plan.decide(Scene(arrow=1), 180.97).move is None
+    assert plan.decide(Scene(), 181.11).move is None
+    turn = plan.decide(Scene(player=(269, 405), scroll=True), 181.25)
+    assert turn.move == (1, 0, 145) and not turn.keys
+    assert '特殊秘卷' not in plan.decide(Scene(player=(276, 405)), 181.62).keys
+
+
+@pytest.mark.parametrize('feet,barrier,arrow,delay', [
+    (None, (486, 401), None, 1),
+    ((280, 404), (164, 400), None, 1),
+    ((280, 404), (359, 400), 1, 1),
+    ((280, 404), (486, 285), 1, 1),
+    ((280, 404), (486, 401), None, 2.2),
+    ((280, 404), None, None, 1),
+    ((280, 404), None, -1, 1),
+])
+def test_ice_does_not_turn_again_without_a_fresh_opposite_target(feet, barrier, arrow, delay):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(arrow=1), 39.88)
+    assert plan.decide(Scene(player=(503, 404), pickup=(247, 400)), 40).move[0] == -1
+    held = Scene(player=feet, barrier=barrier, arrow=arrow, scroll=True)
+    assert plan.decide(held, 40+delay).keys == ('特殊秘卷',)
+
+
+def test_ice_does_not_turn_back_to_an_expired_offscreen_arrow():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(503, 404), pickup=(247, 400)), 40)
+    plan.decide(Scene(arrow=1), 41)
+    assert plan.decide(Scene(player=(280, 404), scroll=True), 41.71).keys == ('特殊秘卷',)
+
+
+def test_ice_prefers_substitution_over_turning_after_scroll_pickup():
+    plan = Strategy('罡体秘境')
+    for t in (38, 39):
+        plan.decide(Scene(hp=65), t)
+    pickup = Scene(player=(471, 405), pickup=(704, 400), hp=65)
+    assert plan.decide(pickup, 40).move[0] == 1
+    hit = Scene(player=(700, 400), barrier=(464, 401), hp=60, substitute=True, scroll=True)
+    assert plan.decide(hit, 41.34).keys == ('替身',)
+    assert not plan.decide(hit, 41.5).move
+    after = Scene(player=(694, 399), barrier=(460, 401), hp=60, scroll=True)
+    assert plan.decide(after, 41.87).keys == ('特殊秘卷',)
+
+
+def test_ice_does_not_turn_for_a_blocked_retry_or_an_earlier_pickup():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(471, 405), pickup=(704, 400)), 40)
+    assert plan.decide(Scene(player=(700, 400), scroll=True), 40.6).keys == ('特殊秘卷',)
+    barrier = Scene(player=(700, 400), barrier=(464, 401), scroll=True)
+    assert plan.decide(barrier, 41.9).keys == ('特殊秘卷',)
+
+
+def test_other_realms_do_not_turn_for_an_ice_scroll():
+    plan = Strategy('落岩秘境')
+    plan.last_pickup = plan.last_move = 40
+    plan.facing = -1
+    assert plan.decide(Scene(player=(260, 400), enemy=(480, 400), scroll=True), 41).keys == ('特殊秘卷',)
+
+
 def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits():
     plan = Strategy('罡体秘境')
     def at_barrier(hp):
