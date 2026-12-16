@@ -30,7 +30,7 @@ def handle_coin_fortune(
 ) -> FortuneSummary:
     """只识别并点击配置区域内的免费招财按钮。"""
 
-    images = ImageRecognition(client, template_matcher, asset_root, sleep)
+    images = ImageRecognition(client, template_matcher, asset_root, sleep, use_wall_clock=True)
     sleep = images.sleep
     target = action["free_button"]
     timeout_seconds = float(action["timeout_seconds"])
@@ -45,15 +45,15 @@ def handle_coin_fortune(
         LOGGER.info('[免费招财 第%d/%d次] 查找并复查免费按钮，成功点击一次后进入下一次；连续 %d 轮未确认则结束招财',
                     click_number, required_clicks, max_missing_checks)
         deadline = images.elapsed + timeout_seconds
-        missing_checks = 0
-        round_number = 0
-        while True:
-            round_number += 1
+        # 初次找到、复查时消失也算一次未确认。只有真正点击才开始下一轮免费次数。
+        for round_number in range(1, max_missing_checks + 1):
             LOGGER.info('[招财第%d次·检查第%d轮] 识别免费按钮→等待后复查→点击；连续未确认 %d/%d 轮，剩余等待 %.2f 秒',
-                        click_number, round_number, missing_checks, max_missing_checks, max(0, deadline - images.elapsed))
+                        click_number, round_number, round_number - 1, max_missing_checks,
+                        max(0, deadline - images.elapsed))
             center, score = images.find(target, deadline=deadline)
             if center is not None:
-                missing_checks = 0
+                if images.elapsed + pre_click_wait > deadline:
+                    raise VisualError(f"等待第 {click_number}/{required_clicks} 次{target['name']}超时，未复查或点击")
                 LOGGER.info(
                     "发现第 %d/%d 次%s，相似度 %.3f，点击前等待 %.2f 秒",
                     click_number,
@@ -63,19 +63,20 @@ def handle_coin_fortune(
                     pre_click_wait,
                 )
                 sleep(pre_click_wait)
-                confirmed_center, confirmed_score = images.find(target, deadline=deadline)
+                confirmed_center, score = images.find(target, deadline=deadline)
+                if images.elapsed > deadline:
+                    raise VisualError(f"复查第 {click_number}/{required_clicks} 次{target['name']}超时，未点击")
                 if confirmed_center is None:
-                    missing_checks = 1
                     LOGGER.info(
-                        "等待后%s未确认（含补查），相似度 %.3f，不点击旧坐标并继续识别",
+                        "等待后%s未确认（含补查），相似度 %.3f，不点击旧坐标",
                         target["name"],
-                        confirmed_score,
+                        score,
                     )
                 else:
                     LOGGER.info(
                         "再次确认%s，相似度 %.3f，点击坐标：(%d, %d)",
                         target["name"],
-                        confirmed_score,
+                        score,
                         confirmed_center[0],
                         confirmed_center[1],
                     )
@@ -89,12 +90,10 @@ def handle_coin_fortune(
                     )
                     sleep(post_click_wait)
                     break
-            else:
-                missing_checks += 1
 
-            if missing_checks >= max_missing_checks:
+            if round_number == max_missing_checks:
                 LOGGER.info(
-                    "连续 %d 次未发现%s，结束招财并交给后续动作返回主界面",
+                    "连续 %d 次未发现%s的稳定画面，结束招财并交给后续动作返回主界面",
                     max_missing_checks,
                     target["name"],
                 )
