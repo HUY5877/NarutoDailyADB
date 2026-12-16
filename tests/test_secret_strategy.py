@@ -608,6 +608,8 @@ def test_only_poison_and_rock_check_tendos_name_and_only_poison_checks_four_gold
     assert observe(screen, gray, '毒风秘境').ultimate_ready
     rock = observe(screen, gray, '落岩秘境')
     assert rock.pain_tendo and not rock.ultimate_ready
+    water = observe(screen, gray, '水牢秘境')
+    assert water.pain_tendo and not water.ultimate_ready
     assert not observe(screen, blank(), '毒风秘境').pain_tendo
     assert not observe(screen, gray, '罡体秘境').pain_tendo
 
@@ -3154,6 +3156,28 @@ def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     assert not _bubble(screen)
     cv2.ellipse(screen, (189, 146), (49, 71), 0, 0, 360, (0, 14, 251), -1)
     assert not _bubble(screen)
+
+
+def test_water_meets_the_boss_below_his_landing_point_after_tendos_opener():
+    scene = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404))
+    plan = Strategy('水牢秘境')
+    assert plan.decide(scene, 13.03).move == (1, 1, 650)
+    assert plan.decide(Scene(player=(420, 459), enemy=(434, 452)), 14.25).keys
+
+
+@pytest.mark.parametrize('t, tendo, player, enemy', [
+    (10, True, (328, 408), (538, 404)), (14, True, (328, 408), (538, 404)),
+    (13, False, (328, 408), (538, 404)), (13, True, (328, 354), (538, 354)),
+    (13, True, (328, 408), (538, 384)), (13, True, (328, 408), (613, 404)),
+])
+def test_water_keeps_a_horizontal_chase_outside_the_opening_landing(t, tendo, player, enemy):
+    scene = Scene(pain_tendo=tendo, player=player, enemy=enemy)
+    assert Strategy('水牢秘境').decide(scene, t).move[:2] == (1, 0)
+
+
+def test_water_never_cuts_down_into_bubbles_to_follow_tendos_opener():
+    scene = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404), bubbles_x=498)
+    assert Strategy('水牢秘境').decide(scene, 13).move[:2] == (0, -1)
 
 
 def test_water_prison_partly_behind_controls_needs_the_bright_whirlpool():

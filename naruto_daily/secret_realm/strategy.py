@@ -1165,6 +1165,12 @@ class Strategy:
                     return walk('雷霆停伤，斜走靠近远端首领', _direction(dx), _direction(dy), duration)
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
+            # 天道开场奥义结束时，水牢首领常在右侧落地后立刻往下走。
+            # 只在这一排看清双方且下排没有气泡时斜走，避免横走后再追一段。
+            if (self.realm == '水牢秘境' and s.pain_tendo and 11 <= t <= 13.5
+                    and 390 <= s.player[1] <= 425 and 185 <= dx <= 260 and abs(dy) <= 15
+                    and s.bubbles_x is None):
+                return walk('天道奥义结束，斜走追水牢首领', 1, 1, 650)
             if self.realm == '烈炎秘境' and 184 < abs(dx) <= 350 and t-self.progress_at < 6:
                 if _direction(dx) != self.facing:
                     return walk('转向烈炎首领，先在火圈外攻击', _direction(dx), 0, 138)
