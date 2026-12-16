@@ -4512,6 +4512,19 @@ def test_ice_faces_the_barrier_or_boss_after_picking_up_another_scroll(start, dr
     assert '特殊秘卷' not in plan.decide(held, 27).keys
 
 
+@pytest.mark.parametrize('wall,hit,expected', [(461, True, 520), (461, False, 145), (530, True, 145)])
+def test_ice_holds_the_turn_longer_only_if_hit_on_the_way_to_a_distant_scroll(wall, hit, expected):
+    plan = Strategy('罡体秘境')
+    for t in (6, 7):
+        plan.decide(Scene(hp=91), t)
+    pickup = Scene(player=(510, 439), pickup=(700, 400), hp=91)
+    assert plan.decide(pickup, 9).move[0] == 1
+    plan.decide(Scene(hp=91), 10)
+    held = Scene(player=(686, 439), barrier=(wall, 400), hp=90 if hit else 91, scroll=True)
+    assert plan.decide(held, 10.66).move == (-1, 0, expected)
+    assert plan.decide(held, 11.55).keys == ('特殊秘卷',)
+
+
 def test_ice_late_pickup_turns_on_recent_arrow_but_rechecks_scroll_after_turning():
     plan = Strategy('罡体秘境')
     assert plan.decide(Scene(player=(518, 400), pickup=(263, 400)), 179.44).move[0] == -1
@@ -4697,6 +4710,36 @@ def test_ice_right_edge_alone_only_guides_a_blind_search(x, y, visible):
     plan.progress_at = 53
     assert not plan.decide(scene, 54).move
     assert plan.decide(scene, 55.3).move == (1 if visible else -1, 0, 760)
+
+
+@pytest.mark.parametrize('x,wall,edge,blind,expected', [
+    (57, None, True, -1, (1, 0, 760)),     # 左墙边被击飞，只见过右侧冰墙边沿
+    (390, 476, False, -1, (1, 0, 150)),    # 暴击数字盖住了相邻结界
+    (914, 467, False, 1, (-1, 0, 760)),
+    (390, 410, False, -1, (-1, 0, 760)),   # 距离不足以判断朝向
+    (390, 476, False, 1, (1, 0, 760)),     # 原方向正确时保持原来的搜索
+])
+def test_ice_remembers_recent_feet_and_wall_when_both_are_obscured(x, wall, edge, blind, expected):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 32.8
+    plan.explore = int(blind > 0)
+    assert plan.decide(Scene(player=(x, 410)), 34.55).keys
+    assert plan.decide(Scene(barrier=(wall, 400) if wall else None, right_barrier=edge), 34.92).keys
+    assert plan.decide(Scene(), 35.12).move == expected
+
+
+@pytest.mark.parametrize('feet,wall,escape,current', [
+    (33.7, 34.9, 0, Scene()), (34.9, 33.7, 0, Scene()),
+    (34.4, 34.9, 34.6, Scene()), (34.9, 34.4, 34.6, Scene()),
+    (34.4, 34.9, 0, Scene(arrow=-1)), (34.4, 34.9, 0, Scene(player=(723, 399))),
+])
+def test_ice_drops_old_wall_direction_after_escape_timeout_or_new_evidence(feet, wall, escape, current):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 32.8
+    for t, frame in sorted([(feet, Scene(player=(57, 410))), (wall, Scene(right_barrier=True))]):
+        plan.decide(frame, t)
+    plan.last_escape = escape
+    assert plan.decide(current, 35.12).move == (-1, 0, 760)
 
 
 def test_ice_right_edge_does_not_replace_a_complete_barrier_or_apply_elsewhere():

@@ -74,6 +74,7 @@ class Strategy:
         self.health = deque(maxlen=3)
         self.ice_health = deque()
         self.ice_arrow = (None, -100.)
+        self.last_ice_wall = (None, -100.)
         self.recent_bars = deque(maxlen=3)
         self.bars = None
         self.fractions = deque(maxlen=3)
@@ -217,6 +218,8 @@ class Strategy:
         if self.realm == '罡体秘境':
             if s.arrow:
                 self.ice_arrow = (s.arrow, t)
+            if s.barrier or s.right_barrier:
+                self.last_ice_wall = (s.barrier[0] if s.barrier else 960, t)
             # 替身后要等木桩进入冷却再按新位置追人，否则会从旧位置向反方向长走。
             if s.substitute and t-self.last_escape < .45:
                 return Command('复查罡体替身落点')
@@ -507,6 +510,10 @@ class Strategy:
             if at <= self.last_pickup or t-at > .5:
                 return None
         if side == -self.facing:
+            # 近卫把人往反方向推时，短转身可能没生效，风杀阵会放到身后。
+            if (s.barrier and abs(s.barrier[0]-s.player[0]) > 185 and s.hp is not None
+                    and any(hp > s.hp for at, hp in self.ice_health if at >= self.last_pickup)):
+                return walk('捡卷时受击，迎着结界多走一步', side, 0, 520)
             return walk('捡到风杀阵，转向结界或首领', side, 0, 145)
         return None
 
@@ -1243,6 +1250,14 @@ class Strategy:
                 if dropping or flashing:
                     return self._boss_strike('首领正在换血条，先原地补招', t)
             side = self._inward(s.player)
+            # 伤害数字会同时挡住结界和脚环。两者都刚看见过，才沿用遮挡前的方向。
+            if self.realm == '罡体秘境' and not (s.player or s.arrow or s.barrier or s.right_barrier):
+                wall_x, at = self.last_ice_wall
+                seen = min(at, self.position_at)
+                if t-seen < 1.25 and seen > self.last_escape:
+                    dx = wall_x - self.last_position[0]
+                    if dx*side < -45:
+                        return walk('特效挡住冰墙，朝刚看到的结界走', -side, 0, 760 if abs(dx) > 160 else 150)
             if self.realm == '罡体秘境' and s.right_barrier and side < 0:
                 return walk('失去目标，沿右侧冰墙寻找结界偶忍', 1, 0, 760)
             return walk('失去目标，向场内重新靠近', side, 0, 760)
