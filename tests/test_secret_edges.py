@@ -229,6 +229,28 @@ def test_water_rejects_a_short_fragment_splash_or_river_bank(x, y, w, h):
     assert _water_edge_x(hsv, 310) is None
 
 
+@pytest.mark.parametrize('hp,move_age,enemy_age,age,hold', [
+    (32, 1.06, 0, 10.03, True), (40, 2.5, 1.2, 11.9, True),
+    (41, 1.06, 0, 10.03, False), (None, 1.06, 0, 10.03, False),
+    (32, 3, 0, 10.03, False), (32, 1.06, 1.5, 10.03, False),
+    (32, 1.06, 0, 12, False),
+])
+def test_tendo_saves_the_pull_when_low_on_health_just_after_closing_in(hp, move_age, enemy_age, age, hold):
+    plan = Strategy('落岩秘境')
+    plan.opening = plan.rock_tendo_reads = plan.stone_waves = 2
+    plan.facing = -1
+    if hp is not None:
+        plan.health.extend([hp, hp])
+    plan.bars, plan.bar_percent = 4, 95
+    plan.stone_seen, plan.progress_at = 58, 80-age
+    plan.last_move, plan.last_enemy = 80-move_age, 80-enemy_age
+    action = plan.decide(Scene(bars=4, hp=hp), 80)
+    assert ('一技能' not in action.keys) == hold
+    assert '二技能' in action.keys
+    stone = Scene(player=(688, 447), statues=((512, 439),), bars=4, hp=hp)
+    assert '一技能' in plan.decide(stone, 84.72).keys
+
+
 @pytest.mark.parametrize('enemy,expect', [((256, 368), True), ((256, 414), False), ((88, 357), False), (None, False)])
 def test_poison_recovers_a_clipped_ring_between_the_buttons_only_in_the_boss_lane(enemy, expect):
     hsv = np.zeros((540, 960, 3), np.uint8)

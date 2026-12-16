@@ -1286,7 +1286,11 @@ class Strategy:
             # 刚追上被击飞的首领，换管前常有短暂空档。临近召唤时多留两秒，免得出土时还在冷却。
             near_wave = self.bars in (4, 5) or (self.bars == 6 and self.bar_percent is not None
                                                 and self.bar_percent <= 50)
-            window = 10 if near_wave and t-self.last_enemy < 1.5 else 8
+            window = 8
+            if near_wave and t-self.last_enemy < 1.5:
+                # 残血时很难扛过下一轮陨石。刚追上首领再给普攻两秒，避免石像出现前交掉抓取。
+                low = self.last_hp is not None and self.last_hp <= 40
+                window = 12 if low and t-self.last_move < 3 else 10
             if t-self.progress_at < window:
                 return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
         return strike(reason)
