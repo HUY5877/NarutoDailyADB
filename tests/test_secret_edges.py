@@ -6,7 +6,8 @@ import pytest
 
 from naruto_daily.secret_realm.strategy import Strategy
 from naruto_daily.secret_realm.vision import (
-    Scene, _black_lower_edge, _lightning_edge_boss, _saturated_ring, _water_edge_x, _yin_yang_player, observe,
+    Scene, _black_lower_edge, _lightning_edge_boss, _poison_foot_at_skills,
+    _saturated_ring, _water_edge_x, _yin_yang_player, observe,
 )
 
 
@@ -202,3 +203,28 @@ def test_water_rejects_a_short_fragment_splash_or_river_bank(x, y, w, h):
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[y:y+h, x:x+w] = (91, 154, 193)
     assert _water_edge_x(hsv, 310) is None
+
+
+@pytest.mark.parametrize('enemy,expect', [((256, 368), True), ((256, 414), False), ((88, 357), False), (None, False)])
+def test_poison_recovers_a_clipped_ring_between_the_buttons_only_in_the_boss_lane(enemy, expect):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[260:313, 780:819] = (103, 74, 71)
+    # 奥义键和二技能键之间只露出下弧右侧。
+    cv2.ellipse(hsv, (794, 350), (54, 20), 0, 39, 90, (92, 192, 211), 4)
+    feet = _poison_foot_at_skills(hsv, enemy)
+    if expect:
+        assert feet == pytest.approx((794, 350), abs=3)
+        plan = Strategy('毒风秘境')
+        plan.dueling_boss = True
+        assert plan.decide(Scene(player=feet, enemy=enemy), 70.56).move == (-1, 0, 915)
+    else:
+        assert feet is None
+    hsv[260:313, 780:819] = 0
+    assert _poison_foot_at_skills(hsv, enemy) is None
+
+
+def test_poison_rejects_a_solid_blue_patch_below_the_coat():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[260:313, 780:819] = (103, 74, 71)
+    hsv[358:370, 796:838] = (92, 192, 211)
+    assert _poison_foot_at_skills(hsv, (256, 368)) is None
