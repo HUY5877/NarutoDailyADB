@@ -3766,6 +3766,39 @@ def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     assert not _bubble(screen)
 
 
+@pytest.mark.parametrize('t, x, recent, tendo, wait', [
+    (11.67, 222, True, True, True),
+    (12.56, 264, True, True, True),
+    (10.9, 264, True, True, False),
+    (13.51, 264, True, True, False),
+    (12.56, 666, True, True, False),
+    (12.56, 264, False, True, False),
+    (12.56, 264, True, False, False),
+])
+def test_water_tendo_rechecks_both_missing_rings_after_the_opening_ultimate(t, x, recent, tendo, wait):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.last_position, plan.position_at = (x, 354), t-5
+    plan.last_enemy = t-5.05
+    plan.progress_at = t-2.6 if recent else t-4.1
+    command = plan.decide(Scene(pain_tendo=tendo), t)
+    if wait:
+        assert not command.move and not command.keys
+        landed = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404))
+        assert plan.decide(landed, t+.2).move == (1, 1, 650)
+    else:
+        assert command.move == (-1, 0, 760)
+
+
+def test_water_tendo_never_delays_an_escape_while_waiting_for_the_opening_rings():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.last_position, plan.position_at = (264, 354), 7
+    plan.last_enemy, plan.progress_at = 7, 10
+    scene = Scene(pain_tendo=True, trapped=True, substitute=True)
+    assert plan.decide(scene, 12.56).keys == ('替身',)
+
+
 def test_water_meets_the_boss_below_his_landing_point_after_tendos_opener():
     scene = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404))
     plan = Strategy('水牢秘境')
@@ -4693,6 +4726,31 @@ def test_rock_keeps_substitute_points_on_low_health_after_the_first_wave(
     plan.progress_at = now - progress
     stone = Scene(hp=hp, player=(317, 404), statues=((413, 385),), substitute=lit, enemy=boss)
     plan.health.extend((hp, hp))
+    keys = plan.decide(stone, now).keys
+    assert keys[-3:] == ('二技能', '一技能', '普攻')
+    assert ('大招' not in keys) == save
+
+
+@pytest.mark.parametrize('reads,hp,elapsed,ready,save', [
+    (2, 40, 12, True, True),
+    (2, 37, 12.03, True, True),
+    (2, 37, 11.98, True, False),
+    (2, 41, 13.9, True, False),
+    (2, 37, 12.03, False, False),
+    (1, 37, 12.03, True, False),
+    (0, 32, 12.69, True, False),
+])
+def test_only_low_health_tendo_saves_points_two_seconds_earlier_at_a_visible_stone(
+        reads, hp, elapsed, ready, save):
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads = reads
+    plan.stone_waves = 3
+    plan.stone_started = 74.5
+    now = plan.stone_started + elapsed
+    plan.stone_seen = now - .2
+    plan.progress_at = now - 16
+    plan.health.extend((hp, hp))
+    stone = Scene(hp=hp, player=(447, 410), statues=((567, 357),), substitute=ready, first_skill_soon=True)
     keys = plan.decide(stone, now).keys
     assert keys[-3:] == ('二技能', '一技能', '普攻')
     assert ('大招' not in keys) == save

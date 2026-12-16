@@ -1148,8 +1148,8 @@ class Strategy:
                 return walk('转身后反而远离石像，向石像补走一步', _direction(dx), 0, min(530, abs(dx)*3))
         return None
 
-    def _can_escape_meteors(self, s, t):
-        return s.substitute and not s.enemy and 14 <= t-self.stone_started < 24 and t-self.progress_at > 5
+    def _can_escape_meteors(self, s, t, *, start=14):
+        return s.substitute and not s.enemy and start <= t-self.stone_started < 24 and t-self.progress_at > 5
 
     def _statues(self, s, t):
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
@@ -1229,7 +1229,9 @@ class Strategy:
                         return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
                     # 后段一轮陨石可能打掉六成血。低血量时也给替身留点，继续用小技能破招。
                     low_health = self.last_hp is not None and self.last_hp <= 60
-                    if (tendo or low_health) and self._can_escape_meteors(s, t):
+                    # 天道的奥义动画容易拖到陨石落下。残血时提前两秒留点，照常用小技能抓石像。
+                    start = 12 if tendo and low_health and self.last_hp <= 40 else 14
+                    if (tendo or low_health) and self._can_escape_meteors(s, t, start=start):
                         return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack
@@ -1412,6 +1414,11 @@ class Strategy:
                 flashing = s.bar_percent is None and self.bar_percent is not None and self.bar_percent <= 5
                 if dropping or flashing:
                     return self._boss_strike('首领正在换血条，先原地补招', t)
+            # 天道开场奥义的黑幕会同时盖住两边脚环，首领刚在画面右侧落地时不要盲目向左走。
+            if (self.realm == '水牢秘境' and s.pain_tendo and 11 <= t <= 13.5
+                    and not (s.player or s.enemy or s.arrow) and t-self.progress_at < 4
+                    and self.last_position and self.last_position[0] < 480):
+                return Command('天道奥义收尾，等脚环露出再追')
             side = self._inward(s.player)
             if self.realm == '罡体秘境' and s.barrier and not (s.player or s.arrow):
                 # 脚环刚被挡住，结界仍在原处时，别按默认方向走远。
