@@ -75,6 +75,8 @@ class Strategy:
         self.ice_health = deque()
         self.ice_arrow = (None, -100.)
         self.last_ice_wall = (None, -100.)
+        self.ice_at_feet = None
+        self.ice_anchor = (None, -100.)
         self.recent_bars = deque(maxlen=3)
         self.bars = None
         self.fractions = deque(maxlen=3)
@@ -227,8 +229,14 @@ class Strategy:
         if self.realm == '罡体秘境':
             if s.arrow:
                 self.ice_arrow = (s.arrow, t)
+            if s.player:
+                self.ice_at_feet = s.barrier
             if s.barrier or s.right_barrier:
-                self.last_ice_wall = (s.barrier[0] if s.barrier else 960, t)
+                x = s.barrier[0] if s.barrier else 960
+                anchor, _ = self.ice_anchor
+                if anchor is None or abs(x-anchor) > 4 or t-self.last_ice_wall[1] > 1.5:
+                    self.ice_anchor = (x, t)
+                self.last_ice_wall = (x, t)
             # 替身后要等木桩进入冷却再按新位置追人，否则会从旧位置向反方向长走。
             if s.substitute and t-self.last_escape < .45:
                 return Command('复查罡体替身落点')
@@ -536,9 +544,24 @@ class Strategy:
                 if abs(dx) > 45 and _direction(dx) != self.facing:
                     return walk('转向结界偶忍', _direction(dx), 0, 150)
             if not player and t-self.last_move > 4:
+                side = self._ice_camera_side(s, t)
+                if side:
+                    return walk('冰墙停在画面中央，按镜头偏移回去', side, 0, 540)
                 return walk('特效挡住脚底，重新找结界偶忍', self._inward(self.last_position), 0, 540)
             return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
         return self._duel(s, t)
+
+    def _ice_camera_side(self, s, t):
+        # 镜头停在场地一端时，中央冰墙的横坐标会固定在 461 或 488 附近。
+        # 只用稳定的偏移修正盲走，不据此估计脚环位置或触发秘卷。
+        if (not s.barrier or s.arrow or s.enemy or t < 10 or t-self.ice_anchor[1] < 1.4
+                or t-self.last_escape < 2 or t-self.position_at < 1.4 or abs(s.barrier[1]-400) > 5):
+            return None
+        if abs(s.barrier[0]-461) <= 2:
+            return -1
+        if abs(s.barrier[0]-488) <= 2:
+            return 1
+        return None
 
     def _wind_scroll_turn(self, s, t):
         # 捡风杀阵时常会背对结界。捡卷后只转一次，下一帧再核对秘卷。
@@ -1107,6 +1130,10 @@ class Strategy:
             # 转身后镜头还会平移。脚环从出土前一秒就被遮住时，不凭旧坐标掉头，先朝原方向出招。
             if self.stone_started-self.position_at > 1 and t-self.last_move < 2.6:
                 return None
+            # 出土后刚换过朝向，镜头平移会把石像带到旧脚环的另一侧。脚环重现前先补招。
+            if (self.position_at <= self.last_move and self.stone_started <= self.last_move
+                    and t-self.stone_started < 1.9):
+                return None
             self.stone_turn = (t, dx, self.rock_target) if s.player else None
             return walk('转向石像', _direction(dx), 0, 175)
         # 转身可能被石柱击飞打断。石像未换位而脚环反向远离时，只补走一次。
@@ -1220,6 +1247,9 @@ class Strategy:
                     return self._follow_arrow(s, t)
                 return self._chase_stone(s, player, dx, 0, t)
         elif t-self.last_move > 3.5:
+            # 石像碎掉后横幅可能还在。已经看见首领时，别按旧的搜索方向离开它。
+            if s.enemy and not player and t-self.stone_seen < 2:
+                return strike('石像旁重新看见首领，短打复查位置', '二技能', '一技能', '普攻')
             return walk('石像暂时不可见，回到场内', self._inward(player), 0, 650)
         return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
 
@@ -1366,6 +1396,15 @@ class Strategy:
                 if dropping or flashing:
                     return self._boss_strike('首领正在换血条，先原地补招', t)
             side = self._inward(s.player)
+            if self.realm == '罡体秘境' and s.barrier and not (s.player or s.arrow):
+                # 脚环刚被挡住，结界仍在原处时，别按默认方向走远。
+                if (self.ice_at_feet and abs(self.ice_at_feet[0]-s.barrier[0]) < 100
+                        and t-self.position_at < 1.25 and self.position_at > self.last_escape):
+                    dx = s.barrier[0]-self.last_position[0]
+                    if dx*side < -160:
+                        return walk('脚环被挡住，朝刚看到的结界走', -side, 0, 760)
+                if self._ice_camera_side(s, t) == -side:
+                    return walk('按冰墙位置修正寻找方向', -side, 0, 760)
             # 伤害数字会同时挡住结界和脚环。两者都刚看见过，才沿用遮挡前的方向。
             if self.realm == '罡体秘境' and not (s.player or s.arrow or s.barrier or s.right_barrier):
                 wall_x, at = self.last_ice_wall

@@ -95,3 +95,67 @@ def test_fire_pickup_can_retreat_once_when_the_camera_is_moving(danger):
         assert plan.last_fire == (2.03, danger)
         assert plan.last_dodge == 2.03
     assert plan.decide(state, 3.1).move != (-1, 1, 560)
+
+
+@pytest.mark.parametrize('previous,age,escape,side', [
+    (537, .72, False, 1), (688, .72, False, -1), (537, 1.4, False, -1), (537, .72, True, -1),
+])
+def test_ice_reuses_the_last_ring_only_if_the_wall_is_still_close(previous, age, escape, side):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 12
+    assert plan.decide(Scene(player=(296, 462), barrier=(previous, 400)), 14.4-age).keys
+    if escape:
+        plan.last_escape = 14.1
+    command = plan.decide(Scene(barrier=(514, 400)), 14.4)
+    assert command.move == (side, 0, 760)
+
+
+@pytest.mark.parametrize('wall,side', [(461, -1), (488, 1)])
+@pytest.mark.parametrize('progress,length', [(17.8, 760), (12, 540)])
+def test_ice_follows_a_stationary_wall_when_the_player_is_hidden(wall, side, progress, length):
+    plan = Strategy('罡体秘境')
+    plan.explore = int(side < 0)
+    plan.progress_at = 17.8
+    assert plan.decide(Scene(barrier=(wall+1, 400)), 18.2).keys
+    assert plan.decide(Scene(barrier=(wall, 400)), 19).keys
+    plan.progress_at = progress
+    assert plan.decide(Scene(barrier=(wall, 400)), 20.3).move == (side, 0, length)
+
+
+@pytest.mark.parametrize('previous,y,escape', [(503, 400, False), (488, 360, False), (488, 400, True)])
+def test_ice_ignores_camera_motion_another_lane_or_a_recent_substitute(previous, y, escape):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 17.8
+    plan.decide(Scene(barrier=(previous, y)), 18.2)
+    plan.decide(Scene(barrier=(previous, y)), 19)
+    if escape:
+        plan.last_escape = 19.4
+    assert plan.decide(Scene(barrier=(488, y)), 20.3).move == (-1, 0, 760)
+
+
+@pytest.mark.parametrize('visible', [False, True])
+def test_rock_does_not_reverse_after_the_camera_moves_without_a_new_ring(visible):
+    plan = Strategy('落岩秘境')
+    plan.rock_tendo_reads, plan.stone_waves = 2, 1
+    plan.last_position, plan.position_at = (266, 438), 35.58
+    assert plan.decide(Scene(statues=((209, 439),)), 36.22).move == (-1, 0, 175)
+    assert plan.decide(Scene(statues=((373, 439),)), 36.74).keys
+    scene = Scene(statues=((446, 439),), player=(266, 438) if visible else None)
+    action = plan.decide(scene, 36.95)
+    if visible:
+        assert action.move == (1, 0, 175)
+    else:
+        assert action.keys == ('二技能', '一技能', '普攻')
+
+
+@pytest.mark.parametrize('age,enemy', [(1.48, (727, 447)), (2.5, (727, 447)), (1.48, None)])
+def test_rock_holds_position_only_when_the_boss_reappears_after_a_statue(age, enemy):
+    plan = Strategy('落岩秘境')
+    plan.last_position, plan.position_at = (703, 445), 27.33
+    plan.stone_prompt_at, plan.stone_started, plan.stone_seen = 23, 25, 29-age
+    plan.last_move = 23.42
+    action = plan.decide(Scene(cue='statues', enemy=enemy), 29)
+    if enemy and age < 2:
+        assert action.keys == ('二技能', '一技能', '普攻')
+    else:
+        assert action.move == (-1, 0, 650)
