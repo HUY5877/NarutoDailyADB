@@ -812,9 +812,20 @@ def _fire_left_exit(screen, player):
     patch = screen[:24]
     red = cv2.subtract(patch[:, :, 2], patch[:, :, 1]).astype(np.int16)
     rise = red[4:]-red[:-4]
-    edge = (rise >= 19) & (rise <= 62)
-    right = (edge[:, 360:850].mean(1) > .32) & (edge[:, 360:530].mean(1) > .3)
-    return bool((right & (edge[:, 145:290].mean(1) < .15)).any())
+
+    def top_edge(level):
+        edge = (rise >= level) & (rise <= 62)
+        right = (edge[:, 360:850].mean(1) > .32) & (edge[:, 360:530].mean(1) > .3)
+        return bool((right & (edge[:, 145:290].mean(1) < .15)).any())
+
+    if top_edge(19):
+        return True
+    # 红区会闪烁。上边缘很淡时，还要核对卷轴左侧连续的竖直分界线。
+    if not top_edge(10):
+        return False
+    patch = screen[150:251, 295:334]
+    side = cv2.subtract(patch[:, :, 2], patch[:, :, 1]).astype(np.int16)
+    return bool((np.count_nonzero(side[:, 15:] - side[:, :-15] >= 10, axis=0) >= 70).any())
 
 
 def _fire_circle(hsv, player):
@@ -1202,8 +1213,9 @@ def observe(screen, gray, realm):
     if barrier:
         x, y = barrier[0]//2, barrier[1]//2
         mini[max(0, y-100):y-18, max(0, x-33):x+33] = 0
-    player = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier,
-                   lightning=realm == '雷霆秘境')
+    ring = _ring(mini, True, wall, outside, icy=realm == '罡体秘境', barrier=barrier,
+                 lightning=realm == '雷霆秘境')
+    player = ring
     trapped = False
     if realm == '罡体秘境':
         feet = _saturated_ring(hsv, player, barrier, icy=True)
@@ -1333,8 +1345,11 @@ def observe(screen, gray, realm):
             circle = _fire_circle(mini, player)
             if circle:
                 fire_center_x, danger = circle
-        if available and player and not enemy and danger is None:
-            fire_exit_left = _fire_left_exit(screen, player)
+        # 捡到赤炎散时镜头跟着角色移动，脚环下弧可能模糊。椭圆轮廓只用来判定开场撤退方向。
+        origin = player or ring
+        if (available and not enemy and origin and not boss_bar and fire_center_x is None
+                and (danger is None or danger < 345)):
+            fire_exit_left = _fire_left_exit(screen, origin)
     elif poison or realm == '雷霆秘境':
         danger = _fire_lane(mini, lightning=not poison)
     arrow = _enemy_arrow(hsv)

@@ -56,3 +56,42 @@ def test_ice_does_not_follow_a_slash_across_the_upper_lane(side):
     cv2.ellipse(hsv, (208, 319), (47, 16), 0, 0, 360, (93, 203, 230), 6)
     feet = _saturated_ring(hsv, (430, 316), icy=True)
     assert feet == pytest.approx((208, 319), abs=4)
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('previous', [1, 0, -1])
+def test_short_search_respects_a_repeated_offscreen_arrow(side, previous):
+    plan = Strategy('阴阳秘境')
+    plan.color = 'white' if side == 1 else 'black'
+    plan.color_step, plan.color_at, plan.progress_at = 6, 6, 40.78
+    state = dict(cue=plan.color, player=(480 + side*170, 410), hp=62, bars=8, bar_percent=28)
+    assert plan.decide(Scene(**state, arrow=previous*side or None), 42.85).keys
+    expected = side if previous == 1 else -side
+    assert plan.decide(Scene(**state, arrow=side), 43).move == (expected, 0, 760)
+
+
+@pytest.mark.parametrize('level, height, expected', [(14, 280, True), (14, 190, False), (7, 280, False)])
+def test_faint_fire_zone_requires_the_top_and_side_edges(level, height, expected):
+    # 镜头平移时只认得到浅色椭圆，下弧不够亮，不能拿它去追首领。
+    image = np.full((540, 960, 3), 56, np.uint8)
+    image[9:height, 310:900, 2] += level
+    image[202:236, 848:882] = (82, 224, 59)
+    ring = cv2.cvtColor(np.uint8([[[93, 95, 224]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    cv2.ellipse(image, (375, 270), (49, 16), 0, 0, 360, tuple(map(int, ring)), 7)
+    state = observe(image, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+    assert state.player is None and state.scroll
+    assert state.fire_exit_left is expected
+    cmd = Strategy('烈炎秘境').decide(state, 2.03)
+    assert (cmd.move == (-1, 1, 560)) is expected
+
+
+@pytest.mark.parametrize('danger', [None, 284, 315])
+def test_fire_pickup_can_retreat_once_when_the_camera_is_moving(danger):
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(hp=97, danger=382), .6).move == (-1, -1, 1020)
+    state = Scene(hp=97, scroll=True, fire_exit_left=True, danger=danger)
+    assert plan.decide(state, 2.03).move == (-1, 1, 560)
+    if danger:
+        assert plan.last_fire == (2.03, danger)
+        assert plan.last_dodge == 2.03
+    assert plan.decide(state, 3.1).move != (-1, 1, 560)

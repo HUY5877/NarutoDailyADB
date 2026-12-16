@@ -315,6 +315,15 @@ class Strategy:
                     self.last_pickup = t
                     return walk('黑祸遮住脚环，先向赤炎散所在排移动', _direction(dx) if abs(dx) > 100 else 0,
                                 _direction(dy), 1100)
+            # 开场火焰偶尔盖住出生点。已看到左上卷轴和红区左缘时，不等下一帧再撤。
+            if (self.opening < 2 and t < 4.5 and self.last_attack < 0
+                    and s.scroll and not s.enemy and s.fire_exit_left):
+                self.opening = 2
+                if s.danger:
+                    self.last_dodge = t
+                    self.last_fire = t, s.danger
+                    return walk('拿到赤炎散，斜走避开地火和红区', -1, 1, 560)
+                return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
             if (self.opening == 1 and t < 4.5 and self.last_attack < 0
                     and s.player and s.player[1] < 303 and not s.danger):
                 # 快速截图可能比卷轴刷新早一帧。此时空放技能会把角色锁在落点上方。
@@ -327,8 +336,6 @@ class Strategy:
                     return walk('向下走过赤炎散落点再出招', 0, 1, 300)
                 if s.scroll and not s.enemy:
                     self.opening = 2
-                    if s.fire_exit_left:
-                        return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
                     return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
         if self.realm == '雷霆秘境' and s.danger:
             self.last_lightning_lane = t, s.danger
@@ -1369,6 +1376,9 @@ class Strategy:
                         return walk('特效挡住冰墙，朝刚看到的结界走', -side, 0, 760 if abs(dx) > 160 else 150)
             if self.realm == '罡体秘境' and s.right_barrier and side < 0:
                 return walk('失去目标，沿右侧冰墙寻找结界偶忍', 1, 0, 760)
+            # 刚打中时还没到长距离追击的时机，短走也不能背离连续两帧的场外箭头。
+            if s.arrow and self.arrow == s.arrow and s.arrow != side:
+                return walk('失去目标，按连续出现的箭头找回首领', s.arrow, 0, 760)
             return walk('失去目标，向场内重新靠近', side, 0, 760)
         # 石像离屏几秒后已恢复普通连招。陨石仍可能落下，没看见目标时别空放奥义耗尽替身点数。
         if (self.realm == '落岩秘境' and not s.statues and s.cue != 'weak'
