@@ -1273,6 +1273,10 @@ class Strategy:
                 dx, dy = target[0]-player[0], target[1]-player[1]
                 approach = self._chase_stone(s, player, dx, dy, t)
                 if approach:
+                    # 陨石快落地时石像可能还在。长走期间无法按替身，只走一步就复查血条。
+                    if (approach.move and approach.move[2] > 300 and t-self.stone_started < 20.5
+                            and self._can_escape_meteors(s, t, start=16.5)):
+                        return walk('陨石将落，短走一步复查血条', *approach.move[:2], 160)
                     return approach
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
                 if self.stone_waves >= 2:

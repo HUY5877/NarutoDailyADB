@@ -2060,11 +2060,40 @@ def test_rock_saving_a_point_does_not_delay_arrow_chase_or_substitution():
     assert plan.decide(Scene(hit_from=41, substitute=True), 121.8).keys == ('替身',)
 
 
-def test_rock_keeps_chasing_a_visible_stone_even_when_meteors_are_near():
+@pytest.mark.parametrize('age,ready,idle,enemy,ms', [
+    (16.49, True, 9, None, 921),
+    (16.5, True, 9, None, 160),
+    (20.49, True, 9, None, 160),
+    (20.5, True, 9, None, 921),
+    (18, False, 9, None, 921),
+    (18, True, 5, None, 921),
+    (18, True, 9, (580, 465), 921),
+])
+def test_rock_keeps_chasing_a_visible_stone_even_when_meteors_are_near(age, ready, idle, enemy, ms):
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen, plan.stone_prompt_at = 90-age, 89, 86-age
+    plan.progress_at = 90-idle
+    visible = Scene(player=(302, 445), statues=((709, 445),), substitute=ready, enemy=enemy)
+    assert plan.decide(visible, 90).move == (1, 0, ms)
+
+
+def test_rock_short_detour_leaves_time_to_escape_the_first_meteor():
     plan = Strategy('落岩秘境')
     plan.stone_started, plan.stone_seen, plan.stone_prompt_at = 72, 89, 68
-    visible = Scene(player=(302, 445), statues=((709, 445),), substitute=True)
-    assert plan.decide(visible, 90).move == (1, 0, 921)
+    plan.last_move, plan.last_attack = 88, 89
+    plan.stone_chase = (88, -390)
+    plan.health.extend((62, 62))
+    visible = Scene(player=(708, 445), statues=((316, 343),), hp=62, scroll=True, substitute=True)
+    assert plan.decide(visible, 90).move == (-1, -1, 160)
+    assert plan.decide(Scene(hp=52, substitute=True), 90.5).keys == ('替身',)
+
+
+def test_rock_does_not_cut_a_turn_short_during_meteors():
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen, plan.stone_prompt_at = 72, 89, 68
+    plan.facing = 1
+    visible = Scene(player=(508, 445), statues=((385, 445),), substitute=True)
+    assert plan.decide(visible, 90).move == (-1, 0, 175)
 
 
 def test_rock_statue_reappearing_during_meteors_keeps_its_wave_and_escape():
