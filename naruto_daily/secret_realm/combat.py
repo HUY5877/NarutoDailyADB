@@ -20,7 +20,7 @@ from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from .hud import battle_controls_visible, gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
 from .pre_battle import UnconfirmedRealm
-from .memory import check_android_memory
+from .memory import check_memory
 from .result_detection import reward_under_lightning, secret_failure_visible
 from .strategy import Command, Strategy
 from .vision import observe
@@ -216,7 +216,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         controls = Controls(client, battle, stack, prefer_fast_taps)
         while remaining() > 0:
             if entered and elapsed() >= next_memory_check:
-                check_android_memory(client, images.sleep, fighting=True)
+                check_memory(client, images.sleep, fighting=True)
                 next_memory_check = elapsed() + 5.
                 if remaining() <= 0:
                     break

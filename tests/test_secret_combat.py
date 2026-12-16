@@ -132,6 +132,54 @@ def test_next_capture_releases_last_battle_frame():
     assert device.index == 3
 
 
+@pytest.mark.parametrize('ok', [True, False])
+def test_windows_memory_counts_available_pages_and_commit_headroom(monkeypatch, ok):
+    from naruto_daily.secret_realm import memory
+
+    def read(pointer, size):
+        info = pointer._obj
+        assert info.cb == size == (104 if memory.ctypes.sizeof(memory.ctypes.c_size_t) == 8 else 56)
+        info.PageSize = 4096
+        info.PhysicalAvailable = 1024 * 1024
+        info.CommitLimit, info.CommitTotal = 5_000_000, 4_737_856
+        return ok
+
+    psapi = SimpleNamespace(GetPerformanceInfo=read)
+    monkeypatch.setattr(memory, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(memory.ctypes, 'windll', SimpleNamespace(psapi=psapi), raising=False)
+    assert memory._windows_memory_mib() == ((4096, 1024) if ok else None)
+
+
+def test_windows_commit_pressure_stops_input_and_releases_controls(monkeypatch):
+    from naruto_daily.secret_realm import memory
+    device = Device(battle_frame('罡体秘境'))
+    samples = iter([(4096, 1500), (4096, 511), (4096, 490)])
+    checks = []
+
+    def measure():
+        checks.append((device.index, device.time))
+        return next(samples)
+
+    monkeypatch.setattr(memory, '_windows_memory_mib', measure)
+    with pytest.raises(NonRetryableVisualError, match='Windows.*提交余量 490 MiB.*停止战斗输入'):
+        play(device)
+    assert device.sent and device.closed > 0
+    assert checks[1][1] - checks[0][1] >= 5
+    assert checks[2][1] - checks[1][1] == pytest.approx(1)
+    assert device.index == checks[1][0] == checks[2][0]
+
+
+@pytest.mark.parametrize('samples', [[None], [(255, 4096), (256, 512)]])
+def test_windows_memory_unknown_or_recovered_checks_next_frame(monkeypatch, samples):
+    from naruto_daily.secret_realm import memory
+    device = Device(battle_frame('水牢秘境'), battle_frame('水牢秘境', victory=True))
+    readings = iter(samples)
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(readings))
+    assert play(device).end_target == VICTORY
+    assert not device.sent and device.index == 2
+    assert device.time >= len(samples)-1
+
+
 def test_android_memory_decline_releases_controls_and_stops_before_the_next_frame():
     device = Device(battle_frame('罡体秘境'))
     samples = iter([(1999, 440), (1999, 166), (1999, 120)])

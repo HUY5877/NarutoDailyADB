@@ -1,13 +1,53 @@
-"""秘境出战和战斗期间检查安卓内部的可用内存。"""
+"""出战前及战斗取图前，分别检查 Windows 和安卓的内存余量。"""
+import ctypes
 import logging
+import sys
 
-from naruto_daily.common.visual import NonRetryableVisualError
+from naruto_daily.common.visual import NonRetryableVisualError, clear_frame_cache
 
 
 LOGGER = logging.getLogger('naruto_daily')
 
 
-def check_android_memory(client, sleep, *, fighting=False):
+class _PerformanceInfo(ctypes.Structure):
+    # psapi.h 的 PERFORMANCE_INFORMATION，页数和页大小跟随进程位数。
+    _fields_ = [('cb', ctypes.c_uint32)] + [(name, ctypes.c_size_t) for name in (
+        'CommitTotal', 'CommitLimit', 'CommitPeak', 'PhysicalTotal', 'PhysicalAvailable',
+        'SystemCache', 'KernelTotal', 'KernelPaged', 'KernelNonpaged', 'PageSize',
+    )] + [('counts', ctypes.c_uint32 * 3)]
+
+
+def _windows_memory_mib() -> tuple[int, int] | None:
+    if sys.platform != 'win32':
+        return None
+    info = _PerformanceInfo()
+    info.cb = ctypes.sizeof(info)
+    if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
+        return None
+    physical = info.PhysicalAvailable * info.PageSize
+    commit = (info.CommitLimit - info.CommitTotal) * info.PageSize
+    return physical // (1024 ** 2), commit // (1024 ** 2)
+
+
+def _check_windows_memory(sleep, fighting):
+    # 即使还有空闲物理内存，系统提交量接近上限时也可能无法分配新位图。
+    min_ram, min_commit = (256, 512) if fighting else (512, 1536)
+    sample = _windows_memory_mib()
+    if sample is None or (sample[0] >= min_ram and sample[1] >= min_commit):
+        return
+    clear_frame_cache()
+    LOGGER.warning('Windows 物理可用 %d MiB，提交余量 %d MiB，已清理截图缓存，暂停输入复查', *sample)
+    sleep(1 if fighting else 2)
+    again = _windows_memory_mib()
+    if again and again[0] >= min_ram and again[1] >= min_commit:
+        return
+    detail = '物理可用 %d MiB，提交余量 %d MiB' % again if again else '复查未能确认恢复'
+    action = '已停止战斗输入，未退出游戏' if fighting else '未点击出战'
+    raise NonRetryableVisualError(f'Windows 内存不足，{detail}，{action}。请释放电脑内存后重试')
+
+
+def check_memory(client, sleep, *, fighting=False):
+    _check_windows_memory(sleep, fighting)
     read = getattr(client, 'android_memory_mib', None)
     if read is None:
         return

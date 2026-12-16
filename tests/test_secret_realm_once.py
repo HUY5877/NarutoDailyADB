@@ -73,6 +73,40 @@ def install(monkeypatch, scenario):
 SUCCESS = (BattlePreparation.READY, RESULT, '秘境结算翻牌说明')
 
 
+@pytest.mark.parametrize('sample, again', [
+    ((511, 4096), (510, 4100)), ((8192, 1535), (8100, 1100)), ((8192, 1200), None),
+])
+def test_windows_pressure_releases_frames_before_retry_and_blocks_deploy(monkeypatch, sample, again):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    samples = iter([sample, again])
+    events = []
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    monkeypatch.setattr(memory, 'clear_frame_cache', lambda: events.append('clear'))
+    with pytest.raises(handler.NonRetryableVisualError, match='Windows.*未点击出战'):
+        handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher, sleep=events.append)
+    assert events == ['clear', 2]
+    assert scenario.events.count(('tickets',)) == 1
+    assert not any(event[0] == 'tap' for event in scenario.events)
+
+
+def test_windows_recovery_still_checks_android_and_recounts_tickets(monkeypatch):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([1, 0])
+    samples = iter([(2048, 800), (512, 1536)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    events = []
+    scenario.android_memory_mib = lambda: events.append('android') or (3945, 1950)
+    assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                       sleep=events.append) == 0
+    assert events[:2] == [2, 'android']
+    assert scenario.events.count(('tickets',)) == 2
+    assert not any(event[0] == 'tap' for event in scenario.events)
+
+
 @pytest.mark.parametrize('again', [(1999, 280), None])
 def test_low_android_memory_stops_before_deploy_and_does_not_use_tickets(monkeypatch, again):
     scenario = Scenario([SUCCESS])

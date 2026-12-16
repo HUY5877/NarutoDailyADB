@@ -22,7 +22,7 @@ from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
 from .result_fallback import LOCAL_PRIORITY, SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
 from .ninja_selection import find_ninja_selection_return
-from .memory import check_android_memory
+from .memory import check_memory
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -297,7 +297,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         if state.tickets == 0:
             LOGGER.info('秘境挑战券已用完，共结束 %d 场战斗，直接结束本次任务', completed)
             return completed
-        check_android_memory(client, images.sleep)
+        check_memory(client, images.sleep)
         # 第一次读券保留 ADB 核验。房间复查和加载用独立的截图通道，进战斗后重新核对地图。
         with capture(verify_room) if capture else nullcontext():
             confirmed = confirm_deploy(images, model, action, state)
