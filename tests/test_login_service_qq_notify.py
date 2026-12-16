@@ -183,6 +183,17 @@ def test_finished_tasks_send_named_active_group_messages(monkeypatch, status, er
         assert private_value not in payload["content"]
 
 
+def test_weekly_match_timeout_never_reports_secret_realm_progress(monkeypatch):
+    transport = QQTransport(token_response(), {"id": "message-1"})
+    _, notifier = make_notifier(monkeypatch, transport)
+    asyncio.run(notifier.notify_task_finished(
+        TASK_ID, "小鸣人", status="failed", main_task="arena_weekly",
+        error_code="daily_timeout", secret_realm_completed=True,
+    ))
+    message = request_json(transport.requests[-1][0])["content"]
+    assert "超时" in message and "秘境" not in message and "挑战券" not in message
+
+
 @pytest.mark.parametrize("status", ["interrupted", "running_daily", "unknown", ""])
 def test_finished_task_ignores_non_notifiable_status_without_network(monkeypatch, status):
     transport = QQTransport()
