@@ -593,6 +593,34 @@ def _lightning_player(hsv, player):
     return player
 
 
+@lru_cache(maxsize=1)
+def _attack_arc():
+    y, x = np.ogrid[-9:23, -57:58]
+    return (np.abs(np.hypot(x/49, y/16)-1) < .19).astype(np.uint8)
+
+
+def _lightning_at_attack(hsv):
+    # 贴到右下角时普攻键会遮住脚环上沿。校验下弧两端和中央空隙，排除横贯场地的电弧。
+    area = hsv[473:528, 748:]
+    cyan = cv2.inRange(area, (85, 64, 158), (100, 255, 255))
+    if cv2.countNonZero(cyan) < 385:
+        return None
+    rim = _attack_arc()
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
+    if score < .45:
+        return None
+    part = cyan[y:y+32, x:x+115]
+    arc = part & rim
+    if (min(cv2.countNonZero(arc[:, :45]), cv2.countNonZero(arc[:, -45:])) < 90
+            or cv2.countNonZero(arc[19:]) < 100 or cv2.countNonZero(part[:15, 25:90]) > 70):
+        return None
+    core = area[y:y+32, x:x+115]
+    bright = cv2.inRange(core, (85, 139, 165), (99, 255, 255))
+    if cv2.countNonZero(bright & rim) >= 240 and cv2.countNonZero(part) <= 1010:
+        return int(805+x), int(482+y)
+    return None
+
+
 def _lightning_right_boss(hsv, player=None):
     # 普攻键挡住左半圈时，只在按键右边核对红圈、黄心和身上的电光。
     strip = hsv[252:, 904:]
@@ -1128,8 +1156,10 @@ def observe(screen, gray, realm):
             player = _rock_player(hsv, player)
         if statues and not player:
             player = _feet_at_skills(hsv)
-    if realm == '雷霆秘境' and not player and enemy and enemy[1] > 380:
-        player = _feet_at_skills(hsv, lightning=True)
+    if realm == '雷霆秘境' and not player:
+        if enemy and enemy[1] > 380:
+            player = _feet_at_skills(hsv, lightning=True)
+        player = player or _lightning_at_attack(hsv)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:

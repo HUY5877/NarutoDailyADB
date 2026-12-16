@@ -1290,6 +1290,37 @@ def test_lightning_preserves_substitute_during_progress_or_a_warning(hp, ready, 
     assert '替身' not in plan.decide(scene, 20).keys
 
 
+@pytest.mark.parametrize('x,y', [(817, 493), (881, 499)])
+def test_lightning_uses_the_pale_arc_under_attack_to_leave_the_corner(x, y):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (x, y), (49, 16), 0, 0, 180, (92, 145, 194), 6)
+    cv2.ellipse(hsv, (332, 460), (52, 18), 0, 0, 360, (5, 205, 240), -1)
+    cv2.ellipse(hsv, (332, 460), (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.player == pytest.approx((x, y), abs=3)
+    assert scene.enemy == pytest.approx((332, 460), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 81.86).move == (-1, 0, 915)
+
+
+@pytest.mark.parametrize('shape', ['横线', '电光', '半截', '实心', '暗光', '按钮以外'])
+def test_lightning_requires_a_clear_lower_arc_under_attack(shape):
+    from naruto_daily.secret_realm.vision import _lightning_at_attack
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (92, 145, 194)
+    if shape == '横线':
+        hsv[501:507, 753:] = color
+    else:
+        center = (676, 493) if shape == '按钮以外' else (832, 493)
+        tint = {'电光': (106, 180, 225), '暗光': (92, 99, 170)}.get(shape, color)
+        cv2.ellipse(hsv, center, (49, 16), 0, 0, 104 if shape == '半截' else 180, tint, 6)
+        if shape == '实心':
+            hsv[490:499, 816:848] = color
+    assert _lightning_at_attack(hsv) is None
+
+
 def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
     def player(color):
         screen = np.zeros((540, 960, 3), np.uint8)
