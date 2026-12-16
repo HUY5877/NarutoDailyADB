@@ -4815,6 +4815,28 @@ def test_rock_runs_farther_to_later_statues_only_when_both_feet_visible(gap, vis
     assert plan.decide(follow, 33).move == (1 if gap > 0 else -1, 0, ms)
 
 
+@pytest.mark.parametrize('player,enemy,dodge,move,expected', [
+    ((253, 435), (780, 432), 32.66, 32.66, (1, 0, 915)),
+    ((494, 417), (149, 444), 32.66, 32.66, (-1, 0, 765)),
+    ((253, 435), (578, 432), 32.66, 32.66, None),
+    ((253, 375), (780, 432), 32.66, 32.66, None),
+    (None, (780, 432), 32.66, 32.66, None),
+    ((253, 435), None, 32.66, 32.66, None),
+    ((253, 435), (780, 432), 32.5, 32.66, None),
+    ((253, 435), (780, 432), 33.7, 33.7, None),
+])
+def test_rock_landing_after_a_dodge_can_chase_a_visible_distant_summoner_once(
+        player, enemy, dodge, move, expected):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(statues=((440, 442),)), 23)
+    plan.decide(Scene(cue='statues'), 33.5)
+    plan.last_dodge, plan.last_move = dodge, move
+    frame = Scene(player=player, enemy=enemy)
+    assert plan.decide(frame, 34.42).move == expected
+    if expected:
+        assert not plan.decide(frame, 34.65).move
+
+
 @pytest.mark.parametrize('x,first,second,at,expected', [
     (88, 1, 1, 33.2, 1), (812, -1, -1, 33.2, -1), (88, -1, 1, 33.2, None),
     (88, 1, 1, 32.8, None), (88, 1, 1, 35.5, None), (88, -1, -1, 33.2, None),

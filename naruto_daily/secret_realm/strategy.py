@@ -1160,6 +1160,10 @@ class Strategy:
                 if cast:
                     return cast
             # 横幅或双手蓝光比石像早约四秒，蓝光消失到石像现身之间也要留招。
+            # 召唤前的纵向躲避常被击飞打断。落地后同排的远端首领可能只露一帧，趁还能看清就追。
+            if (not can_move and s.player and s.enemy and self.last_move == self.last_dodge < self.stone_prompt_at
+                    and abs(s.enemy[0]-s.player[0]) > 325 and abs(s.enemy[1]-s.player[1]) <= 55):
+                can_move = True
             if player and s.enemy and can_move:
                 dx, dy = s.enemy[0]-player[0], s.enemy[1]-player[1]
                 if abs(dy) > 55 and player[1] >= 300:
