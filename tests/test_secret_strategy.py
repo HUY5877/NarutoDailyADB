@@ -1473,6 +1473,26 @@ def test_rock_distinguishes_airborne_skill_glow_from_the_upper_lane(row, hue, vi
         assert seen.player is None
 
 
+@pytest.mark.parametrize('feet', [False, True])
+def test_rock_rechecks_a_high_blue_flash_even_with_the_boss_visible(feet):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (170, 250), (51, 16), 0, 0, 360, (92, 215, 234), 7)
+    if feet:
+        cv2.ellipse(hsv, (271, 339), (54, 19), 0, 0, 360, (93, 164, 226), 4)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    screen[250:250+h, 430:430+w] = mask[:, :, None]
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert scene.enemy
+    if feet:
+        assert scene.player == pytest.approx((271, 339), abs=5)
+    else:
+        assert scene.player is None
+
+
 def test_rock_prefers_a_clear_lower_ring_to_a_wide_skill_ray():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.line(hsv, (14, 304), (101, 322), (92, 161, 221), 8)
@@ -3642,6 +3662,8 @@ def test_rock_corrects_a_turn_lost_during_knockback_once_before_statues(side):
 @pytest.mark.parametrize('feet, boss, at, side', [
     ((267, 438), (127, 444), 1.657, -1),
     ((692, 443), (861, 442), 1.609, 1),
+    ((689, 441), (745, 444), 2.0, 1),
+    ((276, 424), (224, 442), 2.0, -1),
 ])
 def test_rock_corrects_facing_on_the_last_visible_frame_before_the_mask_fades(feet, boss, at, side):
     plan = Strategy('落岩秘境')
@@ -4359,6 +4381,27 @@ def test_rock_does_not_reserve_tendos_first_skill_outside_the_first_slow_wave(re
     if reads == 1:
         assert plan.decide(boss, 7).keys == ('二技能', '一技能', '普攻')
     assert '一技能' in plan.decide(boss, at).keys
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_rock_turns_back_before_spending_an_ultimate_after_a_short_armor_walk(side):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.last_move = plan.last_pickup = 61.02
+    plan.facing = -side
+    scene = Scene(player=(480-153*side, 431), enemy=(480+362*side, 448))
+    assert plan.decide(scene, 61.84).move == (side, 0, 915)
+
+
+@pytest.mark.parametrize('enemy,pickup,progress', [
+    ((118, 448), 57, 30), ((118, 448), 61, 61.2),
+    ((118, 320), 61, 30), ((827, 448), 61, 30), ((346, 448), 61, 30),
+])
+def test_rock_only_shortens_the_turn_for_a_distant_boss_behind_the_pickup(enemy, pickup, progress):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.last_move, plan.last_pickup, plan.progress_at = 61, pickup, progress
+    assert plan.decide(Scene(player=(633, 431), enemy=enemy), 61.84).keys
 
 
 def test_rock_saves_ultimate_for_first_statue_only_when_early_damage_is_low():

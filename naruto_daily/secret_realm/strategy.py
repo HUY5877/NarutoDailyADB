@@ -1059,7 +1059,7 @@ class Strategy:
                 # 面具可能在提示后约 1.7 秒消失。落地后趁还能看清方向补转，
                 # 时间窗不超过两次移动的间隔，避免同一轮反复转身。
                 if (s.player and 1.6 < t-self.stone_prompt_at < 3.4 and t-self.last_move > 1.8
-                        and abs(dx) > 65 and (player[0]-480)*_direction(dx) > 140):
+                        and abs(dx) > 50 and (player[0]-480)*_direction(dx) > 140):
                     return walk('落地后重新转向石像', _direction(dx), 0, 175)
             # 火焰会连续遮住脚环。等击飞落地，只向仍能看见的远端首领走一次。
             if (not player and s.enemy and 1.2 < t-self.stone_prompt_at < 4
@@ -1177,6 +1177,12 @@ class Strategy:
                 self.last_detour = t
                 dy = -1 if player and player[1] >= 370 else 0
                 return walk('落岩长时间没打中，绕过石柱追到远端', _direction(s.enemy[0]-480), dy, 1520)
+        # 捡霸体时首领可能在背后重现。等满一秒再转身，会先向错误方向放掉奥义。
+        if (self.realm == '落岩秘境' and s.player and s.enemy and self.last_pickup == self.last_move
+                and .5 < t-self.last_move <= 1 and t-self.progress_at > 4):
+            dx = s.enemy[0] - s.player[0]
+            if dx*self.facing < -300 and abs(s.player[1]-s.enemy[1]) < 50:
+                return _approach('捡霸体后首领在身后，先回头再出招', dx)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
             # 远端首领仍在下排时，斜走可能再次撞上同一根石柱。先离开上排再横向追。

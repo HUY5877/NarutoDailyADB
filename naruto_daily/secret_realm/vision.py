@@ -540,11 +540,19 @@ def _rock_player(hsv, player):
     lower = _saturated_ring(hsv, None)
     if lower and lower[1] >= 370:
         return lower
+    if y < 310:
+        # 放射蓝光会把上方的光束连成一片。在场地内同时核对脚环两侧和下弧。
+        mask = cv2.inRange(hsv[289:], (85, 118, 158), (99, 255, 255))
+        rim = _skill_foot_rim()
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(mask, rim, cv2.TM_CCOEFF_NORMED))
+        arc = mask[y:y+43, x:x+123] & rim
+        if score >= .21 and min(cv2.countNonZero(a) for a in (arc[:, :35], arc[:, -35:], arc[23:])) >= 110:
+            return x+61, y+310
+        return None
     # 石像受击时的蓝光上宽下窄，真脚环在可行走区域内有一段横向下弧。
-    if y >= 310:
-        arc = cv2.inRange(hsv[y+3:y+23, max(0, x-58):x+59], (86, 120, 141), (99, 255, 255))
-        if np.count_nonzero(arc.any(axis=0)) >= 40:
-            return player
+    arc = cv2.inRange(hsv[y+3:y+23, max(0, x-58):x+59], (86, 120, 141), (99, 255, 255))
+    if np.count_nonzero(arc.any(axis=0)) >= 40:
+        return player
     return None
 
 
@@ -1103,7 +1111,7 @@ def observe(screen, gray, realm):
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
             player = _saturated_ring(hsv, player)
         statues = statue_targets(gray)
-        if player and (statues or not enemy):
+        if player and (statues or not enemy or player[1] < 310):
             player = _rock_player(hsv, player)
         if statues and not player:
             player = _feet_at_skills(hsv)
