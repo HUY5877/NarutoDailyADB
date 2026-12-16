@@ -758,17 +758,19 @@ def _skill_foot_rim():
     return (np.abs(np.hypot(x/54, y/19)-1) < .17).astype(np.uint8)
 
 
-def _feet_at_skills(hsv, *, lightning=False):
+def _feet_at_skills(hsv, *, lightning=False, include_portrait=False):
     # 替身与一技能会挡住下弧，出招白光还会把青色冲淡。两侧都贴合扁圆才认脚环。
-    cyan = cv2.inRange(hsv[386:522, 552:824], (85, 64, 158), (100, 255, 255))
-    cyan[:, :24] = 0  # 首领头像
+    left = 470 if include_portrait else 552
+    cyan = cv2.inRange(hsv[386:522, left:824], (85, 64, 158), (100, 255, 255))
+    if not include_portrait:
+        cyan[:, :24] = 0  # 首领头像
     rim = _skill_foot_rim()
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
     if score >= .30:
         feet = cyan[y:y+43, x:x+123]
         arc = feet & rim
         # 水花也能在按钮边缘拼出弧线。再看环上方有没有角色下半身的暗部。
-        cx, cy = 613+x, 407+y
+        cx, cy = left+61+x, 407+y
         legs = hsv[cy-70:cy-24, cx-62:cx+62, 2]
         # 横向电弧偶尔也会绕过按钮。沿用雷霆对亮青色的要求。
         if lightning:
@@ -998,7 +1000,8 @@ def observe(screen, gray, realm):
         # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
         player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
         if not player and cue == 'black':
-            player = _black_circle_player(mini)
+            # 横穿去黑圈时可能还在右下角。头像和按键遮住环心时，再查两侧的弧线。
+            player = _black_circle_player(mini) or _feet_at_skills(hsv, include_portrait=True)
         if player and player[1] < 350:
             # 圈上方的蓝色放射光和傀儡线会导致误回圈，复核脚下的亮青色弧线。
             x, y = player

@@ -2699,6 +2699,33 @@ def test_water_uses_both_side_arcs_above_substitute_only_when_bubbles_are_visibl
         assert Strategy('水牢秘境').decide(seen, 80).move == (0, -1, 1269)
 
 
+@pytest.mark.parametrize('x, cue, hidden, found', [
+    (557, 'black', '', True),     # 首领头像两侧
+    (650, 'black', '', True),     # 替身键两侧
+    (755, 'black', '', True),     # 一技能两侧
+    (557, 'black', 'left', False),
+    (650, 'black', 'legs', False),
+    (557, 'white', '', False),
+    (650, None, '', False),
+])
+def test_black_circle_crossing_finds_covered_feet_on_the_right(x, cue, hidden, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if cue:
+        hsv[105:149, 250:695] = cv2.cvtColor(PATCHES[cue], cv2.COLOR_BGR2HSV)
+    if hidden != 'legs':
+        cv2.rectangle(hsv, (x-42, 405), (x+44, 451), (95, 70, 60), -1)
+    cv2.ellipse(hsv, (x, 475), (54, 19), 0, 0, 360, (93, 100, 202), 5)
+    cv2.circle(hsv, (x, 478), 29, 0, -1)
+    if hidden == 'left':
+        hsv[450:, :x] = 0
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '阴阳秘境')
+    assert scene.player == ((x, 475) if found else None)
+    if found:
+        plan = Strategy('阴阳秘境')
+        plan.color, plan.color_step, plan.color_at = 'black', 3, 66.9
+        assert plan.decide(scene, 72.2).move == (-1, 0, min(1370, (x-133)*3+90))
+
+
 @pytest.mark.parametrize('realm,saturation,show_stone,enemy_y,cut,found', [
     ('落岩秘境', 111, True, 480, False, True),
     ('落岩秘境', 111, False, 480, False, False),
