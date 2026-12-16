@@ -1427,6 +1427,36 @@ def test_rock_prefers_an_unmasked_ring_across_the_skill_buttons_to_a_blue_flash(
     assert p and abs(p[0]-697) < 9 and abs(p[1]-432) < 9
 
 
+@pytest.mark.parametrize('with_feet', [False, True])
+def test_rock_rejects_the_narrow_lower_edge_of_a_statue_hit(with_feet):
+    from naruto_daily.secret_realm.hud import _templates
+    gray = blank()
+    gray[331:379, 345:377] = _templates()['stone']
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    # 石像胸前的蓝光上宽下窄，比脚下露出的半圈更亮。
+    hsv[330:340, 321:401] = (92, 211, 238)
+    hsv[334:361, 354:369] = (92, 211, 238)
+    if with_feet:
+        cv2.ellipse(hsv, (262, 450), (48, 14), 0, 0, 180, (92, 215, 234), 3)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert seen.statues == ((361, 440),)
+    if with_feet:
+        assert seen.player == pytest.approx((262, 450), abs=5)
+    else:
+        assert seen.player is None
+
+
+@pytest.mark.parametrize('row, hue, visible', [(272, 92, False), (316, 92, True), (356, 99, True)])
+def test_rock_distinguishes_airborne_skill_glow_from_the_upper_lane(row, hue, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (513, row), (48, 14), 0, 0, 360, (hue, 215, 234), 6)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '落岩秘境')
+    if visible:
+        assert seen.player == pytest.approx((513, row), abs=5)
+    else:
+        assert seen.player is None
+
+
 def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (230, 454), (44, 15), 0, 0, 360, (233, 72, 12), 6)

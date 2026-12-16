@@ -528,6 +528,20 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
     return best
 
 
+def _rock_player(hsv, player):
+    # 石像受击时的蓝光上宽下窄，技能光束还会出现在场地上方。
+    # 上排的真脚环会露出一段横向下弧。缺少这段弧时再找下方的亮脚环。
+    x, y = player
+    if y >= 370:
+        return player
+    if y >= 310:
+        arc = cv2.inRange(hsv[y+3:y+23, max(0, x-58):x+59], (86, 120, 141), (99, 255, 255))
+        if np.count_nonzero(arc.any(axis=0)) >= 40:
+            return player
+    lower = _saturated_ring(hsv, None)
+    return lower if lower and lower[1] >= 370 else None
+
+
 def _lightning_player(hsv, player):
     if not player:
         # 贴近右下角时脚环会落在技能键和首领血条下方。
@@ -1064,6 +1078,8 @@ def observe(screen, gray, realm):
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):
             player = _saturated_ring(hsv, player)
         statues = statue_targets(gray)
+        if player and (statues or not enemy):
+            player = _rock_player(hsv, player)
         if statues and not player:
             player = _feet_at_skills(hsv)
     if realm == '雷霆秘境' and not player and enemy and enemy[1] > 380:
