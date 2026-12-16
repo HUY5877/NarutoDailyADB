@@ -3568,6 +3568,54 @@ def test_rock_hidden_turn_does_not_move_an_unrelated_target(player, enemy, time)
     assert plan.rock_target == (enemy or (221, 440))
 
 
+@pytest.mark.parametrize('age, other, hold', [
+    (1.86, (327, 436), True), (1.86, (844, 440), True),
+    (2.3, (327, 436), False), (1.86, (327, 487), False), (1.86, (123, 440), False),
+])
+def test_rock_keeps_hitting_a_flashing_target_between_copies_until_they_move(age, other, hold):
+    plan = Strategy('落岩秘境')
+    plan.facing = -1
+    plan.decide(Scene(statues=((572, 440),)), 23.25)
+    assert plan.decide(Scene(player=(681, 442), statues=((574, 440),)), 23.42).keys
+    plan.decide(Scene(player=(681, 442)), 24.94)
+    cmd = plan.decide(Scene(statues=(other,)), 23.42+age)
+    if hold:
+        assert cmd.keys and not cmd.move
+        assert plan.rock_target == (574, 440) and plan.rock_at == 23.42
+    else:
+        assert plan.rock_target == other
+
+
+def test_rock_can_abandon_a_predicted_target_when_only_a_side_statue_remains():
+    plan = Strategy('落岩秘境')
+    plan.facing = -1
+    plan.decide(Scene(cue='statues', enemy=(574, 440)), 20)
+    plan.decide(Scene(enemy=(574, 440)), 23.1)
+    plan.decide(Scene(player=(680, 442), statues=((304, 440),)), 23.42)
+    assert plan.rock_target == (574, 440)
+    plan.decide(Scene(player=(681, 442)), 24.94)
+    assert plan.decide(Scene(statues=((327, 436),)), 25.28).move == (-1, 0, 762)
+
+
+@pytest.mark.parametrize('age, expected', [(.2, 870), (.48, 500)])
+def test_followup_stone_can_use_feet_seen_just_after_landing(age, expected):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(player=(452, 440), statues=((526, 440),)), 23.4)
+    start = plan.decide(Scene(player=(430, 440), cue='statues', enemy=(132, 444)), 31.58)
+    assert start.move == (-1, 0, 500)
+    plan.decide(Scene(player=(678, 443), cue='statues', enemy=(292, 444)), 33.53-age)
+    assert plan.decide(Scene(enemy=(298, 444)), 33.53).move == (-1, 0, expected)
+
+
+def test_followup_stone_does_not_extend_walk_using_feet_from_before_knockback():
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(player=(452, 440), statues=((526, 440),)), 23.4)
+    plan.opening = 2
+    plan.decide(Scene(player=(518, 438), enemy=(624, 440)), 31.53)
+    cmd = plan.decide(Scene(cue='statues', enemy=(130, 444)), 31.7)
+    assert cmd.move == (-1, 0, 500)
+
+
 @pytest.mark.parametrize('side', [-1, 1])
 @pytest.mark.parametrize('case', ['flash', 'before_attack', 'later', 'estimated'])
 def test_stone_turn_only_holds_a_seen_target_after_a_strike_at_spawn(side, case):

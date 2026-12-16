@@ -927,15 +927,21 @@ class Strategy:
             if 170 < abs(dx) < 370:
                 target = target[0]-270*_direction(dx), target[1]
                 self.estimated_stone_at = t
+        # 真身被击中到破碎前，画面里可能只剩下同一排、相隔约 270 像素的分身。
+        # 出土首帧之后又见过目标，且出招后没走动，才多等这一下。
+        seen = self.rock_at > self.estimated_stone_at
+        if (seen and self.last_move < self.rock_at <= self.last_attack and self.stone_started < self.rock_at
+                and t-self.stone_started < 2.1 and abs(target[1]-y) < 25 and 220 < abs(target[0]-x) < 325):
+            return None
         # 出土后转身补招，真身也会闪白。只短暂保留直接识别的石像，不锁定推算位置。
-        just_hit = (self._turned_to_stone() and self.estimated_stone_at < self.rock_at < self.last_attack
+        just_hit = (seen and self._turned_to_stone() and self.rock_at < self.last_attack
                     and t - self.stone_started < STONE_FLASH_SECONDS)
         if ((just_hit or tracking and self.last_attack >= self.rock_at)
                 and (distance(target) > 220 or (age < .45 and abs(target[0]-x) > 180))):
             # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
             return None
         # 不能把推算点和实际位置的偏差当作速度。直接看见的两帧仍可用于跟踪交叉。
-        if tracking and self.rock_at > self.estimated_stone_at and distance(target) < 180:
+        if tracking and seen and distance(target) < 180:
             dx, dy = target[0]-anchor[0], target[1]-anchor[1]
             self.rock_velocity = (dx / max(age, .5), dy / max(age, .5))
         self.rock_target, self.rock_at = target, t
@@ -1001,7 +1007,10 @@ class Strategy:
                     if self.rock_tendo_reads >= 2 and self.stone_seen < 0 and s.player and 20.1 < t < 22.2:
                         duration = min(1120, round(3.5*(abs(dx)-80)))
                         return walk('按落地距离贴近首座石像', _direction(dx), 0, duration)
-                    if self.stone_waves and s.player and abs(dx) > 325:
+                    # 替身键会短暂挡住脚环。只沿用击飞落地且走位之后的位置。
+                    recent = (t-self.position_at < .4
+                              and self.position_at > max(self.last_move, self.stone_prompt_at+1))
+                    if self.stone_waves and (s.player or recent) and abs(dx) > 325:
                         return _approach('贴近后续远端石像再抓', dx)
                     return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
                 if dx*self.facing < -55:
