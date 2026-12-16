@@ -454,11 +454,24 @@ def _bright_lower_arc(hsv, point):
     return cv2.countNonZero(arc) >= 20
 
 
+def _black_lower_edge(hsv):
+    # 在右下角被击飞时，脚环可能落到画面下方，只留下最底部的两截青色边缘。
+    strip = cv2.inRange(hsv[510:, 552:911], (85, 104, 155), (100, 255, 255))
+    parts = [(x+w//2, y) for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]
+             if 8 <= w <= 33 and 5 <= h <= 23 and 36 <= area <= 280 and y >= 7 and y+h >= 28]
+    if len(parts) == 2:
+        (x, top), (u, other) = sorted(parts)
+        if 70 <= u-x <= 94 and abs(top-other) <= 5:
+            return int(552+(x+u)//2), int(510+(top+other)//2)
+    return None
+
+
 def _yin_yang_player(hsv, mini, player, cue):
     # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
     player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
     if not player and cue == 'black':
-        player = _black_circle_player(mini) or _feet_at_skills(hsv, include_portrait=True)
+        player = (_black_circle_player(mini) or _feet_at_skills(hsv, include_portrait=True)
+                  or _black_lower_edge(hsv))
     if not player:
         return None
     x, y = player
@@ -541,6 +554,24 @@ def _ice_faded_ring(hsv, candidate, barrier):
     return None
 
 
+def _ice_streak(hsv, x, y):
+    # 蓝色斩击即使横穿脚环下沿，沿光束方向量仍是一条细长的直线。
+    left = max(0, x-76)
+    light = cv2.inRange(hsv[y-38:y+41, left:x+77], (88, 130, 186), (103, 255, 255))
+    contours, _ = cv2.findContours(light, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for contour in contours:
+        start, top, w, h = cv2.boundingRect(contour)
+        if w < 100 or not start+18 < x-left < start+w-18 or top >= 60 or top+h < 46:
+            continue
+        _, sides, _ = cv2.minAreaRect(contour)
+        # 普通脚环宽约一百。只有亮线还延伸到脚下时才放宽长度要求。
+        cx = x-left
+        spill = cv2.countNonZero(light[63:, max(0, cx-34):cx+35]) >= 140
+        if max(sides) >= (110 if spill else 140) and max(sides) >= min(sides)*4:
+            return True
+    return False
+
+
 def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
     """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
@@ -568,7 +599,7 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
                     continue
         arc = hsv[y:y+25, max(0, x-38):x+39]
         score = cv2.countNonZero(cv2.inRange(arc, (89, 180, 175), (98, 255, 255)))
-        if score > highest:
+        if score > highest and not (icy and y < 360 and _ice_streak(hsv, x, y)):
             best, highest = (x, y), score
     return best
 
@@ -678,30 +709,31 @@ def _lightning_at_attack(hsv):
     return None
 
 
-def _lightning_right_boss(hsv, player=None):
-    # 普攻键挡住左半圈时，只在按键右边核对红圈、黄心和身上的电光。
-    strip = hsv[252:, 904:]
+def _lightning_edge_boss(hsv, player=None, *, left=False):
+    # 首领走出画面时只露出一小段红圈。把左边缘翻转，与普攻键右侧共用电光和贴边检查。
+    edge = cv2.flip(hsv[:, :56], 1) if left else hsv[:, 904:]
+    strip = edge[252:]
     red = cv2.inRange(strip, (0, 122, 140), (12, 255, 255)) | cv2.inRange(strip, (172, 122, 140), (179, 255, 255))
     if cv2.countNonZero(red) < 350:
         return None
     joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
     for x, y, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]:
-        if w < 30 or not 25 <= h <= 49 or n < 490:
+        if w < (22 if left else 30) or not 25 <= h <= 49 or n < 490:
             continue
         row = 252 + int(y+h//2)
-        warm = cv2.inRange(hsv[row-10:row+11, 904:], (14, 60, 210), (40, 235, 255))
-        blue = cv2.inRange(hsv[row-155:row-20, 904:], (96, 82, 115), (135, 255, 255))
+        warm = cv2.inRange(edge[row-10:row+11], (14, 60, 210), (40, 235, 255))
+        blue = cv2.inRange(edge[row-155:row-20], (96, 82, 115), (135, 255, 255))
         if cv2.countNonZero(blue) < 540:
             continue
-        if cv2.countNonZero(warm) >= 35:
+        if not left and cv2.countNonZero(warm) >= 35:
             return 904 + int(x+w//2), row
-        # 首领在画面外，黄心也会消失。只沿同排红圈追，确认红色延伸到右边界、
+        # 首领在画面外，黄心也会消失。只沿同排红圈追，确认红色延伸到边界、
         # 上方电光一直连到脚边，避免被远处的落雷带去另一排。
         mid = row - 252
         if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == strip.shape[1]
                 and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240
                 and cv2.countNonZero(blue[-55:]) >= 140):
-            return hsv.shape[1]-1, row
+            return (0 if left else hsv.shape[1]-1), row
     return None
 
 
@@ -1246,7 +1278,8 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
-        enemy = enemy or _lightning_right_boss(hsv, player) or _lightning_by_substitute(hsv)
+        enemy = (enemy or _lightning_edge_boss(hsv, player) or _lightning_by_substitute(hsv)
+                 or _lightning_edge_boss(hsv, player, left=True))
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:

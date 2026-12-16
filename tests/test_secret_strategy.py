@@ -1494,7 +1494,7 @@ def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
 
 
 def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
-    from naruto_daily.secret_realm.vision import _lightning_right_boss
+    from naruto_daily.secret_realm.vision import _lightning_edge_boss
 
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (974, 331), (48, 20), 0, 0, 360, (5, 168, 207), -1)
@@ -1509,12 +1509,12 @@ def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
     scene = see()
     assert scene.enemy == pytest.approx((959, 331), abs=2)
     assert Strategy('雷霆秘境').decide(scene, 86.27).move == (1, 0, 915)
-    assert _lightning_right_boss(hsv, (251, 422)) is None
-    assert _lightning_right_boss(hsv) is None
-    assert _lightning_right_boss(np.roll(hsv, -6, axis=1), (251, 338)) is None
+    assert _lightning_edge_boss(hsv, (251, 422)) is None
+    assert _lightning_edge_boss(hsv) is None
+    assert _lightning_edge_boss(np.roll(hsv, -6, axis=1), (251, 338)) is None
     hsv[256:304, 944:954] = 0
     hsv[177:214, 944:954] = (119, 137, 224)
-    assert _lightning_right_boss(hsv, (251, 338)) is None
+    assert _lightning_edge_boss(hsv, (251, 338)) is None
 
 
 def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
@@ -1542,13 +1542,13 @@ def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
 
 @pytest.mark.parametrize('hue, height', [(3, 20), (21, 20), (3, 6), (3, 35)])
 def test_lightning_rejects_skill_glow_and_clothes_at_the_right_edge(hue, height):
-    from naruto_daily.secret_realm.vision import _lightning_right_boss
+    from naruto_daily.secret_realm.vision import _lightning_edge_boss
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[270:378, 910:940] = (107, 132, 205)
     cv2.ellipse(hsv, (930, 408), (40, height), 0, 0, 360, (hue, 190, 226), -1)
     if height != 20:
         hsv[406:411, 925:940] = (26, 165, 232)
-    assert _lightning_right_boss(hsv) is None
+    assert _lightning_edge_boss(hsv) is None
 
 
 def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
