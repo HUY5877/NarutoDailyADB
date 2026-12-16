@@ -250,10 +250,10 @@ def rock_mask_target(gray):
     if score < .80:
         # 左侧伤害条挡住面具上半部时，摇杆常常也挡住脚下红圈。
         # 只在伤害条下沿复核同一位置的下半张面具，不在全图搜索残片。
-        if score < .65 or x >= 150 or not 38 <= y <= 48:
+        if score < .60 or x >= 150 or not 38 <= y <= 48:
             return None
         lower = field[y+12:y+height, x:x+width]
-        if _both_directions(lower, mask[12:]).max() <= .90:
+        if _both_directions(lower, mask[12:]).max() <= .85:
             return None
     return x + width//2, y + 210 + height//2 + 179
 

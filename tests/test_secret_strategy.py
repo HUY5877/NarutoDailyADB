@@ -1856,6 +1856,8 @@ def test_rock_uses_visible_mask_when_controls_hide_the_ring(x):
 
 @pytest.mark.parametrize('x,top,flipped,occlusion,found', [
     (118, 253, False, 105, True), (30, 255, True, 105, True),
+    (118, 253, False, 50, True), (118, 253, True, 50, True),
+    (118, 253, False, 220, False), (209, 253, False, 50, False),
     (270, 253, False, 105, False), (118, 231, False, 105, False),
     (118, 253, True, 0, False),
 ])
@@ -1869,6 +1871,20 @@ def test_rock_checks_the_lower_mask_only_at_the_damage_bar(x, top, flipped, occl
     region[:] = cv2.flip(mask, 1) if flipped else mask
     region[:10] = occlusion
     assert rock_mask_target(gray) == ((x, top+h//2+179) if found else None)
+
+
+@pytest.mark.parametrize('covered_rows,found', [(3, True), (4, False)])
+def test_rock_partly_covered_mask_needs_an_intact_lower_half(covered_rows, found):
+    from naruto_daily.secret_realm.hud import _templates, rock_mask_target
+
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    gray = blank()
+    region = gray[253:253+h, 107:107+w]
+    region[:] = mask
+    region[:10] = 100
+    region[12:12+covered_rows, 3:19] = 40
+    assert (rock_mask_target(gray) is not None) == found
 
 
 @pytest.mark.parametrize('x,w,h,hue,second,found', [
