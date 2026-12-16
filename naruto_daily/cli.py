@@ -30,8 +30,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--secret-mode", choices=("all", "once", "skip"), default="all",
                      help="有券逐场挑战、只完成今日首胜或不进秘境")
-    run.add_argument("--resume-room", action="store_true",
-                     help="仅用于 secret_realm，直接从已选好忍者的秘境房间继续")
+    entry = run.add_mutually_exclusive_group()
+    entry.add_argument("--resume-room", action="store_true",
+                       help="仅用于 secret_realm，直接从已选好忍者的秘境房间继续")
+    entry.add_argument("--from-guide", action="store_true",
+                       help="仅用于 secret_realm，从主界面经忍界指引进入，即使每日卡片已完成也会用券")
     run.add_argument("--skip-equipment", action="store_true", help="跳过装备养成和材料扫荡")
     return parser
 
@@ -42,10 +45,13 @@ def _plan(settings: Settings, args) -> list[dict]:
         tasks.pop("equipment_upgrade", None)
     if args.secret_mode == "skip":
         tasks.pop("secret_realm", None)
-    if args.resume_room:
+    if args.resume_room or args.from_guide:
         handlers = [a for a in tasks.get("secret_realm", []) if a["type"] == "handle_secret_realm"]
         if len(handlers) != 1:
-            raise TaskError("从房间继续需要配置且只配置一个 handle_secret_realm 动作")
+            raise TaskError("指定秘境入口时需要配置且只配置一个 handle_secret_realm 动作")
+        if args.from_guide:
+            handlers.insert(0, {"type": "enter_secret_realm", "method": "guide",
+                                "create_room": handlers[0]["create_room"]})
         tasks["secret_realm"] = handlers
     groups = [name for name in task_groups(args.task) if tasks.get(name)]
     print("计划执行 " + (" → ".join(groups) or "无"))
@@ -56,9 +62,12 @@ def _plan(settings: Settings, args) -> list[dict]:
     if "secret_realm" in groups:
         if args.resume_room:
             print("从当前秘境房间继续，不检查每日卡片，不创建房间。请确认房间只有自己。")
-        first = "本次首次确认领奖" if args.resume_room else "今日首胜"
+        if args.from_guide:
+            print("从主界面的忍界指引进入秘境，创建房间。每日卡片已完成也会使用挑战券。")
+        direct = args.resume_room or args.from_guide
+        first = "本次首次确认领奖" if direct else "今日首胜"
         target = first if args.secret_mode == "once" else "按剩余挑战券逐场挑战"
-        hint = "" if args.resume_room else "可用 --secret-mode skip 跳过。"
+        hint = "" if direct else "可用 --secret-mode skip 跳过。"
         print(f"秘境目标为{target}，可能消耗挑战券。{hint}")
     return build_task(replace(settings, tasks=tasks), args.task)
 
@@ -96,8 +105,10 @@ def main(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args = _parser().parse_args(argv)
     try:
-        if args.command == "run" and args.resume_room and (args.task != "secret_realm" or args.secret_mode == "skip"):
-            raise TaskError("--resume-room 只可用于 run secret_realm，不能和 --secret-mode skip 同用")
+        if args.command == "run" and (args.resume_room or args.from_guide):
+            if args.task != "secret_realm" or args.secret_mode == "skip":
+                option = "--resume-room" if args.resume_room else "--from-guide"
+                raise TaskError(f"{option} 只可用于 run secret_realm，不能和 --secret-mode skip 同用")
         preview = args.command == 'check' or args.dry_run
         settings = load_settings(args.config, preview=preview)
         if not preview:

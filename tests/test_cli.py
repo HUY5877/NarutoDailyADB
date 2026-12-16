@@ -258,16 +258,18 @@ def test_unavailable_adb_reports_the_override_option(tmp_path, capsys):
 
 
 @pytest.mark.parametrize('args', [['all'], ['login'], ['secret_realm', '--secret-mode', 'skip']])
-def test_resume_room_rejects_another_task_or_skipping_before_connecting(args, capsys):
+@pytest.mark.parametrize('entry', ['--from-guide', '--resume-room'])
+def test_direct_entry_rejects_another_task_or_skipping_before_connecting(args, entry, capsys):
     def no_device(*a, **kw):
         pytest.fail("不应连接设备")
-    assert main(["run", *args, "--resume-room", "--config", "unused.json"], client_factory=no_device) == 2
-    assert "--resume-room" in capsys.readouterr().err
+    assert main(["run", *args, entry, "--config", "unused.json"], client_factory=no_device) == 2
+    assert entry in capsys.readouterr().err
 
 
-def test_resume_room_requires_one_handler(tmp_path, capsys):
+@pytest.mark.parametrize('entry', ['--from-guide', '--resume-room'])
+def test_direct_entry_requires_one_handler(tmp_path, capsys, entry):
     client = FakeClient(["a"])
-    assert main(["run", "secret_realm", "--resume-room", "--dry-run", "--config", str(config_path(tmp_path))],
+    assert main(["run", "secret_realm", entry, "--dry-run", "--config", str(config_path(tmp_path))],
                 client_factory=factory_for(client)) == 2
     assert "handle_secret_realm" in capsys.readouterr().err
     assert not client.inputs
@@ -290,6 +292,38 @@ def test_resume_room_uses_only_the_existing_handler_and_keeps_the_mode(monkeypat
     assert main(args, client_factory=factory_for(client)) == 0
     assert seen == [(client, "handle_secret_realm", True, mode == "once")]
     assert not client.inputs
+
+
+def test_from_guide_and_resume_room_are_mutually_exclusive(capsys):
+    with pytest.raises(SystemExit) as error:
+        main(["run", "secret_realm", "--from-guide", "--resume-room", "--config", "unused.json"])
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "--resume-room" in message and "--from-guide" in message
+
+
+@pytest.mark.parametrize("mode", ["all", "once"])
+def test_from_guide_only_changes_entry_for_this_run(monkeypatch, capsys, mode):
+    from naruto_daily import runner
+    calls = []
+    client = FakeClient(["a"], size=(1920, 1080))
+    config = Path(__file__).parents[1] / "config.example.json"
+    monkeypatch.setattr(runner, "enter_secret_realm", lambda device, action, **kw:
+                        calls.append(action["method"]) or True)
+    monkeypatch.setattr(runner, "handle_secret_realm", lambda device, action, **kw:
+                        calls.append((kw["resume_room"], kw["secret_realm_once"])))
+    args = ["run", "secret_realm", "--config", str(config), "--secret-mode", mode]
+    assert main(args+["--from-guide", "--dry-run"], client_factory=factory_for(client)) == 0
+    preview = capsys.readouterr().out
+    assert "2 个动作" in preview and "忍界指引" in preview and "挑战券" in preview
+    if mode == "once":
+        assert "本次首次确认领奖" in preview
+    assert not calls and not client.inputs
+    assert main(args+["--from-guide"], client_factory=factory_for(client)) == 0
+    assert calls == ["guide", (False, mode == "once")]
+    calls.clear()
+    assert main(args, client_factory=factory_for(client)) == 0
+    assert calls == ["rewards", (False, mode == "once")]
 
 
 @pytest.mark.parametrize('args', [['secret_realm_farm'], ['secret_realm', '--qr-login']])

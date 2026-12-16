@@ -81,7 +81,15 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 只跑秘境时，先登录到游戏主界面，再执行 `python -m naruto_daily.cli run secret_realm --config config.example.json`。脚本从每日奖励卡进入。如果卡片已显示完成，本次会略过秘境。进入房间后默认用完剩余挑战券，零券时结束，不会自动开始无券练习。
 
-如果每日卡片已完成但还有挑战券，或需要中途换忍者，可以直接从当前房间继续。先手动进入秘境房间，确认只有自己，选好忍者并关掉弹窗。下面的命令只跑到本次首次确认领奖，随后回房停下。
+每日卡片已完成但还有挑战券时，可以从主界面走「忍界指引 → 秘境探险 → 即刻前往」。脚本会在大厅创建房间，沿用游戏记住的忍者。先在主界面关掉弹窗，预览后去掉 `--dry-run` 再执行。有券就会消耗挑战券，没券直接停在房间。
+
+```powershell
+python -m naruto_daily.cli run secret_realm --config config.example.json --from-guide --dry-run
+```
+
+`--from-guide` 只对本次 `run secret_realm` 生效，不能与 `--resume-room` 或 `--secret-mode skip` 同用。指引页中间是玩法示意图。脚本最多滑动三次左栏，复查标题和「即刻前往」按钮。未确认页面或按钮位置改变时会停手。
+
+需要手动换忍者，或已经在秘境房间时，确认房间只有自己，选好忍者并关掉弹窗。下面的命令只跑到本次首次确认领奖，随后回房停下。
 
 ```powershell
 python -m naruto_daily.cli run secret_realm --config config.example.json --resume-room --secret-mode once

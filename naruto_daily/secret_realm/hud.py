@@ -22,7 +22,8 @@ def _templates():
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
                                                 'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands', 'pain_tendo',
-                                                'other_login',
+                                                'other_login', 'home_activity', 'home_guide', 'guide_board',
+                                                'guide_rewards', 'guide_tab', 'guide_title', 'guide_go',
                                                 *(n for cues in _CUES.values() for n in cues))}
     except (OSError, KeyError, ValueError) as exc:
         raise TemplateConfigurationError('秘境文字模板 markers.npz 缺失或损坏') from exc
