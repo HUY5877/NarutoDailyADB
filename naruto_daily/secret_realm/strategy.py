@@ -153,8 +153,8 @@ class Strategy:
                 self.rock_velocity = (0., 0.)
         if scene.player:
             # 转向时石像常被烟尘遮住，脚环先于石像重现。只补偿转向那一帧锁定的旧目标。
-            turning = self.stone_turn and self.stone_turn[0] == self.last_move == self.rock_at
-            if (scene.statues or turning) and self.rock_target and self.last_position and now-self.position_at < 2.6:
+            if ((scene.statues or self._turned_to_stone()) and self.rock_target
+                    and self.last_position and now-self.position_at < 2.6):
                 # 转身后镜头会把角色和三座石像一起推向转身的反方向。先平移旧目标，
                 # 否则离旧坐标最近的通常是另一座。角色实际向前走时不作补偿。
                 dx = scene.player[0] - self.last_position[0]
@@ -896,6 +896,9 @@ class Strategy:
             return strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
         return cmd
 
+    def _turned_to_stone(self):
+        return self.stone_turn is not None and self.stone_turn[0] == self.last_move == self.rock_at
+
     def _follow_stone(self, candidates, player, t):
         """短时间内按前两帧估计交叉方向。走位后镜头会移动，不能沿用旧速度。"""
         age = t - self.rock_at
@@ -924,8 +927,10 @@ class Strategy:
             if 170 < abs(dx) < 370:
                 target = target[0]-270*_direction(dx), target[1]
                 self.estimated_stone_at = t
-        # 镜头仍在横移时，左右分身可能交替出现，离旧位置也会比通常的 270 像素近。
-        if (tracking and self.last_attack >= self.rock_at
+        # 出土后转身补招，真身也会闪白。只短暂保留直接识别的石像，不锁定推算位置。
+        just_hit = (self._turned_to_stone() and self.estimated_stone_at < self.rock_at < self.last_attack
+                    and t - self.stone_started < STONE_FLASH_SECONDS)
+        if ((just_hit or tracking and self.last_attack >= self.rock_at)
                 and (distance(target) > 220 or (age < .45 and abs(target[0]-x) > 180))):
             # 石像受击时会闪白。先原地补一招，不立刻追两边的分身，也不刷新旧位置的时限。
             return None

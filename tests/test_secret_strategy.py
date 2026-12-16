@@ -3569,6 +3569,36 @@ def test_rock_hidden_turn_does_not_move_an_unrelated_target(player, enemy, time)
 
 
 @pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('case', ['flash', 'before_attack', 'later', 'estimated'])
+def test_stone_turn_only_holds_a_seen_target_after_a_strike_at_spawn(side, case):
+    plan = Strategy('落岩秘境')
+    plan.facing = -side
+
+    def x(v):
+        return v if side == -1 else 960-v
+
+    if case == 'estimated':
+        plan.decide(Scene(cue='statues', enemy=(x(228), 440)), 64)
+        plan.decide(Scene(enemy=(x(228), 440)), 66.32)
+        stone = (x(498), 440)  # 真身没露头，靠旁边一座估计位置。
+    else:
+        plan.decide(Scene(statues=((x(228), 442),)), 66.55)
+        stone = (x(228), 440)
+    turn = plan.decide(Scene(player=(x(285), 418), statues=(stone,)), 66.89)
+    assert turn.move == (side, 0, 175)
+    if case != 'before_attack':
+        assert plan.decide(Scene(), 67.42).keys
+    other = (x(481), 436)
+    scene = Scene(player=(x(190), 318), statues=(other,))
+    cmd = plan.decide(scene, 68.2 if case == 'later' else 67.81)
+    if case == 'flash':
+        assert cmd.keys and not cmd.move
+        assert plan.rock_target == stone and plan.rock_at == 66.89
+    else:
+        assert plan.rock_target == other
+
+
+@pytest.mark.parametrize('side', [-1, 1])
 def test_stone_turn_interrupted_by_a_hit_can_be_corrected_from_visible_feet(side):
     plan = Strategy('落岩秘境')
     plan.facing = -side
