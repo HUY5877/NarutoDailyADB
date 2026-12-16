@@ -1077,7 +1077,10 @@ class Strategy:
                  and self.bar_percent is not None and self.bar_percent <= 55)
         if not self.sand_until and (early or goal <= self.bars <= goal+1):
             self.sand_until = t + (14 if early else 11)
-        return self.bars >= goal-1 and t < self.sand_until
+        # 第二次召唤常在第八管的最后半管。刚打到这里时再留一会，避免奥义比石像早一秒。
+        near_spawn = (self.sand_waves == 1 and self.bars == 8
+                      and self.bar_percent is not None and self.bar_percent <= 50)
+        return self.bars >= goal-1 and t < self.sand_until + (7 if near_spawn else 0)
 
     def _rock_opening(self, cmd, t):
         # 专门对准出土时机的单独奥义已经通过站位检查，不再按开局连招过滤。

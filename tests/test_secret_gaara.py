@@ -110,6 +110,49 @@ def test_fast_break_without_visible_statues_still_reserves_sand_once(count, bars
     assert plan.decide(near(bars=bars), now+14).keys == ('大招',)
 
 
+def approaching_second_summon():
+    plan = opening()
+    plan.decide(near(), 19)
+    for t in (29.8, 30):
+        plan.decide(near(cue=None, bars=9), t)
+    assert plan.sand_until == 41
+    return plan
+
+
+@pytest.mark.parametrize('bars,percent,elapsed,hold', [
+    (8, 33, 11, True),
+    (8, 50, 17.8, True),
+    (8, 50, 18, False),
+    (8, 51, 12, False),
+    (8, None, 12, False),
+    (9, 33, 12, False),
+    (7, 33, 12, False),
+])
+def test_second_summon_has_a_short_extension_at_the_end_of_bar_eight(bars, percent, elapsed, hold):
+    plan = approaching_second_summon()
+    boss = near(cue=None, bars=bars, bar_percent=percent)
+    for step in range(4):
+        plan.decide(boss, 29 + elapsed + .2*step)
+    plan.progress_at = 30 + elapsed - .5
+    cmd = plan.decide(boss, 30 + elapsed)
+    assert ('大招' not in cmd.keys) == hold
+    assert '普攻' in cmd.keys
+
+
+@pytest.mark.parametrize('summon', [True, False])
+def test_gaara_uses_saved_sand_on_summon_or_if_damage_stops(summon):
+    plan = approaching_second_summon()
+    boss = near(cue=None, bars=8, bar_percent=33)
+    for t in (40, 40.2, 40.4, 40.6):
+        plan.decide(boss, t)
+    assert '大招' not in plan.decide(boss, 41.1).keys
+    if summon:
+        plan.decide(near(bars=8), 42.3)
+        assert plan.decide(near(bars=8), 44.4).keys == ('大招',)
+    else:
+        assert '大招' in plan.decide(boss, 46.2).keys
+
+
 @pytest.mark.parametrize('percent,hold', [(None, False), (78, False), (56, False), (55, True), (47, True)])
 def test_gaara_saves_a_fast_fourth_point_before_the_third_statue_wave(percent, hold):
     plan = opening()
