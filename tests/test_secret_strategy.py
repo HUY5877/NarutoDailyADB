@@ -1927,6 +1927,23 @@ def test_rock_changes_lanes_once_after_detouring_to_the_wrong_side_of_a_pillar(s
     assert plan.decide(above, 83.3).move[:2] == (side, 1)
 
 
+@pytest.mark.parametrize('realm, x, straight, avoid', [
+    ('烈炎', 732, False, False),  # 不在熔岩纹理上
+    ('烈炎', 292, False, True),   # 脚边仍有大片红色
+    ('烈炎', 732, True, True),    # 火带只露出一段直边
+    ('毒风', 732, False, True),   # 其他地图的红带不受影响
+])
+def test_only_fire_filters_distant_lava_cracks(realm, x, straight, avoid):
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    for col in range(32, 209):
+        y = 163 if straight else 163+col%8
+        hsv[y:y+16, col] = (4, 205, 137)
+    frame = cv2.resize(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), (960, 540), interpolation=cv2.INTER_NEAREST)
+    cv2.ellipse(frame, (x, 336), (52, 16), 0, 0, 360, (235, 196, 33), 6)
+    scene = observe(frame, blank(), realm+'秘境')
+    assert scene.player and (scene.danger is not None) == avoid
+
+
 def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (400, 412), (183, 53), 0, 0, 360, (12, 29, 93), 22)

@@ -690,13 +690,32 @@ def _fire_circle(hsv, player):
     return None
 
 
-def _fire_lane(hsv):
+def _fire_lane_visible(hsv, player):
+    # 背景里的熔岩裂缝也会连成红线。脚边已经染红或被技能闪光遮挡时仍躲避。
+    x, y = player[0]//2, player[1]//2
+    near = hsv[max(0, y-36):y+37, max(0, x-67):x+68]
+    red = cv2.inRange(near, (0, 172, 74), (11, 255, 255))
+    if np.mean((red > 0) | (near[:, :, 2] >= 205)) >= .18:
+        return True
+    # 火带可能被角色挡住一部分。上下两条直边只要看清一条就保留预警。
+    b, g, r = cv2.split(cv2.cvtColor(hsv[98:245, :410], cv2.COLOR_HSV2BGR))
+    tint = cv2.subtract(r, cv2.max(b, g)).astype(np.int16)
+    edge = tint[2:] - tint[:-2]
+    return max((edge >= 30).sum(1).max(), (edge <= -30).sum(1).max()) >= 120
+
+
+def _fire_lane(hsv, player=None):
     red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
     danger = np.flatnonzero(rows >= 132)
-    if len(danger) >= 7:
-        return 220 + int(danger[0] + danger[-1])
-    return None
+    if len(danger) < 7:
+        return None
+    row = 220 + int(danger[0] + danger[-1])
+    # 只复核会触发闪避的窄红带。上下沿可能只露出一截，保留原判断。
+    if (player and 240 < row < 440 and abs(row-player[1]) < 75
+            and danger[-1]-danger[0] < 20 and not _fire_lane_visible(hsv, player)):
+        return None
+    return row
 
 
 def _fire_curse(hsv, player):
@@ -1141,12 +1160,16 @@ def observe(screen, gray, realm):
             player = _saturated_ring(hsv, None)
     if poison and enemy and _poison_wind(hsv, player, enemy):
         enemy = None
-    danger = _fire_lane(mini) if fire or poison else None
+    danger = None
     fire_center_x = None
-    if fire and player and danger is None:
-        circle = _fire_circle(mini, player)
-        if circle:
-            fire_center_x, danger = circle
+    if fire:
+        danger = _fire_lane(mini, player)
+        if player and danger is None:
+            circle = _fire_circle(mini, player)
+            if circle:
+                fire_center_x, danger = circle
+    elif poison:
+        danger = _fire_lane(mini)
     arrow = _enemy_arrow(hsv)
     if poison and not enemy and not arrow and danger is None and boss_bar:
         if player and wall is None:
