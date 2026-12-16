@@ -643,7 +643,7 @@ def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outsid
     assert plan.decide(wall, 32).move[1] == 1
 
 
-def test_only_poison_and_rock_check_tendos_name_and_only_poison_checks_four_gold_cells():
+def test_tendo_is_detected_on_three_maps_but_only_poison_reads_his_four_gold_cells():
     from naruto_daily.secret_realm.hud import _templates
 
     gray = blank()
@@ -1834,6 +1834,39 @@ def test_rock_keeps_checking_for_the_first_hit_before_chasing_unseen_stones(
         assert plan.decide(Scene(hit_from=90, substitute=True), 90.2).keys == ('替身',)
     else:
         assert cmd.move == (1, 0, 650)
+
+
+@pytest.mark.parametrize('age,missing,idle,substitute,cue,enemy,hold', [
+    (14.84, 3.66, 18, True, None, None, True),  # 第三波，石像离屏后恢复普通连招
+    (20.4, 9.9, 18, True, None, None, True),
+    (13.9, 3.66, 18, True, None, None, False),
+    (20.5, 3.66, 18, True, None, None, False),
+    (14.84, 10, 18, True, None, None, False),
+    (14.84, 7, 6, True, None, None, False),
+    (14.84, 3.66, 18, False, None, None, False),
+    (14.84, 3.66, 18, True, 'weak', None, False),
+    (14.84, 3.66, 18, True, None, (450, 407), False),
+])
+def test_rock_avoids_blind_ultimates_right_before_meteors(age, missing, idle, substitute, cue, enemy, hold):
+    plan = Strategy('落岩秘境')
+    plan.opening, plan.stone_waves = 2, 3
+    plan.stone_started, plan.stone_seen = 120-age, 120-missing
+    plan.progress_at, plan.last_move = 120-idle, 119
+    scene = Scene(hp=41, enemy=enemy, substitute=substitute, cue=cue)
+    keys = plan.decide(scene, 120).keys
+    assert keys[:2] == ('一技能', '二技能') and keys[-1] == '普攻'
+    assert ('大招' not in keys) == hold
+
+
+def test_rock_saving_a_point_does_not_delay_arrow_chase_or_substitution():
+    plan = Strategy('落岩秘境')
+    plan.opening, plan.stone_waves = 2, 3
+    plan.stone_started, plan.stone_seen, plan.last_move = 104, 115, 117
+    plan.last_hp = 41
+    scene = Scene(hp=41, arrow=1, substitute=True)
+    assert '大招' not in plan.decide(scene, 120).keys
+    assert plan.decide(scene, 120.2).move == (1, 0, 1150)
+    assert plan.decide(Scene(hit_from=41, substitute=True), 121.8).keys == ('替身',)
 
 
 def test_rock_keeps_chasing_a_visible_stone_even_when_meteors_are_near():

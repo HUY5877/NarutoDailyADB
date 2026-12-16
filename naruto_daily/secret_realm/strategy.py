@@ -115,6 +115,8 @@ class Strategy:
         self.checking_rock_escape = False
         self.reserve_ultimate = False
         self.rock_tendo_reads = 0
+        self.gaara_reads = self.sand_waves = 0
+        self.sand_until = 0.
         self.rock_pull_until = -100.
         self.lane = -1
         self.lane_at = 0.
@@ -140,10 +142,16 @@ class Strategy:
                 self.ice_health.append((now, hp))
                 while now-self.ice_health[0][0] > 3:
                     self.ice_health.popleft()
+        if self.realm == '落岩秘境' and scene.gaara and now < 12:
+            self.gaara_reads += 1
         if scene.cue:
             if (scene.cue == 'statues' and not scene.statues and now-self.stone_prompt_at > 8
                     and (self.last_cue != scene.cue or now-self.cue_at > 4)):
                 self.stone_prompt_at = now
+                # 砂瀑可能在石像被识别前就打碎真身。用召唤提示记录我爱罗需要留招的轮次。
+                if self.gaara_reads >= 2 and now >= 14:
+                    self.sand_waves += 1
+                    self.sand_until = 0.
             self.last_cue, self.cue_at = scene.cue, now
         # 石像刚被打白时，头顶的火焰斩击偶尔先于右上血条出现。短暂保留原落点。
         if (self.realm == '落岩秘境' and scene.enemy and scene.enemy[1] < 390 and not scene.statues
@@ -394,6 +402,11 @@ class Strategy:
             if combo and not s.barrier and t-self.progress_at > 2.2 and t-self.last_dodge > 3.5:
                 return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
         if self.realm == '落岩秘境':
+            # 首次击飞时替身会花掉奥义点。只在血量充足时留点，场外追击和后续陨石照常替身。
+            if (self.gaara_reads >= 2 and not self.stone_waves and 17 <= t < 20.5
+                    and s.substitute and not s.arrow and s.ultimate_ready and self.bars and self.bars >= 9
+                    and s.hp is not None and s.hp >= 80):
+                s = replace(s, substitute=False)
             # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
             # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
             if s.hp is None:
@@ -927,8 +940,46 @@ class Strategy:
         x, y = self.last_position
         return 650 <= s.enemy[0]-x <= 700 and abs(s.enemy[1]-y) <= 35
 
+    def _sand_at_statues(self, s, t):
+        # 砂瀑要在石像出土前起手。只认刚落地的脚环，贴身时别再走过首领。
+        first = self.sand_waves == 1
+        since = t-self.stone_prompt_at
+        if (not s.ultimate_ready or not s.enemy or not self.bars or self.sand_waves not in (1, 2, 3)
+                or self.bars < (6 if first else 3) or not 1.45 < since < 3.6):
+            return None
+        player = s.player
+        if not player:
+            if (not first or s.arrow or not s.hp or not self.last_position
+                    or self.position_at <= self.last_move or t-self.position_at >= .7):
+                return None
+            player = self.last_position
+        x, y = player
+        dx, dy = (s.enemy[0]-x)*self.facing, abs(s.enemy[1]-y)
+        if (not 358 < y < 510 or not -55 <= dx <= 235 or dy > 55
+                or (not s.player and (dx > 88 or dy > 36))):
+            return None
+        if first and not 21.18 <= t < 22.31:
+            if 20.1 <= t < 21.18 and s.player and dx <= 72 and dy <= 45:
+                return Command('贴身等待石像，不再转身')
+            return None
+        if since <= 1.7 or (not first and since > 3.2) or t-self.last_move < .65:
+            return None
+        return strike('我爱罗提前引砂覆盖出土石像' if first else '我爱罗引砂覆盖后续石像', '大招')
+
+    def _save_sand(self, t):
+        # 升到四点的同一帧可能已经按下奥义，提前一管开始留。超时、停伤或快收尾时放开。
+        if (self.sand_waves not in (1, 2) or not self.bars or t-self.stone_prompt_at < 7
+                or t-self.stone_seen <= 2.5 or self.progress_at <= max(self.stone_seen, self.stone_prompt_at)
+                or t-self.progress_at >= 5):
+            return False
+        goal = 8 if self.sand_waves == 1 else 4
+        if not self.sand_until and goal <= self.bars <= goal+1:
+            self.sand_until = t + 11
+        return self.bars >= goal-1 and t < self.sand_until
+
     def _rock_opening(self, cmd, t):
-        if not self.bars or t < 5:
+        # 专门对准出土时机的单独奥义已经通过站位检查，不再按开局连招过滤。
+        if not self.bars or t < 5 or (self.sand_waves and cmd.keys == ('大招',)):
             return cmd
         if t >= 12.5 and self.bars >= 9:
             self.reserve_ultimate = True
@@ -1047,6 +1098,10 @@ class Strategy:
         player = s.player or (self.last_position if t-self.position_at < 1.6 else None)
         can_move = t-self.last_move > 1.8 or self.last_attack > self.last_move
         if not s.statues and self.stone_seen < self.stone_prompt_at and t-self.stone_prompt_at < 6:
+            if self.sand_waves:
+                cast = self._sand_at_statues(s, t)
+                if cast:
+                    return cast
             # 横幅或双手蓝光比石像早约四秒，蓝光消失到石像现身之间也要留招。
             if player and s.enemy and can_move:
                 dx, dy = s.enemy[0]-player[0], s.enemy[1]-player[1]
@@ -1155,6 +1210,8 @@ class Strategy:
         return walk('沿场外箭头追敌', s.arrow, 0, 1150)
 
     def _boss_strike(self, reason, t):
+        if self.sand_waves and self._save_sand(t):
+            return strike('我爱罗保留奥义等待后续石像', '一技能', '二技能', '普攻')
         if self.rock_tendo_reads < 2 or not self.bars:
             return strike(reason)
         # 首轮拖到陨石后只剩半血时，首领重现到第二波出土常不足一次抓取冷却。
@@ -1286,4 +1343,9 @@ class Strategy:
             if self.realm == '罡体秘境' and s.right_barrier and side < 0:
                 return walk('失去目标，沿右侧冰墙寻找结界偶忍', 1, 0, 760)
             return walk('失去目标，向场内重新靠近', side, 0, 760)
+        # 石像离屏几秒后已恢复普通连招。陨石仍可能落下，没看见目标时别空放奥义耗尽替身点数。
+        if (self.realm == '落岩秘境' and not s.statues and s.cue != 'weak'
+                and self.progress_at <= self.stone_seen and t-self.stone_seen < 10
+                and t-self.stone_started < 20.5 and self._can_escape_meteors(s, t)):
+            return strike('首领和石像都不在画面内，给替身留点', '一技能', '二技能', '普攻')
         return self._boss_strike('首领虚弱，集中输出' if s.cue == 'weak' else '短打后重新观察', t)

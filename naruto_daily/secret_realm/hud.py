@@ -21,7 +21,7 @@ def _templates():
             return {key: data[key] for key in (*REALMS, 'prompt', 'pending', 'victory', 'question', 'cool',
                                                 'dismiss', 'dismiss_light', 'caster_drop', 'bars', 'timer', 'imminent',
                                                 'stone', 'stone_label', 'barrier', 'zero_tickets', 'ticket_numbers',
-                                                'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands', 'pain_tendo',
+                                                'armor_drop', 'rock_mask', 'stone_flash', 'stone_hands', 'pain_tendo', 'gaara',
                                                 'other_login', 'home_activity', 'home_guide', 'guide_board',
                                                 'guide_rewards', 'guide_tab', 'guide_title', 'guide_go',
                                                 *(n for cues in _CUES.values() for n in cues))}
@@ -186,6 +186,11 @@ def poison_scroll_glow(gray, hsv, player):
 def pain_tendo_visible(gray):
     # 左上角角色栏的「佩恩[天道]」字样，其他形态不能沿用他的奥义范围。
     return _score(gray[8:31, 60:120], _templates()['pain_tendo']) >= .86
+
+
+def gaara_visible(gray):
+    # 只匹配「我爱罗[疾风传]」，其他形态的奥义起手时间不同。
+    return _score(gray[8:31, 60:144], _templates()['gaara']) >= .86
 
 
 def fire_scroll(gray, hsv, player):

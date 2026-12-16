@@ -1,0 +1,110 @@
+"""我爱罗[疾风传]只在落岩使用提前放砂的时机。"""
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.secret_realm.hud import _templates
+from naruto_daily.secret_realm.strategy import Strategy
+from naruto_daily.secret_realm.vision import Scene, _rock_overlapping_player, observe
+
+
+def test_gaara_needs_the_right_form_and_all_four_points_on_rock():
+    gray = np.zeros((540, 960), np.uint8)
+    gray[13:26, 64:137] = _templates()['gaara']
+    pic = np.zeros((540, 960, 3), np.uint8)
+    pic[38:48, 52:82] = (15, 186, 244)
+    first = observe(pic, gray, '落岩秘境')
+    assert first.gaara and not first.pain_tendo and not first.ultimate_ready
+    pic[38:48, 82:92] = (15, 186, 244)
+    full = observe(pic, gray, '落岩秘境')
+    assert full.ultimate_ready and not full.ultimate_casting
+    assert not observe(pic, gray, '水牢秘境').gaara
+    gray[:, 98:] = 0  # 只看清名字，未确认形态。
+    assert not observe(pic, gray, '落岩秘境').gaara
+
+
+@pytest.mark.parametrize('extra,visible', [('重叠', True), ('单边', False), ('太高', False),
+                                         ('亮片', False), ('太近', False)])
+def test_rock_requires_two_close_aligned_fragments_of_the_same_ring(extra, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[426:438, 221:239] = (93, 126, 204)
+    if extra != '单边':
+        top, x = (402 if extra == '太高' else 415), (255 if extra == '太近' else 293)
+        hsv[top:top+12, x:x+20] = (91, 156, 244)
+    if extra == '亮片':
+        hsv[409:447, 283:350] = (91, 156, 244)
+    player = _rock_overlapping_player(hsv, (291, 444))
+    assert player == ((266, 426) if visible else None)
+
+
+def opening(reads=2, bars=10):
+    plan = Strategy('落岩秘境')
+    for index, t in enumerate((3, 4, 5)):
+        plan.decide(Scene(bars=bars, hp=90, gaara=index < reads), t)
+    return plan
+
+
+def near(**changes):
+    return replace(Scene(player=(268, 431), enemy=(292, 446), bars=10, hp=90,
+                         ultimate_ready=True, substitute=True, cue='statues'), **changes)
+
+
+@pytest.mark.parametrize('time,reads,ready,enemy,cast', [
+    (21.22, 2, True, (292, 446), True),
+    (22.30, 2, True, (292, 446), True),
+    (21.17, 2, True, (292, 446), False),
+    (22.31, 2, True, (292, 446), False),
+    (21.22, 1, True, (292, 446), False),
+    (21.22, 2, False, (292, 446), False),
+    (21.22, 2, True, (293, 495), False),
+    (21.22, 2, True, (602, 449), False),
+    (21.22, 2, True, (173, 449), False),
+    (21.22, 2, True, None, False),
+])
+def test_first_sand_cast_needs_early_identity_close_feet_and_a_live_target(time, reads, ready, enemy, cast):
+    plan = opening(reads)
+    plan.decide(near(), 19.2)
+    assert (plan.decide(near(enemy=enemy, ultimate_ready=ready), time).keys == ('大招',)) == cast
+
+
+@pytest.mark.parametrize('then,move,arrow,cast', [
+    (21.03, False, None, True), (20.4, False, None, False),
+    (21.03, True, None, False), (21.03, False, 1, False),
+])
+def test_gaara_reuses_a_just_observed_position_only_when_still(then, move, arrow, cast):
+    plan = opening()
+    plan.decide(near(), 19.2)
+    plan.decide(near(), then)
+    if move:
+        plan.last_move = then+.1
+    hidden = near(player=None, arrow=arrow)
+    assert (plan.decide(hidden, 21.64).keys == ('大招',)) == cast
+
+
+@pytest.mark.parametrize('hp,ready,save', [(80, True, True), (79, True, False), (81, False, False)])
+def test_rock_saves_one_point_at_first_knockback_only_if_healthy_and_ready(hp, ready, save):
+    plan = opening()
+    hit = near(hp=hp, ultimate_ready=ready)
+    assert (plan.decide(hit, 18.8).keys != ('替身',)) == save
+
+
+@pytest.mark.parametrize('count,bars', [(1, 9), (2, 5)])
+def test_fast_break_without_visible_statues_still_reserves_sand_once(count, bars):
+    plan = opening()
+    start = 19.2
+    for i in range(count):
+        start = 19.2 + i*29
+        plan.decide(near(), start)
+        plan.decide(near(), start+.4)
+    assert plan.sand_waves == count and not plan.stone_waves
+    boss = near(cue=None, bars=bars)
+    plan.decide(boss, start+8)
+    now = start+8.2
+    assert plan.decide(boss, now).keys == ('一技能', '二技能', '普攻')
+    assert '大招' in plan.decide(boss, now+6).keys  # 停伤时不继续等。
+    plan.progress_at = now+10
+    assert '大招' in plan.decide(boss, now+11.1).keys
+    plan.decide(near(bars=bars), now+12)
+    assert plan.decide(near(bars=bars), now+14).keys == ('大招',)

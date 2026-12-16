@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .hud import (
-    armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, ground_scroll,
+    armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, gaara_visible, ground_scroll,
     help_button_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow, right_barrier_visible,
     rock_mask_target, statue_targets, stone_label_visible,
 )
@@ -52,6 +52,7 @@ class Scene:
     hit_from: int | None = None  # 落岩受击白条的末端，只用于核对受击前的血量
     right_barrier: bool = False  # 只露出右侧冰墙的一角，没有足够信息定位结界偶忍
     ultimate_casting: bool = False  # 毒风奥义点仍亮，但已出现奥义动画
+    gaara: bool = False
 
 
 def yin_yang(hsv):
@@ -531,6 +532,23 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
         if score > highest:
             best, highest = (x, y), score
     return best
+
+
+def _rock_overlapping_player(hsv, enemy):
+    # 两个脚环叠在一起时，红圈盖住下沿，青圈只在两边露出小段。
+    x, y = enemy
+    left = max(0, x-112)
+    patch = hsv[y-48:y+33, left:x+113]
+    cyan = cv2.inRange(patch, (85, 64, 158), (100, 255, 255))
+    if not 185 <= cv2.countNonZero(cyan) <= 1050:
+        return None
+    parts = [(int(l+w//2), int(t+h//2)) for l, t, w, h, area in cv2.connectedComponentsWithStats(cyan)[2][1:]
+             if 10 <= w <= 39 and 6 <= h <= 32 and area >= 78]
+    if len(parts) == 2:
+        (a, top), (b, bottom) = sorted(parts)
+        if 59 <= b-a <= 95 and abs(top-bottom) <= 18:
+            return left+(a+b)//2, y-48+(top+bottom)//2
+    return None
 
 
 def _rock_player(hsv, player):
@@ -1137,7 +1155,9 @@ def observe(screen, gray, realm):
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False, min_red=_MIN_RED_PIXELS.get(realm, 0))
     statues = ()
+    gaara = False
     if realm == '落岩秘境':
+        gaara = gaara_visible(gray)
         mask = rock_mask_target(gray)
         enemy = mask or enemy or _rock_boss(mini)
         cast = _rock_cast(hsv) if cue in (None, 'statues') else None
@@ -1156,6 +1176,8 @@ def observe(screen, gray, realm):
             player = _rock_player(hsv, player)
         if statues and not player:
             player = _feet_at_skills(hsv)
+        if gaara and cue == 'statues' and not player and enemy and not statues:
+            player = _rock_overlapping_player(hsv, enemy)
     if realm == '雷霆秘境' and not player:
         if enemy and enemy[1] > 380:
             player = _feet_at_skills(hsv, lightning=True)
@@ -1254,13 +1276,13 @@ def observe(screen, gray, realm):
     hit_from = None
     if realm == '落岩秘境' and hp is None and substitute and not enemy:
         hit_from = _rock_hit_from(hsv)
-    ultimate_ready = poison and _ultimate_ready(hsv)
+    ultimate_ready = (poison or gaara) and _ultimate_ready(hsv)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=_bar_percent(hsv, bars, bar_offset),
         pain_tendo=(poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray),
-        ultimate_ready=ultimate_ready, ultimate_casting=ultimate_ready and _ultimate_casting(hsv),
+        gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
