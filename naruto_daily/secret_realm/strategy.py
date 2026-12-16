@@ -309,9 +309,15 @@ class Strategy:
                 if cleanse:
                     self.cleanse_until = t + 4
                 return strike('烈炎出现黑祸或正在受伤，使用赤炎散', '特殊秘卷')
-            if damage >= 4 and s.substitute and t-self.last_escape > 3:
-                self.last_escape = self.last_dodge = t
-                return strike('烈炎受击，尝试替身离开火圈', '替身')
+            if s.substitute and since_escape > 3:
+                if damage >= 4:
+                    self.last_escape = self.last_dodge = t
+                    return strike('烈炎受击，尝试替身离开火圈', '替身')
+                # 赤炎散被连击打断。只用替身解围，下一帧仍能躲地火或补用秘卷。
+                if (low_hp and damage >= 3 and s.scroll and not cursed and not s.danger
+                        and t < self.cleanse_until and .4 <= t-self.last_scroll <= 1.2):
+                    self.last_escape = t
+                    return strike('烈炎残血时赤炎散未生效，再次受击尝试替身', '替身')
             # 倒地时秘卷按不出去。起身后仍明确持有才补按一次，消失后新捡的卷不能沿用旧指令。
             if s.scroll and t < self.cleanse_until and t-self.last_scroll > 1.8 and not s.danger:
                 self.cleanse_until = -100.

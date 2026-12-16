@@ -2641,6 +2641,47 @@ def test_fire_small_burn_only_spends_a_scroll_at_low_health(hp, drop, scroll, cl
     assert '特殊秘卷' not in plan.decide(injured, 43.4).keys
 
 
+@pytest.mark.parametrize('hp, drop, delay, scroll, lit, curse, danger, escape', [
+    (6, 3, .75, True, True, False, None, True),
+    (25, 3, .82, True, True, False, None, True),
+    (26, 3, .75, True, True, False, None, False),
+    (6, 2, .75, True, True, False, None, False),
+    (6, 3, .22, True, True, False, None, False),
+    (6, 3, .75, False, True, False, None, False),
+    (6, 3, .75, True, False, False, None, False),
+    (6, 3, .75, True, True, True, None, False),
+    (6, 3, .75, True, True, False, 275, False),
+    (6, 3, 1.38, True, True, False, None, False),
+])
+def test_fire_low_hp_can_escape_a_second_hit_during_failed_cleanse(
+        hp, drop, delay, scroll, lit, curse, danger, escape):
+    plan = Strategy('烈炎秘境')
+    plan.health.extend((hp+drop+4, hp+drop+4))
+    hurt = Scene(hp=hp+drop, scroll=True, substitute=True)
+    assert plan.decide(hurt, 154).keys == ('特殊秘卷',)
+    plan.decide(hurt, 154.15)
+    hit = Scene(hp=hp, scroll=scroll, substitute=lit, cursed=curse, danger=danger, player=(690, 318))
+    cmd = plan.decide(hit, 154+delay)
+    assert (cmd.keys == ('替身',)) is escape
+    if danger:
+        assert cmd.move[:2] == (0, 1)
+    if delay > 1.2:
+        assert cmd.keys == ('特殊秘卷',)
+    if escape:
+        assert plan.decide(hit, 155).keys != ('替身',)
+        assert plan.decide(Scene(hp=hp, scroll=True, danger=270), 155.15).move[:2] == (0, 1)
+        assert plan.decide(Scene(scroll=True), 156.06).keys == ('特殊秘卷',)
+
+
+def test_fire_new_scroll_does_not_count_as_a_failed_cleanse():
+    plan = Strategy('烈炎秘境')
+    plan.health.extend((19, 19))
+    assert plan.decide(Scene(hp=15, scroll=True), 84).keys == ('特殊秘卷',)
+    plan.decide(Scene(hp=15), 84.37)
+    hit = Scene(hp=12, scroll=True, substitute=True)
+    assert plan.decide(hit, 84.75).keys != ('替身',)
+
+
 def test_fire_retries_a_missed_cleanse_once_and_forgets_it_after_consumption():
     def staggered():
         plan = Strategy('烈炎秘境')
