@@ -719,6 +719,24 @@ def _lightning_at_attack(hsv):
     return None
 
 
+def _lightning_behind_attack(hsv, enemy):
+    # 天道紧贴右侧时，普攻键盖住大半脚环。核对右侧短弧和上方的橙色头发。
+    if not enemy or enemy[0] > 600 or not 315 <= enemy[1] <= 485:
+        return None
+    cyan = cv2.inRange(hsv[348:476, 906:], (85, 75, 136), (101, 255, 255))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(cyan)[2][1:]:
+        if not (6 <= w <= 29 and 4 <= h <= 35 and 36 <= area <= 370):
+            continue
+        cy = 348 + int(y+h//2)
+        if abs(cy-enemy[1]) > 43:
+            continue
+        hair = cv2.inRange(hsv[cy-195:cy-112, 842:923], (4, 135, 119), (23, 255, 255))
+        for _, _, hw, hh, size in cv2.connectedComponentsWithStats(hair)[2][1:]:
+            if 13 <= hw <= 33 and 8 <= hh <= 26 and 95 <= size <= 510:
+                return 906 + int(x+w//2) - 47, cy
+    return None
+
+
 def _lightning_edge_boss(hsv, player=None, *, left=False):
     # 首领走出画面时只露出一小段红圈。把左边缘翻转，与普攻键右侧共用电光和贴边检查。
     edge = cv2.flip(hsv[:, :56], 1) if left else hsv[:, 904:]
@@ -1321,6 +1339,8 @@ def observe(screen, gray, realm):
         player = player or _lightning_at_attack(hsv)
     boss = cv2.inRange(hsv[494:506, 185:537], (0, 130, 125), (26, 255, 255))
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
+    if realm == '雷霆秘境' and not player and boss_bar:
+        player = _lightning_behind_attack(hsv, enemy)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)

@@ -3712,6 +3712,37 @@ def test_water_does_not_chase_back_into_bubbles_after_moving_up():
     assert plan.decide(upper, 35.3).move == (0, 1, 720)
 
 
+@pytest.mark.parametrize('y,bubble,ms', [(430, None, 1080), (385, None, 675), (416, 482, 954)])
+def test_water_finishes_the_first_dodge_instead_of_chasing_back_down(y, bubble, ms):
+    plan = Strategy('水牢秘境')
+    assert plan.decide(Scene(player=(262, 436), bubbles_x=426), 32.92).move == (0, -1, 1134)
+    # 水柱挡住了气泡，人物仍在下排，首领在下方等着。
+    scene = Scene(player=(354, y), enemy=(406, y+52), bubbles_x=bubble)
+    assert plan.decide(scene, 34.44).move == (0, -1, ms)
+    assert plan.decide(scene, 36.05).keys
+    assert plan.decide(scene, 37.11).move == (0, 1, 372)
+
+
+@pytest.mark.parametrize('scenario', ['late', 'left', 'upper', 'move', 'escape', 'safe'])
+def test_water_pauses_downward_chase_without_repeating_an_unsafe_dodge(scenario):
+    plan = Strategy('水牢秘境')
+    start = 45 if scenario == 'late' else 30
+    wave = Scene(player=(262, 436), bubbles_x=156 if scenario == 'left' else 426)
+    assert plan.decide(wave, start).move == (0, -1, 1134)
+    if scenario in ('move', 'escape'):
+        setattr(plan, 'last_'+scenario, start+.2)
+    scene = Scene(player=(354, 330 if scenario == 'safe' else 430), enemy=(406, 482),
+                  upper_bubbles_x=340 if scenario == 'upper' else None)
+    assert plan.decide(scene, start+1.52).keys
+    assert plan.decide(scene, start+2.6).move[1] == 1
+
+
+def test_water_does_not_delay_pursuit_of_a_boss_above_the_wave():
+    plan = Strategy('水牢秘境')
+    plan.decide(Scene(player=(262, 436), bubbles_x=426), 32.92)
+    assert plan.decide(Scene(player=(354, 430), enemy=(406, 368)), 34.44).move == (0, -1, 432)
+
+
 @pytest.mark.parametrize('bubbles,wait', [(631, True), (908, False), (None, False)])
 def test_water_checks_bubbles_at_the_target_before_chasing_down(bubbles, wait):
     plan = Strategy('水牢秘境')

@@ -11,6 +11,30 @@ from naruto_daily.secret_realm.vision import (
 )
 
 
+@pytest.mark.parametrize('hidden', [None, 'ring', 'hair', 'bar', 'glow', 'off_lane', 'close'])
+def test_thunder_recovers_clipped_feet_at_attack_only_with_hair_and_a_distant_boss(hidden):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if hidden != 'hair':
+        cv2.ellipse(hsv, (875, 269), (12, 8), 0, 0, 360, (13, 210, 196), -1)
+    if hidden == 'glow':
+        hsv[425:454, 908:] = (91, 180, 220)
+    elif hidden != 'ring':
+        cv2.ellipse(hsv, (870, 437), (50, 17), 0, -21, 52, (91, 180, 220), 5)
+    x, y = 674 if hidden == 'close' else 304, 337 if hidden == 'off_lane' else 416
+    cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    if hidden != 'bar':
+        hsv[494:506, 185:537] = (7, 199, 237)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '雷霆秘境')
+    assert scene.enemy == pytest.approx((x, y), abs=3)
+    if hidden:
+        assert scene.player is None
+    else:
+        assert scene.player == pytest.approx((870, 440), abs=4)
+        assert Strategy('雷霆秘境').decide(scene, 16.55).move == (-1, 0, 915)
+
+
 def test_thunder_approaches_a_boss_clipped_at_the_left_edge():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (-20, 466), (48, 20), 0, 0, 360, (5, 168, 207), -1)

@@ -1341,11 +1341,18 @@ class Strategy:
                 if (self.realm == '水牢秘境' and dy < 0 and s.player[1] >= 400
                         and t-self.last_upper_dodge < 2.4):
                     return strike('躲过上排气泡后暂留在下方攻击')
-                if self.realm == '水牢秘境' and s.player[1] <= 360 and s.enemy[1] >= 365:
-                    # 躲过下排小泡后，首领往往还在原处。水花短暂遮住气泡时也别立刻追下去。
+                if self.realm == '水牢秘境' and dy > 0 and s.enemy[1] >= 365:
+                    # 首波从右边来。水柱打断上移时，首领还在下方，直接追过去会撞回同一波气泡。
+                    at, gap = self.lower_wave
+                    recent = t-self.last_bubble_dodge < 2.4
+                    if (recent and t <= 35 and s.player[1] > 360 and s.upper_bubbles_x is None
+                            and at == self.last_bubble_dodge == self.last_move and at > self.last_escape
+                            and -360 < gap < 0):
+                        self.last_bubble_dodge = self.last_dodge = t
+                        return walk('追击前补走避开下排气泡', 0, -1, min(1100, max(600, (s.player[1]-310)*9)))
                     near = s.bubbles_x is not None and min(
                         abs(s.player[0]-s.bubbles_x), abs(s.enemy[0]-s.bubbles_x)) < 360
-                    if near or t-self.last_bubble_dodge < 2.4:
+                    if recent or (s.player[1] <= 360 and near):
                         return strike('暂留在下排气泡外侧攻击')
                 # 旋风叠在毒风红带上也像首领脚下的红圈。已在安全侧时，别被目标带回预警区。
                 if self.realm in ('烈炎秘境', '毒风秘境') and _crosses_danger(s, s.enemy):
