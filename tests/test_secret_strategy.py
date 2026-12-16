@@ -1752,6 +1752,63 @@ def test_rock_saves_armor_until_after_the_statue_and_escape():
     assert plan.decide(Scene(scroll=True, enemy=(390, 401)), 78).keys == ('特殊秘卷',)
 
 
+def test_rock_statue_reappearing_during_meteors_keeps_its_wave_and_escape():
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(cue='statues', hp=83), 66.39)
+    statue = Scene(statues=((702, 514),), hp=83)
+    for t in (69.75, 76.16, 86.84):
+        plan.decide(statue, t)
+    assert plan.stone_waves == 1 and plan.stone_started == 69.75
+    assert plan.stone_seen == 86.84
+    hit = Scene(player=(315, 417), statues=statue.statues, hit_from=85, substitute=True)
+    assert plan.decide(hit, 87.38).keys == ('替身',)
+
+
+@pytest.mark.parametrize('cue,progress,age', [(True, False, 13), (False, True, 13), (False, False, 24)])
+def test_rock_recognizes_a_new_wave_after_a_hint_boss_damage_or_timeout(cue, progress, age):
+    plan = Strategy('落岩秘境')
+    statue = Scene(statues=((628, 401),))
+    plan.decide(Scene(cue='statues'), 19)
+    plan.decide(statue, 23)
+    if cue:
+        plan.decide(Scene(cue='statues'), 32)
+    if progress:
+        plan.progress_at = 30
+    plan.decide(statue, 23+age)
+    assert plan.stone_waves == 2 and plan.stone_started == 23+age
+
+
+@pytest.mark.parametrize('age,ready,enemy,progress,hold', [
+    (14, True, None, 12, True), (17.25, True, None, 18, True),
+    (13.9, True, None, 13, False), (24, True, None, 25, False),
+    (18, False, None, 18, False), (18, True, (504, 447), 15, False),
+    (18, True, None, 5, False),
+])
+def test_rock_delays_armor_for_a_ready_meteor_escape(age, ready, enemy, progress, hold):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(statues=((672, 444),)), 48)
+    now = 48+age
+    plan.progress_at = now-progress
+    held = Scene(player=(500, 443), pickup=(300, 451), scroll=True, substitute=ready, enemy=enemy)
+    cmd = plan.decide(held, now)
+    assert (cmd.keys != ('特殊秘卷',)) == hold
+    if hold:
+        assert '拾取' not in cmd.reason and plan.last_pickup < 0
+        assert plan.decide(Scene(scroll=True, substitute=False), now+.3).keys == ('特殊秘卷',)
+
+
+def test_rock_does_not_trigger_armor_while_blocked_just_before_meteors():
+    plan = Strategy('落岩秘境')
+    plan.stone_started = 87
+    plan.stone_seen = plan.rock_at = 101
+    plan.rock_target = (623, 461)
+    blocked = Scene(player=(267, 470), scroll=True, substitute=True)
+    assert plan.decide(blocked, 101.6).move == (1, 0, 650)
+    plan.decide(blocked, 102.6)
+    assert plan.decide(blocked, 102.8).move == (1, -1, 960)
+
+
 def test_rock_try_substitution_on_first_meteor_instead_of_attacking_a_statue():
     plan = Strategy('落岩秘境')
     for t in (67, 68, 69):

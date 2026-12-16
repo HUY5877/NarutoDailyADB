@@ -424,6 +424,10 @@ class Strategy:
                 return strike('受击后替身追场外首领' if offscreen else '陨石连续命中，尝试替身脱离', '替身')
             if s.cue == 'pillars' and t - self.last_dodge > 3.5:
                 return self._dodge(s, t, '拉开落石与脚下石柱')
+            # 先开霸体时，陨石仍会扣血，替身却可能连续按不出来。等替身用掉或陨石结束再开。
+            # 已持有秘卷时也别折返去捡场上另一瓶。
+            if s.scroll and self._can_escape_meteors(s, t):
+                s = replace(s, scroll=False, pickup=None)
             stone = self._statues(s, t)
             if stone:
                 if t < self.rock_pull_until and '一技能' in stone.keys:
@@ -1077,8 +1081,10 @@ class Strategy:
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None
         if s.statues:
-            # 闪白、遮挡和换位会让同一批石像短暂消失。只在隔了足够久后算下一轮。
-            if t-self.stone_seen > 9:
+            # 确认过召唤提示的石像会离开画面十多秒。若还没打回首领，别重置陨石计时。
+            same_wave = (0 <= self.stone_started-self.stone_prompt_at < 6
+                         and t-self.stone_started < 24 and self.progress_at <= self.stone_seen)
+            if t-self.stone_seen > 9 and not same_wave:
                 self.stone_waves += 1
                 self.stone_started = t
                 # 第二轮有时只差零点几秒转好。先按抓取，别让普攻或二技能占住出招时间。
