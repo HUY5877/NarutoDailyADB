@@ -3956,6 +3956,30 @@ def test_rock_never_projects_a_copy_after_the_opening_or_outside_the_row(when, p
     assert plan.rock_target == point
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_rock_waits_for_dust_to_clear_after_only_a_copy_remains(side):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.facing = side
+    plan.decide(Scene(cue='statues'), 18.59)
+    plan.decide(Scene(enemy=(480, 444)), 23.4)
+    copy = Scene(statues=((480-270*side, 441),))
+    assert plan.decide(copy, 23.77).keys
+    assert plan.decide(copy, 24.59).keys
+    assert plan.rock_at == 23.77
+    assert plan.decide(Scene(), 25.28).keys
+    assert plan.rock_at == 23.77 and plan.facing == side
+    assert plan.decide(Scene(), 25.85).move
+
+
+def test_rock_stops_waiting_for_copies_after_the_statues_start_moving():
+    plan = Strategy('落岩秘境')
+    plan.stone_started = 23.77
+    plan.rock_at = plan.last_attack = 24
+    plan.stone_seen = 26
+    assert plan.decide(Scene(), 26.3).move
+
+
 def test_rock_does_not_walk_away_when_both_target_and_feet_flash_white():
     plan = Strategy('落岩秘境')
     stone = Scene(statues=((358, 439),))

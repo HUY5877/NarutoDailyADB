@@ -1095,8 +1095,10 @@ class Strategy:
                         return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack
-              and self.rock_at <= self.stone_seen and t-self.rock_at < STONE_FLASH_SECONDS):
-            # 近身打中后石像会闪白，脚环也可能被挡住。先向原方向补招，不刷新目标时间。
+              and self.rock_at <= self.stone_seen
+              and (t-self.rock_at < STONE_FLASH_SECONDS
+                   or (t-self.stone_started < 2.5 and t-self.stone_seen < 1.2))):
+            # 真身闪白后有时只看得见分身。出土后短暂补招，别在砂浪或引力特效中盲走。
             return strike('脚环和石像同时被挡住，保持朝向补招', '二技能', '一技能', '普攻')
         elif player and can_move and t-self.stone_seen < 3.5 and self.rock_target:
             dx = self.rock_target[0] - player[0]
