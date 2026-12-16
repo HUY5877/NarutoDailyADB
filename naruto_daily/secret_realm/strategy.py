@@ -1082,11 +1082,14 @@ class Strategy:
                 if approach:
                     return approach
             if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
-                if self.rock_tendo_reads >= 2 and self.stone_waves >= 2:
-                    # 出土后很快换位，先用小技能抓真身。陨石将落时放地爆天星会用光替身需要的奥义点。
-                    if t-self.stone_started < 1.9:
+                if self.stone_waves >= 2:
+                    # 出土后很快换位。只有确认天道时才用小技能抓真身。
+                    tendo = self.rock_tendo_reads >= 2
+                    if tendo and t-self.stone_started < 1.9:
                         return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
-                    if self._can_escape_meteors(s, t):
+                    # 后段一轮陨石可能打掉六成血。低血量时也给替身留点，继续用小技能破招。
+                    low_health = self.last_hp is not None and self.last_hp <= 60
+                    if (tendo or low_health) and self._can_escape_meteors(s, t):
                         return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
                 return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
         elif (not player and self.last_move < self.rock_at <= self.last_attack

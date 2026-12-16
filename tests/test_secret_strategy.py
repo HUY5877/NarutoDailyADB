@@ -4115,6 +4115,42 @@ def test_rock_tendo_keeps_points_for_substitution_when_meteors_are_due(
     assert ('大招' not in keys) == save
 
 
+@pytest.mark.parametrize('hp,waves,elapsed,lit,boss,progress,save', [
+    (60, 2, 14.3, True, None, 13, True),
+    (37, 3, 15.2, True, None, 10, True),
+    (61, 3, 15.2, True, None, 10, False),
+    (37, 1, 15.2, True, None, 10, False),
+    (37, 3, 11.5, True, None, 10, False),
+    (37, 3, 24, True, None, 10, False),
+    (37, 3, 15.2, False, None, 10, False),
+    (37, 3, 15.2, True, (450, 407), 10, False),
+    (37, 3, 15.2, True, None, 4, False),
+])
+def test_rock_keeps_substitute_points_on_low_health_after_the_first_wave(
+        hp, waves, elapsed, lit, boss, progress, save):
+    plan = Strategy('落岩秘境')
+    plan.stone_waves = waves
+    plan.stone_started = 150
+    now = plan.stone_started + elapsed
+    plan.stone_seen = now - .2
+    plan.progress_at = now - progress
+    stone = Scene(hp=hp, player=(317, 404), statues=((413, 385),), substitute=lit, enemy=boss)
+    plan.health.extend((hp, hp))
+    keys = plan.decide(stone, now).keys
+    assert keys[-3:] == ('二技能', '一技能', '普攻')
+    assert ('大招' not in keys) == save
+
+
+def test_rock_one_bad_health_read_cannot_disable_a_normal_ultimate():
+    plan = Strategy('落岩秘境')
+    plan.health.extend((62, 62))
+    plan.stone_waves = 2
+    plan.stone_started = 60
+    plan.stone_seen = 74.8
+    stone = Scene(hp=58, player=(317, 404), statues=((413, 385),), substitute=True)
+    assert '大招' in plan.decide(stone, 75).keys
+
+
 @pytest.mark.parametrize('reads,soon,expected', [(2, True, True), (1, True, False), (2, False, False)])
 def test_rock_short_grab_window_starts_once_on_the_second_wave(reads, soon, expected):
     plan = Strategy('落岩秘境')
