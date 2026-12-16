@@ -1124,6 +1124,26 @@ def test_yin_yang_recovers_a_dim_ring_behind_the_joystick_only_on_black():
     assert locate(67) is None
 
 
+@pytest.mark.parametrize('banner, hue, arc, expected_x', [
+    (67, 111, 'bright', 98),
+    (67, 93, 'bright', 250),
+    (67, 111, 'dim', 250),
+    (67, 111, None, 250),
+    (22, 111, 'bright', 250),
+])
+def test_yin_yang_rechecks_the_black_circle_when_a_blue_flash_mimics_displacement(
+        banner, hue, arc, expected_x):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[116:129, 281:600] = banner, 166, 213
+    if arc:
+        cv2.ellipse(hsv, (98, 382), (44, 16), 0, 0, 360, (94, 216, 125), 7)
+    if arc == 'bright':
+        cv2.ellipse(hsv, (98, 382), (44, 16), 0, 120, 174, (94, 216, 214), 4)
+    cv2.ellipse(hsv, (250, 362), (44, 16), 0, 0, 360, (hue, 165, 246), 8)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '阴阳秘境')
+    assert scene.player and abs(scene.player[0] - expected_x) < 6
+
+
 def test_yin_yang_blue_skill_flash_above_circle_is_not_a_knockback():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (406, 320), (44, 16), 0, 0, 360, (111, 165, 246), 8)

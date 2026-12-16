@@ -436,6 +436,31 @@ def _black_circle_player(mini):
     return None
 
 
+def _bright_lower_arc(hsv, point):
+    x, y = point
+    arc = cv2.inRange(hsv[y:y+25, max(0, x-58):x+59], (86, 142, 172), (98, 255, 255))
+    return cv2.countNonZero(arc) >= 20
+
+
+def _yin_yang_player(hsv, mini, player, cue):
+    # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
+    player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
+    if not player and cue == 'black':
+        player = _black_circle_player(mini) or _feet_at_skills(hsv, include_portrait=True)
+    if not player:
+        return None
+    x, y = player
+    # 圈上方的蓝色放射光和傀儡线会导致误回圈，复核脚下的亮青色弧线。
+    if y < 350:
+        return player if _bright_lower_arc(hsv, player) else _saturated_ring(hsv, None)
+    # 忍偶受击的蓝光也能拼成椭圆。只有黑圈外的候选缺下弧、圈内的脚环更清楚时才改判。
+    if cue == 'black' and x > 236 and not _bright_lower_arc(hsv, player):
+        inside = _black_circle_player(mini)
+        if inside and _bright_lower_arc(hsv, inside):
+            return inside
+    return player
+
+
 def _edge_ring(hsv):
     # 白圈紧邻技能键，通常只露出脚下蓝圈的右侧。只取按键外缘的像素。
     for x in (910, 0):
@@ -1008,17 +1033,7 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境':
         player = _lightning_player(hsv, player)
     if realm == '阴阳秘境':
-        # 中间的陷阱和右下按键都会遮住半圈，漏掉时容易把被击退当成已到圈内。
-        player = player or _edge_ring(hsv) or _cyan_ring(hsv, None)
-        if not player and cue == 'black':
-            # 横穿去黑圈时可能还在右下角。头像和按键遮住环心时，再查两侧的弧线。
-            player = _black_circle_player(mini) or _feet_at_skills(hsv, include_portrait=True)
-        if player and player[1] < 350:
-            # 圈上方的蓝色放射光和傀儡线会导致误回圈，复核脚下的亮青色弧线。
-            x, y = player
-            arc = cv2.inRange(hsv[y:y+25, max(0, x-58):x+59], (86, 142, 172), (98, 255, 255))
-            if cv2.countNonZero(arc) < 20:
-                player = _saturated_ring(hsv, None)
+        player = _yin_yang_player(hsv, mini, player, cue)
     if realm in ('落岩秘境', '烈炎秘境'):
         # 两张图的地面都偏暖，技能键旁被遮住的青色下弧仍能用。冰面不能用这个判据。
         player = _cyan_ring(hsv, player)
