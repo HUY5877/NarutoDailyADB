@@ -1528,6 +1528,48 @@ def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
     assert see().enemy is None
 
 
+@pytest.mark.parametrize('player, visible', [
+    ((334, 432), True), ((528, 430), True), ((598, 398), True),
+    ((344, 310), False), ((668, 400), False),
+])
+def test_thunder_can_find_a_downed_boss_below_attack_only_from_a_distance(player, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, player, (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (889, 491), (57, 20), 0, 0, 360, (4, 210, 204), -1)
+    cv2.ellipse(hsv, (889, 491), (29, 10), 0, 0, 360, (20, 145, 248), -1)
+    cv2.circle(hsv, (857, 443), 51, (0, 0, 5), -1)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and bool(scene.enemy) == visible
+    if visible:
+        assert scene.enemy == pytest.approx((889, 491), abs=12)
+        plan = Strategy('雷霆秘境')
+        plan.progress_at = 88
+        assert plan.decide(scene, 113).move[:2] == (1, 1)
+
+
+@pytest.mark.parametrize('shape', ['no_red', 'no_core', 'thin', 'solid', 'high', 'wide'])
+def test_thunder_ignores_button_glow_and_ground_warnings_below_attack(shape):
+    from naruto_daily.secret_realm.vision import _lightning_boss_below_attack
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    y = 470 if shape == 'high' else 502
+    red = (5, 191, 220)
+    if shape == 'solid':
+        hsv[483:521, 820:927] = red
+    elif shape != 'no_red':
+        axes = (92 if shape == 'wide' else 54, 7 if shape == 'thin' else 18)
+        cv2.ellipse(hsv, (875, y), axes, 0, 0, 360, red, -1)
+    if shape != 'no_core':
+        cv2.ellipse(hsv, (875, y), (19, 6), 0, 0, 360, (21, 131, 237), -1)
+    assert _lightning_boss_below_attack(hsv) is None
+
+
 def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
     from naruto_daily.secret_realm.vision import _lightning_edge_boss
 

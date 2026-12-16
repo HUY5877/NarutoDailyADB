@@ -787,6 +787,23 @@ def _lightning_by_substitute(hsv):
     return None
 
 
+def _lightning_boss_below_attack(hsv):
+    # 下排的首领倒地时，普攻键盖住了身体和电光。按键下方仍会露出亮黄内圈和宽红弧。
+    strip = hsv[455:531, 797:]
+    red = cv2.inRange(strip, (0, 120, 143), (12, 255, 255)) | cv2.inRange(strip, (173, 120, 143), (179, 255, 255))
+    if cv2.countNonZero(red) < 500:
+        return None
+    joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 9), np.uint8))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if not (60 <= w <= 134 and 18 <= h <= 48 and y+h >= 45 and 650 <= area <= .75*w*h):
+            continue
+        core = strip[max(30, y-8):y+h, x:x+w]
+        warm = cv2.inRange(core, (12, 58, 209), (39, 238, 255))
+        if cv2.countNonZero(warm) >= 145:
+            return 797 + int(x+w//2), 455 + int(y+h//2)
+    return None
+
+
 def _lightning_bottom_boss(hsv):
     # 下沿的首领名字会盖住红圈中心。只在字样上方找两段红弧，核对黄心和身上电光。
     strip = hsv[463:485, 370:543]
@@ -1366,6 +1383,8 @@ def observe(screen, gray, realm):
             enemy = _lightning_bottom_boss(hsv)
         enemy = (enemy or _lightning_edge_boss(hsv, player) or _lightning_by_substitute(hsv)
                  or _lightning_edge_boss(hsv, player, left=True))
+        if not enemy and player[0] <= 600 and 340 <= player[1] < 512:
+            enemy = _lightning_boss_below_attack(hsv)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:
