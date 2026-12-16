@@ -214,12 +214,20 @@ def _spot(hsv, low, high, *, min_area=140, max_width=92):
     return None
 
 
-def _rock_cast(hsv):
+def _rock_cast(hsv, *, through_sand=False):
     """后几轮召唤没有横幅。首领举起两团蓝光，位置比脚下的红圈高约 220 像素。"""
-    light = cv2.inRange(hsv[183:268], (82, 20, 223), (114, 185, 255))
+    if through_sand:
+        # 砂瀑会同时遮暗两团蓝光。避开两侧按钮，只复核举手位置的青蓝色。
+        light = cv2.inRange(hsv[183:268], (85, 42, 145), (113, 207, 255))
+        light[:, :90] = light[:, 836:] = 0
+    else:
+        light = cv2.inRange(hsv[183:268], (82, 20, 223), (114, 185, 255))
     _, _, stats, centers = cv2.connectedComponentsWithStats(light)
     hands = [(int(x), int(y)+183) for (_, _, w, h, size), (x, y) in zip(stats[1:], centers[1:])
              if 160 <= size <= 2600 and 13 <= w <= 72 and 12 <= h <= 73]
+    # 奥义的放射光可能分成多束，无法确认哪一对是首领的双手。
+    if through_sand and len(hands) > 3:
+        return None
     pairs = [((x+u)//2, (y+v)//2) for x, y in hands for u, v in hands
              if 68 <= u-x <= 114 and abs(y-v) <= 30 and 207 <= (y+v)//2 <= 236]
     if pairs:
@@ -1199,6 +1207,7 @@ def observe(screen, gray, realm):
             player = None
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False, min_red=_MIN_RED_PIXELS.get(realm, 0))
+    bars, bar_offset = locate_boss_bar(gray)
     statues = ()
     gaara = False
     if realm == '落岩秘境':
@@ -1206,6 +1215,8 @@ def observe(screen, gray, realm):
         mask = rock_mask_target(gray)
         enemy = mask or enemy or _rock_boss(mini)
         cast = _rock_cast(hsv) if cue in (None, 'statues') else None
+        if gaara and not (cast or cue or mask) and bars in (3, 4, 5):
+            cast = _rock_cast(hsv, through_sand=True)
         # 石像受击时整座闪白。右上仍写着“石像”且首领面具没出现，忽略奥义里的假红圈和蓝光。
         if not mask and (enemy or cast) and stone_label_visible(gray):
             enemy = cast = None
@@ -1233,7 +1244,6 @@ def observe(screen, gray, realm):
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
         enemy = enemy or _lightning_right_boss(hsv, player) or _lightning_by_substitute(hsv)
-    bars, bar_offset = locate_boss_bar(gray)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:

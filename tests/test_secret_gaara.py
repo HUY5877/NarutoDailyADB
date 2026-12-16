@@ -108,3 +108,40 @@ def test_fast_break_without_visible_statues_still_reserves_sand_once(count, bars
     assert '大招' in plan.decide(boss, now+11.1).keys
     plan.decide(near(bars=bars), now+12)
     assert plan.decide(near(bars=bars), now+14).keys == ('大招',)
+
+
+@pytest.mark.parametrize('percent,hold', [(None, False), (78, False), (56, False), (55, True), (47, True)])
+def test_gaara_saves_a_fast_fourth_point_before_the_third_statue_wave(percent, hold):
+    plan = opening()
+    plan.decide(near(), 19)
+    plan.decide(near(bars=8), 41)
+    boss = near(cue=None, bars=6, bar_percent=percent)
+    for step in range(6):
+        cmd = plan.decide(boss, 57+step*.2)
+    assert ('大招' not in cmd.keys) == hold
+    if hold:
+        plan.progress_at = 69
+        assert '大招' not in plan.decide(boss, 70).keys
+        assert '大招' in plan.decide(boss, 72.5).keys
+    plan.decide(near(bars=4), 75)
+    assert plan.decide(near(bars=4), 77).keys == ('大招',)
+
+
+@pytest.mark.parametrize('bars,gaara,lights,detect', [
+    (4, True, 2, True), (3, True, 2, True), (6, True, 2, False),
+    (4, False, 2, False), (4, True, 1, False), (4, True, 4, False),
+])
+def test_rock_rechecks_dim_hands_only_in_late_sandstorm(monkeypatch, bars, gaara, lights, detect):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda gray: (bars, (0, 0)))
+    gray = np.zeros((540, 960), np.uint8)
+    if gaara:
+        gray[13:26, 64:137] = _templates()['gaara']
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for center in [(286, 216), (393, 231), (345, 220), (440, 225)][:lights]:
+        cv2.circle(hsv, center, 11, (96, 128, 172), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert (scene.cue == 'statues') == detect
+    if detect:
+        assert scene.enemy == (339, 444)

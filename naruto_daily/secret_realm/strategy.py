@@ -975,8 +975,11 @@ class Strategy:
                 or t-self.progress_at >= 5):
             return False
         goal = 8 if self.sand_waves == 1 else 4
-        if not self.sand_until and goal <= self.bars <= goal+1:
-            self.sand_until = t + 11
+        # 第二轮破招后可能一次打掉半管。第六管剩约一半就留点，避免下一帧抢放奥义。
+        early = (self.sand_waves == 2 and self.bars == 6
+                 and self.bar_percent is not None and self.bar_percent <= 55)
+        if not self.sand_until and (early or goal <= self.bars <= goal+1):
+            self.sand_until = t + (14 if early else 11)
         return self.bars >= goal-1 and t < self.sand_until
 
     def _rock_opening(self, cmd, t):
