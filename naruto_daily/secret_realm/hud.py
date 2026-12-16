@@ -247,6 +247,22 @@ def stone_label_visible(gray):
     return _score(gray[4:32, 782:842], _templates()['stone_label']) >= .85
 
 
+def _covered_statues(gray, stone):
+    """石柱会遮住刚出土的石像两侧。只查出土行的脸，再核对下方合拢的双手。"""
+    faces = _both_directions(gray[333:378], stone[8:40, 7:25])
+    palms = _templates()['stone_hands'][9:42]
+    for _ in range(4):
+        _, score, _, (x, y) = cv2.minMaxLoc(faces)
+        if score < .80:
+            break
+        faces[:, max(0, x-38):x+39] = 0
+        x, y = x + 9, y + 434
+        if 35 <= x <= gray.shape[1]-35:
+            patch = gray[y-78:y-39, x-35:x+35]
+            if _both_directions(patch, palms).max() >= .60:
+                yield x, y
+
+
 def statue_targets(gray):
     """落岩的第二轮可能没有横幅。石像左右朝向不同，返回落脚点，供走位使用。"""
     stone = _templates()['stone']
@@ -278,6 +294,11 @@ def statue_targets(gray):
         _, score, _, (x, y) = cv2.minMaxLoc(match)
         if score >= .90:
             add_if_new(2*x + 45, 314 + 2*y + 118)
+    if len(points) < 3:
+        for x, y in _covered_statues(gray, stone):
+            add_if_new(x, y)
+            if len(points) == 3:
+                break
     return tuple(points)
 
 

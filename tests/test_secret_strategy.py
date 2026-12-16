@@ -1449,6 +1449,30 @@ def test_rock_uses_hands_only_below_the_damage_panel_when_it_covers_the_head(fli
     assert not statue_targets(np.roll(gray, 300, axis=1))
 
 
+@pytest.mark.parametrize('flipped', [False, True])
+def test_rock_finds_a_partly_covered_face_only_with_matching_hands_in_the_spawn_row(flipped):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    stone = _templates()['stone']
+    face = stone[8:40, 7:25]
+    hands = _templates()['stone_hands'][9:42]
+    if flipped:
+        face, hands = cv2.flip(face, 1), cv2.flip(hands, 1)
+    gray[339:371, 255:273] = face
+    assert not statue_targets(gray)
+    gray.fill(0)
+    gray[365:398, 232:296] = hands
+    assert not statue_targets(gray)
+    gray[339:371, 255:273] = face
+    assert statue_targets(gray) == ((264, 440),)
+    assert not statue_targets(np.roll(gray, -80, axis=0))
+    # 右边完整的石像仍然优先，不能漏掉左边被柱子挡住的那座，也不能重复计数。
+    gray[365:398, 502:566] = _templates()['stone_hands'][9:42]
+    gray[331:379, 518:550] = stone
+    assert statue_targets(gray) == ((534, 440), (264, 440))
+
+
 def test_rock_finds_a_flashing_statue_between_two_decoys_only_in_the_spawn_row():
     from naruto_daily.secret_realm.hud import _templates
 
