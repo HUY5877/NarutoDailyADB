@@ -1254,6 +1254,48 @@ def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
     assert '掉落' not in strategy.decide(seen, 12).reason
 
 
+@pytest.mark.parametrize('center', [(80, 380), (324, 400), (393, 298)])
+def test_ice_detects_pale_elliptical_feet_across_the_arena(center):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, center, (43, 16), 0, 0, 360, (96, 154, 252), 7)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '罡体秘境')
+    assert seen.player and max(abs(i-j) for i, j in zip(seen.player, center)) <= 3
+
+
+@pytest.mark.parametrize('decoy', [
+    '墙边', '亮光', '实心', '缺左弧', '缺右弧', '缺下弧', '底座', '没轮廓', '蓝光横扫', '半边', '暴击数字',
+])
+def test_ice_rejects_faded_ring_decoys(decoy):
+    from naruto_daily.secret_realm.vision import _ice_faded_ring
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (96, 151, 251)
+    point = (380, 395)
+    cv2.ellipse(hsv, point, (43, 16), 0, 0, 360, color, 7)
+    assert _ice_faded_ring(hsv, point, None) == point
+    if decoy == '亮光':
+        hsv[333:372, 344:417] = 244
+    if decoy == '实心':
+        hsv[386:405, 353:408] = color
+    if decoy == '缺左弧':
+        hsv[:, :365] = 0
+    if decoy == '缺右弧':
+        hsv[:, 395:] = 0
+    if decoy == '缺下弧':
+        hsv[398:, 361:400] = 0
+    if decoy == '蓝光横扫':
+        hsv[:395] = 0
+    if decoy == '半边':
+        hsv[:395, :360] = 0
+    if decoy == '暴击数字':
+        hsv[339:358, 344:386] = (21, 200, 244)
+    if decoy == '底座':
+        hsv[421:433, 353:408] = color
+    candidate = None if decoy == '没轮廓' else point
+    barrier = (450, 400) if decoy == '墙边' else None
+    assert _ice_faded_ring(hsv, candidate, barrier) is None
+
+
 def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     hsv = np.zeros((270, 480, 3), np.uint8)
     arc = (102, 200, 249)

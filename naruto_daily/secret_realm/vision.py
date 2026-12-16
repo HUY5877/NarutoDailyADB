@@ -503,6 +503,36 @@ def _cyan_ring(hsv, candidate):
     return None
 
 
+def _ice_faded_ring(hsv, candidate, barrier):
+    """部分画面里脚环颜色偏淡。只复查已匹配椭圆轮廓的位置，排除冰墙和成片的蓝光。"""
+    if not candidate:
+        return None
+    x, y = candidate
+    if y < 274 or (barrier and abs(x-barrier[0]) < 90 and abs(y-barrier[1]) < 66):
+        return None
+    if (hsv[y-62:y-23, x-36:x+37, 2] > 215).mean() > .63:
+        return None
+    # 飞过脚下的蓝色招式只有一条亮边。脚环在两侧都会向上弯，暴击数字则带有大片金色。
+    pale = cv2.inRange(hsv[y-22:y+25, x-55:x+56], (88, 130, 186), (101, 180, 255))
+    top = pale[:22]
+    if (cv2.countNonZero(pale[22:, 12:-12]) < 460 or cv2.countNonZero(top) < 200
+            or cv2.countNonZero(top[:, :34]) < 25 or cv2.countNonZero(top[:, -34:]) < 25):
+        return None
+    text = hsv[y-65:y, x-55:x+56]
+    if cv2.countNonZero(cv2.inRange(text, (9, 93, 162), (38, 255, 255))) > 580:
+        return None
+    mask = cv2.inRange(hsv[y-35:y+40, x-53:x+54], (88, 112, 186), (101, 255, 255))
+    if cv2.countNonZero(mask[:13]) + cv2.countNonZero(mask[61:]) >= 280:
+        return None
+    # 脚环中间留空，左、右和下方三段弧线要同时出现。
+    lower = mask[35:61, 2:-2]
+    if (cv2.countNonZero(mask[29:42, 32:75]) <= 130
+            and cv2.countNonZero(lower[:, :34]) >= 135 and cv2.countNonZero(lower[:, -34:]) >= 135
+            and cv2.countNonZero(lower[8:, 34:69]) >= 95):
+        return candidate
+    return None
+
+
 def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
     """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
@@ -1133,7 +1163,8 @@ def observe(screen, gray, realm):
                    lightning=realm == '雷霆秘境')
     trapped = False
     if realm == '罡体秘境':
-        player = _saturated_ring(hsv, player, barrier, icy=True)
+        feet = _saturated_ring(hsv, player, barrier, icy=True)
+        player = feet or _ice_faded_ring(hsv, player, barrier)
         if player and len(barriers) == 2 and abs(player[0]-barriers[1][0]) <= 160:
             barrier = barriers[1]
     if realm == '水牢秘境':
