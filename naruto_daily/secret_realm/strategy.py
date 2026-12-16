@@ -1080,6 +1080,11 @@ class Strategy:
             return Command('保留范围技能，等待石像现身')
         if not s.statues and s.cue != 'statues' and (s.enemy or t-self.stone_seen >= 3.5):
             return None
+        # 石像已经出画时，沿旧位置长走会漏掉头两次陨石。等短招后复查受击白条。
+        if (not s.statues and self._can_escape_meteors(s, t) and t-self.stone_seen > .5
+                and 16.5 <= t-self.stone_started < 20.5 and t-self.last_escape > 1.25
+                and (s.cue == 'statues' or 21 <= t-self.stone_prompt_at < 24)):
+            return strike('陨石将落，原地短打复查血条', '二技能', '一技能', '普攻')
         if s.statues:
             # 确认过召唤提示的石像会离开画面十多秒。若还没打回首领，别重置陨石计时。
             same_wave = (0 <= self.stone_started-self.stone_prompt_at < 6

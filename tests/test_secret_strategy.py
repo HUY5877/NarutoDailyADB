@@ -1783,6 +1783,41 @@ def test_rock_saves_armor_until_after_the_statue_and_escape():
     assert plan.decide(Scene(scroll=True, enemy=(390, 401)), 78).keys == ('特殊秘卷',)
 
 
+@pytest.mark.parametrize('age,seen,prompt,ready,banner,wait', [
+    (18.58, 10.89, 22.84, True, True, True),   # 石像离开镜头十秒，横幅还在
+    (18.56, 1.34, 23.39, True, False, True),   # 第二轮只看见变身提示
+    (16.45, 1.34, 21.2, True, False, False),
+    (20.5, 1.34, 23.8, True, False, False),
+    (18.56, .3, 23.39, True, False, False),
+    (18.56, 1.34, 20.9, True, False, False),
+    (18.56, 1.34, 24, True, False, False),
+    (18.56, 1.34, 23.39, False, False, False),
+])
+def test_rock_keeps_checking_for_the_first_hit_before_chasing_unseen_stones(
+        age, seen, prompt, ready, banner, wait):
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen = 90-age, 90-seen
+    plan.stone_prompt_at = 90-prompt
+    if banner:
+        plan.last_cue, plan.cue_at = 'statues', 89.8
+    plan.rock_at, plan.rock_target = plan.stone_seen, (786, 438)
+    plan.last_hp = 90
+    gone = Scene(player=(316, 440), cue='statues' if banner else None, substitute=ready, hp=90)
+    cmd = plan.decide(gone, 90)
+    if wait:
+        assert not cmd.move and cmd.keys == ('二技能', '一技能', '普攻')
+        assert plan.decide(Scene(hit_from=90, substitute=True), 90.2).keys == ('替身',)
+    else:
+        assert cmd.move == (1, 0, 650)
+
+
+def test_rock_keeps_chasing_a_visible_stone_even_when_meteors_are_near():
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen, plan.stone_prompt_at = 72, 89, 68
+    visible = Scene(player=(302, 445), statues=((709, 445),), substitute=True)
+    assert plan.decide(visible, 90).move == (1, 0, 921)
+
+
 def test_rock_statue_reappearing_during_meteors_keeps_its_wave_and_escape():
     plan = Strategy('落岩秘境')
     plan.decide(Scene(cue='statues', hp=83), 66.39)
