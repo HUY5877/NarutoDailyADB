@@ -342,6 +342,11 @@ class Strategy:
             if s.cue == 'lightning' and t - self.last_dodge > 2.2:
                 return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
             if s.cue == 'needle' and t - self.last_dodge > 10:
+                # 第一轮雷针常遮住脚环。满血且刚才还在下排时向上躲，避免走到底边再反复换排。
+                if (t < 6 and not s.player and s.hp == 100 and self.last_position
+                        and self.last_position[1] >= 420 and self.last_move < self.position_at
+                        and t-self.position_at < 1.6):
+                    s = replace(s, player=self.last_position)
                 return self._dodge(s, t, '纵向避雷针')
             # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。
             # 已经打不中首领时，用本帧血量和前几帧的中位数比较。

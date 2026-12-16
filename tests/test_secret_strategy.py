@@ -1265,6 +1265,31 @@ def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     assert abs(x-370) < 5 and abs(y-380) < 5
 
 
+@pytest.mark.parametrize('age,y,hp,move,live,now,dy', [
+    (1.28, 444, 100, False, None, 4.7, -1),
+    (1.42, 442, 100, False, None, 4.8, -1),
+    (1.59, 420, 100, False, None, 5.8, -1),
+    (1.61, 444, 100, False, None, 4.7, 1),
+    (1.28, 419, 100, False, None, 4.7, 1),
+    (1.28, 444, 98, False, None, 4.7, 1),
+    (1.28, 444, None, False, None, 4.7, 1),
+    (1.28, 444, 100, True, None, 4.7, 1),
+    (1.28, 444, 100, False, (250, 310), 4.7, 1),
+    (1.28, 444, 100, False, None, 6, 1),
+])
+def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(age, y, hp, move, live, now, dy):
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.decide(Scene(player=(308, y), enemy=(388, y), hp=100), now-age)
+    if move:
+        plan.last_move = now-.5
+    cue = Scene(cue='needle', player=live, hp=hp)
+    assert plan.decide(cue, now).move == (0, dy, 485)
+    assert plan.last_dodge == now
+    assert plan.position_at == (now if live else now-age)
+    assert '雷针' not in plan.decide(cue, now+.3).reason
+
+
 def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
     plan = Strategy('雷霆秘境')
     for t in (28, 29, 30):
