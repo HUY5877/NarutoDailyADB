@@ -10,6 +10,7 @@ from .vision import Scene, at_ice_spawn
 
 
 STONE_FLASH_SECONDS = 1.5
+GROUND_DODGE_INTERVAL = 1.2
 
 
 @dataclass(frozen=True)
@@ -315,7 +316,7 @@ class Strategy:
                 if s.scroll and not s.enemy:
                     self.opening = 2
                     return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
-        if s.danger and t - self.last_dodge > 1.2:
+        if s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
             player = s.player
             if (not player and self.realm == '烈炎秘境' and self.last_move < self.position_at
                     and t-self.position_at < 1.2):
@@ -1186,9 +1187,15 @@ class Strategy:
                     if near or t-self.last_bubble_dodge < 2.4:
                         return strike('暂留在下排气泡外侧攻击')
                 # 旋风叠在毒风红带上也像首领脚下的红圈。已在安全侧时，别被目标带回预警区。
-                if (self.realm in ('烈炎秘境', '毒风秘境') and _crosses_danger(s, s.enemy)
-                        and abs(s.player[1]-s.danger) >= 75):
-                    return strike('追击路线有地面预警，在安全侧出招')
+                if self.realm in ('烈炎秘境', '毒风秘境') and _crosses_danger(s, s.enemy):
+                    gap = s.player[1]-s.danger
+                    if abs(gap) >= 75:
+                        return strike('追击路线有地面预警，在安全侧出招')
+                    # 追击比下一次躲避早 0.2 秒恢复。已走到火带外沿时，别立刻折返。
+                    at, row = self.last_fire
+                    if (t-at <= GROUND_DODGE_INTERVAL and abs(row-s.danger) <= 45
+                            and abs(gap) >= 45 and gap*dy < 0):
+                        return strike('地火预警仍在，留在刚躲开的外侧攻击')
                 if self.realm == '烈炎秘境' and not s.danger and self.last_hp is not None and self.last_hp <= 35:
                     # 红圈消失后才喷火。先避免从火带一侧穿到另一侧，再短暂避开原来的落点。
                     at, row = self.last_fire

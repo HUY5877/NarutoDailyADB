@@ -2266,6 +2266,27 @@ def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling
     assert plan.decide(ranged, 27).move[0] == 1
 
 
+@pytest.mark.parametrize('before, row, y, target, hold', [
+    (274, 254, 320, 262, True),   # 刚下移，首领还站在火带上
+    (362, 346, 277, 380, True),   # 刚上移，目标在火带对面
+    (330, 330, 275, 385, True),
+    (330, 330, 379, 440, False),  # 向同侧继续远离
+    (330, 330, 366, 300, False),  # 还在预警中心附近
+    (330, 276, 344, 270, False),  # 看到另一道预警
+    (274, None, 320, 262, False),
+])
+def test_fire_does_not_chase_back_before_dodge_is_ready(before, row, y, target, hold):
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(672, before), danger=before), 20).move
+    after = Scene(player=(671, y), enemy=(782, target), hp=81, danger=row)
+    result = plan.decide(after, 21.09)
+    if hold:
+        assert result.keys and not result.move
+        assert plan.decide(after, 21.3).move
+    else:
+        assert result.move and not result.keys
+
+
 @pytest.mark.parametrize('hp, enemy_y, elapsed, wait', [
     (17, 326, 1.8, True), (35, 326, 2.8, True), (36, 326, 1.8, False),
     (17, 274, 1.8, False), (17, 326, 3.4, False),
