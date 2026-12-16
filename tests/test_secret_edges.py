@@ -6,7 +6,7 @@ import pytest
 
 from naruto_daily.secret_realm.strategy import Strategy
 from naruto_daily.secret_realm.vision import (
-    Scene, _black_lower_edge, _lightning_edge_boss, _saturated_ring, _yin_yang_player, observe,
+    Scene, _black_lower_edge, _lightning_edge_boss, _saturated_ring, _water_edge_x, _yin_yang_player, observe,
 )
 
 
@@ -159,3 +159,46 @@ def test_rock_holds_position_only_when_the_boss_reappears_after_a_statue(age, en
         assert action.keys == ('二技能', '一技能', '普攻')
     else:
         assert action.move == (-1, 0, 650)
+
+
+@pytest.mark.parametrize('bars,percent,last_seen,age,hold', [
+    (6, 2, .6, 9.1, True), (6, 67, .6, 9.1, False), (6, None, 0, 9.1, False),
+    (5, 55, 0, 9.5, True), (4, 89, .5, 8.4, True), (3, 50, .5, 8.4, False),
+    (4, 89, 2, 8.4, False), (4, 89, 0, 10, False), (4, 89, 3, 7, True),
+])
+def test_tendo_keeps_the_pull_for_two_more_seconds_only_near_the_next_statues(bars, percent, last_seen, age, hold):
+    plan = Strategy('落岩秘境')
+    plan.opening = plan.rock_tendo_reads = plan.stone_waves = 2
+    plan.bars, plan.bar_percent = bars, percent
+    plan.stone_seen, plan.progress_at, plan.last_enemy = 37, 60-age, 60-last_seen
+    action = plan.decide(Scene(bars=bars, hp=77), 60)
+    assert ('一技能' not in action.keys) == hold
+    assert '二技能' in action.keys
+
+
+def test_water_uses_a_clipped_ring_only_to_escape_lower_bubbles():
+    hsv = np.full((540, 960, 3), (40, 120, 150), np.uint8)
+    for x, y in ((140, 303), (183, 377), (228, 361), (283, 441), (312, 312), (343, 352), (364, 409)):
+        cv2.circle(hsv, (x, y), 10, (31, 119, 241), 3)
+    hsv[425:495, 602:653] = (110, 82, 61)
+    hsv[536:, 618:641] = (92, 182, 220)
+    image = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(image, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), '水牢秘境')
+    assert seen.player is None and seen.water_edge_x == 629
+    assert seen.bubbles_x == 283
+    plan = Strategy('水牢秘境')
+    assert plan.decide(seen, 71.83).move == (0, -1, 1400)
+    assert plan.last_position is None
+    assert plan.decide(seen, 73.5).move != (0, -1, 1400)
+    assert _water_edge_x(hsv, 800) is None
+    hsv[442:465, 605:630] = (90, 145, 220)
+    assert _water_edge_x(hsv, 283) is None
+    hsv[425:495, 602:653] = (40, 121, 155)
+    assert _water_edge_x(hsv, 283) is None
+
+
+@pytest.mark.parametrize('x,y,w,h', [(625, 520, 35, 8), (604, 536, 6, 3), (575, 520, 80, 20), (21, 536, 32, 4)])
+def test_water_rejects_a_short_fragment_splash_or_river_bank(x, y, w, h):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[y:y+h, x:x+w] = (91, 154, 193)
+    assert _water_edge_x(hsv, 310) is None

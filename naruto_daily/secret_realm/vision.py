@@ -54,6 +54,7 @@ class Scene:
     ultimate_casting: bool = False  # 毒风奥义点仍亮，但已出现奥义动画
     gaara: bool = False
     fire_exit_left: bool = False
+    water_edge_x: int | None = None  # 只剩底边的一段脚环，只用来躲下排气泡
 
 
 def yin_yang(hsv):
@@ -977,6 +978,30 @@ def _bar_percent(hsv, bars, offset=(0, 0)):
     return round(float(filled.mean()) * 100)
 
 
+def _water_edge_x(hsv, bubbles_x):
+    # 技能键会遮住从右侧进入的上排气泡，等泡群离开按钮再判断。
+    if bubbles_x >= 730:
+        return None
+    # 脚环几乎全在画面外时，只剩贴底的上弧。排除两侧河水和角色周围的大片蓝光。
+    blue = cv2.inRange(hsv[510:], (83, 59, 148), (101, 255, 255))
+    parts = [(x, x+w, area) for x, y, w, h, area in cv2.connectedComponentsWithStats(blue)[2][1:]
+             if y >= 9 and y+h >= 26 and 6 <= w <= 85 and h >= 2 and area >= 15]
+    if not parts:
+        return None
+    left, right = min(p[0] for p in parts), max(p[1] for p in parts)
+    area = sum(p[2] for p in parts)
+    x = int((left+right)//2)
+    if not (85 <= x <= 875 and 15 <= right-left <= 115 and 45 <= area <= 390):
+        return None
+    if cv2.countNonZero(blue[:, x-84:x+85]) > area+135:
+        return None
+    body = hsv[422:501, x-39:x+40]
+    if (cv2.countNonZero(cv2.inRange(body[:, :, 2], 0, 94)) > 1700
+            and cv2.countNonZero(cv2.inRange(body, (82, 50, 148), (102, 255, 255))) < 145):
+        return x
+    return None
+
+
 def _water_feet_behind_bar(hsv):
     # 最下排的脚环会被首领血条切成两段。下方只露出一小截亮青色弧线，
     # 血条上方的同侧还要有侧弧，避免把河水或整片技能光当成脚环。
@@ -1402,5 +1427,6 @@ def observe(screen, gray, realm):
         arrow=arrow, barrier=barrier,
         right_barrier=realm == '罡体秘境' and not (barrier or enemy or arrow) and right_barrier_visible(screen),
         bubbles_x=lower,
+        water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
         upper_bubbles_x=upper,
     )

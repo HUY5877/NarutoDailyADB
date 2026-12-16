@@ -412,6 +412,8 @@ class Strategy:
                 player = s.player
                 if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
                     player = self.last_position
+                if not player and s.water_edge_x is not None:
+                    player = (s.water_edge_x, 530)
                 if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
                     retry = t-self.last_bubble_dodge <= 3.5
                     self.last_bubble_dodge = self.last_dodge = t
@@ -1280,9 +1282,13 @@ class Strategy:
             return strike('陨石后血量偏低，留一技能打第二轮', '二技能', '大招', '普攻')
         # 天道在第二轮破招后一技能往往已恢复。留给下一轮，
         # 但打不动首领、快收尾或石像还没破时都正常出招。
-        if (self.stone_waves == 2 and 3 <= self.bars <= 6
-                and self.progress_at > self.stone_seen and t-self.progress_at < 8):
-            return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
+        if self.stone_waves == 2 and 3 <= self.bars <= 6 and self.progress_at > self.stone_seen:
+            # 刚追上被击飞的首领，换管前常有短暂空档。临近召唤时多留两秒，免得出土时还在冷却。
+            near_wave = self.bars in (4, 5) or (self.bars == 6 and self.bar_percent is not None
+                                                and self.bar_percent <= 50)
+            window = 10 if near_wave and t-self.last_enemy < 1.5 else 8
+            if t-self.progress_at < window:
+                return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
         return strike(reason)
 
     def _duel(self, s, t):
