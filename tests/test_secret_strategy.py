@@ -1215,6 +1215,30 @@ def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
     assert see().enemy is None
 
 
+def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
+    from naruto_daily.secret_realm.vision import _lightning_right_boss
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (974, 331), (48, 20), 0, 0, 360, (5, 168, 207), -1)
+    hsv[214:304, 944:954] = (119, 137, 224)
+    cv2.ellipse(hsv, (251, 338), (51, 16), 0, 0, 360, (93, 200, 240), 6)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.enemy == pytest.approx((959, 331), abs=2)
+    assert Strategy('雷霆秘境').decide(scene, 86.27).move == (1, 0, 915)
+    assert _lightning_right_boss(hsv, (251, 422)) is None
+    assert _lightning_right_boss(hsv) is None
+    assert _lightning_right_boss(np.roll(hsv, -6, axis=1), (251, 338)) is None
+    hsv[256:304, 944:954] = 0
+    hsv[177:214, 944:954] = (119, 137, 224)
+    assert _lightning_right_boss(hsv, (251, 338)) is None
+
+
 def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (301, 419), (51, 16), 0, 0, 360, (93, 200, 243), 6)

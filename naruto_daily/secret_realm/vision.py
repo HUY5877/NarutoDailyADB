@@ -538,7 +538,7 @@ def _lightning_player(hsv, player):
     return player
 
 
-def _lightning_right_boss(hsv):
+def _lightning_right_boss(hsv, player=None):
     # 普攻键挡住左半圈时，只在按键右边核对红圈、黄心和身上的电光。
     strip = hsv[252:, 904:]
     red = cv2.inRange(strip, (0, 122, 140), (12, 255, 255)) | cv2.inRange(strip, (172, 122, 140), (179, 255, 255))
@@ -551,8 +551,17 @@ def _lightning_right_boss(hsv):
         row = 252 + int(y+h//2)
         warm = cv2.inRange(hsv[row-10:row+11, 904:], (14, 60, 210), (40, 235, 255))
         blue = cv2.inRange(hsv[row-155:row-20, 904:], (96, 82, 115), (135, 255, 255))
-        if cv2.countNonZero(warm) >= 35 and cv2.countNonZero(blue) >= 540:
+        if cv2.countNonZero(blue) < 540:
+            continue
+        if cv2.countNonZero(warm) >= 35:
             return 904 + int(x+w//2), row
+        # 首领在画面外，黄心也会消失。只沿同排红圈追，确认红色延伸到右边界、
+        # 上方电光一直连到脚边，避免被远处的落雷带去另一排。
+        mid = row - 252
+        if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == strip.shape[1]
+                and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240
+                and cv2.countNonZero(blue[-55:]) >= 140):
+            return hsv.shape[1]-1, row
     return None
 
 
@@ -1047,7 +1056,7 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
-        enemy = enemy or _lightning_right_boss(hsv) or _lightning_by_substitute(hsv)
+        enemy = enemy or _lightning_right_boss(hsv, player) or _lightning_by_substitute(hsv)
     bars = boss_bars(gray)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
