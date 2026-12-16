@@ -623,7 +623,10 @@ class Strategy:
                 if s.ultimate_ready:
                     if self.facing != side or self.last_move <= self.aim_at:
                         return walk('朝施术者方向转身', side, 0, 385)
+                    # 已看见动画也从当前帧开始等待，避免上一回按键被击飞打断后提前换排。
                     self.cast_at = t
+                    if s.ultimate_casting:
+                        return Command('地爆天星已经发动，等待结界变化')
                     return strike('对准墙外施术者使用奥义', '大招')
                 if age < 6:
                     return Command('确认奥义点')

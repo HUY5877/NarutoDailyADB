@@ -51,6 +51,7 @@ class Scene:
     first_skill_soon: bool = False
     hit_from: int | None = None  # 落岩受击白条的末端，只用于核对受击前的血量
     right_barrier: bool = False  # 只露出右侧冰墙的一角，没有足够信息定位结界偶忍
+    ultimate_casting: bool = False  # 毒风奥义点仍亮，但已出现奥义动画
 
 
 def yin_yang(hsv):
@@ -747,6 +748,18 @@ def _ultimate_ready(hsv):
     return bool((np.count_nonzero(gold.reshape(10, 4, 10), axis=(0, 2)) >= 12).all())
 
 
+def _ultimate_casting(hsv):
+    # 地爆天星放出后金点会短暂重现。按钮变灰并且左侧出现大幅黑边白字，才确认正在放奥义。
+    # 单看按钮会混入冷却中的画面，刚攒满时按钮还会闪白。
+    gray = cv2.inRange(hsv[302:342, 837:877], (0, 0, 53), (180, 49, 176))
+    if cv2.countNonZero(gray) < 800:
+        return False
+    title = hsv[90:320, 169:396]
+    white = cv2.inRange(title, (0, 0, 221), (180, 38, 255))
+    dark = cv2.inRange(title, (0, 0, 0), (180, 255, 44))
+    return cv2.countNonZero(white) >= 9000 and cv2.countNonZero(dark) >= 8000
+
+
 def _red_length(strip):
     # 技能闪光和查克拉动画会盖住中间，不能把缺口算成掉血。
     red = cv2.inRange(strip, (2, 130, 94), (17, 255, 255))
@@ -1211,12 +1224,13 @@ def observe(screen, gray, realm):
     hit_from = None
     if realm == '落岩秘境' and hp is None and substitute and not enemy:
         hit_from = _rock_hit_from(hsv)
+    ultimate_ready = poison and _ultimate_ready(hsv)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=_bar_percent(hsv, bars, bar_offset),
         pain_tendo=(poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray),
-        ultimate_ready=poison and _ultimate_ready(hsv),
+        ultimate_ready=ultimate_ready, ultimate_casting=ultimate_ready and _ultimate_casting(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,

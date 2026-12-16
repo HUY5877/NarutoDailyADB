@@ -662,6 +662,46 @@ def test_only_poison_and_rock_check_tendos_name_and_only_poison_checks_four_gold
     assert not observe(screen, gray, '罡体秘境').pain_tendo
 
 
+@pytest.mark.parametrize('button, light, dark, casting', [
+    ((104, 104, 104), True, True, True),  # 已经放出，四颗奥义点仍短暂亮着
+    ((104, 104, 104), True, False, False),
+    ((104, 104, 104), False, True, False),
+    ((255, 255, 255), True, True, False),  # 刚攒满时按钮会闪白
+    ((42, 70, 196), True, True, False),
+])
+def test_poison_ultimate_checks_the_button_and_title_together(button, light, dark, casting):
+    screen = np.full((540, 960, 3), 112, np.uint8)
+    screen[38:48, 52:92] = (15, 186, 244)
+    screen[302:342, 837:877] = button
+    if dark:
+        screen[90:320, 169:396] = 20
+    if light:
+        screen[98:304, 180:385:3] = 248
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    scene = observe(screen, gray, '毒风秘境')
+    assert scene.ultimate_ready and scene.ultimate_casting is casting
+    assert not observe(screen, gray, '落岩秘境').ultimate_casting
+
+
+@pytest.mark.parametrize('casting', [False, True])
+def test_poison_ultimate_waits_at_the_wall_without_repeating_an_active_cast(casting):
+    # 第 263 局第 43 帧已经出现地爆天星。等待动画的时间与正常放出一致，不提前换排。
+    plan = Strategy('毒风秘境')
+    wall = dict(wall=574, outside=-1, bars=13, pain_tendo=True)
+    plan.decide(Scene(**wall), 6.5)
+    plan.decide(Scene(bars=12, ultimate_ready=True), 11)
+    plan.decide(Scene(**wall, player=(848, 343), ultimate_ready=True), 13)
+    aim = dict(wall, player=(694, 343), ultimate_ready=True)
+    assert plan.decide(Scene(**aim), 15.2).keys == ('大招',)
+    scene = Scene(**aim, ultimate_casting=casting)
+    result = plan.decide(scene, 16.6)
+    assert result.keys == (() if casting else ('大招',))
+    assert not result.move
+    wait = plan.decide(Scene(wall=574, outside=-1), 19.9)
+    assert not wait.keys and not wait.move
+    assert plan.decide(Scene(cue='venom'), 21.2).move[0] == 1
+
+
 @pytest.mark.parametrize('side', [-1, 1])
 def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(side):
     plan = Strategy('毒风秘境')
