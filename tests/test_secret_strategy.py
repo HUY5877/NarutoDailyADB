@@ -1439,6 +1439,69 @@ def test_thunder_can_keep_chasing_in_a_different_lane_or_when_boss_is_weak():
     assert plan.decide(Scene(player=(730, 322), enemy=(548, 250)), 88.6).move
 
 
+@pytest.mark.parametrize('x,y,side', [
+    (900, 514, 1), (78, 530, -1), (200, 510, -1), (760, 510, 1),
+    (900, 509, 0), (201, 530, 0), (759, 530, 0),
+])
+def test_thunder_closes_on_a_confirmed_lower_corner_when_feet_are_hidden(x, y, side):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    scene = Scene(enemy=(x, y))
+    assert plan.decide(scene, 94.4).move is None
+    assert plan.decide(scene, 94.62).move == ((side, 1, 1050) if side else None)
+    assert plan.decide(scene, 95.92).move is None
+
+
+@pytest.mark.parametrize('state', [
+    {'progress_at': 0}, {'progress_at': 89}, {'last_move': 91}, {'last_escape': 91},
+    {'position_at': 94.6}, {'under_attack_until': 95.5}, {'last_lightning_lane': (93, 477)},
+])
+def test_thunder_does_not_rush_a_corner_after_a_hit_move_or_warning(state):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    scene = Scene(enemy=(900, 514))
+    plan.decide(scene, 94.8)
+    for key, value in state.items():
+        setattr(plan, key, value)
+    assert plan.decide(scene, 95).move != (1, 1, 1050)
+
+
+@pytest.mark.parametrize('now,change', [
+    (95.4, {}), (95, {'enemy': (809, 520)}), (95, {'enemy': (78, 530)}),
+    (95, {'danger': 495}), (95, {'cue': 'countdown'}), (95, {'arrow': -1}),
+])
+def test_thunder_requires_two_recent_matches_and_a_clear_path(now, change):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    plan.decide(Scene(enemy=(900, 514)), 94.8)
+    scene = Scene(**({'enemy': (900, 514)} | change))
+    assert plan.decide(scene, now).move is None
+
+
+def test_thunder_corner_chase_yields_to_substitute_and_imminent_strikes():
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    enemy = (900, 514)
+    for t in (94.2, 94.5, 94.8):
+        plan.decide(Scene(hp=77, enemy=enemy, cue='countdown'), t)
+    hit = Scene(hp=70, substitute=True, enemy=enemy)
+    assert plan.decide(hit, 95).keys == ('替身',)
+    plan.decide(Scene(enemy=enemy, cue='countdown'), 99.8)
+    assert plan.decide(Scene(enemy=enemy, cue='lightning'), 100).move[0] == 0
+
+
+@pytest.mark.parametrize('x,y,last_seen,side', [
+    (58, 410, 4, -1), (898, 372, 4, 1), (90, 470, 4, -1),
+    (58, 410, 3, 0), (91, 410, 4, 0), (58, 471, 4, 0), (58, 319, 4, 0),
+])
+def test_thunder_crosses_when_only_the_far_side_boss_is_still_visible(x, y, last_seen, side):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at, plan.position_at = 82, 95-last_seen
+    edge = Scene(enemy=(x, y))
+    assert plan.decide(edge, 94.8).move is None
+    assert plan.decide(edge, 95).move == ((side, 0, 1280) if side else None)
+
+
 def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
     plan = Strategy('雷霆秘境')
     for t in (28, 29, 30):

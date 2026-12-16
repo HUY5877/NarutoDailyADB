@@ -129,6 +129,7 @@ class Strategy:
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
         self.last_lightning_lane = (-100., 0)
+        self.edge_boss = (-100., 0)
         self.checking_fire_escape = False
         self.cleanse_until = -100.
         self.last_cue = None
@@ -434,6 +435,20 @@ class Strategy:
                 if 300 < player[1] < 420 and abs(player[1]-s.danger) > 16:
                     direction = _direction(player[1]-s.danger)
                 return walk('离开雷霆放电红带', 0, direction, 565)
+        # 雷针和技能键会挡住脚环。停伤后连续两次看见首领靠边，才沿确定的方向追。
+        if s.enemy and abs(s.enemy[0]-480) >= 280:
+            x, y = s.enemy
+            at, previous = self.edge_boss
+            self.edge_boss = t, x
+            if (not s.player and not s.cue and not s.arrow and t-self.last_lightning_lane[0] > 2.2
+                    and t-at < .55 and abs(x-previous) < 60 and t-self.position_at > .5
+                    and 0 < self.progress_at < t-6 and t >= self.under_attack_until
+                    and t-max(self.last_move, self.last_escape) > 4):
+                if y >= 510:
+                    return walk('脚环被挡，向下排靠近雷霆首领', _direction(x-480), 1, 1050)
+                # 同侧遮挡也很常见。脚环刚消失时先等它露出来，避免贴墙还在横走。
+                if abs(x-480) >= 390 and 320 <= y <= 470 and t-self.position_at > 3:
+                    return walk('脚环被挡，横向追到雷霆首领一侧', _direction(x-480), 0, 1280)
 
     def _water(self, s, t):
         if s.trapped:
