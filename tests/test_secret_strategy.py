@@ -1457,6 +1457,14 @@ def test_rock_distinguishes_airborne_skill_glow_from_the_upper_lane(row, hue, vi
         assert seen.player is None
 
 
+def test_rock_prefers_a_clear_lower_ring_to_a_wide_skill_ray():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.line(hsv, (14, 304), (101, 322), (92, 161, 221), 8)
+    cv2.ellipse(hsv, (270, 440), (48, 14), 0, 0, 180, (92, 224, 238), 3)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '落岩秘境')
+    assert seen.player == pytest.approx((270, 440), abs=5)
+
+
 def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (230, 454), (44, 15), 0, 0, 360, (233, 72, 12), 6)

@@ -529,17 +529,19 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
 
 
 def _rock_player(hsv, player):
-    # 石像受击时的蓝光上宽下窄，技能光束还会出现在场地上方。
-    # 上排的真脚环会露出一段横向下弧。缺少这段弧时再找下方的亮脚环。
     x, y = player
     if y >= 370:
         return player
+    # 横穿上排的技能光束也能拼成宽弧。下方有更清楚的脚环时优先用它。
+    lower = _saturated_ring(hsv, None)
+    if lower and lower[1] >= 370:
+        return lower
+    # 石像受击时的蓝光上宽下窄，真脚环在可行走区域内有一段横向下弧。
     if y >= 310:
         arc = cv2.inRange(hsv[y+3:y+23, max(0, x-58):x+59], (86, 120, 141), (99, 255, 255))
         if np.count_nonzero(arc.any(axis=0)) >= 40:
             return player
-    lower = _saturated_ring(hsv, None)
-    return lower if lower and lower[1] >= 370 else None
+    return None
 
 
 def _lightning_player(hsv, player):
