@@ -53,6 +53,7 @@ class Scene:
     right_barrier: bool = False  # 只露出右侧冰墙的一角，没有足够信息定位结界偶忍
     ultimate_casting: bool = False  # 毒风奥义点仍亮，但已出现奥义动画
     gaara: bool = False
+    fire_exit_left: bool = False
 
 
 def yin_yang(hsv):
@@ -733,6 +734,19 @@ def _fire_rim():
     return ((radius > .77) & (radius <= 1.066)).astype(np.uint8)
 
 
+def _fire_left_exit(screen, player):
+    # 拿到左上赤炎散的瞬间，黑祸上沿只在右侧出现。角色在红区左缘时可以斜走出去。
+    x, y = player
+    if not (320 < x < 420 and y < 303):
+        return False
+    patch = screen[:24]
+    red = cv2.subtract(patch[:, :, 2], patch[:, :, 1]).astype(np.int16)
+    rise = red[4:]-red[:-4]
+    edge = (rise >= 19) & (rise <= 62)
+    right = (edge[:, 360:850].mean(1) > .32) & (edge[:, 360:530].mean(1) > .3)
+    return bool((right & (edge[:, 145:290].mean(1) < .15)).any())
+
+
 def _fire_circle(hsv, player):
     """砸地之前的暗红椭圆只威胁圈内角色，贴着外沿输出时不打断技能。"""
     red = cv2.inRange(hsv[87:], (0, 185, 66), (9, 255, 190))
@@ -1235,12 +1249,15 @@ def observe(screen, gray, realm):
         enemy = None
     danger = None
     fire_center_x = None
+    fire_exit_left = False
     if fire:
         danger = _fire_lane(mini, player)
         if player and danger is None:
             circle = _fire_circle(mini, player)
             if circle:
                 fire_center_x, danger = circle
+        if available and player and not enemy and danger is None:
+            fire_exit_left = _fire_left_exit(screen, player)
     elif poison:
         danger = _fire_lane(mini)
     arrow = _enemy_arrow(hsv)
@@ -1287,6 +1304,7 @@ def observe(screen, gray, realm):
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
         danger=danger, fire_center_x=fire_center_x, pickup=pickup,
+        fire_exit_left=fire_exit_left,
         trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,

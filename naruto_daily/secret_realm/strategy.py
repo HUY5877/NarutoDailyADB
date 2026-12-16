@@ -326,6 +326,8 @@ class Strategy:
                     return walk('向下走过赤炎散落点再出招', 0, 1, 300)
                 if s.scroll and not s.enemy:
                     self.opening = 2
+                    if s.fire_exit_left:
+                        return walk('拿到赤炎散，斜走离开红区', -1, 1, 560)
                     return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
         if s.danger and t - self.last_dodge > GROUND_DODGE_INTERVAL:
             player = s.player

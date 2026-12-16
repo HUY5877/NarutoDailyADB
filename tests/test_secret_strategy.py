@@ -2307,6 +2307,44 @@ def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band()
     assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
 
 
+@pytest.mark.parametrize('left,right,red,player,exit_left', [
+    (320, 900, 34, (378, 262), True),    # 右侧红区，人物在靠左的边缘
+    (320, 900, 26, (360, 278), True),
+    (0, 900, 34, (378, 262), False),       # 整屏红光
+    (0, 320, 34, (378, 262), False),       # 红区在左边
+    (550, 940, 34, (378, 262), False),     # 红区离得太远
+    (330, 500, 34, (378, 262), False),     # 只有一小块特效
+    (320, 900, 92, (378, 262), False),
+    (320, 900, 34, (296, 262), False),
+    (320, 900, 34, (491, 262), False),
+    (320, 900, 34, (378, 318), False),
+])
+def test_fire_first_pickup_checks_for_a_clear_exit_on_the_left(left, right, red, player, exit_left):
+    from naruto_daily.secret_realm.vision import _fire_left_exit
+
+    screen = np.full((540, 960, 3), 60, np.uint8)
+    screen[12:, left:right, 2] += red
+    assert _fire_left_exit(screen, player) is exit_left
+
+
+def test_fire_first_pickup_can_cross_the_edge_once_and_keeps_cleanse_first():
+    def opener():
+        plan = Strategy('烈炎秘境')
+        assert plan.decide(Scene(hp=100, player=(268, 312)), .92).move[:2] == (-1, -1)
+        return plan
+
+    ready = dict(hp=96, scroll=True, player=(376, 262), fire_exit_left=True)
+    plan = opener()
+    last_dodge = plan.last_dodge
+    assert plan.decide(Scene(**ready), 2.45).move == (-1, 1, 560)
+    assert plan.last_dodge == last_dodge  # 只是改拿卷后的落脚位置，不能推迟下一次受击躲避。
+    assert plan.decide(Scene(**ready), 3.5).move is None
+    assert opener().decide(Scene(**ready, cursed=True), 2.45).keys == ('特殊秘卷',)
+    assert '地火' in opener().decide(Scene(**ready, danger=275), 2.45).reason
+    assert opener().decide(Scene(**ready, enemy=(500, 267)), 2.45).move[:2] == (1, 0)
+    assert opener().decide(Scene(**ready), 5).move != (-1, 1, 560)
+
+
 def test_fire_saves_the_first_scroll_and_skills_until_the_boss_catches_up():
     def opener():
         plan = Strategy('烈炎秘境')
