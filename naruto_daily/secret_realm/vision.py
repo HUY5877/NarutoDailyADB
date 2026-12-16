@@ -1191,6 +1191,23 @@ def _bubble_rim():
     return (np.abs(np.hypot(axis[:, None], axis) - 46.5) < 4).astype(np.uint8)
 
 
+def _water_prison_by_falls(hsv, feet, x, w, bottom):
+    # 上排水牢有时和瀑布连成一片。保留至少约一半像素呈青白色的列，重新量水牢的宽度。
+    clip = hsv[:bottom, x:x+w]
+    cyan = cv2.inRange(clip, (78, 39, 197), (98, 255, 255))
+    white = cv2.inRange(clip, (0, 0, 224), (179, 60, 255))
+    band = np.flatnonzero(np.count_nonzero(cyan | white, axis=0) > bottom*.48)
+    if not 120 <= len(band) <= 170 or band[-1]-band[0] > 178:
+        return False
+    left, right = band[0], band[-1]+1
+    if feet and not x+left-22 <= feet[0]//2 <= x+right+22:
+        return False
+    # 水龙弹炸开时中心几乎全白，瀑布则缺少白色漩涡。
+    color = cv2.countNonZero(cyan[:, left:right])
+    return (cv2.countNonZero(cyan[:40, left:right]) > 1600 and color >= 8500
+            and 3000 < cv2.countNonZero(white[:, left:right]) < color*.8)
+
+
 def _bubble(hsv, feet=None):
     """蓝色水牢和黄绿色浮泡都能盖住脚底，按整片轮廓判断，排除漂字和散落的小泡。"""
     def shapes(low, high):
@@ -1200,6 +1217,9 @@ def _bubble(hsv, feet=None):
         return cv2.connectedComponentsWithStats(closed)[2][1:]
 
     for x, y, w, h, area in shapes((80, 39, 197), (115, 255, 255)):
+        if (y == 40 and 100 <= h <= 155 and w >= h*1.5 and area > 10000
+                and _water_prison_by_falls(hsv, feet, x, w, y+h)):
+            return True
         if not (115 <= h <= 212 and .8*h < w < 1.5*h and area > 7600):
             continue
         # 水龙弹炸开也会出现圆顶。脚环明确在水花另一侧时，不用替身。

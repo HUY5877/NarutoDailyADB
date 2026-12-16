@@ -6,7 +6,7 @@ import pytest
 
 from naruto_daily.secret_realm.strategy import Strategy
 from naruto_daily.secret_realm.vision import (
-    Scene, _black_lower_edge, _lightning_edge_boss, _poison_foot_at_skills,
+    Scene, _black_lower_edge, _bubble, _lightning_edge_boss, _poison_foot_at_skills,
     _saturated_ring, _water_edge_x, _yin_yang_player, observe,
 )
 
@@ -33,6 +33,26 @@ def test_thunder_recovers_clipped_feet_at_attack_only_with_hair_and_a_distant_bo
     else:
         assert scene.player == pytest.approx((870, 440), abs=4)
         assert Strategy('雷霆秘境').decide(scene, 16.55).move == (-1, 0, 915)
+
+
+@pytest.mark.parametrize('effect', ['prison', 'below', 'no_swirl', 'flash', 'splash', 'other_side', 'narrow'])
+def test_water_prison_touching_the_waterfall_needs_a_bright_swirl_at_the_top(effect):
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    # 同色的背景把水牢左侧和瀑布接成宽条。水牢本身仍有清楚的白色旋涡。
+    hsv[42:58, 94:348] = (94, 116, 210)
+    cyan = (91, 159, 235)
+    white = (0, 15, 252)
+    center = (342, 85)
+    cv2.ellipse(hsv, center, (44 if effect == 'narrow' else 81, 85), 0, 0, 360, cyan, -1)
+    if effect != 'no_swirl':
+        cv2.circle(hsv, center, 53, white, 13)
+        cv2.circle(hsv, (345, 73), 24, white, 8)
+    if effect == 'below':
+        hsv[:40] = 0
+    elif effect in ('flash', 'splash'):
+        cv2.circle(hsv, center, 68 if effect == 'flash' else 46, white, -1)
+    feet = (210, 312) if effect == 'other_side' else (688, 312)
+    assert bool(_bubble(hsv, feet)) == (effect == 'prison')
 
 
 def test_thunder_approaches_a_boss_clipped_at_the_left_edge():
