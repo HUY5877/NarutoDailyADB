@@ -394,11 +394,14 @@ def _victory_scales():
         template = cv2.resize(word, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         h, w = template.shape
         x, y = round(480-100*scale), round(270-154*scale)
-        regions.append((np.s_[y-18:y+h+18, x-18:x+w+18], template))
+        # 字样几乎沿中线竖直放大。横向多搜 8 像素就可能把雷针旁的砂像当成小字。
+        regions.append((np.s_[y-12:y+h+12, x-5:x+w+5], template))
     return tuple(regions)
 
 
 def victory_animation(gray) -> bool:
     """胜利放大动画只用于停手。它在无券练习中也会出现，不能据此报奖励。"""
-    return gray is not None and any(_score(gray[region], word) >= .70
-                                    for region, word in _victory_scales())
+    if gray is None or not any(_score(gray[region], word) >= .70 for region, word in _victory_scales()):
+        return False
+    # 胜利刚出现时最后一管的数字可能还在。明确读到多管时仍在战斗。
+    return boss_bars(gray) in (None, 1)

@@ -61,6 +61,25 @@ def test_small_victory_shape_at_lightning_intersection_does_not_end_combat():
     assert not victory_animation(gray)
 
 
+def test_small_flash_left_of_victory_path_does_not_end_combat():
+    from naruto_daily.secret_realm.hud import _templates
+
+    # 雷霆第 1269 局，砂像与雷针交叠，小字匹配点比放大路径偏左 8 像素。
+    gray = blank()
+    gray[247:268, 455:493] = cv2.resize(_templates()['victory'], (38, 21), interpolation=cv2.INTER_AREA)
+    assert not victory_animation(gray)
+
+
+@pytest.mark.parametrize('bars', [1, 2, 12])
+def test_victory_flash_with_boss_bars(bars):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    gray[243:264, 463:501] = cv2.resize(_templates()['victory'], (38, 21), interpolation=cv2.INTER_AREA)
+    gray[462:535, 120:218] = PATCHES['bar'+str(bars)]
+    assert victory_animation(gray) == (bars == 1)
+
+
 @pytest.mark.parametrize('n', [1, 2, 6, 10, 12, 13])
 def test_bars_are_read_only_from_the_bottom(n):
     gray = blank()
