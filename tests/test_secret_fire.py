@@ -9,6 +9,45 @@ from naruto_daily.secret_realm.vision import Scene, observe
 from secret_frames import PATCHES, blank
 
 
+def fire_skill_frame(effect='rays', see_boss=True):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    if see_boss:
+        cv2.ellipse(screen, (360, 350), (50, 13), 0, 0, 360, (25, 55, 250), -1)
+        cv2.ellipse(screen, (360, 350), (17, 8), 0, 0, 360, (110, 213, 254), -1)
+    blue = (242, 48, 15)
+    if effect in ('rays', 'above'):
+        for x in (568, 639, 716, 791):
+            cv2.line(screen, (651, 328), (x, 142), blue, 6)
+            if effect == 'rays':
+                cv2.line(screen, (651, 328), (x, 531), blue, 6)
+    elif effect == 'floor':
+        screen[350:490, 501:922] = blue
+    screen[338:353, 706:790] = (234, 201, 26)
+    return screen
+
+
+@pytest.mark.parametrize('effect,see_boss,hidden', [
+    ('rays', True, True), ('rays', False, False), ('floor', True, False), ('above', True, False),
+])
+def test_fire_ignores_blue_rays_that_shift_the_chase_to_a_wrong_lane(effect, see_boss, hidden):
+    screen = fire_skill_frame(effect, see_boss)
+    scene = observe(screen, blank(), '烈炎秘境')
+    assert bool(scene.enemy) == see_boss
+    assert scene.player == (None if hidden else (748, 339))
+
+
+def test_fire_skill_rays_do_not_suppress_ground_fire_or_a_complete_ring():
+    screen = fire_skill_frame()
+    cv2.ellipse(screen, (728, 329), (183, 53), 0, 0, 360, (12, 29, 93), 22)
+    scene = observe(screen, blank(), '烈炎秘境')
+    assert scene.danger and scene.fire_center_x and scene.player
+
+    screen = fire_skill_frame()
+    cv2.ellipse(screen, (647, 430), (45, 16), 0, 0, 360, (245, 221, 35), 7)
+    feet = observe(screen, blank(), '烈炎秘境').player
+    assert feet and abs(feet[0]-647) < 10 and abs(feet[1]-430) < 10
+
+
 def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (400, 412), (183, 53), 0, 0, 360, (12, 29, 93), 22)

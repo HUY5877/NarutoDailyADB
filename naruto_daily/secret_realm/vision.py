@@ -1105,6 +1105,17 @@ def _lightning_bottom_boss(hsv):
     return None
 
 
+def _fire_skill_burst(mini, player):
+    # 出招时，放射状蓝光会在脚环上方拼成假弧。真脚环下方很少再有长蓝光。
+    x, y = player[0]//2, player[1]//2
+    blue = cv2.inRange(mini[y-100:y+95, max(0, x-120):x+121], (97, 124, 185), (130, 255, 255))
+    if cv2.countNonZero(blue[125:]) <= 450 or cv2.countNonZero(blue) > 5000:
+        return False
+    # 光束纵向穿过很多行，脚环只占一小段。
+    width = np.count_nonzero(blue, axis=1)
+    return np.count_nonzero(width > 8) >= 90
+
+
 def _fire_boss(hsv):
     # 地火和首领身上的火焰也会形成红弧。瞄准脚底偏白的黄心，确认外圈发亮、下方已经是地面。
     yellow = cv2.inRange(hsv, (17, 80, 225), (35, 177, 255))
@@ -1786,6 +1797,8 @@ def observe(screen, gray, realm):
             circle = _fire_circle(mini, player)
             if circle:
                 fire_center_x, danger = circle
+            elif enemy and not ring and _fire_skill_burst(mini, player):
+                player = None
         # 捡到赤炎散时镜头跟着角色移动，脚环下弧可能模糊。椭圆轮廓只用来判定开场撤退方向。
         origin = player or ring
         if (available and not enemy and origin and not boss_bar and fire_center_x is None
