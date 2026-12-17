@@ -91,8 +91,8 @@ def _result_capture(images, action, target):
 
 
 def finish_secret_result(client, images, action, *, exited_battle=False, result_confirmed=False,
-                         on_success=None, model=None, clock=time.monotonic):
-    """处理结算或误入的更换忍者页，逐轮检查直到回房间。"""
+                         on_success=None, model=None, clock=time.monotonic) -> bool:
+    """处理结算或误入的更换忍者页。返回是否经过大厅重新建房。"""
     deadline = images.elapsed + stage_timeout(action['timeout_seconds'])
     scoped = current_execution() is not None
     return_clicked = False
@@ -198,11 +198,11 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
                 continue
         if state and state[0] == 'room':
             LOGGER.info('已确认返回秘境房间，继续核对剩余挑战券')
-            return
+            return False
         if state and state[0] == 'lobby':
             LOGGER.info('返回到秘境大厅，重新创建房间后继续核对挑战券')
             _enter_room(client, images, action)
-            return
+            return True
         if state and state[0] in ('result', 'reward', 'failure', 'victory') and images.elapsed < deadline:
             if state[0] in ('reward', 'failure'):
                 dismiss_enabled = True
@@ -272,6 +272,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         _enter_room(client, images, action)
     model = MultimodalClient(action['multimodal'], asset_root=asset_root)
     completed = rewards = 0
+    last_return = None
     last_tickets = None
     unchanged = 0
     defeat_limit = action.get('max_consecutive_defeats', 2)
@@ -320,6 +321,7 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
                         '已停止出战，可在秘境房间更换忍者后重试。')
             last_tickets = confirmed.tickets
             LOGGER.info('复查剩余挑战券 %d 张，点击出战 (%d, %d)', confirmed.tickets, *confirmed.deploy_center)
+            deployed = time.monotonic()
             client.tap(*confirmed.deploy_center)
             LOGGER.info('已点击出战，等待 %g 秒加载并检查继续挑战提示；加载完成前不再点击出战', action['load_wait_seconds'])
             wait_after_deploy(images, action, confirmed_tickets=confirmed.tickets)
@@ -354,8 +356,12 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         if target in {action['result_marker']['name'], action['reward_overlay']['name']}:
             record_reward()
         with _result_capture(images, action, target):
-            finish_secret_result(client, images, action, result_confirmed=result_confirmed,
-                                 on_success=record_reward, model=model)
+            recreated = finish_secret_result(client, images, action, result_confirmed=result_confirmed,
+                                             on_success=record_reward, model=model)
+        stop_after_reward = secret_realm_once and first_success_reported
+        # 从大厅点击建房后可能还在转场。确认回房后再计时，首胜模式仍在退出前复查。
+        if recreated or stop_after_reward:
+            _wait_for_room(images, action)
         if target == DEFEAT and not reward_seen:
             defeats.append(strategy.realm or '地图未确认')
         else:
@@ -363,16 +369,16 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         completed += 1
         rewards += int(reward_seen)
         returned = time.monotonic()
+        gap = f'，上次回房到出战 {deployed-last_return:.1f} 秒' if last_return is not None else ''
+        last_return = returned
         elapsed = returned-started
         average = f'，含重试每次领奖平均 {elapsed/rewards:.1f} 秒' if rewards else ''
         LOGGER.info('秘境第%d场回房，地图 %s，停止原因 %s，%s。本场 %.1f 秒（准备 %.1f，战斗 %.1f，结算 %.1f），'
-                    '累计 %.1f 秒，已确认 %d 场奖励%s', completed, strategy.realm or '未确认',
+                    '累计 %.1f 秒，已确认 %d 场奖励%s。出战到回房 %.1f 秒%s', completed, strategy.realm or '未确认',
                     target or '未确认', '已确认奖励' if reward_seen else '未确认奖励',
                     returned-round_started, battle_started-round_started, battle_ended-battle_started,
-                    returned-battle_ended, elapsed, rewards, average)
-        if secret_realm_once and first_success_reported:
-            # 结算返回大厅时可能只刚点击建房；退出前再确认实际已回房，不再读券或出战。
-            _wait_for_room(images, action)
+                    returned-battle_ended, elapsed, rewards, average, returned-deployed, gap)
+        if stop_after_reward:
             LOGGER.info('已按用户设置完成首次秘境探险并确认回房，结束本次日常任务')
             return completed
         images.sleep(action['post_click_wait_seconds'])

@@ -56,19 +56,22 @@ def expected_exits(total, target, *, wins=5, limit=3):
     return exits[wins][limit]
 
 
-def savings(total, target, reroll):
+def break_even(total, target):
     # 退出省下这一场，但放弃的胜场需要按全图平均每胜时间补回来。
-    saved = (target.seconds - target.wins * total.seconds / total.wins) / target.count
-    return expected_exits(total, target) * (saved - reroll)
+    return (target.seconds - target.wins * total.seconds / total.wins) / target.count
+
+
+def savings(total, target, reroll):
+    return expected_exits(total, target) * (break_even(total, target) - reroll)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('csv', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
     parser.add_argument('--gap', type=float, required=True, help='正常回房到下次点击出战的平均秒数')
-    parser.add_argument('--reroll', type=float, required=True, help='出战、退出到再次点击出战的总秒数')
+    parser.add_argument('--reroll', type=float, help='出战、退出到再次点击出战的总秒数。不填时只估算换图要多快才省时')
     args = parser.parse_args(argv)
-    if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll)):
+    if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll) if t is not None):
         parser.error('时间必须是有限的非负秒数')
     try:
         groups = read_results(args.csv, args.gap)
@@ -92,11 +95,17 @@ def main(argv=None):
             if name not in maps:
                 continue
             row = maps[name]
+            label = f'只换{name}（原记录 {row.wins} 胜 / {row.count} 场）'
+            edge = break_even(total, row)
+            threshold = f'每次换图约 {edge:.1f} 秒时持平' if edge > 0 else '换图即使不花时间也不会更快'
+            if args.reroll is None:
+                print(f'{label}{threshold}')
+                continue
             gain = savings(total, row, args.reroll)
             change = f'省 {gain:.1f} 秒' if gain > 0 else f'多 {-gain:.1f} 秒'
             if abs(gain) < .05:
                 change = '与全打持平'
-            print(f'只换{name}（原记录 {row.wins} 胜 / {row.count} 场）约 {base - gain:.1f} 秒，{change}')
+            print(f'{label}约 {base - gain:.1f} 秒，{change}。{threshold}')
 
 
 if __name__ == '__main__':

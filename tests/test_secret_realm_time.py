@@ -12,6 +12,7 @@ def test_only_reroll_one_map_and_never_twice_in_a_row():
     all_maps = timing.Results(2, 2, 200)
     rock = timing.Results(1, 1, 160)
     assert timing.expected_exits(all_maps, rock) == pytest.approx(73 / 32)
+    assert timing.break_even(all_maps, rock) == pytest.approx(60)
     assert timing.savings(all_maps, rock, 20) == pytest.approx(91.25)
     assert timing.savings(all_maps, rock, 60) == pytest.approx(0)
     assert timing.savings(all_maps, rock, 90) < 0
@@ -24,6 +25,7 @@ def test_include_losses_and_stop_charging_for_exits_after_three():
     assert timing.expected_exits(both, slow, wins=1, limit=1) == pytest.approx(.5)
     assert timing.expected_exits(both, slow, limit=0) == 0
     assert timing.expected_exits(both, slow) <= 3
+    assert timing.break_even(both, slow) == pytest.approx(150)
     assert timing.savings(both, slow, 150) == pytest.approx(0)
     assert timing.savings(both, slow, 20) > 0
     assert timing.savings(both, timing.Results(1, 1, 90), 20) < 0
@@ -39,6 +41,28 @@ def test_csv_separates_power_and_hero_and_omits_final_gap(tmp_path, capsys):
     assert '天道 600' in out and '570.0 秒' in out
     assert '我爱罗 800' in out and '没有胜场' in out
     assert '只换落岩' in out and '只换罡体' not in out
+    assert '每次换图约 155.0 秒时持平' in out
+    assert '换图即使不花时间也不会更快' in out
+
+
+def test_can_find_maximum_reroll_time_without_quitting_a_game(tmp_path, capsys):
+    data = tmp_path / '记录.csv'
+    data.write_text(HEADER + '天道,600,落岩,胜,160\n天道,600,水牢,胜,40\n', encoding='utf-8')
+    timing.main([str(data), '--gap', '4'])
+    out = capsys.readouterr().out
+    assert '全打五胜约 516.0 秒' in out
+    assert '每次换图约 60.0 秒时持平' in out
+    assert '换图即使不花时间也不会更快' in out
+    assert '省 ' not in out
+
+
+def test_no_savings_even_for_free_when_both_maps_take_the_same_time(tmp_path, capsys):
+    data = tmp_path / '记录.csv'
+    data.write_text(HEADER + '天道,600,落岩,胜,40\n天道,600,水牢,胜,40\n', encoding='utf-8')
+    timing.main([str(data), '--gap', '0', '--reroll', '0'])
+    out = capsys.readouterr().out
+    assert out.count('与全打持平') == 2
+    assert out.count('换图即使不花时间也不会更快') == 2
 
 
 @pytest.mark.parametrize('line', [
