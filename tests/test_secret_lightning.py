@@ -454,6 +454,49 @@ def test_lightning_does_not_follow_sparks_by_the_stick(hidden):
     assert _stick_robe(**{hidden: False}).player is None
 
 
+def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    if missing != '名字':
+        gray[13:26, 64:137] = _templates()['gaara']
+    if missing != '管数':
+        gray[462:535, 120:218] = PATCHES['bar1']
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '红袍':
+        hsv[273:304, 827:848] = (174, 125, 117)
+    for side, x, y in [('左弧', 831, 384), ('右弧', 913, right_y)]:
+        if missing != side:
+            cv2.ellipse(hsv, (x, y), (13, 9), 0, 0, 360, (95, 111, 180), -1)
+    if missing == '电弧':
+        hsv[379:388, 806:934] = (95, 111, 180)
+    if enemy:
+        cv2.ellipse(hsv, enemy, (50, 16), 0, 0, 360, (4, 205, 237), -1)
+        cv2.ellipse(hsv, enemy, (25, 8), 0, 0, 360, (20, 163, 241), -1)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+
+
+@pytest.mark.parametrize('enemy, dy', [((472, 304), -1), ((480, 450), 1)])
+def test_thunder_finds_gaara_between_ultimate_and_attack_even_with_short_last_bar(enemy, dy):
+    scene = _gaara_under_ultimate(enemy=enemy)
+    assert scene.enemy == pytest.approx(enemy, abs=4)
+    assert scene.bars == 1 and not scene.boss_bar
+    assert scene.player == pytest.approx((872, 383), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 73.4).move[:2] == (-1, dy)
+
+
+@pytest.mark.parametrize('missing', ['名字', '管数', '红袍', '左弧', '右弧', '电弧'])
+def test_thunder_does_not_infer_gaara_from_sparks_near_skill_buttons(missing):
+    assert _gaara_under_ultimate(missing=missing).player is None
+
+
+@pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(680, 320)), dict(right_y=358)])
+def test_thunder_requires_distant_boss_and_aligned_arcs_for_gaara(case):
+    assert _gaara_under_ultimate(**case).player is None
+
+
 def _cape_by_attack(*, missing='', ring_y=467, enemy=(510, 520)):
     from naruto_daily.secret_realm.hud import _templates
 

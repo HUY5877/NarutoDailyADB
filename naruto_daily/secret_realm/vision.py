@@ -878,6 +878,23 @@ def _lightning_at_attack(hsv):
     return None
 
 
+def _lightning_between_skills(hsv, gray):
+    # 我爱罗站在奥义和普攻之间时，脚环会被按键分开。复核两侧青弧和上方的红袍。
+    band = cv2.inRange(hsv[337:423, 790:], (85, 70, 141), (101, 255, 255))
+    if cv2.countNonZero(band) < 380 or not gaara_visible(gray):
+        return None
+    arcs = [(790+int(x+w//2), 337+int(y+h//2)) for x, y, w, h, size in cv2.connectedComponentsWithStats(band)[2][1:]
+            if 15 <= w <= 53 and 10 <= h <= 38 and 132 <= size <= 832]
+    for x, y in arcs:
+        for u, v in arcs:
+            if not (65 <= u-x <= 99 and abs(y-v) <= 11):
+                continue
+            cx, cy = (x+u)//2, (y+v)//2
+            if 354 <= cy <= 406 and _red_cloud_pixels(hsv[cy-134:cy-35, cx-70:cx+58]) >= 420:
+                return cx, cy
+    return None
+
+
 def _lightning_behind_attack(hsv, enemy):
     # 天道紧贴右侧时，上排技能键和下排普攻键都能挡住脚环。核对右侧短弧和橙发。
     if not enemy or enemy[0] > 600 or not 255 <= enemy[1] <= 485:
@@ -1612,6 +1629,10 @@ def observe(screen, gray, realm):
             player = _lightning_at_bottom_right(hsv, gray, enemy)
         if not player and not cue and enemy and enemy[0] >= 450 and 300 <= enemy[1] <= 480:
             player = _lightning_at_stick(hsv, gray, enemy)
+    # 最后一管只剩半条时，长血条检测会失效，倍率和远处的红圈仍可交叉确认。
+    if (realm == '雷霆秘境' and not player and bars and enemy
+            and enemy[0] <= 600 and 255 <= enemy[1] <= 485):
+        player = _lightning_between_skills(hsv, gray)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
