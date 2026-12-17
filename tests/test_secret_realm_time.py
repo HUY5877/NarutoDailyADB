@@ -104,6 +104,25 @@ def test_no_savings_even_for_free_when_both_maps_take_the_same_time(tmp_path, ca
     assert out.count('换图即使不花时间也不会更快') == 2
 
 
+def test_combined_maps_share_the_three_exits_and_keep_repeated_draws(tmp_path, capsys):
+    data = tmp_path / '对局.csv'
+    data.write_text(HEADER + '我爱罗,600,落岩,负,150\n我爱罗,600,罡体,胜,150\n'
+                    '我爱罗,600,水牢,胜,60\n天道,700,落岩,胜,100\n天道,700,水牢,胜,90\n',
+                    encoding='utf-8')
+    timing.main([str(data), '--gap', '5', '--reroll', '20', '--combine', '落岩', '罡体'])
+    gaara, pain = capsys.readouterr().out.split('天道 700')
+    assert '全打五胜约 932.5 秒' in gaara and '只换落岩' in gaara
+    assert '换落岩、罡体（原记录 1 胜 / 2 场）约 816.3 秒，省 116.2 秒，一次跑完约 69.9%' in gaara
+    assert '缺少罡体记录' in pain and '只换落岩' in pain
+
+
+@pytest.mark.parametrize('names', [['落岩'], ['落岩', '落岩'], list(timing.MAPS)])
+def test_combined_maps_need_two_to_six_different_maps(names, capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['unused.csv', '--combine', *names])
+    assert '2 到 6 张不同' in capsys.readouterr().err
+
+
 @pytest.mark.parametrize('line', [
     '天道,600,水牢,退出,5', '天道,600,未识别,胜,78', '天道,600,毒风,胜,0',
     '天道,600,毒风,负,nan', '天道,600,毒风,胜,inf', '天道,600,雷霆,胜', ',600,雷霆,胜,10',
@@ -139,6 +158,16 @@ def test_log_and_csv_produce_the_same_five_win_estimate(tmp_path, capsys):
     data.write_text(HEADER + '天道,600,落岩,负,74\n天道,600,水牢,胜,70\n', encoding='utf-8')
     timing.main([str(data), '--gap', '2', '--reroll', '15'])
     assert out.split('全打五胜')[-1] == capsys.readouterr().out.split('全打五胜')[-1]
+
+
+def test_combined_maps_log_reports_break_even_without_an_exit_time(tmp_path, capsys):
+    log = tmp_path / '单刷.log'
+    third = WIN.replace('第2场', '第3场').replace('水牢', '雷霆')
+    log.write_text(f'{FAIL}\n{WIN}\n{third}\n', encoding='utf-8')
+    timing.main([str(log), '--log', '--combine', '水牢', '落岩'])
+    out = capsys.readouterr().out
+    assert '换水牢、落岩（原记录 1 胜 / 2 场）每次换图约 19.0 秒时持平' in out
+    assert '省 ' not in out
 
 
 def test_manual_gap_only_changes_estimate(tmp_path):

@@ -86,6 +86,16 @@ def read_results(path, gap):
     return groups
 
 
+def combine(rows):
+    # 同一份名单共享换图次数。先合并对局，再算换图收益，不能把各图的省时相加。
+    total = Results()
+    for row in rows:
+        total.count += row.count
+        total.wins += row.wins
+        total.seconds += row.seconds
+    return total
+
+
 def expected_exits(total, target, *, wins=5, limit=3):
     """换完必须打下一张。按还差几胜和还可换几次计算平均退出次数。"""
     p = target.count / total.count
@@ -148,7 +158,11 @@ def main(argv=None):
     parser.add_argument('--log', action='store_true', help='读取单次秘境任务的回房日志，默认使用实际平均间隔')
     parser.add_argument('--gap', type=float, help='正常回房到下次点击出战的平均秒数，CSV 必填')
     parser.add_argument('--reroll', type=float, help='出战、退出到再次点击出战的总秒数。不填时只估算换图要多快才省时')
+    parser.add_argument('--combine', nargs='+', choices=MAPS, metavar='地图',
+                        help='额外比较一份换图名单，例如 --combine 落岩 罡体')
     args = parser.parse_args(argv)
+    if args.combine and (not 2 <= len(args.combine) <= 6 or len(set(args.combine)) != len(args.combine)):
+        parser.error('--combine 需要 2 到 6 张不同的地图，可选' + '、'.join(MAPS))
     if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll) if t is not None):
         parser.error('时间必须是有限的非负秒数')
     try:
@@ -166,8 +180,7 @@ def main(argv=None):
     print('按实测比例独立抽图，失败计时，未计中断后人工恢复的等待。样本少时结果易变。')
     print('一次跑完指在两连败停手前拿满五胜，假设战败不扣券、换图不清空连败。')
     for (hero, power), maps in groups.items():
-        total = Results(sum(x.count for x in maps.values()), sum(x.wins for x in maps.values()),
-                        sum(x.seconds for x in maps.values()))
+        total = combine(maps.values())
         label = f'{hero} {power} 战力' if power else hero
         print(f'\n{label}，{total.wins} 胜 / {total.count} 场')
         if not total.wins:
@@ -178,11 +191,16 @@ def main(argv=None):
         if len(maps) == 1:
             print('只遇到一张图，无法比较')
             continue
-        for name in MAPS:
-            if name not in maps:
+        choices = [[name] for name in MAPS if name in maps]
+        if args.combine:
+            choices.append(args.combine)
+        for names in choices:
+            missing = [name for name in names if name not in maps]
+            if missing:
+                print(f'缺少{"、".join(missing)}记录，无法估算这份换图名单')
                 continue
-            row = maps[name]
-            label = f'只换{name}（原记录 {row.wins} 胜 / {row.count} 场）'
+            row = combine(maps[name] for name in names)
+            label = f'只换{"、".join(names)}（原记录 {row.wins} 胜 / {row.count} 场）'
             edge = break_even(total, row)
             threshold = f'每次换图约 {edge:.1f} 秒时持平' if edge > 0 else '换图即使不花时间也不会更快'
             note = chance_note(total, row)
