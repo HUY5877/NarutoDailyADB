@@ -270,6 +270,57 @@ def test_yin_yang_one_more_crossing_after_substitute_moves_the_player_away(color
     assert plan.decide(landing, 134.4).move[0] == 0
 
 
+@pytest.mark.parametrize('x,y,color,part,expected', [
+    (690, 386, 'black', 'full', True),
+    (374, 393, 'black', 'full', True),
+    (690, 386, 'white', 'full', False),
+    (690, 386, 'black', 'top', False),
+    (690, 386, 'black', 'bottom', False),
+    (690, 386, 'black', 'behind', False),
+    (374, 329, 'black', 'full', False),
+    (374, 450, 'black', 'full', False),
+    (690, 450, 'black', 'full', False),
+    (203, 399, 'black', 'full', False),
+])
+def test_yin_guard_requires_a_green_healer_ahead_in_the_same_row(x, y, color, part, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[105:149, 250:695] = cv2.cvtColor(PATCHES[color], cv2.COLOR_BGR2HSV)
+    left = x+29 if part == 'behind' else x-68
+    top = 325 if part == 'bottom' else 286
+    base = 325 if part == 'top' else 366
+    hsv[top:base, left:left+39] = 54, 177, 233
+    cv2.ellipse(hsv, (x, y), (44, 16), 0, 0, 360, (94, 190, 225), 8)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '阴阳秘境')
+    assert scene.cue == color and scene.player
+    assert scene.yin_guard is expected
+
+
+@pytest.mark.parametrize('step', [2, 3, 4, 5, 6])
+def test_yin_yang_steps_around_visible_healer_before_hitting_it_twice(step):
+    # 第 1081 局。替身落地后，连续两次横走后脚环只相差两像素，随后遭到围攻。
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', step, 65.
+    plan.last_escape, plan.progress_at = 69., 56.8
+    seen = Scene(cue='black', player=(690, 386), yin_guard=True, hp=35)
+    assert plan.decide(seen, 71.05).move == (-1, 1, 1550)
+    low = Scene(cue='black', player=(484, 482))
+    assert plan.decide(low, 72.95).move[:2] == (-1, 0)
+
+
+@pytest.mark.parametrize('position,guard,escape,progress', [
+    ((690, 386), False, 69., 56.8),
+    ((690, 386), True, 70.85, 56.8),
+    ((690, 386), True, 69., 68.),
+    ((280, 386), True, 69., 56.8),
+])
+def test_yin_yang_preserves_the_crossing_if_blockage_is_uncertain(position, guard, escape, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 3, 65.
+    plan.last_escape, plan.progress_at = escape, progress
+    seen = Scene(cue='black', player=position, yin_guard=guard)
+    assert plan.decide(seen, 71.05).move[:2] == (-1, 0)
+
+
 @pytest.mark.parametrize('color, side', [('black', -1), ('white', 1)])
 def test_yin_yang_crosses_below_healers_after_the_detour_lands_far_from_the_circle(color, side):
     plan = Strategy('阴阳秘境')

@@ -946,6 +946,14 @@ class Strategy:
             if self.last_move < self.color_gap and (not s.player or s.player[1] < 435):
                 return walk('换色前先到下沿，保留技能', 0, 1, 980)
             return Command('等待新属性，确认后再横穿')
+
+        # 刚替身时落点还会变。只改变原定的横移方向，沿用回圈次数和落地复查。
+        def cross(reason, duration):
+            if (s.yin_guard and s.cue == self.color == 'black' and offset is not None
+                    and offset < -190 and t-self.last_escape > .45 and t-self.progress_at > 4):
+                return walk('看见回血忍偶挡路，向左下绕行', -1, 1, min(1550, -offset*3+590))
+            return walk(reason, side, 0, duration)
+
         if self.color_step == 0:
             self.color_step = 1
             return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
@@ -976,7 +984,7 @@ class Strategy:
                 return walk('被击退到属性圈下方，补走回圈', 0, -1, duration)
             self.color_at, self.color_step = t, 4
             self.alignments = self.crossings = 0
-            return walk('被打离属性圈且伤害停滞，沿原侧回圈', side, 0, min(1450, -offset*3+90))
+            return cross('被打离属性圈且伤害停滞，沿原侧回圈', min(1450, -offset*3+90))
         if self.color_step < 4 and offset is not None and offset >= -49:
             self.color_step = 4
         if self.color_step in (1, 2):
@@ -984,11 +992,11 @@ class Strategy:
             # 换到黑圈时，替身或前一段横移可能已落在圈旁。贴着下沿按剩余距离走，避免撞到左墙。
             if s.cue == 'black' and offset is not None and offset >= -230 and s.player[1] >= 435:
                 return walk('沿下沿短走至黑圈下方', side, 0, -offset*3+90)
-            return walk('右下找白圈' if side == 1 else '左下找黑圈', side, 0, 1630)
+            return cross('右下找白圈' if side == 1 else '左下找黑圈', 1630)
         if self.color_step == 3:
             self.color_step = 4
             if offset is not None and offset < -49:
-                return walk('途中被打断，继续贴近属性圈', side, 0, min(1370, -offset*3+90))
+                return cross('途中被打断，继续贴近属性圈', min(1370, -offset*3+90))
             # 开局替身落回左下角时，第二段只走到右下按键后。此时还没有越过白圈。
             if (not s.player and s.cue == 'white' and t < 9 and t-self.last_escape < 3.5
                     and t-self.position_at < 2.8 and self.last_position[0] < 380 and self.last_position[1] >= 435):
@@ -1049,7 +1057,7 @@ class Strategy:
                     if stuck:
                         self.alignments = 0
                     return walk('回圈受阻，从下方绕过忍偶', side, 1, min(1550, -offset*3+590))
-                return walk('按实际位置补足到属性圈的距离', side, 0, min(1400, -offset*3+90))
+                return cross('按实际位置补足到属性圈的距离', min(1400, -offset*3+90))
             self.color_step = 6
             self.opening = 3
             if self.alignments == 5 and offset is None:

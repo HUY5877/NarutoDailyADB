@@ -58,6 +58,7 @@ class Scene:
     water_edge_x: int | None = None  # 只剩底边的一段脚环，只用来躲下排气泡
     left_barrier: bool = False
     water_tendo_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
+    yin_guard: bool = False
 
 
 def yin_yang(hsv):
@@ -499,6 +500,15 @@ def _black_lower_edge(hsv):
         if 70 <= u-x <= 94 and abs(top-other) <= 5:
             return int(552+(x+u)//2), int(510+(top+other)//2)
     return None
+
+
+def _yin_guard(hsv, player):
+    # 转到黑圈时，绿色回血忍偶能挡住同排横移。只看左前方，绿光需从躯干延续到脚边。
+    if not player or player[0] < 240 or not 350 <= player[1] < 420:
+        return False
+    x = player[0]
+    green = cv2.inRange(hsv[265:385, x-115:x-20], (39, 60, 134), (82, 255, 255))
+    return cv2.countNonZero(green[:60]) >= 1000 and cv2.countNonZero(green[60:]) >= 1000
 
 
 def _yin_yang_player(hsv, mini, player, cue):
@@ -1585,5 +1595,6 @@ def observe(screen, gray, realm):
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
         water_tendo_x=tendo_x,
+        yin_guard=realm == '阴阳秘境' and cue == 'black' and _yin_guard(hsv, player),
         upper_bubbles_x=upper,
     )
