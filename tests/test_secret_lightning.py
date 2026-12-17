@@ -64,6 +64,44 @@ def test_thunder_finds_the_player_elsewhere_when_a_bolt_masks_the_ring(line):
     assert _lightning_player(hsv, candidate) == pytest.approx((663, 400), abs=4)
 
 
+def test_thunder_bright_line_needs_feet_or_a_shocked_player_above_it():
+    from naruto_daily.secret_realm.vision import _lightning_position
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    point = (903, 266)
+    hsv[263:272, 412:] = (95, 178, 205)
+    assert _lightning_position(hsv, point) == (None, 266)
+    # 被电中时整个人会发蓝，电线仍会从脚下经过。
+    hsv[180:229, 888:916] = (104, 170, 239)
+    assert _lightning_position(hsv, point) == (point, None)
+    hsv[180:229] = 0
+    cv2.ellipse(hsv, point, (47, 16), 0, 0, 180, (95, 222, 245), 7)
+    assert _lightning_position(hsv, point) == (point, None)
+
+
+def test_thunder_rejects_a_second_piece_of_the_same_line_but_uses_a_separate_ring():
+    from naruto_daily.secret_realm.vision import _lightning_position
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[398:410, 190:288] = (95, 205, 231)
+    assert _lightning_position(hsv, (239, 400)) == (None, 400)
+    hsv[381:393, 607:703] = (95, 205, 231)
+    assert _lightning_position(hsv, (239, 400)) == (None, 400)
+    cv2.ellipse(hsv, (575, 321), (47, 16), 0, 0, 180, (93, 222, 245), 7)
+    feet, lane = _lightning_position(hsv, (239, 400))
+    assert feet == pytest.approx((575, 321), abs=4)
+    assert lane == 400
+
+
+@pytest.mark.parametrize('lane, player, dy', [(415, None, -1), (286, None, 1), (415, (230, 280), 1)])
+def test_thunder_uses_the_bolt_row_for_evading_only_when_feet_are_hidden(lane, player, dy):
+    plan = Strategy('雷霆秘境')
+    plan.explore = int(dy > 0)
+    action = plan.decide(Scene(cue='lightning', player=player, bolt_y=lane), 7)
+    assert action.move == (0, dy, 485)
+    assert plan.last_position == player
+
+
 def test_lightning_keeps_a_pale_player_ring_but_rejects_an_arc_extending_beyond_it():
     from naruto_daily.secret_realm.vision import _lightning_player
 
@@ -468,8 +506,8 @@ def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
     for side, x, y in [('左弧', 831, 384), ('右弧', 913, right_y)]:
         if missing != side:
             cv2.ellipse(hsv, (x, y), (13, 9), 0, 0, 360, (95, 111, 180), -1)
-    if missing == '电弧':
-        hsv[379:388, 806:934] = (95, 111, 180)
+    if missing in ('电弧', '强光'):
+        hsv[379:388, 806:934] = (95, 111, 180) if missing == '电弧' else (95, 157, 200)
     if enemy:
         cv2.ellipse(hsv, enemy, (50, 16), 0, 0, 360, (4, 205, 237), -1)
         cv2.ellipse(hsv, enemy, (25, 8), 0, 0, 360, (20, 163, 241), -1)
@@ -487,9 +525,11 @@ def test_thunder_finds_gaara_between_ultimate_and_attack_even_with_short_last_ba
     assert plan.decide(scene, 73.4).move[:2] == (-1, dy)
 
 
-@pytest.mark.parametrize('missing', ['名字', '管数', '红袍', '左弧', '右弧', '电弧'])
+@pytest.mark.parametrize('missing', ['名字', '管数', '红袍', '左弧', '右弧', '电弧', '强光'])
 def test_thunder_does_not_infer_gaara_from_sparks_near_skill_buttons(missing):
-    assert _gaara_under_ultimate(missing=missing).player is None
+    scene = _gaara_under_ultimate(missing=missing)
+    assert scene.player is None
+    assert scene.bolt_y == (380 if missing == '强光' else None)
 
 
 @pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(680, 320)), dict(right_y=358)])

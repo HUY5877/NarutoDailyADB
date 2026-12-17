@@ -59,6 +59,7 @@ class Scene:
     left_barrier: bool = False
     water_tendo_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
     yin_guard: bool = False
+    bolt_y: int | None = None  # 地走的横向电流，仅用于判断纵向闪避方向
 
 
 def yin_yang(hsv):
@@ -682,7 +683,7 @@ def _ice_streak(hsv, x, y):
     return False
 
 
-def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
+def _saturated_ring(hsv, candidate, barrier=None, *, icy=False, bolt_y=None):
     """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
     cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
@@ -694,6 +695,8 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False):
         points.append(candidate)
     best, highest = None, 120
     for x, y in points:
+        if bolt_y is not None and abs(y-bolt_y) <= 24:
+            continue
         if y < 274 or (barrier and abs(x-barrier[0]) < 70 and abs(y-barrier[1]) < 55):
             continue
         if (hsv[y-62:y-23, max(0, x-36):x+37, 2] > 215).mean() > .63:
@@ -767,6 +770,26 @@ def _rock_player(hsv, player):
     if np.count_nonzero(arc.any(axis=0)) >= 40:
         return player
     return None
+
+
+def _lightning_position(hsv, player):
+    # 地走的亮线能穿过技能键，看起来像脚环。只保留它的高度供受击时纵向闪避。
+    feet = _lightning_player(hsv, player)
+    if not feet or feet[1] > 516:
+        return feet, None
+    x, y = feet
+    base = hsv[y-8:y+24, max(0, x-53):x+54]
+    arc = cv2.inRange(base, (85, 146, 156), (99, 255, 255))
+    # 真脚环有下弧。被电中时脚环可能看不清，但上方还有发蓝的人影。
+    if cv2.countNonZero(arc[20:]) >= 25 or np.count_nonzero(arc, axis=1).max() < 90:
+        return feet, None
+    cyan = cv2.countNonZero(arc)
+    if cyan < 300 or cv2.countNonZero(cv2.inRange(base, (95, 108, 144), (117, 255, 255))) < cyan:
+        return feet, None
+    body = hsv[y-128:y-34, max(0, x-47):x+48]
+    if cv2.countNonZero(cv2.inRange(body, (100, 144, 220), (109, 255, 255))) >= 500:
+        return feet, None
+    return _saturated_ring(hsv, None, bolt_y=y), y
 
 
 def _lightning_player(hsv, player):
@@ -1561,8 +1584,9 @@ def observe(screen, gray, realm):
             if cv2.inRange(patch, (89, 180, 175), (98, 255, 255)).mean() > .15*255:
                 feet = player = None
         trapped = _bubble(mini, feet)
+    bolt_y = None
     if realm == '雷霆秘境':
-        player = _lightning_player(hsv, player)
+        player, bolt_y = _lightning_position(hsv, player)
     if realm == '阴阳秘境':
         player = _yin_yang_player(hsv, mini, player, cue)
     if realm in ('落岩秘境', '烈炎秘境'):
@@ -1754,7 +1778,7 @@ def observe(screen, gray, realm):
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
         pool=_spot(mini, (90, 141, 174), (114, 255, 255), min_area=210) if poison and not wall else None,
-        danger=danger, fire_center_x=fire_center_x, pickup=pickup,
+        danger=danger, fire_center_x=fire_center_x, pickup=pickup, bolt_y=bolt_y,
         fire_exit_left=fire_exit_left,
         trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),

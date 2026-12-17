@@ -717,7 +717,8 @@ class Strategy:
 
     def _dodge(self, s, t, reason):
         self.last_dodge = t
-        down = s.player[1] < 350 if s.player else self.explore % 2 == 0
+        row = s.player[1] if s.player else s.bolt_y
+        down = row < 350 if row is not None else self.explore % 2 == 0
         self.explore += 1
         return walk(reason, 0, 1 if down else -1, 485)
 
