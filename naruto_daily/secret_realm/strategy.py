@@ -1285,8 +1285,10 @@ class Strategy:
                 # 击飞时发出的转向可能无效。落地后镜头会在面朝的一侧留出空地。
                 # 面具可能在提示后约 1.7 秒消失。落地后趁还能看清方向补转，
                 # 时间窗不超过两次移动的间隔，避免同一轮反复转身。
-                if (s.player and 1.6 < t-self.stone_prompt_at < 3.4 and t-self.last_move > 1.8
-                        and abs(dx) > 50 and (player[0]-480)*_direction(dx) > 140):
+                # 召唤提示可能晚半秒才读到。首轮我爱罗要在奥义起手前对准，不等提示计满。
+                before_sand = self.sand_waves == 1 and s.ultimate_ready and abs(dx) > 72 and 20.8 <= t < 21.18
+                if (s.player and (1.6 < t-self.stone_prompt_at < 3.4 or before_sand)
+                        and t-self.last_move > 1.8 and abs(dx) > 50 and (player[0]-480)*_direction(dx) > 140):
                     return walk('落地后重新转向石像', _direction(dx), 0, 175)
             # 火焰会连续遮住脚环。等击飞落地，只向仍能看见的远端首领走一次。
             if (not player and s.enemy and 1.2 < t-self.stone_prompt_at < 4

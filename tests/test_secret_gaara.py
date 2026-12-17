@@ -142,6 +142,32 @@ def test_fast_break_without_visible_statues_still_reserves_sand_once(count, bars
     assert plan.decide(near(bars=bars), now+14).keys == ('大招',)
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_late_summon_banner_still_allows_gaara_to_face_the_statue_before_casting(side):
+    plan = opening(bars=11)
+    plan.facing = side
+    plan.last_move = plan.last_dodge = 18.7
+    x = 480 + 210*side
+    enemy = (x + 204*side, 444)
+    plan.decide(near(player=None, enemy=enemy, bars=11), 19.55)
+    landed = near(player=(x, 430), enemy=enemy, bars=11)
+    assert not plan.decide(landed, 20.62).move
+    assert plan.decide(landed, 20.84).move == (side, 0, 175)
+    assert not plan.decide(landed, 21.25).keys
+    # 镜头已经转向，重新认到首领和自己的脚环才放砂。
+    facing = near(player=(480-55*side, 430), enemy=(480+70*side, 444), bars=11)
+    assert plan.decide(facing, 21.61).keys == ('大招',)
+
+
+@pytest.mark.parametrize('reads,ready,dx', [(1, True, 200), (2, False, 200), (2, True, 72)])
+def test_early_sand_turn_requires_gaara_full_points_and_room_to_move(reads, ready, dx):
+    plan = opening(reads=reads)
+    plan.facing = -1
+    plan.decide(near(player=None, enemy=None), 19.55)
+    landed = near(player=(270, 430), enemy=(270-dx, 444), ultimate_ready=ready)
+    assert not plan.decide(landed, 20.84).move
+
+
 def after_first_statues(last_seen=33):
     plan = opening(bars=11)
     plan.decide(near(bars=11), 19)
