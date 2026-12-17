@@ -53,6 +53,27 @@ def test_poison_tracks_the_same_wall_across_camera_motion(wall):
     assert observe(screen, blank(), '毒风秘境').wall is None
 
 
+@pytest.mark.parametrize('outside', [-1, 1])
+def test_poison_wall_preserves_negative_tint_on_both_sides(outside):
+    # 地面两边的蓝色都比绿色暗，色差必须带符号才能分辨墙内外。
+    screen = np.full((540, 960, 3), (110, 169, 130), np.uint8)
+    screen[:, 480:] = (114, 150, 129)
+    screen[47:232, 480:485] = (98, 65, 93)
+    if outside == 1:
+        screen = cv2.flip(screen, 1)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert scene.wall == (480 if outside == -1 else 475)
+    assert scene.outside == outside
+
+
+@pytest.mark.parametrize('bgr', [(98, 66, 93), (97, 40, 140), (120, 45, 92), (145, 196, 115)])
+def test_poison_wall_rejects_dim_and_green_lines(bgr):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[47:482, 480:485] = bgr
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert scene.wall is None and scene.outside is None
+
+
 def test_wall_temporarily_obscured_does_not_change_target():
     s = Strategy('毒风秘境')
     wall = Scene(wall=470, outside=-1, boss_bar=True, player=(611, 290))

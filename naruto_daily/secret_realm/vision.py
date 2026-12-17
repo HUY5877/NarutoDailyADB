@@ -208,8 +208,9 @@ def _rock_boss(hsv):
 
 def _wall(screen):
     """竖线定位结界边缘。镜头转到场内时，顶边仍能确认结界存在。"""
-    b, g, r = cv2.split(screen.astype(np.int16))
-    purple = (np.minimum(b, r) - g > 27) & (r > 92) & (b > 97)
+    b, g, r = cv2.split(screen)
+    # 这里只取大于 27 的色差，负差截成零不影响判定。避免把整帧三个通道都扩到 16 位。
+    purple = (cv2.subtract(cv2.min(b, r), g) > 27) & (r > 92) & (b > 97)
     columns = purple[47:482].sum(axis=0)
     x = int(columns.argmax())
     if columns[x] < 185 or not 3 <= (columns > columns[x]*.65).sum() <= 50:
@@ -219,7 +220,8 @@ def _wall(screen):
         return None, None, bool(top)
     if x < 60 or x > 900:
         return x, None, False
-    tint = b[155:410] - g[155:410]
+    # 分辨内外侧仍需要负色差。
+    tint = cv2.subtract(b[155:410], g[155:410], dtype=cv2.CV_16S)
     left = np.median(tint[:, max(0, x-144):x-20])
     right = np.median(tint[:, x+20:x+144])
     return x, (-1 if right > left else 1) if abs(left-right) > 5 else None, False
