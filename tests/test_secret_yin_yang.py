@@ -46,6 +46,36 @@ def test_yin_yang_resets_immediately_on_color_switch():
     assert '大招' not in s.decide(black, 12).keys
 
 
+@pytest.mark.parametrize('step, player, duration', [
+    (1, (268, 479), 495), (2, (190, 506), 261), (2, (363, 435), 780),
+    (1, (364, 476), 1630), (1, (268, 410), 1630), (2, None, 1630),
+])
+def test_yin_yang_stops_the_initial_run_at_the_black_circle(step, player, duration):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', step, 68
+    scene = Scene(cue='black', player=player)
+    assert plan.decide(scene, 72).move == (-1, 0, duration)
+    assert plan.decide(Scene(cue='black', player=(132, 492)), 73).move[1] == -1
+
+
+def test_yin_yang_finishes_the_short_crossing_before_moving_up():
+    # 两次盲走后还差 109 像素。直接向上会卡在黑圈右侧的忍偶前。
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 68
+    plan.alignments = 2
+    short = Scene(cue='black', player=(242, 478))
+    assert plan.decide(short, 77).move == (-1, 0, 417)
+    assert plan.decide(short, 78).move == (0, -1, 603)
+
+
+@pytest.mark.parametrize('x,y,progress', [(223, 478, 0), (242, 459, 0), (242, 478, 74)])
+def test_yin_yang_does_not_delay_alignment_when_close_or_still_hitting(x, y, progress):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 68
+    plan.progress_at = progress
+    assert plan.decide(Scene(cue='black', player=(x, y)), 77).move[1] == -1
+
+
 def test_yin_yang_escapes_a_hit_mid_crossing_without_losing_the_new_color():
     plan = Strategy('阴阳秘境')
     for t in (.4, .9, 1.4, 2):

@@ -83,6 +83,38 @@ def test_gaara_reuses_a_just_observed_position_only_when_still(then, move, arrow
     assert (plan.decide(hidden, 21.64).keys == ('大招',)) == cast
 
 
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_gaara_waits_after_knockdown_if_already_in_cast_range(direction):
+    plan = opening()
+    plan.facing = direction
+    x = 280 if direction == -1 else 680
+    target = (x + direction*176, 446)
+    plan.decide(near(player=(x, 428), enemy=target, cue=None), 18.17)
+    plan.decide(near(player=None, enemy=None), 18.84)
+    hidden = near(player=None, enemy=target)
+    for at in (20.2, 20.9, 21.31):
+        action = plan.decide(hidden, at)
+        assert not action.move and not action.keys
+    # 看到脚环落地，才允许朝前放砂。
+    assert plan.decide(near(player=(x, 438), enemy=target), 21.61).keys == ('大招',)
+
+
+@pytest.mark.parametrize('reason', ['other', 'cooldown', 'far', 'row', 'old', 'turn', 'escaped', 'arrow'])
+def test_rock_hidden_approach_still_required_without_close_gaara(reason):
+    plan = opening(1 if reason == 'other' else 2)
+    plan.facing = -1
+    player = (370 if reason == 'far' else 280, 356 if reason == 'row' else 428)
+    plan.decide(near(player=player, enemy=(player[0]-100, player[1]), cue=None), 16.8 if reason == 'old' else 18.17)
+    if reason == 'turn':
+        plan.facing = 1
+    if reason == 'escaped':
+        plan.last_escape = 18.42
+    plan.decide(near(player=None, enemy=None), 18.84)
+    hidden = near(player=None, enemy=(106, 446), ultimate_ready=reason != 'cooldown',
+                  arrow=-1 if reason == 'arrow' else None)
+    assert plan.decide(hidden, 20.2).move == (-1, 0, 920)
+
+
 @pytest.mark.parametrize('hp,ready,save', [(80, True, True), (79, True, False), (81, False, False)])
 def test_rock_saves_one_point_at_first_knockback_only_if_healthy_and_ready(hp, ready, save):
     plan = opening()

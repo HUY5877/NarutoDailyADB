@@ -786,9 +786,9 @@ def _lightning_edge_boss(hsv, player=None, *, left=False):
     return None
 
 
-def _lightning_by_substitute(hsv):
-    # 替身和一技能会截断首领红圈。只在两个按键旁找残弧，并核对黄心及身体、腿部的电光。
-    strip = hsv[403:483, 565:756]
+def _lightning_by_controls(hsv, *, left):
+    # 摇杆、替身和一技能会截断首领红圈。只在按键旁找残弧，并核对黄心及身体、腿部的电光。
+    strip = hsv[403:483, left:left+191]
     red = cv2.inRange(strip, (0, 136, 152), (11, 255, 255)) | cv2.inRange(strip, (171, 136, 152), (179, 255, 255))
     if cv2.countNonZero(red) < 300:
         return None
@@ -796,8 +796,8 @@ def _lightning_by_substitute(hsv):
     for x, y, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]:
         if not 42 <= w <= 118 or not 15 <= h <= 47 or n < 420:
             continue
-        x, y = 565 + int(x+w//2), 403 + int(y+h//2)
-        if not (591 <= x <= 730 and 430 <= y <= 468):
+        x, y = left + int(x+w//2), 403 + int(y+h//2)
+        if not (left+26 <= x <= left+165 and 430 <= y <= 468):
             continue
         core = cv2.inRange(hsv[y-13:y+14, x-21:x+22], (11, 65, 207), (41, 243, 255))
         if cv2.countNonZero(core) < 135:
@@ -1413,10 +1413,12 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
-        enemy = (enemy or _lightning_edge_boss(hsv, player) or _lightning_by_substitute(hsv)
+        enemy = (enemy or _lightning_edge_boss(hsv, player) or _lightning_by_controls(hsv, left=565)
                  or _lightning_edge_boss(hsv, player, left=True))
         if not enemy and player[0] <= 600 and 340 <= player[1] < 512:
             enemy = _lightning_boss_below_attack(hsv)
+        if not enemy:
+            enemy = _lightning_by_controls(hsv, left=75)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv)
     if poison and boss_bar and wall is None:

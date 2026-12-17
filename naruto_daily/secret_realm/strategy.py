@@ -965,6 +965,9 @@ class Strategy:
             self.color_step = 4
         if self.color_step in (1, 2):
             self.color_step += 1
+            # 换到黑圈时，替身或前一段横移可能已落在圈旁。贴着下沿按剩余距离走，避免撞到左墙。
+            if s.cue == 'black' and offset is not None and offset >= -230 and s.player[1] >= 435:
+                return walk('沿下沿短走至黑圈下方', side, 0, -offset*3+90)
             return walk('右下找白圈' if side == 1 else '左下找黑圈', side, 0, 1630)
         if self.color_step == 3:
             self.color_step = 4
@@ -986,7 +989,10 @@ class Strategy:
                          and (below or (crossed_at < self.last_escape and escaped and not s.substitute)))
             if offset is not None and (self.crossings < 2 or displaced):
                 y = s.player[1]
-                if y >= 435 and (offset < -190 or (escaped and y >= 470 and offset < -110)):
+                # 脚环被挡时前两段可能都没走到位。换色后长时间没有伤害，先横走一次再向上进圈。
+                short = (s.cue == 'black' and y >= 460 and offset < -90 and self.crossings == 0
+                         and t-self.progress_at > 6)
+                if y >= 435 and (offset < -190 or short or (escaped and y >= 470 and offset < -110)):
                     self.crossings += 1
                     self.alignments = 0
                     return walk('沿下沿继续穿过忍偶，再对准属性圈', side, 0, min(1500, -offset*3+90))
@@ -1274,6 +1280,14 @@ class Strategy:
             if (not player and s.enemy and 1.2 < t-self.stone_prompt_at < 4
                     and self.last_move < self.stone_prompt_at and 330 <= s.enemy[1] <= 510
                     and abs(s.enemy[0]-480) > 310):
+                # 我爱罗首轮被击倒时脚环会消失两秒。上次已在奥义范围内就先等落地，
+                # 不盲走穿过首领。旧位置只用来等待，施放仍要复核脚环。
+                if (self.sand_waves == 1 and s.ultimate_ready and not s.arrow and self.last_position
+                        and t < 22.31 and max(self.last_move, self.last_escape) < self.position_at
+                        and t-self.position_at < 3.2):
+                    x, y = self.last_position
+                    if 0 <= (s.enemy[0]-x)*self.facing <= 235 and abs(s.enemy[1]-y) <= 55:
+                        return Command('等待我爱罗起身，再确认石像位置')
                 return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
             if (not s.enemy and s.player and s.arrow and self.arrow == s.arrow
                     and self.last_move < self.stone_prompt_at and 1 < t-self.stone_prompt_at < 3.3

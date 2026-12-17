@@ -518,14 +518,15 @@ def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
     assert _lightning_edge_boss(hsv, (251, 338)) is None
 
 
-def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
+@pytest.mark.parametrize('x, player_x, direction', [(670, 301, 1), (170, 541, -1)])
+def test_lightning_reacquires_the_red_arc_by_the_buttons_or_stick(x, player_x, direction):
     hsv = np.zeros((540, 960, 3), np.uint8)
-    cv2.ellipse(hsv, (301, 419), (51, 16), 0, 0, 360, (93, 200, 243), 6)
-    cv2.ellipse(hsv, (670, 450), (45, 18), 0, 0, 360, (4, 200, 235), -1)
-    cv2.ellipse(hsv, (670, 450), (20, 7), 0, 0, 360, (23, 151, 254), -1)
-    cv2.circle(hsv, (650, 482), 42, (0, 0, 30), -1)
-    cv2.circle(hsv, (750, 480), 42, (0, 0, 30), -1)
-    hsv[301:424, 658:691] = (116, 170, 187)
+    cv2.ellipse(hsv, (player_x, 419), (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (x, 450), (45, 18), 0, 0, 360, (4, 200, 235), -1)
+    cv2.ellipse(hsv, (x, 450), (20, 7), 0, 0, 360, (23, 151, 254), -1)
+    cv2.circle(hsv, (x-20, 482), 42, (0, 0, 30), -1)
+    cv2.circle(hsv, (x+80, 480), 42, (0, 0, 30), -1)
+    hsv[301:424, x-12:x+21] = (116, 170, 187)
 
     def see():
         return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
@@ -533,11 +534,16 @@ def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
     assert see().enemy is None
     hsv[495:503, 186:535] = (7, 208, 202)
     scene = see()
-    assert scene.player and scene.enemy == pytest.approx((670, 450), abs=5)
+    assert scene.player and scene.enemy == pytest.approx((x, 450), abs=5)
     plan = Strategy('雷霆秘境')
     plan.opening = 1
-    assert plan.decide(scene, 40).move[0] == 1
-    hsv[368:425, 658:691] = 0
+    assert plan.decide(scene, 40).move[0] == direction
+    # 只剩外圈，或者只有头顶电光，不能当成首领。
+    core = hsv[:, :, 0] == 23
+    hsv[core] = (4, 200, 235)
+    assert see().enemy is None
+    hsv[core] = (23, 151, 254)
+    hsv[368:425, x-12:x+21] = 0
     assert see().enemy is None
 
 
