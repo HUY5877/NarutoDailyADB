@@ -441,6 +441,45 @@ def test_fire_checks_the_whole_return_path_while_flames_rise(row, y, target, hp,
         assert result.move[:2] == (0, 1 if target > y else -1)
 
 
+def _fire_after_substitute():
+    plan = Strategy('烈炎秘境')
+    for t in (42, 43, 44):
+        plan.decide(Scene(hp=45), t)
+    assert plan.decide(Scene(hp=41, substitute=True), 45).keys == ('替身',)
+    return plan
+
+
+@pytest.mark.parametrize('scroll', [(47, 424), (673, 260)])
+def test_fire_checks_the_landing_before_walking_to_a_far_scroll(scroll):
+    plan = _fire_after_substitute()
+    old = Scene(hp=41, player=(248, 324), pickup=scroll, substitute=True)
+    cmd = plan.decide(old, 45.15)
+    assert not cmd.move and not cmd.keys
+    # 落地后按新位置走，复查不占用六秒的捡卷间隔。
+    new = Scene(hp=41, player=(514, 374), pickup=(690, 422))
+    assert plan.decide(new, 45.3).move == (1, 1, 528)
+
+
+@pytest.mark.parametrize('delay, lit, pickup, expected', [
+    (.15, True, (490, 424), (0, 1, 468)),    # 近处卷轴可直接捡
+    (.15, False, (285, 472), (-1, 1, 603)),  # 木桩已暗
+    (.41, True, (285, 472), (-1, 1, 603)),   # 替身未成功时及时恢复
+])
+def test_fire_landing_check_never_blocks_a_near_scroll_or_waits_indefinitely(delay, lit, pickup, expected):
+    plan = _fire_after_substitute()
+    seen = Scene(hp=41, player=(486, 372), pickup=pickup, substitute=lit)
+    assert plan.decide(seen, 45+delay).move == expected
+
+
+def test_fire_landing_check_preserves_damage_and_cleansing():
+    plan = _fire_after_substitute()
+    plan.progress_at = 45
+    far = Scene(hp=41, player=(248, 324), pickup=(47, 424), substitute=True)
+    assert plan.decide(far, 45.14).keys
+    held = Scene(hp=41, scroll=True, cursed=True, substitute=True)
+    assert plan.decide(held, 45.28).keys == ('特殊秘卷',)
+
+
 def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
     plan = Strategy('烈炎秘境')
     for t in (29, 30, 31):

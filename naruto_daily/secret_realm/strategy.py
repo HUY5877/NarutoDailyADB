@@ -612,27 +612,34 @@ class Strategy:
                 self.split_pickup = False
                 self.last_pickup = t
             return _scroll_step(dx, dy, correction=True)
+        if t-self.last_pickup <= 6:
+            return None
         # 一侧两卷都消耗后，对面常只剩一卷。先横移，避免斜走整段冲到另一排。
-        if (fire and not s.danger and s.hp is not None and s.hp <= 65
-                and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4
-                and t-self.last_pickup > 6):
-            self.last_pickup = t
-            return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
+        across = (fire and not s.danger and s.hp is not None and s.hp <= 65
+                  and 370 <= abs(dx) <= 570 and abs(dy) < 100 and t-self.progress_at > 4)
         # 贴上沿时同一列的赤炎散可能在下方约 140 像素。只放宽直走的距离。
         reach_y = 165 if fire and abs(dx) < 95 else 125
-        if (not crosses_danger and t-self.last_pickup > 6 and (close or t-self.progress_at > 3)
-                and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25)):
-            # 霸体和风阵壁可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
-            if self.realm in ('落岩秘境', '毒风秘境') and abs(dx) > 100:
-                toward = s.enemy[0]-s.player[0] if s.enemy else s.arrow or self.arrow
-                if toward and toward*dx < 0:
-                    return self._duel(s, t)
+        nearby = (not crosses_danger and (close or t-self.progress_at > 3)
+                  and abs(dx) < (370 if fire else 280) and abs(dy) < reach_y and (abs(dx) > 28 or abs(dy) > 25))
+        if not (across or nearby):
+            return None
+        # 替身刚按下时还显示旧脚环。先等落点，避免长走落空又要等六秒才能重新捡卷。
+        if fire and s.substitute and t-self.last_escape < .4 and abs(dx) > 100 and not s.danger:
+            return Command('烈炎替身后复查落点再捡赤炎散')
+        if across:
             self.last_pickup = t
-            self.split_pickup = clear and 28 < abs(dx) < 2*abs(dy) and abs(dy) >= 55
-            if fire or self.split_pickup:
-                return _scroll_step(dx, dy)
-            return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
-                        _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
+            return walk('输出停滞，横移到对侧赤炎散', _direction(dx), 0, min(1480, abs(dx)*3))
+        # 霸体和风阵壁可以顺路捡。刚按箭头追出画面时，不能为了远处的卷轴又折返。
+        if self.realm in ('落岩秘境', '毒风秘境') and abs(dx) > 100:
+            toward = s.enemy[0]-s.player[0] if s.enemy else s.arrow or self.arrow
+            if toward and toward*dx < 0:
+                return self._duel(s, t)
+        self.last_pickup = t
+        self.split_pickup = clear and 28 < abs(dx) < 2*abs(dy) and abs(dy) >= 55
+        if fire or self.split_pickup:
+            return _scroll_step(dx, dy)
+        return walk('靠近掉落秘卷', _direction(dx) if abs(dx) > 28 else 0,
+                    _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
 
     def _ice_camera_side(self, s, t):
         # 在场地两端，中央冰墙会停在两组固定位置。只修正盲走，不据此触发秘卷。
