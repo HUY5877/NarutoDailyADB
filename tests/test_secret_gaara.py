@@ -39,6 +39,29 @@ def test_rock_requires_two_close_aligned_fragments_of_the_same_ring(extra, visib
     assert player == ((266, 426) if visible else None)
 
 
+@pytest.mark.parametrize('missing', [None, 'robe', 'hair', 'arc', 'wide', 'gaara', 'mask', 'far'])
+def test_gaara_hidden_between_buttons_requires_hair_robe_and_arc(monkeypatch, missing):
+    from naruto_daily.secret_realm import vision
+
+    mask = None if missing == 'mask' else (320 if missing == 'far' else 675, 444)
+    monkeypatch.setattr(vision, 'rock_mask_target', lambda gray: mask)
+    gray = np.zeros((540, 960), np.uint8)
+    if missing != 'gaara':
+        gray[13:26, 64:137] = _templates()['gaara']
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != 'hair':
+        hsv[320:335, 682:712] = (173, 112, 140)
+    if missing != 'robe':
+        hsv[422:458, 689:718] = (174, 96, 102)
+    if missing != 'arc':
+        hsv[493:499, 688:720] = (92, 180, 215)
+    if missing == 'wide':
+        hsv[493:499, 669:742] = (92, 180, 215)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert scene.player == ((704, 480) if missing is None else None)
+
+
 def opening(reads=2, bars=10):
     plan = Strategy('落岩秘境')
     for index, t in enumerate((3, 4, 5)):

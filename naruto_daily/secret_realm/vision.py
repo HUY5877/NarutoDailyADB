@@ -652,6 +652,20 @@ def _rock_overlapping_player(hsv, enemy):
     return None
 
 
+def _gaara_between_buttons(hsv):
+    # 在替身与一技能按钮之间，脚环有时只露下弧。上方同时有红发和长袍才接受。
+    strip = cv2.inRange(hsv[471:514, 679:729], (85, 64, 158), (100, 255, 255))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]:
+        if not (24 <= w <= 42 and 3 <= h <= 12 and 65 <= area <= 320):
+            continue
+        row = int(471+y+h//2-16)
+        hair = cv2.inRange(hsv[row-187:row-132, 660:740], (161, 60, 60), (179, 220, 220))
+        coat = cv2.inRange(hsv[row-59:row-16, 681:722], (161, 35, 60), (179, 220, 220))
+        if cv2.countNonZero(hair) >= 180 and cv2.countNonZero(coat) >= 800:
+            return int(679+x+w//2), row
+    return None
+
+
 def _rock_player(hsv, player):
     x, y = player
     if y >= 370:
@@ -1400,8 +1414,11 @@ def observe(screen, gray, realm):
             player = _rock_player(hsv, player)
         if statues and not player:
             player = _feet_at_skills(hsv)
-        if gaara and cue == 'statues' and not player and enemy and not statues:
-            player = _rock_overlapping_player(hsv, enemy)
+        if gaara and not player and enemy and not statues:
+            if cue == 'statues':
+                player = _rock_overlapping_player(hsv, enemy)
+            if not player and mask and 585 <= mask[0] <= 820 and mask[1] >= 395:
+                player = _gaara_between_buttons(hsv)
     if realm == '雷霆秘境' and not player:
         if enemy and enemy[1] > 380:
             player = _feet_at_skills(hsv, lightning=True)
