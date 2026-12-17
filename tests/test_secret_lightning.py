@@ -1,0 +1,514 @@
+"""雷霆的雷针、落雷、放电和目标追踪。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.secret_realm.hud import battle_cue
+from naruto_daily.secret_realm.strategy import Strategy
+from naruto_daily.secret_realm.vision import Scene, _ring, observe
+from secret_frames import PATCHES, blank
+
+
+@pytest.mark.parametrize('cue, realm', [('wall', '毒风'), ('seal', '毒风'), ('statues', '落岩'), ('pillars', '落岩')])
+def test_cue_is_specific_to_its_realm(cue, realm):
+    top = blank()
+    top[105:149, 250:695] = cv2.cvtColor(PATCHES[cue], cv2.COLOR_BGR2GRAY)
+    assert battle_cue(top, realm + '秘境') == cue
+    assert battle_cue(top, '雷霆秘境') is None
+
+
+@pytest.mark.parametrize('dx, dy', [(5, -14), (-1, 5), (-10, -10)])
+def test_last_bar_does_not_read_the_dark_border_as_empty_during_camera_shake(dx, dy):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    x, y = 120 + dx, 462 + dy
+    screen[y:y+73, x:x+98] = cv2.cvtColor(PATCHES['bar1'], cv2.COLOR_GRAY2BGR)
+    screen[y+35:y+46, x+247:x+430] = (0, 187, 255)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '雷霆秘境')
+    assert (scene.bars, scene.bar_percent) == (1, 50)
+
+
+@pytest.mark.parametrize('glow, mask, visible', [
+    (True, None, True), (False, None, False), (True, 'arc', False), (True, 'core', False),
+])
+def test_thunder_bottom_target_needs_two_red_arcs_gold_and_electricity(glow, mask, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (548, 404), (46, 15), 0, 0, 360, (93, 207, 245), 6)
+    hsv[494:506, 185:537] = (10, 233, 212)
+    if glow:
+        hsv[360:445, 436:465] = (117, 164, 233)
+    hsv[469:481, 409:438] = (3, 201, 217)
+    if mask != 'arc':
+        hsv[466:476, 465:495] = (3, 201, 217)
+    if mask != 'core':
+        hsv[472:475, 445:459] = (21, 123, 228)
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(frame, blank(), '雷霆秘境')
+    assert seen.player == pytest.approx((548, 404), abs=6)
+    assert seen.enemy == ((452, 480) if visible else None)
+
+
+@pytest.mark.parametrize('line', [True, False])
+def test_thunder_finds_the_player_elsewhere_when_a_bolt_masks_the_ring(line):
+    from naruto_daily.secret_realm.vision import _lightning_player
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if line:
+        hsv[480:492, :] = (107, 193, 230)
+        hsv[481:487, 84:135] = (95, 180, 232)
+        candidate = (104, 476)
+    else:
+        cv2.ellipse(hsv, (106, 337), (42, 14), 0, 0, 360, (110, 170, 236), 8)
+        candidate = (106, 337)
+    assert _lightning_player(hsv, candidate) is None
+    cv2.ellipse(hsv, (663, 400), (47, 15), 0, 0, 180, (93, 222, 245), 7)
+    assert _lightning_player(hsv, candidate) == pytest.approx((663, 400), abs=4)
+
+
+def test_lightning_keeps_a_pale_player_ring_but_rejects_an_arc_extending_beyond_it():
+    from naruto_daily.secret_realm.vision import _lightning_player
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    point = (268, 448)
+    cv2.ellipse(hsv, point, (44, 15), 0, 0, 180, (96, 120, 211), 7)
+    assert _lightning_player(hsv, point) == point
+    cv2.line(hsv, (306, 452), (383, 478), (104, 130, 223), 6)
+    assert _lightning_player(hsv, point) is None
+
+
+def test_lightning_effect_is_not_the_player_and_does_not_mask_the_real_ring():
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    cv2.ellipse(hsv, (320, 170), (22, 8), 0, 0, 360, (113, 175, 246), 4)
+    assert _ring(hsv, True) is not None
+    assert _ring(hsv, True, lightning=True) is None
+    cv2.ellipse(hsv, (135, 219), (22, 8), 0, 0, 360, (93, 192, 202), 3)
+    x, y = _ring(hsv, True, lightning=True)
+    assert abs(x-270) < 6 and abs(y-438) < 6
+
+
+@pytest.mark.parametrize('x, direction', [(130, 1), (854, -1)])
+def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direction):
+    plan = Strategy('雷霆秘境')
+    plan.decide(Scene(player=(x, 494), enemy=(540, 420)), 3)
+    plan.decide(Scene(cue='lightning'), 7)
+    plan.decide(Scene(player=(x, 494)), 9.6)
+    move = plan.decide(Scene(), 11).move
+    assert move and move[0] == direction and move[2] >= 1400
+    assert not plan.decide(Scene(), 12).move
+
+
+@pytest.mark.parametrize('player,enemy,expected', [
+    ((922, 449), (354, 524), (-1, 1, 1050)),
+    ((120, 490), (805, 380), (1, -1, 1200)),
+    ((922, 478), (550, 402), (-1, -1, 846)),
+])
+def test_thunder_diagonal_pursuit_accounts_for_horizontal_gap_after_stall(player, enemy, expected):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 20.
+    assert plan.decide(Scene(player=player, enemy=enemy), 31).move == expected
+
+
+@pytest.mark.parametrize('progress,cue,x', [
+    (0., None, 354), (25., None, 354), (20., 'countdown', 354), (20., None, 640),
+])
+def test_thunder_preserves_short_alignment_before_stall_during_countdown_or_nearby(progress, cue, x):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = progress
+    assert plan.decide(Scene(player=(922, 449), enemy=(x, 524), cue=cue), 31).move == (-1, 1, 510)
+
+
+@pytest.mark.parametrize('age,y,hp,move,live,now,dy', [
+    (1.28, 444, 100, False, None, 4.7, -1),
+    (1.42, 442, 100, False, None, 4.8, -1),
+    (1.59, 420, 100, False, None, 5.8, -1),
+    (1.61, 444, 100, False, None, 4.7, 1),
+    (1.28, 419, 100, False, None, 4.7, 1),
+    (1.28, 444, 98, False, None, 4.7, 1),
+    (1.28, 444, None, False, None, 4.7, 1),
+    (1.28, 444, 100, True, None, 4.7, 1),
+    (1.28, 444, 100, False, (250, 310), 4.7, 1),
+    (1.28, 444, 100, False, None, 6, 1),
+])
+def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(age, y, hp, move, live, now, dy):
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.decide(Scene(player=(308, y), enemy=(388, y), hp=100), now-age)
+    if move:
+        plan.last_move = now-.5
+    cue = Scene(cue='needle', player=live, hp=hp)
+    assert plan.decide(cue, now).move == (0, dy, 485)
+    assert plan.last_dodge == now
+    assert plan.position_at == (now if live else now-age)
+    assert '雷针' not in plan.decide(cue, now+.3).reason
+
+
+def test_thunder_sees_the_horizontal_discharge_before_the_bolt():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[386:434, 10:830] = (7, 166, 151)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.danger == pytest.approx(410, abs=3)
+    hsv[:, 245:] = 0
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
+@pytest.mark.parametrize('extra', ['满屏', '两条', '红色背景'])
+def test_thunder_rejects_red_skill_effects(extra):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (6, 188, 156)
+    hsv[390:430, 200:700] = color
+    if extra == '满屏':
+        hsv[220:430] = color
+    elif extra == '两条':
+        hsv[242:270, 70:590] = color
+    else:
+        hsv[220:400, 260:466] = color
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
+@pytest.mark.parametrize('age,move,hp,progress,cue,step', [
+    (.3, False, 40, 1, None, -1), (.3, False, 90, 4, None, -1),
+    (.3, False, 90, 1, None, 0), (.8, False, 40, 4, None, 0),
+    (.2, True, 40, 3, None, 0), (.2, False, 40, 3, 'weak', 0),
+])
+def test_thunder_dodges_a_lane_only_from_fresh_feet(age, move, hp, progress, cue, step):
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=hp, player=(350, 413), enemy=(395, 412)), t)
+    plan.progress_at = 32+age-progress
+    if move:
+        plan.last_move = 32.05
+    cmd = plan.decide(Scene(danger=412, hp=hp, cue=cue), 32+age)
+    assert (cmd.move[1] if cmd.move else 0) == step
+
+
+@pytest.mark.parametrize('hp,age,row,vertical,escaped,step', [
+    (33, 1.22, 396, False, False, True),
+    (50, .78, 396, False, False, True),
+    (51, 1.22, 396, False, False, False),
+    (33, 1.42, 396, False, False, False),
+    (33, 1.22, 320, False, False, False),
+    (33, 1.22, 396, True, False, False),
+    (33, 1.22, 396, False, True, False),
+])
+def test_thunder_reuses_the_row_of_a_recent_horizontal_chase_at_half_health(
+        hp, age, row, vertical, escaped, step):
+    plan = Strategy('雷霆秘境')
+    plan.health.extend((hp, hp))
+    chase = Scene(hp=hp, player=(634, 398), enemy=(260, 318 if vertical else 398))
+    assert bool(plan.decide(chase, 87.1).move[1]) == vertical
+    if escaped:
+        plan.last_escape = 87.3
+    warning = Scene(hp=hp, danger=row)
+    command = plan.decide(warning, 87.1+age)
+    assert (command.move == (0, -1, 565)) == step
+    if step:
+        assert not plan.decide(warning, 87.1+age+.4).move
+
+
+def test_thunder_uses_new_feet_and_prioritizes_substitution_after_a_chase():
+    plan = Strategy('雷霆秘境')
+    plan.health.extend((24, 24))
+    plan.progress_at = 94.
+    chase = Scene(hp=24, player=(114, 368), enemy=(302, 394))
+    assert plan.decide(chase, 102).move == (1, 0, 294)
+    assert not plan.decide(Scene(hp=24, player=(152, 290), danger=395), 102.65).move
+    hit = Scene(hp=18, danger=395, substitute=True)
+    assert plan.decide(hit, 102.8).keys == ('替身',)
+
+
+@pytest.mark.parametrize('feet,row,dy', [(412, 412, -1), (311, 312, 1), (391, 364, 1), (304, 330, -1)])
+def test_thunder_lane_step_does_not_delay_substitute(feet, row, dy):
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=30), t)
+    plan.progress_at = 33.
+    cmd = plan.decide(Scene(hp=30, player=(301, feet), danger=row), 34.)
+    assert cmd.move == (0, dy, 565)
+    plan.decide(Scene(hp=24), 35.3)
+    assert plan.decide(Scene(hp=24, substitute=True), 35.5).keys == ('替身',)
+
+
+@pytest.mark.parametrize('player,enemy,row', [
+    ((730, 322), (584, 412), 409), ((800, 296), (630, 374), 372), ((358, 445), (810, 340), 341),
+])
+def test_thunder_does_not_chase_back_into_a_fading_discharge(player, enemy, row):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 76.
+    warning = Scene(player=player, enemy=enemy, danger=row)
+    assert plan.decide(warning, 87.3).keys == ('一技能', '二技能', '普攻')
+    clear = Scene(player=player, enemy=enemy)
+    assert plan.decide(clear, 89.3).move is None
+    assert plan.decide(clear, 89.6).move
+
+
+def test_thunder_can_keep_chasing_in_a_different_lane_or_when_boss_is_weak():
+    plan = Strategy('雷霆秘境')
+    scene = Scene(player=(730, 322), enemy=(548, 412), danger=409, cue='weak')
+    assert plan.decide(scene, 87).move
+    assert plan.decide(Scene(player=(730, 322), enemy=(548, 250)), 88.6).move
+
+
+@pytest.mark.parametrize('x,y,side', [
+    (900, 514, 1), (78, 530, -1), (200, 510, -1), (760, 510, 1),
+    (900, 509, 0), (201, 530, 0), (759, 530, 0),
+])
+def test_thunder_closes_on_a_confirmed_lower_corner_when_feet_are_hidden(x, y, side):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    scene = Scene(enemy=(x, y))
+    assert plan.decide(scene, 94.4).move is None
+    assert plan.decide(scene, 94.62).move == ((side, 1, 1050) if side else None)
+    assert plan.decide(scene, 95.92).move is None
+
+
+@pytest.mark.parametrize('state', [
+    {'progress_at': 0}, {'progress_at': 89}, {'last_move': 91}, {'last_escape': 91},
+    {'position_at': 94.6}, {'under_attack_until': 95.5}, {'last_lightning_lane': (93, 477)},
+])
+def test_thunder_does_not_rush_a_corner_after_a_hit_move_or_warning(state):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    scene = Scene(enemy=(900, 514))
+    plan.decide(scene, 94.8)
+    for key, value in state.items():
+        setattr(plan, key, value)
+    assert plan.decide(scene, 95).move != (1, 1, 1050)
+
+
+@pytest.mark.parametrize('now,change', [
+    (95.4, {}), (95, {'enemy': (809, 520)}), (95, {'enemy': (78, 530)}),
+    (95, {'danger': 495}), (95, {'cue': 'countdown'}), (95, {'arrow': -1}),
+])
+def test_thunder_requires_two_recent_matches_and_a_clear_path(now, change):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    plan.decide(Scene(enemy=(900, 514)), 94.8)
+    scene = Scene(**({'enemy': (900, 514)} | change))
+    assert plan.decide(scene, now).move is None
+
+
+def test_thunder_corner_chase_yields_to_substitute_and_imminent_strikes():
+    plan = Strategy('雷霆秘境')
+    plan.progress_at = 82
+    enemy = (900, 514)
+    for t in (94.2, 94.5, 94.8):
+        plan.decide(Scene(hp=77, enemy=enemy, cue='countdown'), t)
+    hit = Scene(hp=70, substitute=True, enemy=enemy)
+    assert plan.decide(hit, 95).keys == ('替身',)
+    plan.decide(Scene(enemy=enemy, cue='countdown'), 99.8)
+    assert plan.decide(Scene(enemy=enemy, cue='lightning'), 100).move[0] == 0
+
+
+@pytest.mark.parametrize('x,y,last_seen,side', [
+    (58, 410, 4, -1), (898, 372, 4, 1), (90, 470, 4, -1),
+    (58, 410, 3, 0), (91, 410, 4, 0), (58, 471, 4, 0), (58, 319, 4, 0),
+])
+def test_thunder_crosses_when_only_the_far_side_boss_is_still_visible(x, y, last_seen, side):
+    plan = Strategy('雷霆秘境')
+    plan.progress_at, plan.position_at = 82, 95-last_seen
+    edge = Scene(enemy=(x, y))
+    assert plan.decide(edge, 94.8).move is None
+    assert plan.decide(edge, 95).move == ((side, 0, 1280) if side else None)
+
+
+def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
+    plan = Strategy('雷霆秘境')
+    for t in (28, 29, 30):
+        plan.decide(Scene(hp=77, bars=10), t)
+    plan.progress_at = 29.9
+    hit = Scene(hp=72, substitute=True, player=(261, 479))
+    assert plan.decide(hit, 37.1).keys == ('替身',)
+    assert '替身' not in plan.decide(hit, 37.3).keys
+    assert '替身' not in plan.decide(Scene(hp=65, substitute=True), 37.9).keys
+
+
+@pytest.mark.parametrize('hp,ready,progress,cue', [
+    (73, True, 10, None), (72, False, 10, None), (72, True, 0, None),
+    (72, True, 16, None), (None, True, 10, None), (72, True, 10, 'lightning'),
+    (72, True, 10, 'needle'),
+])
+def test_lightning_preserves_substitute_during_progress_or_a_warning(hp, ready, progress, cue):
+    plan = Strategy('雷霆秘境')
+    for t in (6, 7, 8):
+        plan.decide(Scene(hp=77, bars=10), t)
+    plan.progress_at = progress
+    scene = Scene(hp=hp, substitute=ready, cue=cue, player=(261, 479))
+    assert '替身' not in plan.decide(scene, 20).keys
+
+
+@pytest.mark.parametrize('x,y', [(817, 493), (881, 499)])
+def test_lightning_uses_the_pale_arc_under_attack_to_leave_the_corner(x, y):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (x, y), (49, 16), 0, 0, 180, (92, 145, 194), 6)
+    cv2.ellipse(hsv, (332, 460), (52, 18), 0, 0, 360, (5, 205, 240), -1)
+    cv2.ellipse(hsv, (332, 460), (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.player == pytest.approx((x, y), abs=3)
+    assert scene.enemy == pytest.approx((332, 460), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 81.86).move == (-1, 0, 915)
+
+
+@pytest.mark.parametrize('shape', ['横线', '电光', '半截', '实心', '暗光', '按钮以外'])
+def test_lightning_requires_a_clear_lower_arc_under_attack(shape):
+    from naruto_daily.secret_realm.vision import _lightning_at_attack
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (92, 145, 194)
+    if shape == '横线':
+        hsv[501:507, 753:] = color
+    else:
+        center = (676, 493) if shape == '按钮以外' else (832, 493)
+        tint = {'电光': (106, 180, 225), '暗光': (92, 99, 170)}.get(shape, color)
+        cv2.ellipse(hsv, center, (49, 16), 0, 0, 104 if shape == '半截' else 180, tint, 6)
+        if shape == '实心':
+            hsv[490:499, 816:848] = color
+    assert _lightning_at_attack(hsv) is None
+
+
+def test_lightning_finds_a_ring_below_the_buttons_but_ignores_an_electric_arc():
+    def player(color):
+        screen = np.zeros((540, 960, 3), np.uint8)
+        cv2.ellipse(screen, (873, 495), (53, 15), 0, 0, 180, color, 7)
+        return observe(screen, blank(), '雷霆秘境').player
+    assert player((243, 151, 25)) is None
+    p = player((238, 203, 31))
+    assert p and abs(p[0]-873) < 9 and abs(p[1]-495) < 9
+
+
+@pytest.mark.parametrize('player_y,boss_y', [(458, 452), (495, 396), (508, 450)])
+def test_lightning_follows_the_boss_behind_attack_button(player_y, boss_y):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (584, player_y), (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (932, boss_y), (48, 19), 0, 0, 360, (4, 200, 235), -1)
+    cv2.ellipse(hsv, (932, boss_y), (19, 7), 0, 0, 360, (24, 151, 254), -1)
+    hsv[boss_y-145:boss_y-40, 913:936] = (119, 170, 187)
+    hsv[boss_y-24:boss_y+24, 862:904] = 0
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None  # 没有首领血条
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and scene.enemy == pytest.approx((932, boss_y), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 38).move[0] == 1
+    hsv[boss_y-145:boss_y-40, 913:936] = 0
+    assert see().enemy is None
+
+
+@pytest.mark.parametrize('player, visible', [
+    ((334, 432), True), ((528, 430), True), ((598, 398), True),
+    ((344, 310), False), ((668, 400), False),
+])
+def test_thunder_can_find_a_downed_boss_below_attack_only_from_a_distance(player, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, player, (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (889, 491), (57, 20), 0, 0, 360, (4, 210, 204), -1)
+    cv2.ellipse(hsv, (889, 491), (29, 10), 0, 0, 360, (20, 145, 248), -1)
+    cv2.circle(hsv, (857, 443), 51, (0, 0, 5), -1)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and bool(scene.enemy) == visible
+    if visible:
+        assert scene.enemy == pytest.approx((889, 491), abs=12)
+        plan = Strategy('雷霆秘境')
+        plan.progress_at = 88
+        assert plan.decide(scene, 113).move[:2] == (1, 1)
+
+
+@pytest.mark.parametrize('shape', ['no_red', 'no_core', 'thin', 'solid', 'high', 'wide'])
+def test_thunder_ignores_button_glow_and_ground_warnings_below_attack(shape):
+    from naruto_daily.secret_realm.vision import _lightning_boss_below_attack
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    y = 470 if shape == 'high' else 502
+    red = (5, 191, 220)
+    if shape == 'solid':
+        hsv[483:521, 820:927] = red
+    elif shape != 'no_red':
+        axes = (92 if shape == 'wide' else 54, 7 if shape == 'thin' else 18)
+        cv2.ellipse(hsv, (875, y), axes, 0, 0, 360, red, -1)
+    if shape != 'no_core':
+        cv2.ellipse(hsv, (875, y), (19, 6), 0, 0, 360, (21, 131, 237), -1)
+    assert _lightning_boss_below_attack(hsv) is None
+
+
+def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
+    from naruto_daily.secret_realm.vision import _lightning_edge_boss
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (974, 331), (48, 20), 0, 0, 360, (5, 168, 207), -1)
+    hsv[214:304, 944:954] = (119, 137, 224)
+    cv2.ellipse(hsv, (251, 338), (51, 16), 0, 0, 360, (93, 200, 240), 6)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.enemy == pytest.approx((959, 331), abs=2)
+    assert Strategy('雷霆秘境').decide(scene, 86.27).move == (1, 0, 915)
+    assert _lightning_edge_boss(hsv, (251, 422)) is None
+    assert _lightning_edge_boss(hsv) is None
+    assert _lightning_edge_boss(np.roll(hsv, -6, axis=1), (251, 338)) is None
+    hsv[256:304, 944:954] = 0
+    hsv[177:214, 944:954] = (119, 137, 224)
+    assert _lightning_edge_boss(hsv, (251, 338)) is None
+
+
+def test_lightning_reacquires_the_red_arc_between_substitute_and_first_skill():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (301, 419), (51, 16), 0, 0, 360, (93, 200, 243), 6)
+    cv2.ellipse(hsv, (670, 450), (45, 18), 0, 0, 360, (4, 200, 235), -1)
+    cv2.ellipse(hsv, (670, 450), (20, 7), 0, 0, 360, (23, 151, 254), -1)
+    cv2.circle(hsv, (650, 482), 42, (0, 0, 30), -1)
+    cv2.circle(hsv, (750, 480), 42, (0, 0, 30), -1)
+    hsv[301:424, 658:691] = (116, 170, 187)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.player and scene.enemy == pytest.approx((670, 450), abs=5)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 40).move[0] == 1
+    hsv[368:425, 658:691] = 0
+    assert see().enemy is None
+
+
+@pytest.mark.parametrize('hue, height', [(3, 20), (21, 20), (3, 6), (3, 35)])
+def test_lightning_rejects_skill_glow_and_clothes_at_the_right_edge(hue, height):
+    from naruto_daily.secret_realm.vision import _lightning_edge_boss
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[270:378, 910:940] = (107, 132, 205)
+    cv2.ellipse(hsv, (930, 408), (40, height), 0, 0, 360, (hue, 190, 226), -1)
+    if height != 20:
+        hsv[406:411, 925:940] = (26, 165, 232)
+    assert _lightning_edge_boss(hsv) is None
+
+
+def test_lightning_needs_both_countdown_and_one_or_two_seconds():
+    g = blank()
+    g[105:149, 380:577] = PATCHES['bolt_warning']
+    assert battle_cue(g, '雷霆秘境') == 'countdown'
+    g[105:149, 380:577] = PATCHES['bolt_strike']
+    assert battle_cue(g, '雷霆秘境') == 'lightning'
+    g[:, :495] = 0
+    assert battle_cue(g, '雷霆秘境') is None
+    s = Strategy('雷霆秘境')
+    assert '避雷针' in s.decide(Scene(cue='needle'), 5).reason
+    assert '避雷针' not in s.decide(Scene(cue='needle'), 10).reason
+    assert '落雷' in s.decide(Scene(cue='lightning'), 18).reason
+    assert '落雷' not in s.decide(Scene(cue='lightning'), 19).reason

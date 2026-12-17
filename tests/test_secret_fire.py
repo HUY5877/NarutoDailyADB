@@ -1,0 +1,515 @@
+"""烈炎的地火、黑祸、赤炎散和替身。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.secret_realm.hud import fire_scroll
+from naruto_daily.secret_realm.strategy import Strategy
+from naruto_daily.secret_realm.vision import Scene, observe
+from secret_frames import PATCHES, blank
+
+
+def test_fire_dodges_a_dark_landing_circle_only_when_inside_it():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (400, 412), (183, 53), 0, 0, 360, (12, 29, 93), 22)
+    def seen(x):
+        frame = screen.copy()
+        cv2.ellipse(frame, (x, 420), (52, 16), 0, 0, 360, (235, 196, 33), 6)
+        return observe(frame, blank(), '烈炎秘境')
+    assert seen(624).danger is None
+    inside = seen(320)
+    assert inside.danger and abs(inside.danger-412) < 7
+    assert inside.fire_center_x == pytest.approx(400, abs=7)
+    assert Strategy('烈炎秘境').decide(inside, 20).move[:2] == (0, -1)
+    assert Strategy('烈炎秘境').decide(seen(262), 20).move[:2] == (-1, 0)
+
+
+@pytest.mark.parametrize('x, y, center, row, direction', [
+    (676, 286, 538, 302, (1, 0)),
+    (284, 426, 422, 412, (-1, 0)),
+    (676, 286, None, 302, (0, -1)),  # 长火带
+    (867, 286, 729, 302, (0, -1)),   # 贴着右边界
+    (676, 369, 538, 350, (0, 1)),    # 仍有纵移空间
+])
+def test_fire_prefers_nearest_side_only_if_vertical_space_is_tight(x, y, center, row, direction):
+    seen = Scene(player=(x, y), danger=row, fire_center_x=center)
+    plan = Strategy('烈炎秘境')
+    plan.opening = 2
+    assert plan.decide(seen, 82.1).move[:2] == direction
+    assert not plan.decide(seen, 82.6).move
+
+
+def test_fire_targets_the_feet_and_ignores_flame_columns_and_hotkeys():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    for pos in [(420, 305), (854, 442)]:
+        cv2.ellipse(screen, pos, (50, 18), 0, 0, 360, (32, 66, 248), -1)
+        cv2.ellipse(screen, pos, (21, 8), 0, 0, 360, (117, 222, 253), -1)
+    screen[325:350, 365:475] = (51, 133, 239)
+    assert observe(screen, blank(), '烈炎秘境').enemy is None
+    screen[325:350] = 0
+    boss = observe(screen, blank(), '烈炎秘境').enemy
+    assert boss and abs(boss[0]-420) < 8 and abs(boss[1]-305) < 8
+
+
+def test_fire_moves_across_one_lane_for_a_distant_scroll_only_after_stalling():
+    def act(progress=53, **changes):
+        plan = Strategy('烈炎秘境')
+        plan.opening = 1
+        plan.progress_at = progress
+        state = dict(hp=53, player=(270, 289), pickup=(734, 263))
+        return plan.decide(Scene(**(state | changes)), 59)
+    assert act().move == (1, 0, 1392)
+    assert act(player=(265, 351), pickup=(729, 262)).move == (1, 0, 1392)
+    for command in (act(hp=95), act(danger=420), act(progress=58), act(pickup=(730, 427)), act(scroll=True)):
+        assert '对侧赤炎散' not in command.reason
+
+
+def test_fire_low_health_prefers_an_adjacent_scroll_while_still_dealing_damage():
+    def act(**changes):
+        plan = Strategy('烈炎秘境')
+        plan.progress_at = 72
+        state = dict(player=(530, 361), pickup=(386, 263), hp=21)
+        return plan.decide(Scene(**(state | changes)), 72.4)
+
+    assert act().move[:2] == (-1, -1)
+    for action in (act(hp=62), act(danger=275), act(scroll=True), act(pickup=(290, 263))):
+        assert '掉落秘卷' not in action.reason
+
+
+def test_fire_prefers_a_nearby_green_scroll_and_rejects_similar_gray_shapes():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    for x in (200, 620):
+        screen[265:321, x-28:x+28] = PATCHES['green_scroll']
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    for x in (200, 620):
+        assert fire_scroll(gray, hsv, (x + 45, 345)) == (x, 338)
+    assert fire_scroll(gray, np.zeros_like(hsv), (240, 345)) is None
+
+
+def test_fire_does_not_walk_into_danger_to_pick_up_a_scroll():
+    strategy = Strategy('烈炎秘境')
+    scene = dict(player=(370, 294), pickup=(455, 410))
+    assert '掉落' not in strategy.decide(Scene(**scene, danger=388), 5).reason
+    assert '掉落' in strategy.decide(Scene(**scene), 7).reason
+
+
+@pytest.mark.parametrize('player,enemy,fire', [
+    ((655, 289), (424, 390), 418),
+    ((270, 421), (490, 308), 306),
+    ((396, 450), (240, 260), 338),
+])
+def test_fire_does_not_chase_a_boss_back_through_ground_fire(player, enemy, fire):
+    plan = Strategy('烈炎秘境')
+    state = dict(player=player, enemy=enemy)
+    assert plan.decide(Scene(**state, danger=fire), 59).keys
+    assert plan.decide(Scene(**state), 60).move[1] == (1 if enemy[1] > player[1] else -1)
+
+
+def test_fire_still_tracks_boss_when_both_are_on_the_safe_side():
+    state = Scene(player=(650, 269), enemy=(424, 325), danger=418)
+    assert Strategy('烈炎秘境').decide(state, 59).move[1] == 1
+
+
+def test_fire_opens_away_from_the_spawn_flames_and_does_not_cross_the_red_band():
+    plan = Strategy('烈炎秘境')
+    player = (274, 310)
+    assert plan.decide(Scene(player=player), .8).move[:2] == (-1, -1)
+    assert plan.decide(Scene(player=player), 1.3).move is None
+    assert plan.decide(Scene(player=player, danger=333), 2).move[1] == -1
+    assert plan.decide(Scene(player=(274, 375), danger=355), 4).move[1] == 1
+
+
+@pytest.mark.parametrize('left,right,red,player,exit_left', [
+    (320, 900, 34, (378, 262), True),    # 右侧红区，人物在靠左的边缘
+    (320, 900, 26, (360, 278), True),
+    (0, 900, 34, (378, 262), False),       # 整屏红光
+    (0, 320, 34, (378, 262), False),       # 红区在左边
+    (550, 940, 34, (378, 262), False),     # 红区离得太远
+    (330, 500, 34, (378, 262), False),     # 只有一小块特效
+    (320, 900, 92, (378, 262), False),
+    (320, 900, 34, (296, 262), False),
+    (320, 900, 34, (491, 262), False),
+    (320, 900, 34, (378, 318), False),
+])
+def test_fire_first_pickup_checks_for_a_clear_exit_on_the_left(left, right, red, player, exit_left):
+    from naruto_daily.secret_realm.vision import _fire_left_exit
+
+    screen = np.full((540, 960, 3), 60, np.uint8)
+    screen[12:, left:right, 2] += red
+    assert _fire_left_exit(screen, player) is exit_left
+
+
+def test_fire_first_pickup_can_cross_the_edge_once_and_keeps_cleanse_first():
+    def opener():
+        plan = Strategy('烈炎秘境')
+        assert plan.decide(Scene(hp=100, player=(268, 312)), .92).move[:2] == (-1, -1)
+        return plan
+
+    ready = dict(hp=96, scroll=True, player=(376, 262), fire_exit_left=True)
+    plan = opener()
+    last_dodge = plan.last_dodge
+    assert plan.decide(Scene(**ready), 2.45).move == (-1, 1, 560)
+    assert plan.last_dodge == last_dodge  # 只是改拿卷后的落脚位置，不能推迟下一次受击躲避。
+    assert plan.decide(Scene(**ready), 3.5).move is None
+    assert opener().decide(Scene(**ready, cursed=True), 2.45).keys == ('特殊秘卷',)
+    assert '地火' in opener().decide(Scene(**ready, danger=275), 2.45).reason
+    assert opener().decide(Scene(**ready, enemy=(500, 267)), 2.45).move[:2] == (1, 0)
+    assert opener().decide(Scene(**ready), 5).move != (-1, 1, 560)
+
+
+def test_fire_saves_the_first_scroll_and_skills_until_the_boss_catches_up():
+    def opener():
+        plan = Strategy('烈炎秘境')
+        plan.decide(Scene(hp=100), .4)
+        plan.decide(Scene(hp=100, player=(268, 312)), .92)
+        return plan
+    ready = dict(hp=96, scroll=True, player=(380, 278))
+    plan = opener()
+    assert plan.decide(Scene(**ready), 2.76).move == (0, 1, 560)
+    assert not plan.decide(Scene(**ready), 3.8).move
+    assert plan.decide(Scene(hp=88, scroll=True), 5.1).keys == ('特殊秘卷',)
+    assert opener().decide(Scene(**ready, cursed=True), 2.8).keys == ('特殊秘卷',)
+    assert opener().decide(Scene(**ready, enemy=(490, 301)), 2.8).move[:2] == (1, 0)
+    assert '地火' in opener().decide(Scene(**ready, danger=308), 2.8).reason
+
+
+def test_fire_waits_for_the_first_scroll_to_appear_instead_of_casting_into_empty_space():
+    plan = Strategy('烈炎秘境')
+    plan.decide(Scene(player=(346, 306), hp=100), .54)
+    empty = plan.decide(Scene(player=(439, 278), hp=100), 2.09)
+    assert not empty.keys and not empty.move
+    near = Scene(player=(486, 278), pickup=(481, 292), enemy=(898, 374), hp=100)
+    assert plan.decide(near, 2.64).move == (0, 1, 300)
+    assert plan.decide(near, 3).move != (0, 1, 300)
+
+
+@pytest.mark.parametrize('change', [dict(enemy=(480, 287)), dict(hp=80), dict(danger=300)])
+def test_fire_does_not_wait_for_the_scroll_under_attack(change):
+    plan = Strategy('烈炎秘境')
+    plan.decide(Scene(player=(300, 310)), .5)
+    scene = Scene(**({'player': (439, 278), 'hp': 100} | change))
+    action = plan.decide(scene, 2.1)
+    assert action.keys or action.move
+
+
+def test_fire_uses_last_feet_only_until_a_move_or_the_position_expires():
+    plan = Strategy('烈炎秘境')
+    plan.opening = 1
+    plan.decide(Scene(player=(394, 272), enemy=(478, 272)), 8.17)
+    assert plan.decide(Scene(danger=257), 8.66).move[:2] == (0, 1)
+    plan.decide(Scene(player=(300, 330), enemy=(500, 430)), 12)
+    assert '地火' not in plan.decide(Scene(danger=330), 12.5).reason
+    plan.decide(Scene(player=(394, 272), enemy=(478, 272)), 14)
+    assert '地火' not in plan.decide(Scene(danger=257), 15.7).reason
+
+
+def test_fire_can_see_a_scroll_using_one_curse_bar_without_inventing_a_foot_ring():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    purple = cv2.cvtColor(np.uint8([[[141, 166, 104]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    screen[295:300, 675:726] = purple
+    screen[186:242, 424:480] = PATCHES['green_scroll']
+
+    def read():
+        return observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+
+    scene = read()
+    assert scene.cursed and scene.player is None and scene.curse_estimate == (694, 465)
+    assert scene.pickup == (452, 259)
+    screen[245:250, 275:324] = purple
+    assert read().cursed and read().curse_estimate is None
+
+
+@pytest.mark.parametrize('change, expected', [
+    ({}, (-1, -1, 1100)), ({'hp': 90}, None), ({'danger': 335}, None),
+    ({'scroll': True}, None), ({'pickup': (452, 406)}, None), ({'pickup': None}, None),
+    ({'pickup': (170, 260)}, None),
+])
+def test_fire_only_uses_a_curse_to_change_rows_once_on_a_clear_path(change, expected):
+    plan = Strategy('烈炎秘境')
+    scene = Scene(**(dict(hp=41, curse_estimate=(694, 465), cursed=True, pickup=(452, 259)) | change))
+    for t in (44, 45, 46):
+        plan.decide(Scene(hp=scene.hp), t)
+    action = plan.decide(scene, 47)
+    assert (action.move if '黑祸遮住脚环' in action.reason else None) == expected
+    assert '黑祸遮住脚环' not in plan.decide(scene, 49).reason
+
+
+def test_fire_waits_for_curse_then_attempts_to_cleanse_even_when_flames_cover_feet():
+    from naruto_daily.secret_realm.vision import _fire_curse
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[160:165, 511:572] = (141, 166, 104)
+    assert _fire_curse(hsv, (540, 300)) and _fire_curse(hsv, None)
+    assert not _fire_curse(hsv, (540, 421))
+    hsv[165:235, 511:572] = (141, 166, 104)
+    assert not _fire_curse(hsv, (540, 300))
+    plan = Strategy('烈炎秘境')
+    ready = Scene(scroll=True)
+    assert '特殊秘卷' not in plan.decide(ready, 3).keys
+    plan.decide(Scene(cursed=True), 5)
+    assert plan.decide(ready, 6).keys == ('特殊秘卷',)
+    assert '特殊秘卷' not in plan.decide(ready, 6.5).keys
+    assert '特殊秘卷' not in plan.decide(ready, 9).keys
+    assert plan.decide(Scene(scroll=True, cue='fire'), 10).keys == ('特殊秘卷',)
+
+
+def test_fire_tutorial_does_not_consume_two_scrolls_or_leave_a_stale_curse():
+    plan = Strategy('烈炎秘境')
+    for t in (5.3, 6.5, 7.9, 8.35):
+        assert '特殊秘卷' not in plan.decide(Scene(hp=97, scroll=True, cue='fire'), t).keys
+    assert '特殊秘卷' not in plan.decide(Scene(hp=97, scroll=True), 9.1).keys
+
+
+@pytest.mark.parametrize('hp, purple', [(91, False), (97, True)])
+def test_fire_still_cleanses_real_damage_or_purple_bar_during_tutorial(hp, purple):
+    plan = Strategy('烈炎秘境')
+    for t in (4., 4.3, 4.6):
+        plan.decide(Scene(hp=97, scroll=True), t)
+    hit = Scene(hp=hp, scroll=True, cue='fire', cursed=purple, substitute=True)
+    assert plan.decide(hit, 5.3).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('hp, drop, scroll, cleanse', [
+    (9, 3, True, True), (25, 2, True, True), (26, 3, True, False),
+    (5, 1, True, False), (9, 3, False, False),
+])
+def test_fire_small_burn_only_spends_a_scroll_at_low_health(hp, drop, scroll, cleanse):
+    plan = Strategy('烈炎秘境')
+    for t in (41, 42, 43):
+        plan.decide(Scene(hp=hp+drop, scroll=scroll), t)
+    injured = Scene(hp=hp, scroll=scroll, substitute=True)
+    cmd = plan.decide(injured, 43.2)
+    assert (cmd.keys == ('特殊秘卷',)) is cleanse
+    assert '替身' not in cmd.keys
+    assert '特殊秘卷' not in plan.decide(injured, 43.4).keys
+
+
+@pytest.mark.parametrize('hp, drop, delay, scroll, lit, curse, danger, escape', [
+    (6, 3, .75, True, True, False, None, True),
+    (25, 3, .82, True, True, False, None, True),
+    (26, 3, .75, True, True, False, None, False),
+    (6, 2, .75, True, True, False, None, False),
+    (6, 3, .22, True, True, False, None, False),
+    (6, 3, .75, False, True, False, None, False),
+    (6, 3, .75, True, False, False, None, False),
+    (6, 3, .75, True, True, True, None, False),
+    (6, 3, .75, True, True, False, 275, False),
+    (6, 3, 1.38, True, True, False, None, False),
+])
+def test_fire_low_hp_can_escape_a_second_hit_during_failed_cleanse(
+        hp, drop, delay, scroll, lit, curse, danger, escape):
+    plan = Strategy('烈炎秘境')
+    plan.health.extend((hp+drop+4, hp+drop+4))
+    hurt = Scene(hp=hp+drop, scroll=True, substitute=True)
+    assert plan.decide(hurt, 154).keys == ('特殊秘卷',)
+    plan.decide(hurt, 154.15)
+    hit = Scene(hp=hp, scroll=scroll, substitute=lit, cursed=curse, danger=danger, player=(690, 318))
+    cmd = plan.decide(hit, 154+delay)
+    assert (cmd.keys == ('替身',)) is escape
+    if danger:
+        assert cmd.move[:2] == (0, 1)
+    if delay > 1.2:
+        assert cmd.keys == ('特殊秘卷',)
+    if escape:
+        assert plan.decide(hit, 155).keys != ('替身',)
+        assert plan.decide(Scene(hp=hp, scroll=True, danger=270), 155.15).move[:2] == (0, 1)
+        assert plan.decide(Scene(scroll=True), 156.06).keys == ('特殊秘卷',)
+
+
+def test_fire_new_scroll_does_not_count_as_a_failed_cleanse():
+    plan = Strategy('烈炎秘境')
+    plan.health.extend((19, 19))
+    assert plan.decide(Scene(hp=15, scroll=True), 84).keys == ('特殊秘卷',)
+    plan.decide(Scene(hp=15), 84.37)
+    hit = Scene(hp=12, scroll=True, substitute=True)
+    assert plan.decide(hit, 84.75).keys != ('替身',)
+
+
+def test_fire_retries_a_missed_cleanse_once_and_forgets_it_after_consumption():
+    def staggered():
+        plan = Strategy('烈炎秘境')
+        for t in (10, 11, 12):
+            plan.decide(Scene(scroll=True, hp=69), t)
+        assert plan.decide(Scene(scroll=True, hp=64), 13).keys == ('特殊秘卷',)
+        return plan
+    held = Scene(scroll=True, hp=64)
+    plan = staggered()
+    assert plan.decide(held, 14).keys != ('特殊秘卷',)
+    assert plan.decide(held, 15).keys == ('特殊秘卷',)
+    assert plan.decide(held, 16.9).keys != ('特殊秘卷',)
+    consumed = staggered()
+    consumed.decide(Scene(hp=64), 13.8)
+    assert consumed.decide(held, 15).keys != ('特殊秘卷',)
+    assert staggered().decide(held, 17.1).keys != ('特殊秘卷',)
+
+
+def test_new_scroll_does_not_cleanse_a_curse_that_just_ended():
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(scroll=True, cursed=True), 9.02).keys == ('特殊秘卷',)
+    plan.decide(Scene(cursed=True), 9.48)
+    plan.decide(Scene(), 9.72)
+    assert plan.decide(Scene(scroll=True), 10.42).keys != ('特殊秘卷',)
+    assert plan.decide(Scene(scroll=True, cursed=True), 11).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('dx,dy', [
+    (-124, 114), (-56, 110), (180, 109), (71, 73), (210, 28), (-165, 54),
+    (-12, 129), (89, 127), (53, 139), (15, -160),
+])
+def test_fire_two_steps_account_for_different_horizontal_and_vertical_speeds(dx, dy):
+    plan = Strategy('烈炎秘境')
+    # 仅模拟无受击时的位移。镜头跟随玩家，第二帧根据新画面修正。
+    for t in (8.5, 10.1):
+        if abs(dx) <= 20 and abs(dy) <= 16:
+            break
+        cmd = plan.decide(Scene(player=(320, 312), pickup=(320+dx, 312+dy)), t)
+        assert cmd.move and '卷' in cmd.reason
+        x, y, ms = cmd.move
+        dx -= round(x * ms * (.328 if y else .290))
+        dy -= round(y * ms * (.085 if x else .105))
+    assert abs(dx) <= 21 and abs(dy) <= 18
+
+
+def test_fire_stays_on_the_scroll_for_one_short_attack_and_closes_after_stalling():
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(254, 350), pickup=(281, 417)), 15.17).move
+    scene = Scene(player=(266, 407), pickup=(281, 416), enemy=(508, 335))
+    assert plan.decide(scene, 16.47).keys
+    assert plan.decide(scene, 17.5).move
+    plan.progress_at = 19
+    ranged = Scene(player=(290, 325), enemy=(580, 327))
+    assert plan.decide(ranged, 22).keys
+    assert plan.decide(ranged, 27).move[0] == 1
+
+
+@pytest.mark.parametrize('before, row, y, target, hold', [
+    (274, 254, 320, 262, True),   # 刚下移，首领还站在火带上
+    (362, 346, 277, 380, True),   # 刚上移，目标在火带对面
+    (330, 330, 275, 385, True),
+    (330, 330, 379, 440, False),  # 向同侧继续远离
+    (330, 330, 366, 300, False),  # 还在预警中心附近
+    (330, 276, 344, 270, False),  # 看到另一道预警
+    (274, None, 320, 262, False),
+])
+def test_fire_does_not_chase_back_before_dodge_is_ready(before, row, y, target, hold):
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(672, before), danger=before), 20).move
+    after = Scene(player=(671, y), enemy=(782, target), hp=81, danger=row)
+    result = plan.decide(after, 21.09)
+    if hold:
+        assert result.keys and not result.move
+        assert plan.decide(after, 21.3).move
+    else:
+        assert result.move and not result.keys
+
+
+@pytest.mark.parametrize('hp, enemy_y, elapsed, wait', [
+    (17, 326, 1.8, True), (35, 326, 2.8, True), (36, 326, 1.8, False),
+    (17, 274, 1.8, False), (17, 326, 3.4, False),
+])
+def test_fire_does_not_walk_back_into_the_flames_right_after_dodging(hp, enemy_y, elapsed, wait):
+    plan = Strategy('烈炎秘境')
+    for t in (77, 78, 79):
+        plan.decide(Scene(hp=hp), t)
+    assert plan.decide(Scene(hp=hp, player=(649, 335), danger=328), 79.2).move[:2] == (0, 1)
+    safe = Scene(hp=hp, player=(631, 396), enemy=(798, enemy_y))
+    command = plan.decide(safe, 79.2+elapsed)
+    if wait:
+        assert command.keys and not command.move
+    else:
+        assert command.move[:2] == (0, -1)
+
+
+@pytest.mark.parametrize('row, y, target, hp, elapsed, wait', [
+    (302, 277, 338, 33, 1.22, True),
+    (333, 376, 262, 27, 1.09, True),
+    (329, 394, 262, 28, 1.25, True),
+    (329, 394, 262, 36, 1.25, False),
+    (329, 394, 262, 28, 1.65, False),
+    (329, 351, 430, 28, 1.25, False),  # 同侧继续远离
+    (329, 342, 262, 28, 1.25, False),  # 还没走出落点
+])
+def test_fire_checks_the_whole_return_path_while_flames_rise(row, y, target, hp, elapsed, wait):
+    plan = Strategy('烈炎秘境')
+    for t in (70, 71, 72):
+        plan.decide(Scene(hp=hp), t)
+    plan.decide(Scene(hp=hp, player=(631, row), danger=row), 73)
+    result = plan.decide(Scene(hp=hp, player=(680, y), enemy=(690, target)), 73+elapsed)
+    if wait:
+        assert result.keys and not result.move
+    else:
+        assert result.move[:2] == (0, 1 if target > y else -1)
+
+
+def test_fire_substitutes_on_damage_while_the_scroll_is_unavailable():
+    plan = Strategy('烈炎秘境')
+    for t in (29, 30, 31):
+        plan.decide(Scene(hp=71, substitute=True), t)
+    assert plan.decide(Scene(hp=67, substitute=True), 32).keys == ('替身',)
+    assert plan.decide(Scene(hp=59, substitute=True), 33).keys != ('替身',)
+
+
+@pytest.mark.parametrize('hp, drop, delay, lit, retry', [
+    (13, 3, .91, True, True), (13, 2, .91, True, False),
+    (58, 3, .88, True, False), (58, 17, .88, True, True),
+    (58, 17, .88, False, False), (58, 17, 1.6, True, False),
+    (58, 17, .32, True, False),
+])
+def test_fire_retries_only_after_a_second_hit_and_a_still_lit_substitute(hp, drop, delay, lit, retry):
+    plan = Strategy('烈炎秘境')
+    for t in (31, 32, 33):
+        plan.decide(Scene(hp=hp+5), t)
+    assert plan.decide(Scene(hp=hp, substitute=True), 34).keys == ('替身',)
+    plan.decide(Scene(hp=hp, substitute=True), 34.15)
+    plan.decide(Scene(hp=hp, substitute=lit), 34.3)
+    cmd = plan.decide(Scene(hp=hp-drop, substitute=True), 34+delay)
+    assert (cmd.keys == ('替身',)) is retry
+    if retry:
+        assert plan.decide(Scene(hp=hp-drop-5, substitute=True), 35.32).keys != ('替身',)
+
+
+@pytest.mark.parametrize('curse, cue, expected', [
+    (True, None, '特殊秘卷'), (False, 'fire', '特殊秘卷'), (False, None, '替身'),
+])
+def test_fire_gives_visible_curse_priority_over_a_substitute_retry(curse, cue, expected):
+    plan = Strategy('烈炎秘境')
+    for t in (71, 72, 73):
+        plan.decide(Scene(hp=64), t)
+    assert plan.decide(Scene(cursed=True, scroll=True), 73.20).keys == ('特殊秘卷',)
+    assert plan.decide(Scene(hp=58, substitute=True, scroll=True), 73.60).keys == ('替身',)
+    plan.decide(Scene(hp=58, substitute=True, scroll=True), 73.78)
+    hit = Scene(hp=41, substitute=True, scroll=True, cursed=curse, cue=cue)
+    assert plan.decide(hit, 74.5).keys == (expected,)
+    if expected == '替身':
+        held = Scene(hp=41, scroll=True)
+        assert plan.decide(held, 74.65).keys == ('特殊秘卷',)
+        assert plan.decide(held, 76.5).keys == ('特殊秘卷',)
+
+
+def test_fire_retry_does_not_delay_the_next_dodge_if_substitute_fails():
+    plan = Strategy('烈炎秘境')
+    for t in (119, 120, 121):
+        plan.decide(Scene(hp=17), t)
+    assert plan.decide(Scene(hp=13, substitute=True), 121.55).keys == ('替身',)
+    plan.decide(Scene(hp=12, substitute=True), 121.85)
+    plan.decide(Scene(hp=12, substitute=True), 122.2)
+    assert plan.decide(Scene(hp=9, substitute=True), 122.45).keys == ('替身',)
+    on_fire = Scene(hp=9, substitute=True, player=(583, 340), danger=292)
+    assert plan.decide(on_fire, 123.36).move[:2] == (0, 1)
+
+
+def test_fire_corrects_a_short_diagonal_once_using_the_new_pickup_position():
+    plan = Strategy('烈炎秘境')
+    first = Scene(player=(272, 334), pickup=(18, 418))
+    assert plan.decide(first, 24.8).move[:2] == (-1, 1)
+    close = Scene(player=(500, 394), pickup=(477, 422))
+    assert '补走' in plan.decide(close, 26.9).reason
+    assert '补走' not in plan.decide(close, 27.5).reason
+
+
+@pytest.mark.parametrize('change', [dict(scroll=True), dict(danger=420), dict(pickup=None), dict(player=None)])
+def test_fire_abandons_correction_if_the_scene_changed(change):
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(player=(272, 334), pickup=(18, 418)), 24.8).move
+    current = dict(player=(500, 394), pickup=(477, 422))
+    assert '补走' not in plan.decide(Scene(**(current | change)), 26.9).reason

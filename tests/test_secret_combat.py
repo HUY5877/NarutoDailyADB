@@ -19,7 +19,7 @@ from naruto_daily.secret_realm.result_detection import reward_under_lightning, s
 from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
 from naruto_daily.secret_realm.strategy import Strategy
 from test_secret_realm import secret_action
-from test_secret_strategy import PATCHES, ROOT
+from secret_frames import PATCHES, ROOT
 
 
 def png(image):

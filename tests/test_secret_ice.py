@@ -1,0 +1,539 @@
+"""罡体的冰墙、风杀阵和追击。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.secret_realm.hud import cool_scroll_visible
+from naruto_daily.secret_realm.strategy import Strategy
+from naruto_daily.secret_realm.vision import Scene, _ring, observe
+from secret_frames import PATCHES, blank
+
+
+@pytest.mark.parametrize('dx, dy', [(0, 0), (7, -12), (-9, 6)])
+def test_last_bar_with_bright_fill_behind_the_digit(dx, dy):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    x, y = 120 + dx, 462 + dy
+    height = min(73, screen.shape[0] - y)
+    screen[y:y+height, x:x+98] = cv2.cvtColor(PATCHES['bar1'][:height], cv2.COLOR_GRAY2BGR)
+    # 最后一管刚出现，黄色填充紧靠 ×1，原来的暗底暂时消失。
+    screen[y+34:y+47, x+52:x+433] = (0, 95, 140)
+    screen[y+35:y+46, x+52:x+433] = (0, 187, 255)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert (scene.bars, scene.bar_percent) == (1, 100)
+
+
+def test_slow_progress_within_one_bar_and_healing_are_distinct():
+    s = Strategy('罡体秘境')
+    for t, percent in enumerate((100, 100, 99, 100, 97, 96, 95, 94), start=2):
+        cmd = s.decide(Scene(bars=8, bar_percent=percent), t)
+    assert s.progress_at == 9 and '持续掉血' in cmd.reason
+    s.decide(Scene(bars=8, bar_percent=5), 10)
+    assert s.progress_at == 9
+    for t in (11, 12):
+        s.decide(Scene(bars=8, bar_percent=100), t)
+    assert s.healing_at == 12 and s.progress_at == 9
+
+
+@pytest.mark.parametrize('bars,percent,healed,scene', [
+    (3, 3, False, Scene()), (3, 15, False, Scene(boss_bar=True)),
+    (1, 3, False, Scene(boss_bar=True)), (3, 3, True, Scene(boss_bar=True)),
+    (3, 3, False, Scene(boss_bar=True, player=(235, 402))),
+    (3, 3, False, Scene(boss_bar=True, bars=3, bar_percent=3)),
+])
+def test_bar_flash_does_not_block_normal_search(bars, percent, healed, scene):
+    plan = Strategy('罡体秘境')
+    plan.bars, plan.bar_percent, plan.progress_at = bars, percent, 19
+    if healed:
+        plan.healing_at = 20
+    assert plan.decide(scene, 22).move
+
+
+def test_cool_scroll_and_critical_health():
+    g = blank()
+    g[182:256, 824:911] = PATCHES['cool']
+    assert cool_scroll_visible(g)
+    s = Strategy('罡体秘境')
+    for t in (2, 3, 4):
+        s.decide(Scene(hp=91), t)
+    assert not s.decide(Scene(hp=22), 5).move
+    assert '受伤' in s.decide(Scene(hp=21), 6).reason
+
+
+@pytest.mark.parametrize('scale', [1, .62])
+def test_arrows_still_have_one_direction_when_the_animation_dims(scale):
+    screen = np.zeros((540, 960, 3), np.uint8)
+
+    def direction():
+        return observe(screen, blank(), '罡体秘境').arrow
+
+    arrow = cv2.convertScaleAbs(PATCHES['arrow'], alpha=scale)
+    screen[240:300, 815:865] = arrow
+    assert direction() == 1
+    screen[240:300, 24:74] = cv2.flip(PATCHES['arrow'], 1)
+    assert direction() is None
+    screen[:, 815:] = 0
+    assert direction() == -1
+
+
+def test_arrow_requires_agreement_on_side_and_no_recent_hit():
+    s = Strategy('罡体秘境')
+    s.decide(Scene(enemy=(60, 390), bars=9), 2)
+    s.decide(Scene(arrow=-1, bars=9), 3)
+    assert '箭头' in s.decide(Scene(arrow=-1, bars=8), 4).reason
+    assert '箭头' not in s.decide(Scene(arrow=-1, bars=8), 7).reason
+
+
+def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[316:401, :315] = PATCHES['ice']
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert seen.player and seen.player[0] < 80
+    assert seen.pickup and 235 < seen.pickup[0] < 270 and 390 < seen.pickup[1] < 416
+    strategy = Strategy('罡体秘境')
+    assert strategy.decide(seen, 5).move[:2] == (1, 1)
+    assert '掉落' not in strategy.decide(seen, 6).reason
+    strategy.progress_at = 11
+    assert '掉落' not in strategy.decide(seen, 12).reason
+
+
+@pytest.mark.parametrize('center', [(80, 380), (324, 400), (393, 298)])
+def test_ice_detects_pale_elliptical_feet_across_the_arena(center):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, center, (43, 16), 0, 0, 360, (96, 154, 252), 7)
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '罡体秘境')
+    assert seen.player and max(abs(i-j) for i, j in zip(seen.player, center)) <= 3
+
+
+@pytest.mark.parametrize('decoy', [
+    '墙边', '亮光', '实心', '缺左弧', '缺右弧', '缺下弧', '底座', '没轮廓', '蓝光横扫', '半边', '暴击数字',
+])
+def test_ice_rejects_faded_ring_decoys(decoy):
+    from naruto_daily.secret_realm.vision import _ice_faded_ring
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    color = (96, 151, 251)
+    point = (380, 395)
+    cv2.ellipse(hsv, point, (43, 16), 0, 0, 360, color, 7)
+    assert _ice_faded_ring(hsv, point, None) == point
+    if decoy == '亮光':
+        hsv[333:372, 344:417] = 244
+    if decoy == '实心':
+        hsv[386:405, 353:408] = color
+    if decoy == '缺左弧':
+        hsv[:, :365] = 0
+    if decoy == '缺右弧':
+        hsv[:, 395:] = 0
+    if decoy == '缺下弧':
+        hsv[398:, 361:400] = 0
+    if decoy == '蓝光横扫':
+        hsv[:395] = 0
+    if decoy == '半边':
+        hsv[:395, :360] = 0
+    if decoy == '暴击数字':
+        hsv[339:358, 344:386] = (21, 200, 244)
+    if decoy == '底座':
+        hsv[421:433, 353:408] = color
+    candidate = None if decoy == '没轮廓' else point
+    barrier = (450, 400) if decoy == '墙边' else None
+    assert _ice_faded_ring(hsv, candidate, barrier) is None
+
+
+def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    arc = (102, 200, 249)
+    cv2.ellipse(hsv, (185, 190), (22, 8), 0, 321, 420, arc, 4)
+    assert _ring(hsv, True, icy=True) is not None
+    assert _ring(hsv, True, icy=True, barrier=(460, 400)) is None
+    cv2.ellipse(hsv, (185, 190), (22, 8), 0, 0, 360, arc, 4)
+    x, y = _ring(hsv, True, icy=True, barrier=(460, 400))
+    assert abs(x-370) < 5 and abs(y-380) < 5
+
+
+def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
+    from naruto_daily.secret_realm.vision import _saturated_ring
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[316:395, 390:532] = (99, 140, 252)
+    cv2.ellipse(hsv, (461, 400), (52, 17), 0, 0, 360, (92, 202, 255), 7)
+    assert _saturated_ring(hsv, (460, 394), (461, 400)) is None
+    assert _saturated_ring(hsv, (895, 250)) is None
+    cv2.ellipse(hsv, (898, 385), (52, 17), 0, 0, 360, (93, 220, 253), 6)
+    p = _saturated_ring(hsv, (460, 394), (461, 400))
+    assert p and abs(p[0]-898) < 9 and abs(p[1]-385) < 9
+
+
+@pytest.mark.parametrize('y,gold,dark,found', [
+    (286, True, True, False),
+    (286, True, False, True),
+    (286, False, True, True),
+    (405, True, True, True),
+])
+def test_ice_glow_below_large_damage_text_is_not_a_ring(y, gold, dark, found):
+    hsv = np.full((540, 960, 3), (100, 40, 150), np.uint8)
+    if dark:
+        hsv[y-58:y-17, 425:515] = (0, 0, 15)
+    if gold:
+        hsv[y-50:y-28, 447:493] = (25, 225, 245)
+    cv2.ellipse(hsv, (470, y), (52, 17), 0, 0, 360, (92, 210, 250), 6)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    p = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '罡体秘境').player
+    assert (p is not None) == found
+
+
+def test_ice_damage_text_does_not_hide_another_player_ring():
+    from naruto_daily.secret_realm.vision import _saturated_ring
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[237:267, 450:500] = (21, 208, 245)
+    cv2.ellipse(hsv, (475, 290), (52, 17), 0, 0, 360, (91, 202, 254), 8)
+    cv2.ellipse(hsv, (620, 425), (49, 16), 0, 0, 360, (91, 202, 254), 4)
+    assert _saturated_ring(hsv, None)[0] == 475
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    player = observe(screen, blank(), '罡体秘境').player
+    assert player and abs(player[0]-620) < 6 and abs(player[1]-425) < 6
+
+
+@pytest.mark.parametrize('text, wide, visible', [(True, False, False), (False, False, True), (True, True, True)])
+def test_ice_rechecks_a_short_arc_cut_out_of_a_barrier_by_damage_numbers(text, wide, visible):
+    from naruto_daily.secret_realm.vision import _saturated_ring
+    hsv = np.full((540, 960, 3), (100, 40, 150), np.uint8)
+    if text:
+        hsv[292:318, 453:497] = (0, 0, 4)
+        hsv[299:312, 459:491] = (22, 232, 230)
+    if wide:
+        cv2.ellipse(hsv, (470, 338), (48, 15), 0, 0, 180, (92, 223, 240), 5)
+    else:
+        hsv[339:351, 455:485] = (92, 223, 240)
+    point = (470, 338)
+    assert (_saturated_ring(hsv, point, icy=True) is not None) == visible
+    assert _saturated_ring(hsv, point) is not None
+
+
+@pytest.mark.parametrize('change', [
+    {'pickup': None}, {'player': None}, {'scroll': True}, {'arrow': 1},
+    {'enemy': (700, 425)}, {'barrier': (555, 420)}, {'danger': 405},
+])
+def test_steep_scroll_correction_stops_if_target_changes(change):
+    plan = Strategy('罡体秘境')
+    plan.opening = 2
+    assert plan.decide(Scene(player=(716, 344), pickup=(773, 456)), 80).move == (0, 1, 1008)
+    updated = dict(player=(716, 436), pickup=(773, 456))
+    assert '补走到秘卷' not in plan.decide(Scene(**(updated | change)), 81.5).reason
+
+
+@pytest.mark.parametrize('feet,enemy,bar,found', [
+    ((298, 345), (576, 400), False, True),
+    ((298, 345), (576, 400), True, False),
+    ((298, 345), (392, 400), False, False),
+    ((298, 425), (576, 400), False, False),
+])
+def test_ice_recovers_a_faint_ring_only_in_the_opening_formation(feet, enemy, bar, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, feet, (44, 15), 0, 0, 360, (96, 111, 210), 6)
+    cv2.ellipse(hsv, enemy, (47, 19), 0, 0, 360, (3, 185, 252), -1)
+    cv2.ellipse(hsv, enemy, (27, 11), 0, 0, 360, (25, 130, 245), -1)
+    if bar:
+        hsv[494:506, 185:537] = (10, 180, 210)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '罡体秘境')
+    assert (scene.player is not None) is found
+    assert bool(Strategy('罡体秘境').decide(scene, .5).move) is found
+
+
+def test_ice_takes_the_near_scroll_and_turns_to_the_barrier_before_using_it():
+    plan = Strategy('罡体秘境')
+    spawn = Scene(player=(290, 346), enemy=(574, 400))
+    assert plan.decide(spawn, .45).move == (-1, 1, 1070)
+    assert not plan.decide(spawn, 1.4).move
+    scroll = Scene(player=(198, 408), scroll=True)
+    assert plan.decide(scroll, 1.9).move == (1, 0, 145)
+    assert plan.decide(scroll, 2.4).keys == ('特殊秘卷',)
+    assert not plan.decide(scroll, 2.7).move
+
+
+@pytest.mark.parametrize('player', [None, (690, 345), (290, 420)])
+def test_ice_does_not_guess_the_scroll_route_when_away_from_spawn(player):
+    plan = Strategy('罡体秘境')
+    assert not plan.decide(Scene(player=player), .5).move
+    assert plan.decide(Scene(player=(290, 346), scroll=True), 2).keys == ('特殊秘卷',)
+
+
+def test_ice_switches_to_combat_if_the_first_scroll_is_not_collected():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(280, 350)), .5)
+    assert plan.decide(Scene(player=(285, 396), barrier=(451, 400)), 2).keys
+    assert plan.decide(Scene(scroll=True), 4).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('feet', [None, (254, 422)])
+def test_ice_faces_the_boss_while_first_scroll_icon_is_still_flashing(feet):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(292, 346)), .42)
+    turning = plan.decide(Scene(player=feet, enemy=(558, 394)), 1.84)
+    assert turning.move == (1, 0, 145) and not turning.keys
+    assert plan.decide(Scene(scroll=True), 2.27).keys == ('特殊秘卷',)
+
+
+@pytest.mark.parametrize('feet,boss,turn', [
+    (None, None, False), (None, (305, 415), False),
+    ((280, 346), (490, 384), False), (None, (690, 402), True),
+])
+def test_ice_only_turns_once_and_never_casts_an_unconfirmed_scroll(feet, boss, turn):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(292, 346)), .42)
+    scene = Scene(player=feet, enemy=boss)
+    first = plan.decide(scene, 1.78)
+    assert (first.reason == '转向结界再开秘卷') is turn
+    assert '特殊秘卷' not in first.keys
+    following = plan.decide(scene, 2.2)
+    assert following.keys and '特殊秘卷' not in following.keys
+
+
+@pytest.mark.parametrize('scroll,barrier,retry', [
+    (True, (455, 400), True), (False, (455, 400), False), (True, None, False),
+])
+def test_ice_only_uses_the_shorter_scroll_retry_with_both_icons(scroll, barrier, retry):
+    plan = Strategy('罡体秘境')
+    held = Scene(scroll=True, barrier=(455, 400))
+    assert plan.decide(held, 25).keys == ('特殊秘卷',)
+    assert plan.decide(held, 26).keys != ('特殊秘卷',)
+    command = plan.decide(Scene(scroll=scroll, barrier=barrier), 26.4)
+    assert (command.keys == ('特殊秘卷',)) is retry
+
+
+@pytest.mark.parametrize('start,drop,feet,barrier,enemy,side', [
+    ((363, 405), (263, 400), (289, 405), (487, 401), None, 1),
+    ((471, 405), (704, 400), (700, 400), (464, 401), None, -1),
+    ((522, 405), (691, 405), (687, 405), None, (382, 392), -1),
+    ((503, 404), (247, 400), (280, 404), (486, 401), (125, 411), 1),
+])
+def test_ice_faces_the_barrier_or_boss_after_picking_up_another_scroll(start, drop, feet, barrier, enemy, side):
+    plan = Strategy('罡体秘境')
+    assert plan.decide(Scene(player=start, pickup=drop), 25).move[:2] == (-side, 0)
+    held = Scene(player=feet, scroll=True, barrier=barrier, enemy=enemy)
+    turn = plan.decide(held, 26.3)
+    assert turn.move == (side, 0, 145) and not turn.keys
+    assert plan.decide(held, 26.7).keys == ('特殊秘卷',)
+    assert '特殊秘卷' not in plan.decide(held, 27).keys
+
+
+@pytest.mark.parametrize('wall,hit,expected', [(461, True, 520), (461, False, 145), (530, True, 145)])
+def test_ice_holds_the_turn_longer_only_if_hit_on_the_way_to_a_distant_scroll(wall, hit, expected):
+    plan = Strategy('罡体秘境')
+    for t in (6, 7):
+        plan.decide(Scene(hp=91), t)
+    pickup = Scene(player=(510, 439), pickup=(700, 400), hp=91)
+    assert plan.decide(pickup, 9).move[0] == 1
+    plan.decide(Scene(hp=91), 10)
+    held = Scene(player=(686, 439), barrier=(wall, 400), hp=90 if hit else 91, scroll=True)
+    assert plan.decide(held, 10.66).move == (-1, 0, expected)
+    assert plan.decide(held, 11.55).keys == ('特殊秘卷',)
+
+
+def test_ice_late_pickup_turns_on_recent_arrow_but_rechecks_scroll_after_turning():
+    plan = Strategy('罡体秘境')
+    assert plan.decide(Scene(player=(518, 400), pickup=(263, 400)), 179.44).move[0] == -1
+    # 地上的卷轴被普攻挡住时仍没捡到，箭头和秘卷图标也会交替闪烁。
+    plan.decide(Scene(player=(349, 405), pickup=(264, 401), arrow=1), 180.67)
+    assert plan.decide(Scene(arrow=1), 180.97).move is None
+    assert plan.decide(Scene(), 181.11).move is None
+    turn = plan.decide(Scene(player=(269, 405), scroll=True), 181.25)
+    assert turn.move == (1, 0, 145) and not turn.keys
+    assert '特殊秘卷' not in plan.decide(Scene(player=(276, 405)), 181.62).keys
+
+
+@pytest.mark.parametrize('feet,barrier,arrow,delay', [
+    (None, (486, 401), None, 1),
+    ((280, 404), (164, 400), None, 1),
+    ((280, 404), (359, 400), 1, 1),
+    ((280, 404), (486, 285), 1, 1),
+    ((280, 404), (486, 401), None, 2.2),
+    ((280, 404), None, None, 1),
+    ((280, 404), None, -1, 1),
+])
+def test_ice_does_not_turn_again_without_a_fresh_opposite_target(feet, barrier, arrow, delay):
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(arrow=1), 39.88)
+    assert plan.decide(Scene(player=(503, 404), pickup=(247, 400)), 40).move[0] == -1
+    held = Scene(player=feet, barrier=barrier, arrow=arrow, scroll=True)
+    assert plan.decide(held, 40+delay).keys == ('特殊秘卷',)
+
+
+def test_ice_does_not_turn_back_to_an_expired_offscreen_arrow():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(503, 404), pickup=(247, 400)), 40)
+    plan.decide(Scene(arrow=1), 41)
+    assert plan.decide(Scene(player=(280, 404), scroll=True), 41.71).keys == ('特殊秘卷',)
+
+
+def test_ice_prefers_substitution_over_turning_after_scroll_pickup():
+    plan = Strategy('罡体秘境')
+    for t in (38, 39):
+        plan.decide(Scene(hp=65), t)
+    pickup = Scene(player=(471, 405), pickup=(704, 400), hp=65)
+    assert plan.decide(pickup, 40).move[0] == 1
+    hit = Scene(player=(700, 400), barrier=(464, 401), hp=60, substitute=True, scroll=True)
+    assert plan.decide(hit, 41.34).keys == ('替身',)
+    assert not plan.decide(hit, 41.5).move
+    after = Scene(player=(694, 399), barrier=(460, 401), hp=60, scroll=True)
+    assert plan.decide(after, 41.87).keys == ('特殊秘卷',)
+
+
+def test_ice_does_not_turn_for_a_blocked_retry_or_an_earlier_pickup():
+    plan = Strategy('罡体秘境')
+    plan.decide(Scene(player=(471, 405), pickup=(704, 400)), 40)
+    assert plan.decide(Scene(player=(700, 400), scroll=True), 40.6).keys == ('特殊秘卷',)
+    barrier = Scene(player=(700, 400), barrier=(464, 401), scroll=True)
+    assert plan.decide(barrier, 41.9).keys == ('特殊秘卷',)
+
+
+def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits():
+    plan = Strategy('罡体秘境')
+    def at_barrier(hp):
+        return Scene(player=(335, 390), barrier=(461, 400), hp=hp, substitute=True)
+    for t in (106, 107, 108):
+        assert '大招' in plan.decide(at_barrier(36), t).keys
+    assert plan.decide(at_barrier(34), 109).keys == ('替身',)
+    assert plan.decide(at_barrier(32), 110).keys != ('替身',)
+    assert plan.decide(Scene(hp=30, substitute=True), 114).keys != ('替身',)
+
+
+@pytest.mark.parametrize('hp,loss,escape', [(70, 3, True), (19, 2, True), (61, 2, False), (16, 1, False)])
+def test_ice_can_escape_a_combo_after_the_barrier_disappears(hp, loss, escape):
+    plan = Strategy('罡体秘境')
+    for t in (70, 71, 72):
+        plan.decide(Scene(hp=hp, substitute=True), t)
+    cmd = plan.decide(Scene(hp=hp-loss, substitute=True), 73)
+    assert (cmd.keys == ('替身',)) is escape
+    assert plan.decide(Scene(hp=hp-loss-4), 74).keys != ('替身',)
+
+
+def test_ice_accumulates_small_hits_and_dodges_instead_of_running_into_attackers():
+    plan = Strategy('罡体秘境')
+    for t, hp in [(0, 45), (.3, 45), (.6, 45), (1.1, 44), (2.1, 42), (2.4, 41)]:
+        plan.decide(Scene(hp=hp), t)
+    target = dict(player=(249, 318), enemy=(646, 320))
+    cmd = plan.decide(Scene(hp=40, **target), 2.7)
+    assert cmd.move and cmd.move[:2] == (0, 1)
+    assert '连击' in cmd.reason
+    assert not plan.decide(Scene(hp=39, **target), 3).move
+
+
+def test_ice_prefers_an_available_substitute_when_many_small_hits_add_up():
+    plan = Strategy('罡体秘境')
+    for i, hp in enumerate((81, 81, 81, 79, 78, 77)):
+        plan.decide(Scene(hp=hp, substitute=True), 32 + i*.3)
+    assert plan.decide(Scene(hp=76, substitute=True), 33.8).keys == ('替身',)
+    assert plan.decide(Scene(hp=74, substitute=True), 34.1).keys != ('替身',)
+
+
+def test_ice_waits_for_substitution_before_chasing_from_the_new_position():
+    plan = Strategy('罡体秘境')
+    for t in (84, 84.3, 84.6):
+        plan.decide(Scene(hp=51), t)
+    assert plan.decide(Scene(hp=47, substitute=True), 85.6).keys == ('替身',)
+    before = Scene(hp=47, substitute=True, player=(133, 354), enemy=(428, 362))
+    assert not plan.decide(before, 85.77).move
+    after = Scene(hp=47, player=(566, 360), enemy=(230, 362))
+    assert plan.decide(after, 85.98).move[0] == -1
+
+
+@pytest.mark.parametrize('available,hp,expected', [(True, 46, True), (False, 46, False), (True, 51, False)])
+def test_ice_only_retries_a_blocked_substitute_on_fresh_damage(available, hp, expected):
+    plan = Strategy('罡体秘境')
+    for t in (80, 80.3, 80.6):
+        plan.decide(Scene(hp=56), t)
+    assert plan.decide(Scene(hp=53, substitute=True), 81.8).keys == ('替身',)
+    assert plan.decide(Scene(hp=51, substitute=True), 82.8).keys != ('替身',)
+    plan.decide(Scene(hp=51, substitute=True), 83)
+    command = plan.decide(Scene(hp=hp, substitute=available), 83.8)
+    assert (command.keys == ('替身',)) is expected
+
+
+@pytest.mark.parametrize('x,y,feet,near', [
+    (104, 176, 289, True),   # 左侧冰墙被伤害统计遮了一角，人物就在它身边
+    (104, 176, 470, False),  # 还没到攻击距离
+    (104, 176, None, False),
+    (104, 201, 289, False),  # 不在同一排
+    (150, 176, 289, False),  # 两个上缘距离不符
+])
+def test_ice_favors_a_confirmed_nearby_barrier(x, y, feet, near):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[y:y+68, x+32:x+170] = PATCHES['barrier'][:, 32:]
+    screen[176:244, 600:770] = PATCHES['barrier']
+    if feet:
+        cv2.ellipse(screen, (feet, 403), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    if near:
+        assert abs(scene.barrier[0]-190) < 10
+        assert Strategy('罡体秘境').decide(scene, 8).move == (-1, 0, 150)
+    else:
+        assert scene.barrier == (686, 400)
+
+
+def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 632:770] = PATCHES['barrier'][:, 32:]
+    cv2.ellipse(screen, (571, 403), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    assert observe(screen, blank(), '罡体秘境').barrier is None
+    screen[176:244, 104:274] = PATCHES['barrier']
+    assert abs(observe(screen, blank(), '罡体秘境').barrier[0]-686) < 10
+
+
+@pytest.mark.parametrize('x,y,visible', [(880, 176, True), (898, 176, True), (905, 176, False),
+                                          (898, 185, False), (898, 155, False)])
+def test_ice_right_edge_alone_only_guides_a_blind_search(x, y, visible):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[y:y+68, x:] = PATCHES['barrier'][:, :960-x]
+    cv2.ellipse(screen, (626, 400), (48, 15), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player and scene.barrier is None
+    assert scene.right_barrier == visible
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 53
+    assert not plan.decide(scene, 54).move
+    assert plan.decide(scene, 55.3).move == (1 if visible else -1, 0, 760)
+
+
+@pytest.mark.parametrize('x,wall,edge,blind,expected', [
+    (57, None, True, -1, (1, 0, 760)),     # 左墙边被击飞，只见过右侧冰墙边沿
+    (390, 476, False, -1, (1, 0, 150)),    # 暴击数字盖住了相邻结界
+    (914, 467, False, 1, (-1, 0, 760)),
+    (390, 410, False, -1, (-1, 0, 760)),   # 距离不足以判断朝向
+    (390, 476, False, 1, (1, 0, 760)),     # 原方向正确时保持原来的搜索
+])
+def test_ice_remembers_recent_feet_and_wall_when_both_are_obscured(x, wall, edge, blind, expected):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 32.8
+    plan.explore = int(blind > 0)
+    assert plan.decide(Scene(player=(x, 410)), 34.55).keys
+    assert plan.decide(Scene(barrier=(wall, 400) if wall else None, right_barrier=edge), 34.92).keys
+    assert plan.decide(Scene(), 35.12).move == expected
+
+
+@pytest.mark.parametrize('feet,wall,escape,current', [
+    (33.7, 34.9, 0, Scene()), (34.9, 33.7, 0, Scene()),
+    (34.4, 34.9, 34.6, Scene()), (34.9, 34.4, 34.6, Scene()),
+    (34.4, 34.9, 0, Scene(arrow=-1)), (34.4, 34.9, 0, Scene(player=(723, 399))),
+])
+def test_ice_drops_old_wall_direction_after_escape_timeout_or_new_evidence(feet, wall, escape, current):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 32.8
+    for t, frame in sorted([(feet, Scene(player=(57, 410))), (wall, Scene(right_barrier=True))]):
+        plan.decide(frame, t)
+    plan.last_escape = escape
+    assert plan.decide(current, 35.12).move == (-1, 0, 760)
+
+
+@pytest.mark.parametrize('missing', [None, 'belt', 'shirt', 'collar', 'glow', 'rim'])
+def test_ice_boss_by_the_skill_buttons_requires_clothing_and_both_foot_colors(missing):
+    from naruto_daily.secret_realm.vision import _ice_boss_at_skills
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    parts = {
+        'belt': (hsv[287:307, 791:821], (0, 12, 217)),
+        'shirt': (hsv[260:279, 792:820], (120, 78, 73)),
+        'collar': (hsv[234:251, 776:805], (57, 156, 115)),
+        'glow': (hsv[374:388, 794:824], (25, 130, 238)),
+        'rim': (hsv[387:396, 784:811], (5, 148, 213)),
+    }
+    for name, (region, color) in parts.items():
+        if name != missing:
+            region[:] = color
+    assert _ice_boss_at_skills(hsv) == (None if missing else (806, 381))
