@@ -18,7 +18,7 @@ FRAMES = ROOT / "tests" / "fixtures"
 CLOSE = ROOT / "assets" / "promo_close.png"
 
 
-def replay(fixture, *, repeats=1, left=1650, service=False):
+def replay(fixture, *, repeats=1, left=1650, service=False, frames=None):
     tasks = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))["tasks"]
     action = next(a for a in tasks["abundance"] if a["type"] == "return_to_main")
     action["close_target"]["left"] = left
@@ -29,7 +29,8 @@ def replay(fixture, *, repeats=1, left=1650, service=False):
     frame = (FRAMES / fixture).read_bytes()
     home = (FRAMES / "main_page_activity_icon.png").read_bytes()
     # 每轮查找和点击前复查各用一帧。没有叉时，第二帧用于补查。
-    capture = Mock(side_effect=[frame, frame] * repeats + [home])
+    sequence = [frame, frame] * repeats if frames is None else frames(frame)
+    capture = Mock(side_effect=[*sequence, home])
     taps = []
     device = SimpleNamespace(screenshot=capture, tap=lambda x, y: taps.append((x, y)))
     if service:
@@ -41,7 +42,7 @@ def replay(fixture, *, repeats=1, left=1650, service=False):
     else:
         result = return_to_main(device, action, asset_root=ROOT, sleep=lambda _: None)
         assert result.clicks == len(taps)
-    assert capture.call_count == repeats * 2 + 1
+    assert capture.call_count == len(sequence) + 1
     return taps
 
 
@@ -61,6 +62,64 @@ def test_street_keeps_tapping_small_cross_instead_of_beam(left, service):
 def test_recruit_and_regular_close_buttons(fixture, center):
     tap, = replay(fixture)
     assert tap == pytest.approx(center, abs=2)
+
+
+@pytest.mark.parametrize("service", [False, True])
+@pytest.mark.parametrize("fixture, center", [
+    ("squad_assault_quadruple_dialog.png", (1321, 327)),
+    ("survival_confirm_second.png", (1323, 292)),
+    ("secret_deploy_warning.png", (1318, 325)),
+])
+def test_return_closes_foreground_dialog_instead_of_dimmed_page(fixture, center, service):
+    tap, = replay(fixture, service=service)
+    assert tap == pytest.approx(center, abs=2)
+
+
+def _opening_dialog(png):
+    # 弹窗以屏幕中心为原点放大。复现展开到约 68% 时的画面。
+    frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    small = cv2.resize(frame, (1300, 732), interpolation=cv2.INTER_AREA)
+    canvas = np.zeros_like(frame)
+    canvas[174:906, 310:1610] = small
+    return cv2.imencode(".png", canvas)[1].tobytes()
+
+
+@pytest.mark.parametrize("expanded", [False, True])
+def test_dialog_recheck_uses_latest_position_during_animation(expanded):
+    def frames(full):
+        small = _opening_dialog(full)
+        return [small, full if expanded else small]
+
+    tap, = replay("squad_assault_quadruple_dialog.png", frames=frames)
+    assert tap == pytest.approx((1321, 327) if expanded else (1205, 396), abs=2)
+
+
+def test_dialog_disappearing_before_confirmation_cancels_click():
+    assert replay("squad_assault_quadruple_dialog.png", frames=lambda frame: [frame]) == []
+
+
+@pytest.mark.parametrize("popup_first", [True, False])
+def test_switching_between_popup_and_page_requires_a_new_check(popup_first):
+    page = (FRAMES / "squad_assault_ready_unchecked.png").read_bytes()
+    taps = replay("squad_assault_quadruple_dialog.png",
+                  frames=lambda popup: [popup, page] if popup_first else [page, popup])
+    assert taps == []
+
+
+def test_dialog_wins_if_the_page_cross_is_also_bright():
+    def frames(popup):
+        frame = cv2.imdecode(np.frombuffer(popup, np.uint8), cv2.IMREAD_COLOR)
+        page = (FRAMES / "squad_assault_ready_unchecked.png").read_bytes()
+        frame[:150, 1750:] = cv2.imdecode(np.frombuffer(page, np.uint8), cv2.IMREAD_COLOR)[:150, 1750:]
+        return [cv2.imencode(".png", frame)[1].tobytes()] * 2
+
+    assert replay("squad_assault_quadruple_dialog.png", frames=frames) == [(1321, 327)]
+
+
+def test_return_closes_dialog_first_then_uses_visible_page_cross():
+    page = (FRAMES / "squad_assault_ready_unchecked.png").read_bytes()
+    taps = replay("squad_assault_quadruple_dialog.png", frames=lambda popup: [popup, popup, page, page])
+    assert taps == [(1321, 327), (1832, 51)]
 
 
 @pytest.mark.parametrize("fixture", ["secret_leave_team_dialog.png", "secret_flame_battle.png"])

@@ -150,8 +150,8 @@ def _strong_channel(path: Path, mtime_ns: int, size: int):
 def _close_shapes(path: Path, mtime_ns: int, size: int):
     source = _read_template(path, mtime_ns, size)
     shapes = []
-    # 常规页面、招募、组队副本街景。透明区域也参与轮廓比较，保留叉号笔画间的空隙。
-    for scale in (1.0, 0.9, 0.7):
+    # 常规页面、招募、街景和展开中的提示框。透明区域也参与比较，保留笔画间的空隙。
+    for scale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5):
         scaled = cv2.resize(source, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         shape = cv2.GaussianBlur(scaled[:, :, 3], (3, 3), 0)
         shapes.append((shape, scaled))
