@@ -497,13 +497,13 @@ def _bright_lower_arc(hsv, point):
 
 
 def _black_lower_edge(hsv):
-    # 沿下边缘横穿时，脚环可能出画。到黑圈下方时也要查两截青色边缘，避免继续向下走。
+    # 脚环被下边缘截断时，一侧可能被技能光遮住几行。要求另一侧仍贴着底边。
     strip = cv2.inRange(hsv[510:, :911], (85, 104, 155), (100, 255, 255))
-    parts = [(x+w//2, y) for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]
-             if 8 <= w <= 33 and 5 <= h <= 23 and 36 <= area <= 280 and y >= 7 and y+h >= 28]
+    parts = [(x+w//2, y, y+h) for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]
+             if 8 <= w <= 33 and 5 <= h <= 23 and 36 <= area <= 280 and y >= 7 and y+h >= 24]
     if len(parts) == 2:
-        (x, top), (u, other) = sorted(parts)
-        if 70 <= u-x <= 94 and abs(top-other) <= 5:
+        (x, top, bottom), (u, other, end) = sorted(parts)
+        if max(bottom, end) >= 28 and 70 <= u-x <= 94 and abs(top-other) <= 7:
             return int((x+u)//2), int(510+(top+other)//2)
     return None
 
@@ -1168,14 +1168,14 @@ def _skill_foot_rim():
 
 
 def _feet_at_skills(hsv, *, lightning=False, include_portrait=False):
-    # 替身与一技能会挡住下弧，出招白光还会把青色冲淡。两侧都贴合扁圆才认脚环。
+    # 替身与一技能会挡住下弧，出招白光还会把青色冲淡。一般要求左右两弧都贴合扁圆。
     left = 470 if include_portrait else 552
     cyan = cv2.inRange(hsv[386:522, left:824], (85, 64, 158), (100, 255, 255))
     if not include_portrait:
         cyan[:, :24] = 0  # 首领头像
     rim = _skill_foot_rim()
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
-    if score >= .30:
+    if score >= (.22 if include_portrait else .30):
         feet = cyan[y:y+43, x:x+123]
         arc = feet & rim
         # 水花也能在按钮边缘拼出弧线。再看环上方有没有角色下半身的暗部。
@@ -1186,9 +1186,15 @@ def _feet_at_skills(hsv, *, lightning=False, include_portrait=False):
             base = hsv[cy-21:cy+22, cx-61:cx+62]
             if cv2.countNonZero(cv2.inRange(base, (85, 150, 155), (98, 255, 255))) < 300:
                 return None
-        if (min(cv2.countNonZero(arc[:, :35]), cv2.countNonZero(arc[:, -35:])) >= 60
-                and min(cv2.countNonZero(arc[:20]), cv2.countNonZero(arc[23:])) >= 80
-                and feet[13:30, 20:102].mean() < 50
+        right = cv2.countNonZero(arc[:, -35:])
+        upper, lower = cv2.countNonZero(arc[:20]), cv2.countNonZero(arc[23:])
+        whole = score >= .30 and min(cv2.countNonZero(arc[:, :35]), right) >= 60 and min(upper, lower) >= 80
+        # 黑圈换边时，头像或技能键会遮住左半边。复核右下弧和遮挡处图标的明暗变化。
+        clipped = (include_portrait and cy >= 470 and (cx <= 590 or cx >= 730)
+                   and upper >= 16 and min(right, lower) >= 130
+                   and cv2.countNonZero(arc) >= .75*cv2.countNonZero(feet)
+                   and hsv[450:490, cx-19:cx+19, 2].std() >= 45)
+        if ((whole or clipped) and feet[13:30, 20:102].mean() < 50
                 and cv2.countNonZero(cv2.inRange(legs, 15, 109)) > .35*legs.size):
             return cx, cy
     return None

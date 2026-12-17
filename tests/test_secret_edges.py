@@ -106,6 +106,51 @@ def test_bottom_edge_needs_two_matching_fragments(dx, y, w, start):
     assert _black_lower_edge(hsv) is None
 
 
+def test_black_circle_clipped_ring_requires_one_side_to_touch_the_bottom():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[529:, 82:105] = hsv[528:534, 163:174] = (92, 149, 191)
+    feet = _black_lower_edge(hsv)
+    assert feet == (130, 528)
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 3, 66
+    assert plan.decide(Scene(cue='black', player=feet), 68.34).move == (0, -1, 1242)
+    hsv[536:] = 0
+    assert _black_lower_edge(hsv) is None
+
+
+def test_black_circle_clipped_ring_limits_height_difference():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[524:, 559:573] = hsv[530:, 648:656] = (92, 149, 191)
+    assert _black_lower_edge(hsv) == (609, 527)
+    hsv[520:524, 559:573] = (92, 149, 191)
+    assert _black_lower_edge(hsv) is None
+
+
+@pytest.mark.parametrize('x', [553, 759])
+def test_black_circle_behind_boss_portrait_or_skill_button(x):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[:, :, 2] = 70
+    cv2.ellipse(hsv, (x, 487), (54, 19), 0, -24, 69, (92, 130, 205), 4)
+    assert _yin_yang_player(hsv, hsv[::2, ::2].copy(), None, 'black') is None
+    cv2.circle(hsv, (x, 470), 20, (0, 0, 24), -1)
+    cv2.circle(hsv, (x+6, 470), 10, (0, 0, 217), -1)
+    mini = hsv[::2, ::2].copy()
+    assert _yin_yang_player(hsv, mini, None, 'black') == pytest.approx((x, 487), abs=2)
+    assert _yin_yang_player(hsv, mini, None, 'white') is None
+
+
+@pytest.mark.parametrize('x,y,shade,width', [
+    (673, 487, 70, 4), (553, 425, 70, 4), (759, 487, 190, 4), (553, 487, 70, 16),
+])
+def test_partial_ring_needs_the_overlay_and_shadow_above_it(x, y, shade, width):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[:, :, 2] = shade
+    cv2.ellipse(hsv, (x, y), (54, 19), 0, -55, 85, (92, 130, 205), width)
+    cv2.circle(hsv, (x, 470), 20, (0, 0, 24), -1)
+    cv2.circle(hsv, (x+6, 470), 10, (0, 0, 217), -1)
+    assert _yin_yang_player(hsv, hsv[::2, ::2].copy(), None, 'black') is None
+
+
 @pytest.mark.parametrize('side', [-1, 1])
 def test_ice_does_not_follow_a_slash_across_the_upper_lane(side):
     hsv = np.zeros((540, 960, 3), np.uint8)
