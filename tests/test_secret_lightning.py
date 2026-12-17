@@ -454,6 +454,52 @@ def test_lightning_does_not_follow_sparks_by_the_stick(hidden):
     assert _stick_robe(**{hidden: False}).player is None
 
 
+def _cape_by_attack(*, missing='', ring_y=467, enemy=(510, 520)):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '血条':
+        hsv[496:503, 185:536] = (4, 210, 233)
+    if missing != '红云':
+        cv2.circle(hsv, (906, 418), 10, (176, 150, 184), -1)
+    if missing != '脚环':
+        cv2.ellipse(hsv, (906, ring_y), (34, 14), 0, 0, 360, (94, 85, 148), -1)
+        hsv[439:504, 860:904] = 0
+    if missing == '雷光':
+        hsv[437:493, 904:949] = (96, 156, 200)
+    cv2.ellipse(hsv, enemy, (50, 16), 0, 0, 360, (4, 205, 237), -1)
+    cv2.ellipse(hsv, enemy, (25, 8), 0, 0, 360, (20, 163, 241), -1)
+    gray = blank()
+    if missing != '头像':
+        gray[12:27, 63:116] = _templates()['pain_tendo']
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+
+
+def test_lightning_tracks_tendo_above_a_boss_at_the_bottom():
+    s = _cape_by_attack()
+    assert s.player == pytest.approx((888, 467), abs=3)
+    assert s.enemy == pytest.approx((510, 520), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(s, 86.97).move[:2] == (-1, 1)
+
+
+@pytest.mark.parametrize('missing', ['血条', '红云', '脚环', '头像', '雷光'])
+def test_lightning_requires_tendo_and_part_of_the_ring_by_attack(missing):
+    assert _cape_by_attack(missing=missing).player is None
+
+
+@pytest.mark.parametrize('enemy', [(617, 520), (510, 417)])
+def test_lightning_does_not_infer_the_lower_lane_from_a_nearby_ring(enemy):
+    scene = _cape_by_attack(enemy=enemy)
+    assert scene.enemy and scene.player is None
+
+
+def test_lightning_leaves_aligned_players_to_the_normal_ring_check():
+    scene = _cape_by_attack(ring_y=482)
+    assert scene.enemy and scene.player is None
+
+
 def _thunder_clipped_ring(x, *, enemy=(356, 382), bar=True):
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[:, :, 2] = 70

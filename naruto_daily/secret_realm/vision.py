@@ -752,6 +752,11 @@ def _attack_arc():
     return (np.abs(np.hypot(x/49, y/16)-1) < .19).astype(np.uint8)
 
 
+def _red_cloud_pixels(coat):
+    red = cv2.inRange(coat, (161, 68, 74), (179, 246, 214)) | cv2.inRange(coat, (0, 68, 74), (7, 246, 214))
+    return cv2.countNonZero(red)
+
+
 def _lightning_at_stick(hsv, gray, enemy):
     # 摇杆会遮住天道的半边脚环。雷针放电也有青弧，额外核对弧线正上方的深色衣袍和红云。
     cyan = cv2.inRange(hsv[334:482, :300], (84, 62, 82), (104, 255, 255))
@@ -769,10 +774,26 @@ def _lightning_at_stick(hsv, gray, enemy):
         return None
     coat = hsv[cy-125:cy-33, cx-51:cx+52]
     blue = cv2.inRange(coat, (96, 45, 30), (127, 181, 119))
-    red = cv2.inRange(coat, (161, 68, 74), (179, 246, 214)) | cv2.inRange(coat, (0, 68, 74), (7, 246, 214))
     # 鬼鲛也穿红云袍，水波会被误认成脚环。
-    if cv2.countNonZero(blue) >= 1000 and cv2.countNonZero(red) >= 130 and pain_tendo_visible(gray):
+    if cv2.countNonZero(blue) >= 1000 and _red_cloud_pixels(coat) >= 130 and pain_tendo_visible(gray):
         return cx, cy
+    return None
+
+
+def _lightning_at_bottom_right(hsv, gray, enemy):
+    # 首领贴着底边时，天道的头发在奥义键下面。核对普攻右侧的半个脚环和上方的红云。
+    cyan = cv2.inRange(hsv[432:504, 903:], (85, 62, 80), (104, 255, 255))
+    if cv2.countNonZero(cyan) < 405:
+        return None
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(cyan)[2][1:]:
+        if not (x < 7 and 29 <= w <= 50 and 23 <= h <= 39 and 405 <= size <= 970):
+            continue
+        cy = 432 + int(y+h//2)
+        if not 456 <= cy <= 486 or enemy[1]-cy < 40:
+            continue
+        robe = hsv[cy-112:cy-20, 880:949]
+        if _red_cloud_pixels(robe) >= 170 and pain_tendo_visible(gray):
+            return 903 + int(x+w) - 55, cy
     return None
 
 
@@ -1528,6 +1549,8 @@ def observe(screen, gray, realm):
     boss_bar = bool((boss > 0).sum(axis=1).max() > 220)
     if realm == '雷霆秘境' and not player and boss_bar:
         player = _lightning_behind_attack(hsv, enemy)
+        if not player and enemy and enemy[0] <= 565 and enemy[1] >= 493:
+            player = _lightning_at_bottom_right(hsv, gray, enemy)
         if not player and not cue and enemy and enemy[0] >= 450 and 300 <= enemy[1] <= 480:
             player = _lightning_at_stick(hsv, gray, enemy)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
