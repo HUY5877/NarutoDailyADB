@@ -131,6 +131,35 @@ def test_wrong_detail_shared_button_or_missing_footer_cannot_launch():
         assert len(device.moves) == 2
 
 
+def test_guide_keeps_scrolling_when_left_labels_are_still_moving():
+    # 一个滑动没有生效，第三次后左栏还只露出神器，第四次才看到秘境。
+    lower = screen(BOARD, REWARDS, ('guide_title', 65, 165))
+    middle = screen(BOARD, REWARDS, ('guide_title', 65, 314))
+    upper = screen(BOARD, REWARDS, ('guide_title', 65, 410))
+    tab = screen(BOARD, REWARDS, TAB)
+    page = screen(BOARD, REWARDS, TITLE, GO)
+    frames = [lower, lower, middle, upper, tab, page]
+    device = Device(HOME, HOME, *(png for png in frames for _ in range(2)), lobby())
+    assert run(device)
+    assert [op[0] for op in device.moves] == ['tap'] + ['swipe'] * 4 + ['tap', 'tap']
+
+
+def test_motion_outside_left_labels_does_not_extend_the_scroll_budget():
+    frames = [screen(BOARD, REWARDS, ('guide_title', 420, y)) for y in (152, 251, 332, 404)]
+    device = Device(HOME, HOME, *(png for png in frames for _ in range(2)))
+    with pytest.raises(NonRetryableVisualError, match='未确认秘境探险详情'):
+        run(device)
+    assert len(device.moves) == 4
+
+
+def test_even_a_changing_list_never_scrolls_indefinitely():
+    frames = [screen(BOARD, REWARDS, ('guide_title', 65, y)) for y in (86, 155, 222, 289, 356, 423)]
+    device = Device(HOME, HOME, *(png for png in frames for _ in range(2)))
+    with pytest.raises(NonRetryableVisualError, match='未确认秘境探险详情'):
+        run(device)
+    assert [op[0] for op in device.moves] == ['tap'] + ['swipe'] * 5
+
+
 def test_guide_bounds_scrolls_and_never_uses_the_preview_to_create_a_room():
     device = Device(HOME, HOME, *([screen(BOARD, REWARDS)]*8))
     with pytest.raises(NonRetryableVisualError):

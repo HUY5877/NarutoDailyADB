@@ -62,23 +62,30 @@ def enter_from_guide(client, lobby, *, template_matcher, asset_root, sleep):
         if not first:
             raise NonRetryableVisualError(f'未确认{name}，已停止操作')
         images.sleep(.25)
-        if probe(client.screenshot()) != first:
+        frame = client.screenshot()
+        if probe(frame) != first:
             raise NonRetryableVisualError(f'{name}复查时已变化，已停止操作')
-        return first
+        return first, frame
 
-    client.tap(*confirm(_home, '主界面忍界指引入口'))
+    home, _ = confirm(_home, '主界面忍界指引入口')
+    client.tap(*home)
     images.sleep(1.2)
-    action, center = confirm(_guide, '忍界指引任务列表')
-    for _ in range(3):
-        if action != 'scroll':
+    (action, center), frame = confirm(_guide, '忍界指引任务列表')
+    unchanged = 0
+    for _ in range(5):
+        if action != 'scroll' or unchanged >= 3:
             break
+        # 初始选中项和每次实际滑动距离会变。只比较左栏文字，忽略中央演示动画。
+        before = gray_frame(frame)[76:477, 64:157]
         client.swipe(174, 220, 174, 828, 500)
         images.sleep(.85)
-        action, center = confirm(_guide, '忍界指引任务列表')
+        (action, center), frame = confirm(_guide, '忍界指引任务列表')
+        after = gray_frame(frame)[76:477, 64:157]
+        unchanged = unchanged + 1 if cv2.absdiff(before, after).mean() < 10 else 0
     if action == 'tab':
         client.tap(*center)
         images.sleep(.55)
-        action, center = confirm(_guide, '秘境探险和即刻前往按钮')
+        (action, center), _ = confirm(_guide, '秘境探险和即刻前往按钮')
     if action != 'go':
         raise NonRetryableVisualError('未确认秘境探险详情，未点击即刻前往')
     client.tap(*center)

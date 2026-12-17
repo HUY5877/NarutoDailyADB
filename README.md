@@ -101,7 +101,7 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 python -m naruto_daily.cli run secret_realm --config config.example.json --from-guide --dry-run
 ```
 
-`--from-guide` 只对本次 `run secret_realm` 生效，不能与 `--resume-room` 或 `--secret-mode skip` 同用。指引页中间是玩法示意图。脚本最多滑动三次左栏，复查标题和「即刻前往」按钮。未确认页面或按钮位置改变时会停手。
+`--from-guide` 只对本次 `run secret_realm` 生效，不能与 `--resume-room` 或 `--secret-mode skip` 同用。脚本只滑动左栏，最多五次。连续三次左栏文字都没移动就停手。进入详情后复查标题和「即刻前往」按钮，不点击中间的玩法示意图。未确认页面或按钮位置改变时会停手。
 
 需要手动换忍者，或已经在秘境房间时，确认房间只有自己，选好忍者并关掉弹窗。下面的命令只跑到本次首次确认领奖，随后回房停下。
 
