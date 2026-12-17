@@ -422,6 +422,68 @@ def test_lightning_uses_the_pale_arc_under_attack_to_leave_the_corner(x, y):
     assert plan.decide(scene, 81.86).move == (-1, 0, 915)
 
 
+def _stick_robe(*, red=True, cloth=True, arc=True, portrait=True):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[496:503, 185:536] = (4, 210, 233)
+    if cloth:
+        hsv[286:367, 103:156] = (113, 91, 68)
+    if red:
+        cv2.circle(hsv, (125, 330), 10, (178, 151, 183), -1)
+    if arc:
+        cv2.ellipse(hsv, (128, 398), (54, 19), 0, 102, 208, (92, 94, 138), 5)
+    cv2.ellipse(hsv, (628, 430), (52, 18), 0, 0, 360, (5, 205, 240), -1)
+    cv2.ellipse(hsv, (628, 430), (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    gray = blank()
+    if portrait:
+        gray[12:27, 63:116] = _templates()['pain_tendo']
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+
+
+def test_lightning_sees_the_ring_and_red_clouds_behind_the_stick():
+    scene = _stick_robe()
+    assert scene.player == pytest.approx((128, 398), abs=2)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 117.6).move == (1, 0, 915)
+
+
+@pytest.mark.parametrize('hidden', ['cloth', 'red', 'arc', 'portrait'])
+def test_lightning_does_not_follow_sparks_by_the_stick(hidden):
+    assert _stick_robe(**{hidden: False}).player is None
+
+
+def _thunder_clipped_ring(x, *, enemy=(356, 382), bar=True):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[:, :, 2] = 70
+    cv2.ellipse(hsv, (x, 487), (54, 19), 0, -24, 69, (92, 130, 205), 4)
+    cv2.circle(hsv, (x, 470), 20, (0, 0, 24), -1)
+    cv2.circle(hsv, (x+6, 470), 10, (0, 0, 217), -1)
+    if bar:
+        hsv[497:505, 180:540] = (4, 200, 220)
+    if enemy:
+        cv2.ellipse(hsv, enemy, (52, 18), 0, 0, 360, (5, 205, 240), -1)
+        cv2.ellipse(hsv, enemy, (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+
+@pytest.mark.parametrize('x,dx', [(553, 0), (759, -1)])
+def test_lightning_moves_up_when_boss_portrait_or_skill_button_hides_feet(x, dx):
+    scene = _thunder_clipped_ring(x)
+    assert scene.player == pytest.approx((x, 487), abs=2)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 28.6).move[:2] == (dx, -1)
+
+
+@pytest.mark.parametrize('enemy,bar', [
+    (None, True), ((356, 382), False), ((356, 454), True), ((675, 350), True),
+])
+def test_lightning_needs_a_visible_boss_well_above_the_pale_arc(enemy, bar):
+    assert _thunder_clipped_ring(553, enemy=enemy, bar=bar).player is None
+
+
 def _behind_skill_button():
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[126:144, 860:884] = (12, 225, 183)
