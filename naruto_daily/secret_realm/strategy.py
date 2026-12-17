@@ -414,10 +414,16 @@ class Strategy:
             return self._dodge(s, t, '纵向避雷针')
         # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。
         # 已经打不中首领时，用本帧血量和前几帧的中位数比较。
-        if (s.substitute and s.hp and self.last_hp and self.last_hp-s.hp >= 5
-                and self.progress_at > 0 and t-self.progress_at > 4 and t-self.last_escape > 3):
-            self.last_escape = self.last_dodge = t
-            return strike('被电球击退且打不中，先用替身', '替身')
+        if s.substitute and s.hp and self.last_hp and t-self.last_escape > 3:
+            damage = self.last_hp - s.hp
+            if damage >= 5 and self.progress_at > 0 and t-self.progress_at > 4:
+                self.last_escape = self.last_dodge = t
+                return strike('被电球击退且打不中，先用替身', '替身')
+            # 放电每次只扣三四点，可能一直达不到连续受伤的阈值。残血时也别等首领停止掉血。
+            if (s.hp <= 20 and damage >= 3 and t-self.last_lightning_lane[0] < 1.6
+                    and s.cue in (None, 'countdown')):
+                self.last_escape = t
+                return strike('残血遭放电，替身离开放电带', '替身')
         # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
         low_hp = self.last_hp is not None and self.last_hp <= 50
         # 横向追击后重新看清脚环就能避雷。半血以下还可沿用刚出发时的排位。

@@ -363,6 +363,26 @@ def test_thunder_crosses_when_only_the_far_side_boss_is_still_visible(x, y, last
     assert plan.decide(edge, 95).move == ((side, 0, 1280) if side else None)
 
 
+@pytest.mark.parametrize('hp,damage,age,cue,ready,escape', [
+    (13, 4, 1.17, None, True, True), (6, 3, 1.17, 'countdown', True, True),
+    (20, 3, .8, None, True, True), (21, 4, .8, None, True, False),
+    (13, 2, .8, None, True, False), (13, 4, 1.8, None, True, False),
+    (13, 4, 1.1, 'weak', True, False), (13, 4, 1.1, 'needle', True, False),
+    (13, 4, 1.1, 'lightning', True, False), (13, 4, 1.1, None, False, False),
+])
+def test_low_hp_lightning_discharge_can_trigger_escape_despite_boss_damage(hp, damage, age, cue, ready, escape):
+    plan = Strategy('雷霆秘境')
+    for t in (100, 100.2, 100.4):
+        plan.decide(Scene(hp=hp+damage, bars=4, danger=432), t)
+    plan.progress_at = 100.4
+    hit = Scene(hp=hp, substitute=ready, bars=4, cue=cue)
+    cmd = plan.decide(hit, 100.4+age)
+    assert (cmd.keys == ('替身',)) == escape
+    if escape:
+        assert '替身' not in plan.decide(Scene(hp=hp-3, substitute=True), 100.6+age).keys
+        assert '落雷' in plan.decide(Scene(cue='lightning'), 100.8+age).reason
+
+
 def test_lightning_escapes_the_first_heavy_hit_before_a_long_chase():
     plan = Strategy('雷霆秘境')
     for t in (28, 29, 30):
