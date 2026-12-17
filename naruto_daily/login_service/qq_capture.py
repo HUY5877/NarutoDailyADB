@@ -16,12 +16,18 @@ from uuid import UUID, uuid4
 
 import psycopg
 
+from .qr_navigation import QRNavigationError
+
 
 logger = logging.LoggerAdapter(logging.getLogger(__name__), {'backend_only': True})
 
 
 class CaptureError(RuntimeError):
     """Safe error that never includes database, provider or authorization data."""
+
+
+class _StatusReadError(CaptureError):
+    """The device did not return a decodable status. No app decision was received."""
 
 
 class CaptureConfigurationError(CaptureError):
@@ -149,19 +155,27 @@ class AutomationProvider:
             args += ['--arg', argument]
         try:
             raw = self.device._run(*args)
-            if len(raw) > 32_768:
-                raise ValueError
+        except Exception as error:
+            if method == 'status' and isinstance(error, (QRNavigationError, OSError)):
+                raise _StatusReadError('QQ 自动化接口调用失败，ADB 读取状态失败') from None
+            raise CaptureError('QQ 自动化接口调用失败，请检查应用版本和当前轮次') from None
+        if not isinstance(raw, bytes) or len(raw) > 32_768:
+            raise CaptureError('QQ 自动化接口响应格式或大小异常')
+        try:
             match = re.search(rb'\bresult=([A-Za-z0-9_-]+)(?:[,}\]])', raw)
             if not match:
                 raise ValueError
             encoded = match[1]
             result = json.loads(base64.urlsafe_b64decode(encoded + b'=' * (-len(encoded) % 4)))
-            if (not isinstance(result, dict) or result.get('error')
-                    or result.get('state') == 'error' or result.get('errorCode')):
-                raise ValueError
-            return result
-        except Exception:
-            raise CaptureError('QQ 自动化接口调用失败，请检查应用版本和当前轮次') from None
+        except (ValueError, RecursionError):
+            if method == 'status':
+                raise _StatusReadError('QQ 自动化接口调用失败，状态响应为空或无法解析') from None
+            raise CaptureError('QQ 自动化接口响应无法解析') from None
+        if not isinstance(result, dict):
+            raise CaptureError('QQ 自动化接口响应格式异常')
+        if result.get('error') or result.get('state') == 'error' or result.get('errorCode'):
+            raise CaptureError('QQ 自动化接口调用失败，应用明确返回错误')
+        return result
 
     def qr(self, capture_id: str) -> bytes:
         try:
@@ -213,7 +227,20 @@ class QQCaptureSession:
         self._sleep(min(.5, self._remaining()))
 
     def _capture_status(self) -> dict:
-        state = self.capture.call('status', self.current.capture_id)
+        # Retry only the read, never begin/refresh or a rejected round.
+        for attempt in range(3):
+            self._remaining()
+            try:
+                state = self.capture.call('status', self.current.capture_id)
+                break
+            except _StatusReadError as error:
+                remaining = self._remaining()
+                if attempt == 2:
+                    raise
+                delay = min(.5 * (attempt + 1), remaining)
+                logger.warning('%s，%.2f 秒后重试（第 %d/2 次）', error, delay, attempt + 1)
+                self._sleep(delay)
+        self._remaining()
         if (state.get('captureId') != self.current.capture_id
                 or state.get('state') not in ('preparing', 'qr_ready', 'uploading', 'uploaded')):
             raise CaptureError('QQ 抓号器已离开本次授权轮次')

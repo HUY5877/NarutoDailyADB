@@ -29,6 +29,8 @@ _SIZE = re.compile(r"(\d+)x(\d+)")
 _CAPTURE_PACKAGES = frozenset({"com.huy.authcapture", "com.tencent.tim"})
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024
+_WINDOWS_ACCESS_VIOLATION = 0xC0000005
+_logger = logging.LoggerAdapter(logging.getLogger(__name__), {"backend_only": True})
 
 
 def _binding_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -42,6 +44,10 @@ def _binding_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 class LDPlayerError(RuntimeError):
     """A safe, actionable LDPlayer failure suitable for task status output."""
+
+
+class _ConsoleCrash(LDPlayerError):
+    """The console exited without a reliable command result."""
 
 
 class LDPlayerPoolFull(LDPlayerError):
@@ -65,6 +71,7 @@ class _ListedInstance:
     index: int
     name: str
     running: bool
+    fully_stopped: bool
 
 
 def configured_pool(values) -> LDPlayerManager | None:
@@ -212,9 +219,10 @@ class LDPlayerManager:
         except OSError:
             raise LDPlayerError(f"Could not run LDPlayer {action}; check the configured installation.") from None
         if check and result.returncode != 0:
-            raise LDPlayerError(
-                f"LDPlayer {action} failed (exit code {result.returncode}); check the emulator and retry."
-            )
+            message = f"LDPlayer {action} failed (exit code {result.returncode}); check the emulator and retry."
+            if arguments[0] == self.console_path and result.returncode & 0xFFFFFFFF == _WINDOWS_ACCESS_VIOLATION:
+                raise _ConsoleCrash(message)
+            raise LDPlayerError(message)
         return result
 
     @contextmanager
@@ -282,7 +290,16 @@ class LDPlayerManager:
                 handle.close()
 
     def _list(self, deadline: float) -> list[_ListedInstance]:
-        output = self._run([self.console_path, "list2"], deadline, "instance listing")
+        for attempt in range(3):
+            try:
+                output = self._run([self.console_path, "list2"], deadline, "instance listing")
+                break
+            except _ConsoleCrash:
+                if attempt == 2:
+                    raise
+                delay = min(.5 * (attempt + 1), self._remaining(deadline))
+                _logger.warning("雷电 list2 异常退出（0xC0000005），%.2f 秒后重试（第 %d/2 次）", delay, attempt + 1)
+                time.sleep(delay)
         rows: list[_ListedInstance] = []
         try:
             for fields in csv.reader(io.StringIO(self._decode(output))):
@@ -295,7 +312,9 @@ class LDPlayerManager:
                 state = fields[4].strip()
                 if not name or state not in {"0", "1", "2"}:
                     raise ValueError
-                rows.append(_ListedInstance(index, name, state != "0"))
+                # Android can still be at state 0 while the player or VM is starting.
+                stopped = state == "0" and all(pid.strip() in {"0", "-1"} for pid in fields[5:7])
+                rows.append(_ListedInstance(index, name, state != "0", stopped))
         except (ValueError, csv.Error):
             raise LDPlayerError("LDPlayer returned invalid instance information; update or restart LDPlayer.") from None
         return rows
@@ -665,15 +684,29 @@ class LDPlayerManager:
         binding["index"] = row.index
         return task_id, bindings, row, "clone"
 
+    def _launch(self, instance: LDPlayerInstance, deadline: float) -> None:
+        for attempt in range(2):
+            try:
+                self._run([self.console_path, "launch", "--name", instance.name], deadline, "instance launch")
+                return
+            except _ConsoleCrash:
+                # A crashed launcher may have already started the VM. Keep the
+                # binding lock and verify ownership and both PIDs before replay.
+                _logger.warning("雷电 launch 异常退出（0xC0000005），正在复查实例 %d 的启动状态", instance.index)
+                for delay in (.5, 1.):
+                    time.sleep(min(delay, self._remaining(deadline)))
+                    _, _, current, _ = self._tracked(instance, deadline)
+                    if not current.fully_stopped:
+                        return
+                if attempt:
+                    raise
+                _logger.warning("雷电实例 %d 仍未启动，重试一次 launch", instance.index)
+
     def start(self, instance: LDPlayerInstance, deadline: float) -> str:
         with self._exclusive(deadline):
             binding_key, bindings, current, mode = self._tracked(instance, deadline)
             if not current.running:
-                self._run(
-                    [self.console_path, "launch", "--name", instance.name],
-                    deadline,
-                    "instance launch",
-                )
+                self._launch(instance, deadline)
                 while True:
                     rows = self._list(deadline)
                     current = (next((row for row in rows if row.index == instance.index), None)

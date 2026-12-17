@@ -297,6 +297,95 @@ def test_pool_start_allows_configured_index_zero_and_tracks_serial(tmp_path, mon
     assert (fake.console, "adb", "--index", "0", "--command", "get-serialno") in fake.calls
 
 
+@pytest.fixture
+def stopped_pool(tmp_path, monkeypatch):
+    fake = FakeLDPlayer(tmp_path / "ldconsole.exe")
+    fake.instances = {"phone": [0, 0]}
+    service = pool_manager(tmp_path, monkeypatch, fake, (0,))
+    clock = Clock()
+    monkeypatch.setattr(time, "time", clock.time)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    service.reset_pool()
+    instance = service.allocate(TASK_ID, clock.time() + 10)
+    return service, instance, fake, clock
+
+
+def test_list_retries_only_console_access_violations(stopped_pool, monkeypatch, caplog):
+    service, _, fake, clock = stopped_pool
+    codes = iter([3221225477, -1073741819, 0, 1])
+
+    def run(args, **kwargs):
+        assert args[1] == "list2"
+        code = next(codes)
+        return command_result(kwargs, b"PRIVATE", b"TOKEN", code) if code else fake(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    start = clock.time()
+    assert service._list(start + 10)[0].name == "phone"
+    assert clock.time() - start == pytest.approx(1.5)
+    with pytest.raises(LDPlayerError, match="exit code 1"):
+        service._list(start + 10)
+    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
+    assert all(record.backend_only for record in caplog.records)
+
+
+@pytest.mark.parametrize("budget, calls, reason", [(.2, 1, "deadline"), (10, 3, "3221225477")])
+def test_list_crash_stops_at_deadline_or_retry_limit(stopped_pool, monkeypatch, budget, calls, reason):
+    service, _, _, clock = stopped_pool
+    commands = []
+
+    def crash(args, **kwargs):
+        commands.append(args[1])
+        return command_result(kwargs, returncode=3221225477)
+
+    monkeypatch.setattr(subprocess, "run", crash)
+    deadline = clock.time() + budget
+    with pytest.raises(LDPlayerError, match=reason):
+        service._list(deadline)
+    assert commands == ["list2"] * calls
+    assert clock.time() <= deadline
+
+
+@pytest.mark.parametrize("outcome, launches", [
+    ("stopped", 2), ("starting", 1), ("running", 1), ("process", 1), ("delayed", 1),
+    ("renamed", 1), ("permanent", 2), ("nonzero", 1), ("deadline", 1),
+])
+def test_launch_crash_rechecks_instance_before_retry(stopped_pool, monkeypatch, outcome, launches):
+    service, instance, fake, clock = stopped_pool
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args[1])
+        if args[1] == "launch" and (commands.count("launch") == 1 or outcome == "permanent"):
+            if outcome == "renamed":
+                fake.instances["other"] = fake.instances.pop("phone")
+            elif outcome in ("starting", "running"):
+                fake.instances["phone"][1] = 2 if outcome == "starting" else 1
+            return command_result(kwargs, returncode=1 if outcome == "nonzero" else 3221225477)
+        if outcome == "process" and commands[-2:] == ["launch", "list2"]:
+            # The player PID can appear before Android enters its starting state.
+            fake.instances["phone"][1] = 1
+            return command_result(kwargs, b"0,phone,0,0,0,1234,-1,1920,1080,280\n")
+        if outcome == "delayed" and commands[-3:] == ["launch", "list2", "list2"]:
+            fake.instances["phone"][1] = 2
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    deadline = clock.time() + (.2 if outcome == "deadline" else 10)
+    errors = {"renamed": "renamed", "permanent": "3221225477", "nonzero": "exit code 1", "deadline": "deadline"}
+    if outcome in errors:
+        with pytest.raises(LDPlayerError, match=errors[outcome]):
+            service.start(instance, deadline)
+        assert "adb" not in commands
+    else:
+        assert service.start(instance, deadline) == "emulator-5570"
+    assert commands.count("launch") == launches
+    if launches == 2:
+        first = commands.index("launch")
+        assert commands[first:first + 4] == ["launch", "list2", "list2", "launch"]
+    assert clock.time() <= deadline
+
+
 def test_launch_game_requires_serial_before_any_force_stop_or_runapp(tmp_path, monkeypatch):
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
     fake = FakeLDPlayer(console)

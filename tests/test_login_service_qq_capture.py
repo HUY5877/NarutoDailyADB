@@ -961,6 +961,127 @@ def test_old_provider_version_is_a_configuration_error_before_database_io(monkey
                                 database_url=DATABASE, api_base='https://example.test')
 
 
+@pytest.fixture
+def status_session(monkeypatch):
+    """Exercise the real status decoder with a fake device, store and clock."""
+    capture = module()
+    boundary = SessionBoundary(capture)
+    provider = capture.AutomationProvider(boundary.device, 'com.huy.authcapture.automation')
+    session = boundary.setup(monkeypatch)
+    other_calls = session.capture.call
+    reads, replies = [], []
+
+    def run(*args):
+        assert args[-4:] == ('--method', 'status', '--arg', session.current.capture_id)
+        reads.append((boundary.clock[0], session.current.capture_id))
+        if not replies:
+            pytest.fail('Unexpected extra status read')
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, str):
+            return encoded_result({'state': reply, 'captureId': session.current.capture_id, 'qrRevision': 1})
+        return reply
+
+    boundary.device._run = run
+    session.capture.call = lambda method, arg=None: (
+        provider.call(method, arg) if method == 'status' else other_calls(method, arg))
+    return session, boundary, reads, replies
+
+
+def test_prepare_and_refresh_retry_only_status_in_the_same_round(status_session, caplog):
+    from naruto_daily.login_service.qr_navigation import QRNavigationError
+
+    session, boundary, reads, replies = status_session
+    replies.extend([QRNavigationError('private transport output'), b'', 'qr_ready',
+                    b'Bundle[{result=invalid}]', 'qr_ready'])
+    session.prepare()
+    started = []
+    session.prepare(refresh=True, on_refresh_started=lambda: started.append(True))
+    first, second = boundary.rounds
+    assert reads == [(100., first.capture_id), (100.5, first.capture_id), (101.5, first.capture_id),
+                     (101.5, second.capture_id), (102., second.capture_id)]
+    assert [event[1] for event in boundary.events if event[0] == 'capture' and event[1] != 'capabilities'] == [
+        'begin', 'refresh']
+    assert started == [True]
+    assert 'ADB' in caplog.text and '响应' in caplog.text
+    assert 'private' not in caplog.text and first.capture_id not in caplog.text
+    assert all(record.backend_only for record in caplog.records)
+
+
+def test_wait_resets_retry_budget_after_a_good_status(status_session):
+    session, boundary, reads, replies = status_session
+    replies.extend(['qr_ready', b'', b'', 'qr_ready', b'', b'', 'uploading'])
+    session.prepare()
+    done = object()
+    session.store.consume = lambda _: None if replies else done
+    assert session.wait(publish=lambda _: pytest.fail('No refresh requested')) is done
+    assert len(reads) == 7
+    assert len(boundary.rounds) == 1
+
+
+def test_status_retry_exhaustion_and_diagnostics_are_bounded(status_session, caplog):
+    session, boundary, reads, replies = status_session
+    replies.extend(['qr_ready', b'private partial reply', b'', OSError('private device failure')])
+    session.prepare()
+    session.store.consume = lambda _: None
+    with pytest.raises(module().CaptureError, match='ADB') as caught:
+        session.wait(publish=lambda _: pytest.fail('No refresh requested'))
+    assert len(reads) == 4
+    assert boundary.clock[0] == 101.5
+    assert 'private' not in caplog.text + ''.join(traceback.format_exception(caught.value))
+
+
+@pytest.mark.parametrize('reply', [
+    encoded_result({'error': 'private'}), encoded_result({'errorCode': 'private'}), 'error',
+    'expired', encoded_result({'captureId': USER, 'state': 'qr_ready'}),
+    pytest.param(b'x' * 32769, id='oversized'),
+])
+def test_terminal_or_foreign_status_is_not_retried(status_session, reply, caplog):
+    session, boundary, reads, replies = status_session
+    replies.append(reply)
+    with pytest.raises(module().CaptureError) as caught:
+        session.prepare()
+    assert len(reads) == 1 and boundary.clock[0] == 100.
+    assert not any(event[0] == 'qr' for event in boundary.events)
+    assert 'private' not in caplog.text + ''.join(traceback.format_exception(caught.value))
+
+
+def test_status_retry_does_not_read_past_the_login_deadline(status_session):
+    session, boundary, reads, replies = status_session
+    replies.extend([b'', 'qr_ready'])
+    boundary.clock[0] = 199.8
+    with pytest.raises(TimeoutError):
+        session.prepare()
+    assert len(reads) == 1 and boundary.clock[0] == 200.
+
+
+def test_status_reply_arriving_at_deadline_is_discarded(status_session):
+    session, boundary, reads, replies = status_session
+    replies.append('qr_ready')
+    read = boundary.device._run
+
+    def slow_read(*args):
+        result = read(*args)
+        boundary.clock[0] = boundary.device.deadline
+        return result
+
+    boundary.device._run = slow_read
+    with pytest.raises(TimeoutError):
+        session.prepare()
+    assert len(reads) == 1
+    assert not any(event[0] == 'qr' for event in boundary.events)
+
+
+def test_status_retry_stops_if_the_round_changes(status_session):
+    session, boundary, reads, replies = status_session
+    replies.extend([b'', encoded_result({'captureId': USER, 'state': 'qr_ready'}), 'qr_ready'])
+    with pytest.raises(module().CaptureError, match='轮次'):
+        session.prepare()
+    assert len(reads) == 2
+    assert not any(event[0] == 'qr' for event in boundary.events)
+
+
 def test_capture_wait_keeps_original_deadline(monkeypatch):
     capture = module()
     boundary = SessionBoundary(capture)
