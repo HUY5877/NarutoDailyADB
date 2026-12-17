@@ -150,6 +150,26 @@ def test_thunder_sees_the_horizontal_discharge_before_the_bolt():
     assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
 
 
+@pytest.mark.parametrize('realm,visible', [('雷霆秘境', True), ('烈炎秘境', False), ('毒风秘境', False)])
+def test_faint_discharge_is_specific_to_thunder(realm, visible):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[400:448, 10:730] = (10, 130, 140)
+    # 角色和摇杆遮住部分预警。
+    hsv[:, 85:185] = hsv[:, 330:480] = 0
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), realm)
+    if visible:
+        assert scene.danger == pytest.approx(424, abs=2)
+    else:
+        assert scene.danger is None
+
+
+@pytest.mark.parametrize('top,height,width', [(220, 48, 460), (336, 38, 610), (330, 58, 700), (382, 48, 290)])
+def test_faint_discharge_ignores_the_top_slope_and_local_red_effects(top, height, width):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[top:top+height, :width] = (10, 130, 140)
+    assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
 @pytest.mark.parametrize('extra', ['满屏', '两条', '红色背景'])
 def test_thunder_rejects_red_skill_effects(extra):
     hsv = np.zeros((540, 960, 3), np.uint8)
@@ -204,6 +224,19 @@ def test_thunder_reuses_the_row_of_a_recent_horizontal_chase_at_half_health(
         assert not plan.decide(warning, 87.1+age+.4).move
 
 
+@pytest.mark.parametrize('age,row,progress,step', [
+    (.56, 394, 4, True), (.68, 394, 4, False), (.53, 318, 4, False), (.53, 394, 1, False),
+])
+def test_healthy_thunder_player_can_dodge_after_seeing_feet_again(age, row, progress, step):
+    plan = Strategy('雷霆秘境')
+    chase = Scene(hp=94, player=(634, 398), enemy=(260, 398))
+    assert plan.decide(chase, 34.86).move[1] == 0
+    plan.decide(Scene(hp=94, player=(386, row)), 36.19-age)
+    plan.progress_at = 36.19-progress
+    command = plan.decide(Scene(hp=94, danger=419), 36.19)
+    assert (command.move == (0, -1, 565)) == step
+
+
 def test_thunder_uses_new_feet_and_prioritizes_substitution_after_a_chase():
     plan = Strategy('雷霆秘境')
     plan.health.extend((24, 24))
@@ -238,6 +271,26 @@ def test_thunder_does_not_chase_back_into_a_fading_discharge(player, enemy, row)
     clear = Scene(player=player, enemy=enemy)
     assert plan.decide(clear, 89.3).move is None
     assert plan.decide(clear, 89.6).move
+
+
+@pytest.mark.parametrize('hp,age,feet,boss,cue,hold', [
+    (47, 2.62, 310, 426, 'countdown', True), (50, 4.4, 368, 426, None, True),
+    (51, 2.62, 310, 426, 'countdown', False), (47, 4.6, 310, 426, None, False),
+    (47, 2.62, 310, 426, 'weak', False), (47, 2.62, 310, 363, None, False),
+    (47, 2.62, 310, 240, None, False),
+])
+def test_thunder_at_half_health_stays_outside_the_next_pulse_only_on_the_same_row(
+        hp, age, feet, boss, cue, hold):
+    plan = Strategy('雷霆秘境')
+    for t in (71.2, 71.8, 72.22):
+        plan.decide(Scene(hp=hp, danger=423), t)
+    plan.progress_at = 66.
+    scene = Scene(hp=hp, player=(418, feet), enemy=(322, boss), cue=cue)
+    command = plan.decide(scene, 72.22+age)
+    if hold:
+        assert command.keys == ('一技能', '二技能', '普攻')
+    else:
+        assert command.move
 
 
 def test_thunder_can_keep_chasing_in_a_different_lane_or_when_boss_is_weak():

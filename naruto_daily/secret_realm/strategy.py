@@ -420,13 +420,13 @@ class Strategy:
             return strike('被电球击退且打不中，先用替身', '替身')
         # 横向放电前会短暂出现红带。优先保住低血量，血量充足且连招命中时继续输出。
         low_hp = self.last_hp is not None and self.last_hp <= 50
-        # 横向追击不会换排。半血以下刚追上首领时，脚环可能立即被放电红带遮住。
-        horizontal = low_hp and self.last_move_horizontal and t-self.last_move <= 1.4
+        # 横向追击后重新看清脚环就能避雷。半血以下还可沿用刚出发时的排位。
+        recent = self.position_at > self.last_move and t-self.position_at < .65
+        horizontal = self.last_move_horizontal and (low_hp or recent) and t-self.last_move <= 1.4
         if (s.danger and s.cue != 'weak' and t-self.last_dodge > 2.2
                 and (t-self.last_move > 1.4 or horizontal) and t >= self.under_attack_until
                 and (t-self.progress_at > 2.2 or low_hp)):
             player = s.player
-            recent = self.position_at > self.last_move and t-self.position_at < .65
             if (not player and self.position_at > self.last_escape
                     and (recent or horizontal and self.position_at == self.last_move)):
                 player = self.last_position
@@ -1431,7 +1431,10 @@ class Strategy:
                     # 红带消失后才放电。双方还在不同排时，不要为追首领立即走回去。
                     at, row = self.last_lightning_lane
                     gap = s.player[1]-row
-                    if t-at < 2.2 and abs(gap) >= 60 and gap*dy < 0 and abs(s.enemy[1]-row) < 48:
+                    # 低血量时，在外侧短打，等同排雷针再次放电。
+                    low_hp = self.last_hp is not None and self.last_hp <= 50
+                    wait, margin = (4.5, 50) if low_hp else (2.2, 60)
+                    if t-at < wait and abs(gap) >= margin and gap*dy < 0 and abs(s.enemy[1]-row) < 48:
                         return strike('暂留在放电红带外侧', '一技能', '二技能', '普攻')
                 if (self.realm == '水牢秘境' and dy < 0 and s.player[1] >= 400
                         and t-self.last_upper_dodge < 2.4):

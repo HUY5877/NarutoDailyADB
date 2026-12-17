@@ -920,12 +920,23 @@ def _fire_lane_visible(hsv, player):
     return max((edge >= 30).sum(1).max(), (edge <= -30).sum(1).max()) >= 120
 
 
+def _faint_lightning_lane(field):
+    # 红带刚出现或变淡时接近地面颜色。只收整条约 48 像素高的预警，排除顶端山坡和大块技能特效。
+    red = cv2.inRange(field, (0, 118, 85), (12, 255, 255))
+    rows = (red > 0).sum(axis=1)
+    band = np.flatnonzero(rows >= 160)
+    if (len(band) >= 22 and band[0] > 0 and band[-1]-band[0] < 26
+            and np.count_nonzero(rows > 75) <= 30):
+        return 220 + int(band[0] + band[-1])
+
+
 def _fire_lane(hsv, player=None, *, lightning=False):
-    red = cv2.inRange(hsv[110:231, :375], (0, 145, 95), (8, 255, 255))
+    field = hsv[110:231, :375]
+    red = cv2.inRange(field, (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
     danger = np.flatnonzero(rows >= 132)
     if len(danger) < 7:
-        return None
+        return _faint_lightning_lane(field) if lightning else None
     # 雷霆的放电预警是一条平直窄带。天道等忍者的奥义能染红大半屏幕。
     if lightning and (danger[-1]-danger[0] > 30 or np.count_nonzero(rows > 75) > 36):
         return None
