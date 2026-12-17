@@ -17,6 +17,7 @@ Point = tuple[int, int]
 
 # 雷光会盖住首领的红圈。只在这几张地图核对红光面积，水牢等地图的脚环更淡。
 _MIN_RED_PIXELS = {'毒风秘境': 320, '落岩秘境': 320, '雷霆秘境': 220}
+_PLAYFIELD_TOP = 112
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ def _ring_filter(blue):
 @lru_cache(maxsize=1)
 def _playfield():
     mask = np.zeros((270, 480), np.uint8)
-    mask[112:] = 1
+    mask[_PLAYFIELD_TOP:] = 1
     mask[:135, :83] = 0
     # 右下技能、问号、替身、底部首领血条。
     for x, y, radius in ((429, 222, 40), (383, 187, 27), (428, 160, 29), (433, 109, 21),
@@ -114,13 +115,26 @@ def _red_glow(hsv, x, y, minimum):
     return count >= minimum or (count >= 65 and cv2.countNonZero(warm) >= 18)
 
 
+def _mask_boss_bar(mask, hsv):
+    mask[244:258, 60:288] = 0
+    # 受击时血条会上下抖动。只遮住两条暗边之间的红条，保留附近的脚环。
+    strip = mask[234:268, 60:288]
+    if cv2.countNonZero(strip) < 99:
+        return
+    dark = np.count_nonzero(hsv[234:268, 85:265, 2] < 100, axis=1)
+    edges = np.flatnonzero(dark > 145)
+    for top, bottom in zip(edges, edges[1:]):
+        if 6 <= bottom-top <= 10 and cv2.countNonZero(strip[top+1:bottom]) >= 99:
+            strip[top+1:bottom] = 0
+
+
 def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False, min_red=0):
     if blue:
         low = (85, 130, 237) if icy else (85, 57, 157)
         mask = cv2.inRange(hsv, low, (114, 255, 255))
     else:
         mask = cv2.inRange(hsv, (0, 120, 190), (14, 255, 255)) | cv2.inRange(hsv, (173, 120, 190), (179, 255, 255))
-        mask[244:258, 60:288] = 0
+        _mask_boss_bar(mask, hsv)
     mask &= _playfield()
     if wall is not None and outside:
         # 毒风的墙外术阵也有蓝圈，只在墙内找玩家。
@@ -128,8 +142,15 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
             mask[:, :wall // 2] = 0
         else:
             mask[:, wall // 2:] = 0
+    minimum = 57 if blue else 99
+    # 场地遮罩只留下 0 和 1，卷积权重不超过 1。有效像素过少时得分不可能达标。
+    if cv2.countNonZero(mask) < minimum:
+        return None
     kernel, radius = _ring_filter(blue)
-    response = cv2.filter2D(mask, cv2.CV_32F, kernel, borderType=cv2.BORDER_CONSTANT)
+    # 上方已被场地遮罩全部清零，裁掉空白行再卷积，保留原坐标。
+    response = np.zeros(mask.shape, dtype=np.float32)
+    cv2.filter2D(mask[_PLAYFIELD_TOP:], cv2.CV_32F, kernel, dst=response[_PLAYFIELD_TOP:],
+                 borderType=cv2.BORDER_CONSTANT)
     response *= _playfield()
     response[:118] = response[266:] = 0
     response[:, :29] = response[:, -29:] = 0
@@ -137,7 +158,7 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
     mask = cv2.copyMakeBorder(mask, 0, 14, 0, 0, cv2.BORDER_CONSTANT)
     for _ in range(5):
         _, score, _, (x, y) = cv2.minMaxLoc(response)
-        if score < (57 if blue else 99):
+        if score < minimum:
             break
         area = mask[y-13:y+14, x-29:x+30]
         # 圆心、周边不能是特效色块。敌人脚下还有一个明亮的暖色内圈。

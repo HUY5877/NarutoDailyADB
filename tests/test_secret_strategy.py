@@ -1079,6 +1079,54 @@ def test_lightning_keeps_a_pale_player_ring_but_rejects_an_arc_extending_beyond_
     assert _lightning_player(hsv, point) is None
 
 
+def test_only_mask_shifted_red_rows_between_the_dark_borders_of_the_boss_bar():
+    from naruto_daily.secret_realm.vision import _mask_boss_bar
+
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    hsv[226:, :, 2] = 200
+    mask = np.zeros((270, 480), np.uint8)
+    mask[238:244, 80:258] = 255
+    mask[256:262, 80:258] = 255
+    # 下方的血条上下都有暗边。上方的技能闪光没有。
+    hsv[[255, 262], :, 2] = 60
+    _mask_boss_bar(mask, hsv)
+    assert np.all(mask[238:244, 80:258])
+    assert not mask[256:262].any()
+
+
+@pytest.mark.parametrize('row', [241, 256])
+def test_shaking_boss_bar_does_not_create_a_target_or_hide_real_feet(row):
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    hsv[row:row+6, 85:266] = (14, 205, 246)
+    assert _ring(hsv, False) is None
+    cv2.ellipse(hsv, (184, 214), (13, 6), 0, 0, 360, (19, 110, 238), -1)
+    cv2.ellipse(hsv, (184, 214), (18, 7), 0, 0, 360, (1, 198, 244), 3)
+    x, y = _ring(hsv, False)
+    assert abs(x-368) <= 2 and abs(y-428) <= 2
+
+
+@pytest.mark.parametrize('blue', [True, False])
+@pytest.mark.parametrize('y', [118, 165, 258])
+def test_ring_preserves_field_coordinates_including_the_top_edge(blue, y):
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    if blue:
+        cv2.ellipse(hsv, (180, y), (22, 8), 0, 0, 360, (95, 155, 212), 3)
+    else:
+        cv2.ellipse(hsv, (180, y), (13, 6), 0, 0, 360, (19, 110, 238), -1)
+        cv2.ellipse(hsv, (180, y), (18, 7), 0, 0, 360, (1, 198, 244), 3)
+    x, row = _ring(hsv, blue)
+    assert abs(x-360) <= 2 and abs(row-2*y) <= 2
+
+
+@pytest.mark.parametrize('blue,count,color', [(True, 56, (95, 155, 212)), (False, 98, (1, 198, 244))])
+def test_ring_skips_filter_for_insufficient_visible_pixels(monkeypatch, blue, count, color):
+    hsv = np.zeros((270, 480, 3), np.uint8)
+    hsv[:110] = color
+    hsv[160, 100:100+count] = color
+    monkeypatch.setattr(cv2, 'filter2D', lambda *a, **kw: pytest.fail('未排除场地外像素'))
+    assert _ring(hsv, blue) is None
+
+
 def test_lightning_effect_is_not_the_player_and_does_not_mask_the_real_ring():
     hsv = np.zeros((270, 480, 3), np.uint8)
     cv2.ellipse(hsv, (320, 170), (22, 8), 0, 0, 360, (113, 175, 246), 4)
