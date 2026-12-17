@@ -775,14 +775,14 @@ def _lightning_at_attack(hsv):
 
 
 def _lightning_behind_attack(hsv, enemy):
-    # 天道紧贴右侧时，普攻键盖住大半脚环。核对右侧短弧和上方的橙色头发。
-    if not enemy or enemy[0] > 600 or not 315 <= enemy[1] <= 485:
+    # 天道紧贴右侧时，上排技能键和下排普攻键都能挡住脚环。核对右侧短弧和橙发。
+    if not enemy or enemy[0] > 600 or not 255 <= enemy[1] <= 485:
         return None
-    cyan = cv2.inRange(hsv[348:476, 906:], (85, 75, 136), (101, 255, 255))
+    cyan = cv2.inRange(hsv[260:476, 906:], (85, 75, 136), (101, 255, 255))
     for x, y, w, h, area in cv2.connectedComponentsWithStats(cyan)[2][1:]:
         if not (6 <= w <= 29 and 4 <= h <= 35 and 36 <= area <= 370):
             continue
-        cy = 348 + int(y+h//2)
+        cy = 260 + int(y+h//2)
         if abs(cy-enemy[1]) > 43:
             continue
         hair = cv2.inRange(hsv[cy-195:cy-112, 842:923], (4, 135, 119), (23, 255, 255))

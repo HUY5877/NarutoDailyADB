@@ -422,6 +422,45 @@ def test_lightning_uses_the_pale_arc_under_attack_to_leave_the_corner(x, y):
     assert plan.decide(scene, 81.86).move == (-1, 0, 915)
 
 
+def _behind_skill_button():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[126:144, 860:884] = (12, 225, 183)
+    hsv[295:309, 916:931] = (92, 134, 193)
+    return hsv
+
+
+def test_lightning_pursues_a_distant_boss_from_behind_upper_skill_button():
+    hsv = _behind_skill_button()
+    hsv[497:505, 180:540] = (4, 200, 220)
+    cv2.ellipse(hsv, (304, 270), (52, 18), 0, 0, 360, (5, 205, 240), -1)
+    cv2.ellipse(hsv, (304, 270), (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.boss_bar and scene.player == (876, 302)
+    assert scene.enemy == pytest.approx((304, 270), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 84.81).move == (-1, 0, 915)
+
+
+@pytest.mark.parametrize('mask', ['缺少橙发', '缺少脚环', '大块蓝光', '上下错排', '首领也在右侧'])
+def test_lightning_behind_upper_button_requires_hair_arc_and_boss(mask):
+    from naruto_daily.secret_realm.vision import _lightning_behind_attack
+
+    hsv = _behind_skill_button()
+    enemy = (304, 270)
+    if mask == '缺少橙发':
+        hsv[:200] = 0
+    elif mask == '缺少脚环':
+        hsv[260:] = 0
+    elif mask == '大块蓝光':
+        hsv[285:330, 907:944] = (92, 134, 193)
+    elif mask == '上下错排':
+        enemy = (304, 376)
+    else:
+        enemy = (732, 270)
+    assert _lightning_behind_attack(hsv, enemy) is None
+
+
 def _behind_punch_button():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (915, 470), (8, 6), 0, 0, 360, (93, 208, 242), -1)
