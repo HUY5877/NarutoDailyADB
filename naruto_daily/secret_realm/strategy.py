@@ -120,6 +120,7 @@ class Strategy:
         self.rock_tendo_reads = 0
         self.gaara_reads = self.sand_waves = 0
         self.sand_until = 0.
+        self.sand_charge_at = -100.
         self.rock_pull_until = -100.
         self.lane = -1
         self.lane_at = 0.
@@ -510,6 +511,8 @@ class Strategy:
             return self._dodge(s, t, '罡体遭到连击，先纵向离开攻击线')
 
     def _rock(self, s, t):
+        if self.sand_waves == 1 and s.ultimate_ready and t-self.stone_prompt_at > 7 and self.sand_charge_at < 0:
+            self.sand_charge_at = t
         # 首次击飞时替身会花掉奥义点。只在血量充足时留点，场外追击和后续陨石照常替身。
         if (self.gaara_reads >= 2 and not self.stone_waves and 17 <= t < 20.5
                 and s.substitute and not s.arrow and s.ultimate_ready and self.bars and self.bars >= 9
@@ -1160,6 +1163,13 @@ class Strategy:
         return strike('我爱罗提前引砂覆盖出土石像' if first else '我爱罗引砂覆盖后续石像', '大招')
 
     def _save_sand(self, t):
+        # 第四点往往在九管见底时亮起，首领血条还要几帧才更新。
+        # 按这次充满的时刻补留六秒。停伤时只等血条刷新，不能反复续期。
+        charged = t-self.sand_charge_at
+        if (self.sand_waves == 1 and self.sand_until and charged < 6
+                and (self.bars in (7, 8) or (self.bars == 9 and self.bar_percent is not None and self.bar_percent <= 25))
+                and (t-self.progress_at < 5 or charged < .75)):
+            return True
         # 升到四点的同一帧可能已经按下奥义，提前一管开始留。超时、停伤或快收尾时放开。
         if (self.sand_waves not in (1, 2) or not self.bars or t-self.stone_prompt_at < 7
                 or t-self.stone_seen <= 2.5 or self.progress_at <= max(self.stone_seen, self.stone_prompt_at)

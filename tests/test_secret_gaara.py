@@ -256,11 +256,11 @@ def test_long_first_wave_keeps_sand_until_the_second_summon_if_close(percent, ho
     assert plan.decide(near(bars=8), 65.1).keys == ('大招',)
 
 
-def approaching_second_summon():
+def approaching_second_summon(ready=True):
     plan = opening()
     plan.decide(near(), 19)
     for t in (29.8, 30):
-        plan.decide(near(cue=None, bars=9), t)
+        plan.decide(near(cue=None, bars=9, ultimate_ready=ready), t)
     assert plan.sand_until == 41
     return plan
 
@@ -283,6 +283,45 @@ def test_second_summon_has_a_short_extension_at_the_end_of_bar_eight(bars, perce
     cmd = plan.decide(boss, 30 + elapsed)
     assert ('大招' not in cmd.keys) == hold
     assert '普攻' in cmd.keys
+
+
+@pytest.mark.parametrize('bars,percent,hold', [
+    (9, 26, False), (9, 25, True), (9, None, False), (8, 95, True), (7, 95, True), (6, 92, False),
+])
+def test_gaara_recharges_after_the_usual_second_summon_wait(bars, percent, hold):
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=bars, bar_percent=percent, ultimate_ready=False)
+    for t in (47, 47.2, 47.4, 47.6):
+        plan.decide(boss, t)
+    full = replace(boss, ultimate_ready=True)
+    cmd = plan.decide(full, 49)
+    assert '普攻' in cmd.keys and ('大招' not in cmd.keys) == hold
+    if hold:
+        plan.decide(near(bars=7), 50)
+        assert plan.decide(near(bars=7), 52.2).keys == ('大招',)
+
+
+def test_gaara_waits_only_for_the_next_health_read_when_stalled():
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=9, bar_percent=20, ultimate_ready=False)
+    for t in (38, 38.2, 38.4, 38.6):
+        plan.decide(boss, t)
+    full = replace(boss, ultimate_ready=True)
+    assert '大招' not in plan.decide(full, 48).keys
+    assert '大招' in plan.decide(full, 48.8).keys
+
+
+def test_gaara_full_points_do_not_extend_the_wait_again():
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=8, bar_percent=100, ultimate_ready=False)
+    for t in (47, 47.2, 47.4, 47.6):
+        plan.decide(boss, t)
+    full = replace(boss, ultimate_ready=True)
+    assert '大招' not in plan.decide(full, 49).keys
+    for t in (52, 52.2, 52.4):
+        plan.decide(replace(full, bar_percent=72), t)
+    assert '大招' not in plan.decide(full, 54.9).keys
+    assert '大招' in plan.decide(full, 55).keys
 
 
 @pytest.mark.parametrize('summon', [True, False])
