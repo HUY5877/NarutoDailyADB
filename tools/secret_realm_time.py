@@ -3,6 +3,7 @@
 import argparse
 import csv
 from dataclasses import dataclass
+from itertools import combinations
 import math
 from pathlib import Path
 import re
@@ -151,6 +152,27 @@ def finish_chance(total, target=None, *, wins=5, limit=3):
     return fresh[limit]
 
 
+def best_choices(maps, reroll):
+    """同一批记录比较所有名单。返回最快的一组，以及估计一次跑完概率不低于全打的最快一组。"""
+    total = combine(maps.values())
+    baseline = finish_chance(total)
+    candidates = [((), 0., baseline)]
+    names = [name for name in MAPS if name in maps]
+    # 每张图都退只会花掉换图时间，所以至少保留一种。
+    for n in range(1, len(names)):
+        for pick in combinations(names, n):
+            target = combine(maps[name] for name in pick)
+            gain = savings(total, target, reroll)
+            if gain >= .05:
+                candidates.append((pick, gain, finish_chance(total, target)))
+
+    def order(item):
+        return round(item[1], 1), round(item[2], 12), -len(item[0])
+
+    steady = [c for c in candidates if round(c[2], 12) >= round(baseline, 12)]
+    return max(candidates, key=order), max(steady, key=order)
+
+
 def chance_note(total, target=None):
     if total.wins == total.count:
         return '' if target else '，样本全胜，连败风险未知'
@@ -170,7 +192,10 @@ def main(argv=None):
     parser.add_argument('--reroll', type=float, help='出战、退出到再次点击出战的总秒数。不填时只估算换图要多快才省时')
     parser.add_argument('--combine', nargs='+', choices=MAPS, metavar='地图',
                         help='额外比较一份换图名单，例如 --combine 落岩 罡体')
+    parser.add_argument('--best', action='store_true', help='结合 --reroll 比较所有换图名单，同时检查一次跑完概率')
     args = parser.parse_args(argv)
+    if args.best and args.reroll is None:
+        parser.error('--best 需要用 --reroll 填写一次换图的总秒数')
     if args.combine and (not 2 <= len(args.combine) <= 6 or len(set(args.combine)) != len(args.combine)):
         parser.error('--combine 需要 2 到 6 张不同的地图，可选' + '、'.join(MAPS))
     if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll) if t is not None):
@@ -201,6 +226,18 @@ def main(argv=None):
         if len(maps) == 1:
             print('只遇到一张图，无法比较')
             continue
+        if args.best:
+            quickest, steady = best_choices(maps, args.reroll)
+            print(f'已遇到 {len(maps)} 种图。用同一批记录挑选和估算，结果可能偏乐观，建议用后续记录复测。')
+            for title, (pick, gain, _) in [('按五胜用时选', quickest), ('要求一次跑完概率不低于全打', steady)]:
+                if pick:
+                    target = combine(maps[name] for name in pick)
+                    print(f'{title}，换{"、".join(pick)}，约 {base - gain:.1f} 秒，省 {gain:.1f} 秒'
+                          f'{chance_note(total, target)}')
+                else:
+                    print(f'{title}，保留全打')
+                if quickest == steady:
+                    break
         choices = [[name] for name in MAPS if name in maps]
         if args.combine:
             choices.append(args.combine)

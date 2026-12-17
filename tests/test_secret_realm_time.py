@@ -207,6 +207,58 @@ def test_combined_maps_log_reports_break_even_without_an_exit_time(tmp_path, cap
     assert '省 ' not in out
 
 
+def test_best_compares_shared_exits_instead_of_just_ranking_single_maps():
+    maps = {
+        '水牢': timing.Results(10, 10, 800), '落岩': timing.Results(10, 7, 1550),
+        '罡体': timing.Results(10, 8, 1660), '毒风': timing.Results(10, 10, 900),
+    }
+    quick, steady = timing.best_choices(maps, 16)
+    assert quick == steady
+    assert quick[0] == ('落岩', '罡体')
+    assert quick[1] == pytest.approx(91.514805385)
+    assert quick[2] == pytest.approx(.97069697)
+    assert timing.best_choices(maps, 200)[0][0] == ()
+
+
+def test_best_does_not_assume_that_the_quickest_route_is_as_reliable():
+    maps = {
+        '水牢': timing.Results(10, 7, 500), '落岩': timing.Results(10, 10, 1450),
+        '毒风': timing.Results(10, 9, 890), '罡体': timing.Results(10, 7, 900),
+    }
+    quick, steady = timing.best_choices(maps, 10)
+    assert quick[0] == ('落岩',) and steady[0] == ('罡体',)
+    assert quick[2] < timing.finish_chance(timing.combine(maps.values())) <= steady[2]
+    assert quick[1] > steady[1] > 0
+
+
+def test_best_displays_all_play_when_skipping_easy_wins_would_raise_risk(tmp_path, capsys):
+    data = tmp_path / '记录.csv'
+    data.write_text(HEADER + '甲,600,水牢,胜,50\n' * 7 + '甲,600,水牢,负,50\n' * 3
+                    + '甲,600,落岩,胜,125\n' * 10 + '甲,600,毒风,胜,89\n' * 9
+                    + '甲,600,毒风,负,89\n' + '乙,500,水牢,胜,80\n' + '乙,500,落岩,胜,80\n',
+                    encoding='utf-8')
+    timing.main([str(data), '--gap', '0', '--reroll', '10', '--best'])
+    first, second = capsys.readouterr().out.split('乙 500 战力')
+    assert '按五胜用时选，换落岩' in first and '省 25.4 秒' in first
+    assert '要求一次跑完概率不低于全打，保留全打' in first
+    assert '按五胜用时选，保留全打' in second and '连败风险未知' in second
+
+
+def test_best_with_log_includes_losses_and_warns_about_selection(tmp_path, capsys):
+    data = tmp_path / '单刷.log'
+    data.write_text(f'{FAIL}\n{WIN}\n', encoding='utf-8')
+    timing.main([str(data), '--log', '--reroll', '15', '--best'])
+    out = capsys.readouterr().out
+    assert '按五胜用时选，换落岩' in out and '用同一批记录挑选和估算' in out
+    assert '要求一次跑完' not in out
+
+
+def test_best_requires_an_exit_time(capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['未读取.csv', '--gap', '1', '--best'])
+    assert '--best 需要用 --reroll' in capsys.readouterr().err
+
+
 def test_manual_gap_only_changes_estimate(tmp_path):
     log = tmp_path / '单次.txt'
     log.write_text(FAIL, encoding='utf-8')
