@@ -492,6 +492,34 @@ def test_ice_right_edge_alone_only_guides_a_blind_search(x, y, visible):
     assert plan.decide(scene, 55.3).move == (1 if visible else -1, 0, 760)
 
 
+@pytest.mark.parametrize('width,y,body,visible', [
+    (46, 176, True, True), (42, 176, True, True), (34, 176, True, False),
+    (46, 176, False, False), (46, 195, True, False),
+])
+def test_left_edge_requires_both_ice_cap_and_body(width, y, body, visible):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[y:y+68, :width] = PATCHES['barrier'][:, -width:]
+    if body:
+        screen[280:398, :22] = (245, 221, 137)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.left_barrier == visible
+    assert not (scene.barrier or scene.right_barrier or scene.player)
+    assert not observe(screen, blank(), '落岩秘境').left_barrier
+
+
+@pytest.mark.parametrize('recent,at,direction', [
+    (Scene(), 29, -1), (Scene(player=(360, 400)), 29, 1),
+    (Scene(barrier=(461, 400)), 29, 1), (Scene(barrier=(461, 400)), 27, -1),
+])
+def test_left_edge_guides_only_blind_search_after_losing_feet_and_center_wall(recent, at, direction):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = at - .1
+    assert plan.decide(recent, at).keys
+    plan.explore = 1
+    plan.progress_at = 27
+    assert plan.decide(Scene(left_barrier=True), 30).move == (direction, 0, 760)
+
+
 @pytest.mark.parametrize('x,wall,edge,blind,expected', [
     (57, None, True, -1, (1, 0, 760)),     # 左墙边被击飞，只见过右侧冰墙边沿
     (390, 476, False, -1, (1, 0, 150)),    # 暴击数字盖住了相邻结界

@@ -9,8 +9,8 @@ import numpy as np
 
 from .hud import (
     armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, gaara_visible, ground_scroll,
-    help_button_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow, right_barrier_visible,
-    rock_mask_target, statue_targets, stone_label_visible,
+    help_button_visible, left_barrier_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow,
+    right_barrier_visible, rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -56,6 +56,7 @@ class Scene:
     gaara: bool = False
     fire_exit_left: bool = False
     water_edge_x: int | None = None  # 只剩底边的一段脚环，只用来躲下排气泡
+    left_barrier: bool = False
 
 
 def yin_yang(hsv):
@@ -1530,6 +1531,8 @@ def observe(screen, gray, realm):
     if realm == '落岩秘境' and hp is None and substitute and not enemy:
         hit_from = _rock_hit_from(hsv)
     ultimate_ready = (poison or gaara) and _ultimate_ready(hsv)
+    check_edges = realm == '罡体秘境' and not (barrier or enemy or arrow)
+    right_barrier = check_edges and right_barrier_visible(screen)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
@@ -1544,7 +1547,8 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,
-        right_barrier=realm == '罡体秘境' and not (barrier or enemy or arrow) and right_barrier_visible(screen),
+        right_barrier=right_barrier,
+        left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
         upper_bubbles_x=upper,

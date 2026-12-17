@@ -339,6 +339,17 @@ def barrier_targets(screen):
     return (first,)
 
 
+def left_barrier_visible(screen):
+    # 镜头到最右端时，左墙只露约 26 像素。先核对墙身，避免把蓝色特效当成墙角。
+    body = cv2.inRange(screen[280:398, :18], (230, 160, 30), (255, 255, 217))
+    if cv2.countNonZero(body) < 1650:
+        return False
+    corner = screen[191:245, :38]
+    cyan = cv2.subtract(corner[:, :, 0], corner[:, :, 2])
+    return any(cv2.matchTemplate(cyan, cap[:, -30:], cv2.TM_CCOEFF_NORMED).max() >= .72
+               for cap in _templates()['barrier'])
+
+
 def right_barrier_visible(screen):
     # 第二面冰墙的中心可能在屏幕外。只在固定高度核对右边缘露出的左上角。
     corner = screen[191:245, 882:]

@@ -1557,6 +1557,10 @@ class Strategy:
                     dx = wall_x - self.last_position[0]
                     if dx*side < -45:
                         return walk('特效挡住冰墙，朝刚看到的结界走', -side, 0, 760 if abs(dx) > 160 else 150)
+            # 左墙仅露窄边时，中间可能还有第二座。只在脚环和完整冰墙都消失一段时间后改盲走方向。
+            if (self.realm == '罡体秘境' and s.left_barrier and side > 0
+                    and t - max(self.last_ice_wall[1], self.position_at) > 2):
+                return walk('失去目标，沿左侧冰墙寻找结界偶忍', -1, 0, 760)
             if self.realm == '罡体秘境' and s.right_barrier and side < 0:
                 return walk('失去目标，沿右侧冰墙寻找结界偶忍', 1, 0, 760)
             # 刚打中时还没到长距离追击的时机，短走也不能背离连续两帧的场外箭头。
