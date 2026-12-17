@@ -301,6 +301,38 @@ def test_gaara_recharges_after_the_usual_second_summon_wait(bars, percent, hold)
         assert plan.decide(near(bars=7), 52.2).keys == ('大招',)
 
 
+@pytest.mark.parametrize('bars,elapsed,last_hit,hold', [
+    (8, 0, .14, True),
+    (8, 1.75, 1.9, True),
+    (8, 2, .2, False),
+    (8, 1.25, 2, False),
+    (9, 1, .2, False),
+    (7, 1, .2, False),
+])
+def test_gaara_avoids_queueing_an_ultimate_while_refilling_at_bar_eight(bars, elapsed, last_hit, hold):
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=bars, bar_percent=90, ultimate_ready=False)
+    for t in (38.2, 38.4, 38.6, 38.8):
+        plan.decide(boss, t)
+    plan.progress_at = 41 + elapsed - last_hit
+    cmd = plan.decide(boss, 41 + elapsed)
+    assert ('大招' not in cmd.keys) == hold
+    assert set(cmd.keys) >= {'一技能', '二技能', '普攻'}
+
+
+def test_gaara_keeps_attacking_while_the_last_point_lights_up():
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=8, bar_percent=94, ultimate_ready=False)
+    for t in (40.2, 40.4, 40.6, 40.8):
+        plan.decide(boss, t)
+    assert '大招' not in plan.decide(boss, 41.3).keys
+    full = replace(boss, bar_percent=78, ultimate_ready=True)
+    for t in (42.4, 42.6, 43.4):
+        assert '大招' not in plan.decide(full, t).keys
+    plan.decide(near(bars=8), 44)
+    assert plan.decide(near(bars=8), 46.1).keys == ('大招',)
+
+
 def test_gaara_waits_only_for_the_next_health_read_when_stalled():
     plan = approaching_second_summon(ready=False)
     boss = near(cue=None, bars=9, bar_percent=20, ultimate_ready=False)

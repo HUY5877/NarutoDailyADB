@@ -1191,6 +1191,10 @@ class Strategy:
         # 第二次召唤多在第八管末段。首轮拖得久时，提前到还剩四分之三管就能续等。
         near_spawn = (self.sand_waves == 1 and self.bars == 8
                       and self.bar_percent is not None and self.bar_percent <= (75 if slow_first else 50))
+        # 刚打到第八管时，游戏可能在第四点亮起前就接收了连招里的奥义。
+        if (self.sand_waves == 1 and self.bars == 8 and self.sand_charge_at < 0
+                and t-self.progress_at < 2 and t < self.sand_until+2):
+            return True
         return self.bars >= goal-1 and t < self.sand_until + (7 if near_spawn else 0)
 
     def _rock_opening(self, cmd, t):
