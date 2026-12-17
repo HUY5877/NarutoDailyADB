@@ -85,10 +85,24 @@ def test_black_circle_recovers_a_player_clipped_by_the_bottom_edge():
     assert step.move == (-1, 0, 1500)
 
 
-@pytest.mark.parametrize('dx,y,w', [(41, 530, 13), (108, 530, 13), (81, 518, 13), (81, 530, 42), (81, 530, 0)])
-def test_bottom_edge_needs_two_matching_fragments(dx, y, w):
+def test_black_circle_below_joystick_needs_one_upward_step_instead_of_another_downward_step():
     hsv = np.zeros((540, 960, 3), np.uint8)
-    hsv[530:, 650:662] = hsv[y:, 650+dx:650+dx+w] = (92, 149, 191)
+    hsv[531:, 49:63] = hsv[528:, 135:148] = (91, 143, 185)
+    mini = np.zeros((270, 480, 3), np.uint8)
+    feet = _yin_yang_player(hsv, mini, None, 'black')
+    assert feet == (98, 529)
+    assert _yin_yang_player(hsv, mini, None, 'white') is None
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 65
+    plan.crossings = 1
+    assert plan.decide(Scene(cue='black', player=feet), 72.4).move == (0, -1, 1251)
+
+
+@pytest.mark.parametrize('start', [49, 362, 650])
+@pytest.mark.parametrize('dx,y,w', [(41, 530, 13), (108, 530, 13), (81, 518, 13), (81, 530, 42), (81, 530, 0)])
+def test_bottom_edge_needs_two_matching_fragments(dx, y, w, start):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[530:, start:start+12] = hsv[y:, start+dx:start+dx+w] = (92, 149, 191)
     assert _black_lower_edge(hsv) is None
 
 

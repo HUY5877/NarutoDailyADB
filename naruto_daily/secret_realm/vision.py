@@ -497,14 +497,14 @@ def _bright_lower_arc(hsv, point):
 
 
 def _black_lower_edge(hsv):
-    # 在右下角被击飞时，脚环可能落到画面下方，只留下最底部的两截青色边缘。
-    strip = cv2.inRange(hsv[510:, 552:911], (85, 104, 155), (100, 255, 255))
+    # 沿下边缘横穿时，脚环可能出画。到黑圈下方时也要查两截青色边缘，避免继续向下走。
+    strip = cv2.inRange(hsv[510:, :911], (85, 104, 155), (100, 255, 255))
     parts = [(x+w//2, y) for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]
              if 8 <= w <= 33 and 5 <= h <= 23 and 36 <= area <= 280 and y >= 7 and y+h >= 28]
     if len(parts) == 2:
         (x, top), (u, other) = sorted(parts)
         if 70 <= u-x <= 94 and abs(top-other) <= 5:
-            return int(552+(x+u)//2), int(510+(top+other)//2)
+            return int((x+u)//2), int(510+(top+other)//2)
     return None
 
 
