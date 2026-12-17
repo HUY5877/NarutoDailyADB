@@ -668,7 +668,9 @@ class Strategy:
         if s.enemy:
             airborne = .5 <= since_escape < 2 and s.enemy[1] < 300 and (x-s.enemy[0])*side > 160
             return side if airborne else None
-        return side if since_escape >= 2 else None
+        # 冰墙在替身前后都停在同一侧，落点仍被挡住时，等一秒就能按镜头回走。
+        wait = 1 if self.ice_anchor[1] < self.last_escape else 2
+        return side if since_escape >= wait else None
 
     def _wind_scroll_turn(self, s, t):
         # 捡风杀阵时常会背对结界。捡卷后只转一次，下一帧再核对秘卷。

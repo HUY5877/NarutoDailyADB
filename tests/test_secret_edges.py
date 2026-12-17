@@ -240,6 +240,8 @@ def test_ice_follows_a_stationary_wall_when_the_player_is_hidden(wall, side, pro
     (470, (545, 242), .73, 1),
     (470, (724, 242), 2.1, 1),
     (470, None, .73, 1),
+    (470, None, 1.06, -1),
+    (488, None, 1.58, 1),
     (475, (724, 242), .73, 1),
 ])
 def test_ice_uses_both_camera_and_airborne_enemy_during_substitution(wall, enemy, age, side):
@@ -250,6 +252,22 @@ def test_ice_uses_both_camera_and_airborne_enemy_during_substitution(wall, enemy
     plan.last_escape = 107 - age
     cmd = plan.decide(Scene(barrier=(wall, 400), enemy=enemy), 107)
     assert cmd.move == (side, 0, 540)
+
+
+@pytest.mark.parametrize('previous,age,side', [
+    (471, 1.42, -1),  # 人在右下角被按键遮住，向左找结界。
+    (471, .99, 1),    # 替身落点还不稳定。
+    (492, 1.6, 1),    # 冰墙在替身之后才停在这个位置。
+    (492, 2, -1),
+])
+def test_ice_blind_search_checks_camera_stability_across_substitution(previous, age, side):
+    plan = Strategy('罡体秘境')
+    plan.explore = 1
+    plan.progress_at = 17.8
+    assert plan.decide(Scene(barrier=(previous, 400)), 17.9).keys
+    assert plan.decide(Scene(barrier=(470, 400)), 18.85).keys
+    plan.last_escape = 20.3 - age
+    assert plan.decide(Scene(barrier=(470, 400)), 20.3).move == (side, 0, 760)
 
 
 @pytest.mark.parametrize('previous,y,escape', [(503, 400, False), (488, 360, False), (488, 400, True)])
