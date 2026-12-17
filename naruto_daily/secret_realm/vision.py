@@ -857,8 +857,14 @@ def _lightning_at_stick(hsv, gray, enemy):
     coat = hsv[cy-125:cy-33, cx-51:cx+52]
     blue = cv2.inRange(coat, (96, 45, 30), (127, 181, 119))
     # 鬼鲛也穿红云袍，水波会被误认成脚环。
-    if cv2.countNonZero(blue) >= 1000 and _red_cloud_pixels(coat) >= 130 and pain_tendo_visible(gray):
+    red = _red_cloud_pixels(coat)
+    if enemy[0] >= 450 and cv2.countNonZero(blue) >= 1000 and red >= 130 and pain_tendo_visible(gray):
         return cx, cy
+    # 我爱罗背对首领时，葫芦位于红衣右侧。要和摇杆下的脚环一起看，免得把电光当成人。
+    if cx <= 185 and enemy[0]-cx >= 190 and red >= 1100:
+        gourd = cv2.inRange(hsv[cy-148:cy-53, cx+12:cx+66], (8, 38, 148), (22, 96, 242))
+        if cv2.countNonZero(gourd) >= 950 and gaara_visible(gray):
+            return cx, cy
     return None
 
 
@@ -1050,11 +1056,17 @@ def _lightning_by_controls(hsv, *, left):
         if not (left+26 <= x <= left+165 and 430 <= y <= 468):
             continue
         core = cv2.inRange(hsv[y-13:y+14, x-21:x+22], (11, 65, 207), (41, 243, 255))
-        if cv2.countNonZero(core) < 135:
-            continue
         blue = cv2.inRange(hsv[y-172:y-23, x-39:x+40], (96, 90, 102), (135, 255, 255))
-        if cv2.countNonZero(blue) >= 950 and cv2.countNonZero(blue[-54:]) >= 170:
+        if cv2.countNonZero(blue) < 950:
+            continue
+        if cv2.countNonZero(core) >= 135 and cv2.countNonZero(blue[-54:]) >= 170:
             return x, y
+        # 摇杆压暗首领脚下的黄心，也会遮住腿部电光。只在摇杆下沿复核红圈和白腰带。
+        if left == 75 and 112 <= x <= 212 and y >= 439 and w >= 70 and n >= 690:
+            dim = cv2.inRange(hsv[y-10:y+11, x-20:x+22], (13, 93, 166), (33, 248, 255))
+            belt = cv2.inRange(hsv[y-140:y-85, x-35:x+43], (0, 0, 168), (179, 68, 255))
+            if cv2.countNonZero(dim) >= 285 and cv2.countNonZero(belt) >= 240:
+                return x, y
     return None
 
 
@@ -1695,7 +1707,7 @@ def observe(screen, gray, realm):
         player = _lightning_behind_attack(hsv, enemy)
         if not player and enemy and enemy[0] <= 565 and enemy[1] >= 493:
             player = _lightning_at_bottom_right(hsv, gray, enemy)
-        if not player and not cue and enemy and enemy[0] >= 450 and 300 <= enemy[1] <= 480:
+        if not player and not cue and enemy and enemy[0] >= 320 and 300 <= enemy[1] <= 480:
             player = _lightning_at_stick(hsv, gray, enemy)
     # 最后一管只剩半条时，长血条检测会失效，倍率和远处的红圈仍可交叉确认。
     if realm == '雷霆秘境' and not player and bars and enemy:

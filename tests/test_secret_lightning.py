@@ -517,6 +517,72 @@ def test_lightning_does_not_follow_sparks_by_the_stick(hidden):
     assert _stick_robe(**{hidden: False}).player is None
 
 
+def _gaara_at_stick(*, missing='', enemy=(354, 392)):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '血条':
+        hsv[496:503, 185:536] = (4, 210, 233)
+    if missing != '红袍':
+        hsv[285:372, 101:138] = (174, 125, 117)
+    if missing != '葫芦':
+        hsv[266:346, 144:181] = (15, 64, 186)
+    if missing != '青弧':
+        cv2.ellipse(hsv, (128, 398), (54, 19), 0, 102, 208, (92, 94, 138), 5)
+    return _gaara_scene(hsv, _gaara_hud(missing), enemy)
+
+
+def test_lightning_turns_away_from_left_wall_when_the_gourd_faces_the_boss():
+    s = _gaara_at_stick()
+    assert s.player == pytest.approx((128, 398), abs=2)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(s, 115).move[:2] == (1, 0)
+
+
+@pytest.mark.parametrize('missing', ['名字', '血条', '红袍', '青弧', '葫芦'])
+def test_lightning_needs_the_gourd_on_the_right_and_the_arc_at_the_stick(missing):
+    assert _gaara_at_stick(missing=missing).player is None
+
+
+@pytest.mark.parametrize('enemy', [None, (300, 392), (354, 303)])
+def test_lightning_at_stick_requires_a_clear_target_on_the_same_row(enemy):
+    assert _gaara_at_stick(enemy=enemy).player is None
+
+
+def _dim_boss_at_stick(*, missing='', cx=155, cy=461):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '长血条':
+        hsv[496:503, 185:536] = (4, 210, 233)
+    if missing != '红圈':
+        cv2.ellipse(hsv, (cx, cy), (52, 18), 0, 0, 360, (4, 205, 185), -1)
+    if missing != '黄心':
+        cv2.ellipse(hsv, (cx, cy), (26, 10), 0, 0, 360, (19, 131, 182), -1)
+    if missing != '电光':
+        hsv[cy-154:cy-87, cx-27:cx+19] = (113, 171, 193)
+    if missing != '腰带':
+        hsv[cy-115:cy-101, cx-23:cx+21] = (8, 22, 220)
+    if missing != '角色':
+        cv2.ellipse(hsv, (388, 448), (45, 15), 0, 0, 360, (94, 240, 250), 6)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+
+def test_lightning_finds_a_dim_boss_under_stick_by_checking_the_belt():
+    s = _dim_boss_at_stick()
+    assert s.enemy == pytest.approx((155, 461), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(s, 27).move[:2] == (-1, 0)
+
+
+@pytest.mark.parametrize('missing', ['长血条', '角色', '红圈', '黄心', '电光', '腰带'])
+def test_lightning_rejects_incomplete_or_unconfirmed_rings_at_stick(missing):
+    assert _dim_boss_at_stick(missing=missing).enemy is None
+
+
+@pytest.mark.parametrize('x,y', [(153, 414), (689, 460)])
+def test_lightning_keeps_the_bright_core_requirement_outside_the_stick(x, y):
+    assert _dim_boss_at_stick(cx=x, cy=y).enemy is None
+
+
 def _gaara_hud(missing):
     from naruto_daily.secret_realm.hud import _templates
 
