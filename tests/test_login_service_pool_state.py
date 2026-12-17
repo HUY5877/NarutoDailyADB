@@ -99,6 +99,72 @@ def test_repository_idle_template_syncs_to_this_machine_without_device_operation
     assert fake.calls == [(fake.console, "list2")]
 
 
+def test_manual_slot_stays_out_of_scan_rotation_until_its_owner_exits(tmp_path, monkeypatch):
+    service, fake = fake_pool(tmp_path, monkeypatch, (4, 17))
+    service.reset_pool()
+    before = state_path(tmp_path).read_bytes()
+    with service.manual_use(4):
+        assert service.has_capacity()
+        assert state_path(tmp_path).read_bytes() == before
+        assert service.pool_status()[0] == {'name': '日常登录甲', 'index': 4, 'taskId': None, 'state': 'manual'}
+        second = service.allocate(TASK_ID, time.time()+4)
+        assert second.index == 17
+        assert not service.has_capacity()
+        with pytest.raises(LDPlayerError, match='busy'):
+            service.allocate(SECOND_TASK, time.time()+4)
+        with pytest.raises(LDPlayerError, match='扫码任务'):
+            with service.manual_use(17):
+                pytest.fail('占用了扫码实例')
+    assert service.has_capacity()
+    assert service.allocate(SECOND_TASK, time.time()+4).index == 4
+    assert all(call[1] == 'list2' for call in fake.calls)
+
+
+def test_manual_use_releases_after_interrupt_and_survives_service_registration(tmp_path, monkeypatch):
+    service, fake = fake_pool(tmp_path, monkeypatch, (4,))
+    other = LDPlayerManager(Path(fake.console), '', tmp_path/'state', pool_indices=(4,))
+    with pytest.raises(KeyboardInterrupt):
+        with service.manual_use(4):
+            other.reset_pool()
+            assert not other.has_capacity()
+            with pytest.raises(LDPlayerError, match='命令行任务'):
+                with other.manual_use(4):
+                    pytest.fail('重复操作了同一实例')
+            raise KeyboardInterrupt
+    assert other.has_capacity()
+    assert other.pool_status()[0]['state'] == 'idle'
+    assert all(call[1] == 'list2' for call in fake.calls)
+
+
+def test_manually_reserved_pool_slot_is_freed_by_process_exit(tmp_path):
+    import subprocess
+    import sys
+
+    service = LDPlayerManager(tmp_path/'ldconsole.exe', '', tmp_path/'state', pool_indices=(4,))
+    child = """
+from naruto_daily.login_service.ldplayer import LDPlayerManager
+from pathlib import Path
+import os, sys
+pool = LDPlayerManager(Path('ldconsole.exe'), '', Path(sys.argv[1]), pool_indices=(4,))
+with pool.manual_use(4):
+    print('locked', flush=True)
+    sys.stdin.readline()
+    os._exit(0)
+"""
+    with subprocess.Popen([sys.executable, '-c', child, str(service.state_dir)],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            assert proc.stdout.readline().strip() == 'locked'
+            with pytest.raises(LDPlayerError, match='命令行任务'):
+                with service.manual_use(4):
+                    pytest.fail('跨进程实例锁未生效')
+        finally:
+            proc.communicate('\n', timeout=10)
+    assert proc.returncode == 0
+    with service.manual_use(4):
+        assert not state_path(tmp_path).exists()
+
+
 def test_two_hundred_tasks_reuse_fixed_slots_without_accumulating_history(tmp_path, monkeypatch):
     service, fake = fake_pool(tmp_path, monkeypatch)
     service.reset_pool()

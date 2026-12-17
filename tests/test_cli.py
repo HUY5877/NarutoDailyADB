@@ -87,6 +87,68 @@ def test_check_accepts_one_matching_device(tmp_path, capsys):
     assert "1280x720" in capsys.readouterr().out
 
 
+@pytest.fixture
+def fixed_pool(tmp_path, monkeypatch):
+    from naruto_daily.login_service.ldplayer import LDPlayerManager
+
+    console = tmp_path / 'ldconsole.exe'
+    console.touch()
+    monkeypatch.setenv('EMULATOR_DRIVER', 'ldplayer')
+    monkeypatch.setenv('LDPLAYER_CONSOLE_PATH', str(console))
+    monkeypatch.setenv('LDPLAYER_POOL_INDICES', '0,2')
+    monkeypatch.setenv('LDPLAYER_STATE_DIR', str(tmp_path/'pool'))
+    return LDPlayerManager(console, '', tmp_path/'pool', pool_indices=(0, 2))
+
+
+@pytest.mark.parametrize('kind', ['check', 'preview', 'run', 'outside', 'unknown', 'phone'])
+def test_manual_device_uses_only_a_confirmed_ldplayer_in_the_pool(
+        tmp_path, fixed_pool, monkeypatch, kind, template_click):
+    from naruto_daily.login_service.ldplayer import LDPlayerError
+
+    serial = 'phone' if kind == 'phone' else 'emulator-5554'
+    client = FakeClient([serial])
+    seen = []
+
+    def verify(console, chosen):
+        seen.append((console, chosen))
+        if kind == 'unknown':
+            return None
+        return (1 if kind == 'outside' else 0), 123
+
+    def tap(x, y):
+        with fixed_pool.manual_use(2):
+            if kind == 'run':
+                with pytest.raises(LDPlayerError, match='命令行任务'):
+                    with fixed_pool.manual_use(0):
+                        pytest.fail('任务执行期间未独占实例')
+            else:
+                with fixed_pool.manual_use(0):
+                    pass
+        client.inputs.append((x, y))
+
+    monkeypatch.setattr('naruto_daily.common.ldplayer_capture._device', verify)
+    client.tap = tap
+    path = config_path(tmp_path, actions=[template_action()])
+    args = ['check'] if kind == 'check' else ['run', 'sign_in']
+    if kind == 'preview':
+        args.append('--dry-run')
+    assert main([*args, '--config', str(path)], client_factory=factory_for(client)) == 0
+    assert seen == ([(fixed_pool.console_path, serial)] if kind in ('run', 'unknown', 'outside') else [])
+    assert client.inputs == ([] if kind in ('preview', 'check') else [(10, 20)])
+    with fixed_pool.manual_use(0):
+        pass
+
+
+def test_busy_manual_device_stops_before_any_tap(tmp_path, monkeypatch, fixed_pool, template_click, capsys):
+    client = FakeClient(['emulator-5554'])
+    monkeypatch.setattr('naruto_daily.common.ldplayer_capture._device', lambda *_: (0, 123))
+    path = config_path(tmp_path, actions=[template_action()])
+    with fixed_pool.manual_use(0):
+        assert main(['run', 'sign_in', '--config', str(path)], client_factory=factory_for(client)) == 2
+    assert not client.inputs
+    assert '已有命令行任务' in capsys.readouterr().err
+
+
 def test_dry_run_never_sends_input_or_sleeps(tmp_path):
     client = FakeClient(["a"])
     sleeps = []

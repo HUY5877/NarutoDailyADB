@@ -12,6 +12,7 @@ from naruto_daily.common.adb_client import AdbClient, AdbError
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded, execution_scope
 from .config import ConfigError, Settings, load_settings
 from .runner import ActionRunner
+from .login_service.ldplayer import LDPlayerError, manual_session
 from .tasks import TASK_ORDER, TaskError, build_task, task_groups
 from naruto_daily.common.visual import VisualError
 
@@ -72,7 +73,7 @@ def _plan(settings: Settings, args) -> list[dict]:
     return build_task(replace(settings, tasks=tasks), args.task)
 
 
-def _preflight(settings: Settings, client_factory: Callable[..., AdbClient]) -> AdbClient:
+def _preflight(settings: Settings, client_factory: Callable[..., AdbClient]) -> tuple[AdbClient, str]:
     discovery = client_factory(settings.adb_path, serial=None)
     try:
         devices = discovery.devices()
@@ -93,7 +94,7 @@ def _preflight(settings: Settings, client_factory: Callable[..., AdbClient]) -> 
     expected = (settings.screen_width, settings.screen_height)
     if actual != expected:
         raise AdbError(f"分辨率不一致：配置为 {expected[0]}x{expected[1]}，设备为 {actual[0]}x{actual[1]}")
-    return client
+    return client, serial
 
 
 def main(
@@ -119,7 +120,7 @@ def main(
             except EnvironmentConfigError as error:
                 raise ConfigError(str(error)) from None
         settings = replace(settings, adb_path=args.adb_path or settings.adb_path, serial=args.serial or settings.serial)
-        client = _preflight(settings, client_factory)
+        client, serial = _preflight(settings, client_factory)
         if args.command == "check":
             print(f"ADB 设备已就绪，分辨率 {settings.screen_width}x{settings.screen_height}")
             return 0
@@ -131,7 +132,8 @@ def main(
         if not actions:
             print("没有可执行动作，任务未配置或已按选项跳过。")
             return 0
-        with execution_scope(time.monotonic() + DAILY_TIMEOUT_SECONDS, sleep=sleep):
+        with manual_session(None if args.dry_run else serial), execution_scope(
+                time.monotonic() + DAILY_TIMEOUT_SECONDS, sleep=sleep):
             summary = ActionRunner(
                 client,
                 sleep=sleep,
@@ -146,7 +148,7 @@ def main(
     except KeyboardInterrupt:
         print("已停止。")
         return 130
-    except (ConfigError, AdbError, TaskError, VisualError, DailyDeadlineExceeded) as exc:
+    except (ConfigError, AdbError, TaskError, VisualError, DailyDeadlineExceeded, LDPlayerError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

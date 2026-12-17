@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 import io
 import json
@@ -65,6 +65,53 @@ class _ListedInstance:
     index: int
     name: str
     running: bool
+
+
+def configured_pool(values) -> LDPlayerManager | None:
+    """扫码服务和命令行共用同一份实例编号及状态目录。"""
+    from naruto_daily.common import environment
+
+    indices = (values.get("LDPLAYER_POOL_INDICES") or "").strip()
+    if values.get("EMULATOR_DRIVER", "mock") != "ldplayer" or not indices:
+        return None
+    parts = [part.strip() for part in indices.split(",")]
+    if any(not re.fullmatch(r"\d+", part) for part in parts):
+        raise environment.EnvironmentConfigError("Invalid LDPLAYER_POOL_INDICES")
+    console_value = (values.get("LDPLAYER_CONSOLE_PATH") or "").strip()
+    if not console_value:
+        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
+    console = Path(console_value)
+    if not console.is_absolute():
+        console = environment.PROJECT_ROOT / console
+    if not console.is_file():
+        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
+    state_dir = Path(environment.require_environment(values, 'LDPLAYER_STATE_DIR'))
+    if not state_dir.is_absolute():
+        state_dir = environment.PROJECT_ROOT / state_dir
+    return LDPlayerManager(console.resolve(), "", state_dir.resolve(),
+                           pool_indices=tuple(int(part) for part in parts))
+
+
+def manual_session(serial: str | None):
+    """只为雷电核实过序列号的固定池实例加锁。其他设备沿用原流程。"""
+    if not serial or not serial.startswith("emulator-"):
+        return nullcontext()
+    from naruto_daily.common.environment import EnvironmentConfigError
+    from naruto_daily.common.ldplayer_capture import _device
+
+    try:
+        pool = configured_pool(os.environ)
+    except EnvironmentConfigError as exc:
+        raise LDPlayerError(str(exc)) from None
+    if pool is None:
+        return nullcontext()
+    try:
+        device = _device(pool.console_path, serial)
+    except (OSError, subprocess.SubprocessError):
+        raise LDPlayerError("无法核对雷电固定池的设备，请检查雷电控制台后重试") from None
+    if not device or device[0] not in pool.pool_indices:
+        return nullcontext()
+    return pool.manual_use(device[0])
 
 
 class LDPlayerManager:
@@ -170,15 +217,16 @@ class LDPlayerManager:
         return result
 
     @contextmanager
-    def _exclusive(self, deadline: float):
-        """Serialize threads and processes through separately opened file handles."""
+    def _exclusive(self, deadline: float, *, manual_index: int | None = None):
+        """总锁只覆盖分配过程。手动任务另持有一把独立的实例锁，进程结束时系统会释放。"""
         self._remaining(deadline)
         handle = None
         locked = False
         try:
             try:
                 self.state_dir.mkdir(parents=True, exist_ok=True)
-                lock_path = self.state_dir / "bindings.lock"
+                lock_path = self.state_dir / ("bindings.lock" if manual_index is None
+                                              else f"manual-{manual_index}.lock")
                 try:
                     descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 except FileExistsError:
@@ -209,6 +257,8 @@ class LDPlayerManager:
                         locked = True
                         break
                     except OSError:
+                        if manual_index is not None:
+                            raise LDPlayerPoolFull(f"雷电 {manual_index} 号已有命令行任务在运行") from None
                         time.sleep(min(0.05, self._remaining(deadline)))
             except LDPlayerError:
                 raise
@@ -491,6 +541,34 @@ class LDPlayerManager:
                     return LDPlayerInstance(created.name, created.index)
                 time.sleep(min(0.2, self._remaining(deadline)))
 
+    @contextmanager
+    def manual_use(self, index: int):
+        """在已打开的实例里跑命令行任务，不创建扫码任务，结束时不关模拟器。"""
+        if index not in self.pool_indices:
+            raise LDPlayerError("实例不在当前雷电固定池中")
+        deadline = time.time() + self.command_timeout
+        with ExitStack() as held:
+            with self._exclusive(deadline):
+                slots, _ = self._read_pool_slots()
+                if str(index) in slots and slots[str(index)]["state"] != "idle":
+                    raise LDPlayerPoolFull(f"雷电 {index} 号正在执行扫码任务，请改用空闲实例")
+                held.enter_context(self._exclusive(deadline, manual_index=index))
+            yield
+
+    def _manual_busy(self, index: int) -> bool:
+        # 调用方已拿到总锁。文件可以保留，只有进程持有锁才算占用。
+        if not (self.state_dir / f"manual-{index}.lock").exists():
+            return False
+        try:
+            with self._exclusive(time.time() + self.command_timeout, manual_index=index):
+                return False
+        except LDPlayerPoolFull:
+            return True
+
+    def _available_index(self, bindings):
+        return next((i for i in self.pool_indices
+                     if bindings[str(i)]["state"] == "idle" and not self._manual_busy(i)), None)
+
     def _allocate_pool(
         self,
         task_id: str,
@@ -501,10 +579,9 @@ class LDPlayerManager:
         if binding is not None:
             return LDPlayerInstance(binding["name"], int(key), binding.get("serial"), task_id)
 
-        free = [index for index in self.pool_indices if bindings[str(index)]["state"] == "idle"]
-        if not free:
+        index = self._available_index(bindings)
+        if index is None:
             raise LDPlayerPoolFull("All LDPlayer login instances are busy; retry later.")
-        index = free[0]
         name = bindings[str(index)]["name"]
         bindings[str(index)] = {
             "name": name,
@@ -521,7 +598,7 @@ class LDPlayerManager:
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
             bindings = self._registered_pool_slots()
-            return any(slot["state"] == "idle" for slot in bindings.values())
+            return self._available_index(bindings) is not None
 
     def pool_status(self) -> list[dict[str, object]]:
         if not self.pool_indices:
@@ -540,7 +617,7 @@ class LDPlayerManager:
                     "name": row.name,
                     "index": index,
                     "taskId": binding["taskId"],
-                    "state": binding["state"],
+                    "state": "manual" if self._manual_busy(index) else binding["state"],
                 })
             return status
 
