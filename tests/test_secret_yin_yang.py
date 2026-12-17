@@ -589,6 +589,27 @@ def test_yin_yang_recovers_a_dim_ring_behind_the_joystick_only_on_black():
     assert locate(67) is None
 
 
+@pytest.mark.parametrize('banner, x, right_brightness, found', [
+    (67, 96, 94, True), (67, 76, 94, True),
+    (22, 96, 94, False), (67, 96, 0, False), (67, 96, 61, False), (67, 152, 94, False),
+])
+def test_black_ring_with_only_a_dim_right_arc_at_the_joystick(banner, x, right_brightness, found):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[116:129, 281:600] = banner, 166, 213
+    cv2.ellipse(hsv, (x, 392), (46, 16), 0, 109, 225, (94, 216, 128), 7)
+    cv2.ellipse(hsv, (x, 392), (46, 16), 0, 29, 60, (94, 108, right_brightness), 7)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '阴阳秘境')
+    if not found:
+        assert scene.player is None
+        return
+    assert scene.player == pytest.approx((x, 392), abs=4)
+    # 从下沿上移一次后已到黑圈高度，不应再次往上走出圈。
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 68
+    plan.alignments = 1
+    assert plan.decide(scene, 82).move[:2] == (1, 0)
+
+
 @pytest.mark.parametrize('banner, hue, arc, expected_x', [
     (67, 111, 'bright', 98),
     (67, 93, 'bright', 250),

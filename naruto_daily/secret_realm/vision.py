@@ -479,8 +479,14 @@ def _black_circle_player(mini):
     x, y = x+30, y+14
     if score >= 57:
         arc = cv2.inRange(field[y-11:y+12, x-28:x+29], (86, 126, 99), (99, 255, 255))
-        if min(cv2.countNonZero(arc[:, :17]), cv2.countNonZero(arc[:, -17:])) >= 8:
+        left = cv2.countNonZero(arc[:, :17])
+        if min(left, cv2.countNonZero(arc[:, -17:])) >= 8:
             return x*2, (y+160)*2
+        # 摇杆左缘盖住脚环右半边时，要求左弧清晰，右下方仍有一段暗青色的弧线。
+        if score >= 88 and left >= 28 and 32 <= x <= 56 and 27 <= y <= 46:
+            dim = cv2.inRange(field[y+3:y+12, x+10:x+26], (86, 85, 75), (100, 255, 255))
+            if cv2.countNonZero(dim) >= 10:
+                return x*2, (y+160)*2
     return None
 
 
