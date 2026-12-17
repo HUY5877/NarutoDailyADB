@@ -964,7 +964,9 @@ class Strategy:
         retry_up = (near_circle and s.player[1] >= 480 and s.bars and t-self.last_move > 2
                     and (self.alignments < 4 or pinned))
         # 连招会把人一路带到反色圈。确认血条停住且附近没有目标时，早于场外箭头回圈。
-        opposite = (offset is not None and offset < -600 and not s.enemy
+        # 替身落地后，若首领已经回血，看到自己在错误半场就按远离属性圈处理。
+        displaced = .45 < t-self.last_escape <= 2 and self.healing_at > self.last_escape
+        opposite = (offset is not None and offset < (-347 if displaced else -600) and not s.enemy
                     and s.bars and s.bar_percent is not None and self.bar_percent is not None)
         if (self.color_step == 6 and s.cue == self.color and offset is not None and (offset < -110 or retry_up)
                 and t - max(self.color_at, self.progress_at) > (3 if opposite else 6)):

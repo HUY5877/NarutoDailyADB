@@ -170,6 +170,32 @@ def test_yin_yang_returns_from_the_opposite_circle_instead_of_chasing_the_arrow(
     assert plan.decide(away, 33.5).move == (side, 0, 1450)
 
 
+@pytest.mark.parametrize('color,side', [('black', -1), ('white', 1)])
+def test_yin_yang_returns_earlier_after_landing_across_the_field_while_boss_heals(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.progress_at = color, 6, 111.7
+    plan.last_escape, plan.last_enemy = 116.31, 116.31
+    plan.bars, plan.bar_percent = 4, 76
+    hidden = Scene(cue=color, bars=4, bar_percent=83)
+    for t in (116.43, 116.61, 116.81, 116.98):
+        plan.decide(hidden, t)
+    landed = Scene(cue=color, player=(480-side*180, 386), bars=4, bar_percent=83)
+    assert plan.decide(landed, 117.17).move == (side, 0, 1450)
+
+
+@pytest.mark.parametrize('escape,healing,x,percent', [
+    (116.9, 117, 660, 83), (114, 116, 660, 83), (116, 115, 660, 83),
+    (116, 117, 450, 83), (116, 117, 660, 50),
+])
+def test_yin_yang_early_return_requires_a_recent_landing_and_confirmed_healing(escape, healing, x, percent):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.progress_at = 'black', 6, 111.7
+    plan.last_escape, plan.healing_at, plan.last_enemy = escape, healing, 116.31
+    plan.bars, plan.bar_percent = 4, 83
+    landed = Scene(cue='black', player=(x, 386), bars=4, bar_percent=percent)
+    assert plan.decide(landed, 117.17).move is None
+
+
 @pytest.mark.parametrize('percent, enemy', [(None, None), (50, None), (77, (140, 390))])
 def test_yin_yang_early_return_needs_a_stalled_bar_and_no_visible_enemy(percent, enemy):
     plan = Strategy('阴阳秘境')
