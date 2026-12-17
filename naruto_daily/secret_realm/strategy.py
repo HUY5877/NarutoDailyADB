@@ -1084,6 +1084,12 @@ class Strategy:
             self.opening = 3
             if self.alignments == 5 and offset is None:
                 return strike('场角起身后脚环被挡，先原地攻击')
+            # 刚从黑圈右下方直走上来，摇杆和忍偶可能把脚环挡住。还没有越过圈心，别再向右折返。
+            if (offset is None and s.cue == self.color == 'black' and self.alignments == 3
+                    and self.position_at == self.last_move > self.last_escape and not self.last_move_horizontal
+                    and t-self.position_at < 1.6 and t-self.progress_at > 6
+                    and self.last_position[1] >= 450 and 183 <= self.last_position[0] <= 330):
+                return walk('上移后脚环被挡，继续向左进黑圈', -1, 0, min(540, (self.last_position[0]-133)*3+90))
             if (offset is None and t-self.position_at < 2.4
                     and (self.last_position[0]-480)*side < 150):
                 return strike('上次还没到属性圈，先清理围攻再确认位置')

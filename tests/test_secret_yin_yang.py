@@ -58,6 +58,31 @@ def test_yin_yang_stops_the_initial_run_at_the_black_circle(step, player, durati
     assert plan.decide(Scene(cue='black', player=(132, 492)), 73).move[1] == -1
 
 
+@pytest.mark.parametrize('x, y, crosses, duration', [(224, 462, 1, 363), (274, 528, 2, 513)])
+def test_yin_yang_does_not_turn_away_when_stick_masks_feet_after_moving_up(x, y, crosses, duration):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 73
+    plan.alignments, plan.crossings = 2, crosses
+    step = plan.decide(Scene(cue='black', player=(x, y)), 104)
+    assert step.move[:2] == (0, -1)
+    assert plan.decide(Scene(cue='black'), 105.2).move == (-1, 0, duration)
+    assert plan.decide(Scene(cue='black'), 105.8).move is None
+
+
+@pytest.mark.parametrize('delay, x, y, progress, escape, horizontal', [
+    (2, 224, 462, 0, 0, False), (1, 165, 462, 0, 0, False), (1, 224, 430, 0, 0, False),
+    (1, 224, 462, 102, 0, False), (1, 224, 462, 0, 104, False), (1, 224, 462, 0, 0, True),
+])
+def test_yin_yang_only_preserves_a_recent_uninterrupted_vertical_approach(delay, x, y, progress, escape, horizontal):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 73
+    plan.alignments = 3
+    plan.last_position, plan.position_at = (x, y), 104
+    plan.last_move, plan.last_move_horizontal = 104, horizontal
+    plan.progress_at, plan.last_escape = progress, escape
+    assert plan.decide(Scene(cue='black'), 104+delay).move == (1, 0, 285)
+
+
 def test_yin_yang_finishes_the_short_crossing_before_moving_up():
     # 两次盲走后还差 109 像素。直接向上会卡在黑圈右侧的忍偶前。
     plan = Strategy('阴阳秘境')
