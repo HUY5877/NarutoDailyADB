@@ -155,7 +155,7 @@ def test_ice_reuses_the_last_ring_only_if_the_wall_is_still_close(previous, age,
     assert command.move == (side, 0, 760)
 
 
-@pytest.mark.parametrize('wall,side', [(461, -1), (488, 1)])
+@pytest.mark.parametrize('wall,side', [(461, -1), (470, -1), (472, -1), (478, 1), (480, 1), (488, 1)])
 @pytest.mark.parametrize('progress,length', [(17.8, 760), (12, 540)])
 def test_ice_follows_a_stationary_wall_when_the_player_is_hidden(wall, side, progress, length):
     plan = Strategy('罡体秘境')
@@ -165,6 +165,27 @@ def test_ice_follows_a_stationary_wall_when_the_player_is_hidden(wall, side, pro
     assert plan.decide(Scene(barrier=(wall, 400)), 19).keys
     plan.progress_at = progress
     assert plan.decide(Scene(barrier=(wall, 400)), 20.3).move == (side, 0, length)
+
+
+@pytest.mark.parametrize('wall,enemy,age,side', [
+    (470, (724, 242), .73, -1),  # 替身后向场内回走，不沿用四十秒前的位置。
+    (480, (227, 261), .86, 1),
+    (470, (724, 242), .49, 1),
+    (470, (724, 345), .73, 1),
+    (470, (310, 242), .73, 1),
+    (470, (545, 242), .73, 1),
+    (470, (724, 242), 2.1, 1),
+    (470, None, .73, 1),
+    (475, (724, 242), .73, 1),
+])
+def test_ice_uses_both_camera_and_airborne_enemy_during_substitution(wall, enemy, age, side):
+    plan = Strategy('罡体秘境')
+    plan.last_position = (398 if wall < 480 else 575, 390)
+    plan.ice_anchor = (wall, 104)
+    plan.last_ice_wall = (wall, 106.8)
+    plan.last_escape = 107 - age
+    cmd = plan.decide(Scene(barrier=(wall, 400), enemy=enemy), 107)
+    assert cmd.move == (side, 0, 540)
 
 
 @pytest.mark.parametrize('previous,y,escape', [(503, 400, False), (488, 360, False), (488, 400, True)])

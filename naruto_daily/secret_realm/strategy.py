@@ -626,16 +626,23 @@ class Strategy:
                         _direction(dy) if abs(dy) > 25 else 0, min(930, max(240, abs(dx)*3, abs(dy)*7)))
 
     def _ice_camera_side(self, s, t):
-        # 镜头停在场地一端时，中央冰墙的横坐标会固定在 461 或 488 附近。
-        # 只用稳定的偏移修正盲走，不据此估计脚环位置或触发秘卷。
-        if (not s.barrier or s.arrow or s.enemy or t < 10 or t-self.ice_anchor[1] < 1.4
-                or t-self.last_escape < 2 or t-self.position_at < 1.4 or abs(s.barrier[1]-400) > 5):
+        # 在场地两端，中央冰墙会停在两组固定位置。只修正盲走，不据此触发秘卷。
+        if (not s.barrier or s.arrow or t < 10 or t-self.ice_anchor[1] < 1.4
+                or t-self.position_at < 1.4 or abs(s.barrier[1]-400) > 5):
             return None
-        if abs(s.barrier[0]-461) <= 2:
-            return -1
-        if abs(s.barrier[0]-488) <= 2:
-            return 1
-        return None
+        x = s.barrier[0]
+        if abs(x-461) <= 2 or 470 <= x <= 472:
+            side = -1
+        elif abs(x-488) <= 2 or 478 <= x <= 480:
+            side = 1
+        else:
+            return None
+        # 替身后先等落点。只有被击飞的偶忍和镜头同时指向同一侧，才提前朝冰墙走。
+        since_escape = t - self.last_escape
+        if s.enemy:
+            airborne = .5 <= since_escape < 2 and s.enemy[1] < 300 and (x-s.enemy[0])*side > 160
+            return side if airborne else None
+        return side if since_escape >= 2 else None
 
     def _wind_scroll_turn(self, s, t):
         # 捡风杀阵时常会背对结界。捡卷后只转一次，下一帧再核对秘卷。
