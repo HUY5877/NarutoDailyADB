@@ -1,0 +1,103 @@
+"""从同一账号的完整单刷记录估算五胜总时间。只读本地 CSV，不连接游戏。"""
+
+import argparse
+import csv
+from dataclasses import dataclass
+import math
+from pathlib import Path
+
+
+MAPS = ('水牢', '落岩', '毒风', '雷霆', '罡体', '阴阳', '烈炎')
+
+
+@dataclass
+class Results:
+    count: int = 0
+    wins: int = 0
+    seconds: float = 0
+
+
+def read_results(path, gap):
+    groups = {}
+    with path.open(encoding='utf-8-sig', newline='') as stream:
+        reader = csv.DictReader(stream)
+        required = ('忍者', '战力', '地图', '结果', '出战到回房秒')
+        if not set(required).issubset(reader.fieldnames or ()):
+            raise ValueError('需要列名 忍者、战力、地图、结果、出战到回房秒')
+        for row in reader:
+            hero, power, name, result, raw = ((row[k] or '').strip() for k in required)
+            try:
+                seconds = float(raw)
+            except ValueError:
+                seconds = 0
+            if (not hero or not power or name not in MAPS or result not in ('胜', '负')
+                    or not math.isfinite(seconds) or seconds <= 0):
+                raise ValueError(f'第 {reader.line_num} 行有误，请填忍者、战力、地图、胜或负、正数秒数')
+            item = groups.setdefault((hero, power), {}).setdefault(name, Results())
+            item.count += 1
+            item.wins += result == '胜'
+            item.seconds += seconds + gap
+    if not groups:
+        raise ValueError('没有单刷记录')
+    return groups
+
+
+def expected_exits(total, target, *, wins=5, limit=3):
+    """换完必须打下一张。按还差几胜和还可换几次计算平均退出次数。"""
+    p = target.count / total.count
+    win = total.wins / total.count
+    other_win = (total.wins - target.wins) / total.count
+    exits = [[0.] * (limit + 1) for _ in range(wins + 1)]
+    for i in range(1, wins + 1):
+        for j in range(1, limit + 1):
+            after = win * exits[i - 1][j - 1] + (1 - win) * exits[i][j - 1]
+            # 普通战败后胜场、换图机会均不变，把这部分移到等式左边。
+            exits[i][j] = (p * (1 + after) + other_win * exits[i - 1][j]) / (p + other_win)
+    return exits[wins][limit]
+
+
+def savings(total, target, reroll):
+    # 退出省下这一场，但放弃的胜场需要按全图平均每胜时间补回来。
+    saved = (target.seconds - target.wins * total.seconds / total.wins) / target.count
+    return expected_exits(total, target) * (saved - reroll)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('csv', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
+    parser.add_argument('--gap', type=float, required=True, help='正常回房到下次点击出战的平均秒数')
+    parser.add_argument('--reroll', type=float, required=True, help='出战、退出到再次点击出战的总秒数')
+    args = parser.parse_args(argv)
+    if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll)):
+        parser.error('时间必须是有限的非负秒数')
+    try:
+        groups = read_results(args.csv, args.gap)
+    except (OSError, ValueError, csv.Error) as exc:
+        parser.error(str(exc))
+    print('从首次点击出战到第五胜回房。最多换三次，换完下一张必打。')
+    print('按实测比例独立抽图，失败计时，未计中断后人工恢复的等待。样本少时结果易变。')
+    for (hero, power), maps in groups.items():
+        total = Results(sum(x.count for x in maps.values()), sum(x.wins for x in maps.values()),
+                        sum(x.seconds for x in maps.values()))
+        print(f'\n{hero} {power} 战力，{total.wins} 胜 / {total.count} 场')
+        if not total.wins:
+            print('没有胜场，无法估计五胜时间')
+            continue
+        base = 5 * total.seconds / total.wins - args.gap
+        print(f'全打五胜约 {base:.1f} 秒')
+        if len(maps) == 1:
+            print('只遇到一张图，无法比较')
+            continue
+        for name in MAPS:
+            if name not in maps:
+                continue
+            row = maps[name]
+            gain = savings(total, row, args.reroll)
+            change = f'省 {gain:.1f} 秒' if gain > 0 else f'多 {-gain:.1f} 秒'
+            if abs(gain) < .05:
+                change = '与全打持平'
+            print(f'只换{name}（原记录 {row.wins} 胜 / {row.count} 场）约 {base - gain:.1f} 秒，{change}')
+
+
+if __name__ == '__main__':
+    main()
