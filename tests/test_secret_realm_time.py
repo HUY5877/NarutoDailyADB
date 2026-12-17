@@ -6,6 +6,43 @@ from tools import secret_realm_time as timing
 HEADER = '忍者,战力,地图,结果,出战到回房秒\n'
 
 
+def test_round_time_limits_move_with_the_win_rate_and_exclude_the_last_gap():
+    other = timing.Results(4, 3, 420)
+    target = timing.Results(4, 2, 540)
+    total = timing.combine([target, other])
+    actual, perfect = timing.round_time_limits(total, target, gap=5, reroll=15)
+    assert (actual, perfect) == (90, 170)
+    # 目标图平均耗时改变时，全打的平均用时也一起改变。
+    for won, seconds in ((2, actual), (4, perfect)):
+        for adjust in (-2, 0, 2):
+            trial = timing.Results(4, won, 4 * (seconds + adjust + 5))
+            delta = timing.savings(timing.combine([other, trial]), trial, 15)
+            if adjust == 0:
+                assert delta == pytest.approx(0)
+            else:
+                assert delta * adjust > 0
+
+
+def test_round_time_limits_require_wins_on_other_maps():
+    slow = timing.Results(2, 1, 280)
+    assert timing.round_time_limits(timing.Results(5, 1, 528), slow, 4, 20) is None
+
+
+def test_reroll_shows_single_map_average_and_cost_limit_only_when_known(tmp_path, capsys):
+    data = tmp_path / '样本.csv'
+    data.write_text(HEADER + '天道,700,落岩,胜,100\n天道,700,落岩,负,160\n'
+                    '天道,700,水牢,胜,80\n天道,700,罡体,负,60\n', encoding='utf-8')
+    timing.main([str(data), '--gap', '5', '--reroll', '15', '--combine', '水牢', '罡体'])
+    out = capsys.readouterr().out
+    assert '落岩出战到回房平均 130.0 秒' in out
+    assert '按原胜率，平均 100.0 秒时与换图持平。若能全胜，平均每局少于 190.0 秒就值得打' in out
+    assert '水牢出战到回房平均 80.0 秒' in out
+    assert out.count('按原胜率') == 1
+    assert '水牢、罡体出战' not in out
+    timing.main([str(data), '--gap', '5'])
+    assert '出战到回房平均' not in capsys.readouterr().out
+
+
 def test_only_reroll_one_map_and_never_twice_in_a_row():
     # 两张图均能赢，每次换完都要打下一场，包括又抽到原图的情况。
     # 五次可换机会各一半概率抽到落岩，最多换三次。平均换 73/32 次。

@@ -115,6 +115,16 @@ def break_even(total, target):
     return (target.seconds - target.wins * total.seconds / total.wins) / target.count
 
 
+def round_time_limits(total, target, gap, reroll):
+    """保持其他地图记录不变，算单图按原胜率和全胜时，打与换等时的出战到回房均值。"""
+    other_wins = total.wins - target.wins
+    if not other_wins:
+        return None
+    # 持平时可把目标图的耗时换成重抽费用，再按其他地图算补一胜要多久。
+    per_win = (total.seconds - target.seconds + target.count * reroll) / other_wins
+    return (reroll - gap + target.wins / target.count * per_win, reroll - gap + per_win)
+
+
 def savings(total, target, reroll):
     return expected_exits(total, target) * (break_even(total, target) - reroll)
 
@@ -212,6 +222,11 @@ def main(argv=None):
             if abs(gain) < .05:
                 change = '与全打持平'
             print(f'{label}约 {base - gain:.1f} 秒，{change}{note}。{threshold}')
+            if len(names) == 1 and (limits := round_time_limits(total, row, args.gap, args.reroll)):
+                mean = row.seconds / row.count - args.gap
+                current, perfect = limits
+                detail = f'按原胜率，平均 {current:.1f} 秒时与换图持平。' if 0 < row.wins < row.count and current > 0 else ''
+                print(f'  {names[0]}出战到回房平均 {mean:.1f} 秒。{detail}若能全胜，平均每局少于 {perfect:.1f} 秒就值得打。')
 
 
 if __name__ == '__main__':
