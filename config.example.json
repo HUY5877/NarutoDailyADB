@@ -436,6 +436,19 @@
         "poll_seconds": 1,
         "pre_click_wait_seconds": 1,
         "post_click_wait_seconds": 1,
+        "dismiss_popup": {
+          "marker": {
+            "name": "组织祈福「恭喜你获得」奖励弹窗",
+            "template": "assets/secret_reward_overlay.png",
+            "left": 620,
+            "top": 150,
+            "right": 1300,
+            "bottom": 360,
+            "threshold": 0.9
+          },
+          "x": 1500,
+          "y": 200
+        },
         "main_page_marker": {
           "name": "游戏主界面",
           "main_menu": "home",

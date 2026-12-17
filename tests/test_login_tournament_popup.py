@@ -251,17 +251,18 @@ def test_tournament_popup_configuration_requires_an_object(tmp_path, value):
         load_settings(write_settings(tmp_path, action))
 
 
-def test_example_enables_tournament_dismissal_only_for_login():
+def test_example_scopes_blank_clicks_to_their_own_popups():
     root = Path(__file__).parents[1]
     settings = load_settings(root / "config.example.json")
     configured = [
-        (task, action)
+        (task, action["type"], action["dismiss_popup"]["marker"]["template"],
+         action["dismiss_popup"]["x"], action["dismiss_popup"]["y"])
         for task, actions in settings.tasks.items()
         for action in actions
         if "dismiss_popup" in action
     ]
 
-    assert len(configured) == 1
-    task, action = configured[0]
-    assert task == "login" and action["type"] == "return_to_main"
-    assert (action["dismiss_popup"]["x"], action["dismiss_popup"]["y"]) == (1220, 975)
+    assert sorted(configured) == [
+        ("login", "return_to_main", "assets/organization_tournament_popup.png", 1220, 975),
+        ("organization_pray", "return_to_main", "assets/secret_reward_overlay.png", 1500, 200),
+    ]
