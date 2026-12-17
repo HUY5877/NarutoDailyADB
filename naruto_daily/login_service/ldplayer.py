@@ -173,7 +173,7 @@ class LDPlayerManager:
         action: str,
         *,
         full_deadline: bool = False,
-        accepted_returncodes: tuple[int, ...] = (0,),
+        check: bool = True,
         max_output_bytes: int | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         remaining = self._remaining(deadline)
@@ -210,7 +210,7 @@ class LDPlayerManager:
             raise LDPlayerError(f"LDPlayer {action} timed out; retry or close the login task.") from None
         except OSError:
             raise LDPlayerError(f"Could not run LDPlayer {action}; check the configured installation.") from None
-        if result.returncode not in accepted_returncodes:
+        if check and result.returncode != 0:
             raise LDPlayerError(
                 f"LDPlayer {action} failed (exit code {result.returncode}); check the emulator and retry."
             )
@@ -518,28 +518,24 @@ class LDPlayerManager:
                 deadline,
                 "instance copy",
                 full_deadline=True,
-                accepted_returncodes=(0, 1),
+                check=False,
             )
-            if copy_result.returncode == 1:
-                created = self._find(self._list(deadline), expected_name)
-                if created is None:
-                    raise LDPlayerError(
-                        "LDPlayer instance copy did not create the requested instance; retry the login request."
-                    )
-                self._check_managed(created)
-                binding["index"] = created.index
-                binding["serial"] = None
-                self._save_state(bindings)
-                return LDPlayerInstance(created.name, created.index)
-            while True:
-                created = self._find(self._list(deadline), expected_name)
-                if created is not None:
-                    self._check_managed(created)
-                    binding["index"] = created.index
-                    binding["serial"] = None
-                    self._save_state(bindings)
-                    return LDPlayerInstance(created.name, created.index)
+            # 雷电 9 的 copy 可能返回新建实例的编号。先按完整任务名复查 list2，
+            # 只在退出码为 0 时等列表刷新。其他退出码必须立即验证，不能当成另一台设备的编号。
+            code = copy_result.returncode
+            created = self._find(self._list(deadline), expected_name)
+            while created is None and code == 0:
                 time.sleep(min(0.2, self._remaining(deadline)))
+                created = self._find(self._list(deadline), expected_name)
+            if created is None or code not in (0, 1, created.index):
+                raise LDPlayerError(
+                    "LDPlayer instance copy did not create the requested instance; retry the login request."
+                )
+            self._check_managed(created)
+            binding["index"] = created.index
+            binding["serial"] = None
+            self._save_state(bindings)
+            return LDPlayerInstance(created.name, created.index)
 
     @contextmanager
     def manual_use(self, index: int):

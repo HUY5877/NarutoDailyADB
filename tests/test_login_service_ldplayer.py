@@ -719,6 +719,33 @@ def test_copy_uses_task_deadline_and_exit_one_succeeds_only_when_target_exists(t
     assert "TOKEN" not in str(exc.value)
 
 
+@pytest.mark.parametrize("index, code, valid", [(3, 3, True), (8, 8, True), (8, 3, False),
+                                                (None, 3, False), (0, 3, False), (3, -1, False)])
+def test_copy_accepts_instance_number_only_after_matching_list2(tmp_path, monkeypatch, index, code, valid):
+    console = tmp_path / "LDPlayer9" / "ldconsole.exe"
+    fake = FakeLDPlayer(console)
+
+    def copy_index(args, **kwargs):
+        if args[1] != "copy":
+            return fake(args, **kwargs)
+        fake.copy_count += 1
+        if index is not None:
+            fake.instances[NAME] = [index, 0]
+        return command_result(kwargs, b"private output", b"private detail", code)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", copy_index)
+    service = LDPlayerManager(console, fake.template, tmp_path / "state")
+    if valid:
+        for _ in range(2):
+            assert service.allocate(TASK_ID, time.time() + 10) == LDPlayerInstance(NAME, index, None)
+    else:
+        with pytest.raises(LDPlayerError) as error:
+            service.allocate(TASK_ID, time.time() + 10)
+        assert "private" not in str(error.value)
+        assert service._load_state()[TASK_ID]["index"] is None
+    assert fake.copy_count == 1
+
+
 def test_list2_accepts_gb18030_and_errors_never_expose_process_output(tmp_path, monkeypatch):
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
     fake = FakeLDPlayer(console, template="干净模板")
