@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -55,6 +56,17 @@ def config_path(tmp_path, serial=None, actions=None):
 
 def factory_for(client):
     return lambda adb_path, serial=None: client
+
+
+@pytest.mark.parametrize("command", [["check"], ["run", "sign_in", "--dry-run"], ["run", "sign_in"]])
+def test_only_real_tasks_limit_opencv_threads(tmp_path, monkeypatch, template_click, command):
+    calls = []
+    monkeypatch.setattr("cv2.setNumThreads", calls.append)
+    client = FakeClient(["a"])
+    path = config_path(tmp_path, actions=[template_action()])
+    assert main([*command, "--config", str(path)], client_factory=factory_for(client)) == 0
+    expected = [1] if sys.platform == "win32" and command == ["run", "sign_in"] else []
+    assert calls == expected
 
 
 def test_check_rejects_zero_devices(tmp_path, capsys):

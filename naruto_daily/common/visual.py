@@ -3,11 +3,18 @@ from __future__ import annotations
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+import sys
 
 import cv2
 import numpy as np
 
 from .ldplayer_capture import BMP_HEADER, FRAME_SIZE
+
+
+def configure_opencv_threads() -> None:
+    # 秘境已经并行检查同一帧。只在任务进程启动时设置，避免每个实例再占满所有核。
+    if sys.platform == "win32":
+        cv2.setNumThreads(1)
 
 
 class VisualError(RuntimeError):

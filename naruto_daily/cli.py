@@ -14,7 +14,7 @@ from .config import ConfigError, Settings, load_settings
 from .runner import ActionRunner
 from .login_service.ldplayer import LDPlayerError, manual_session
 from .tasks import TASK_ORDER, TaskError, build_task, task_groups
-from naruto_daily.common.visual import VisualError
+from naruto_daily.common.visual import VisualError, configure_opencv_threads
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -115,6 +115,7 @@ def main(
         if not preview:
             from naruto_daily.llm.gateway import initialize_gateway
             from naruto_daily.common.environment import EnvironmentConfigError
+            configure_opencv_threads()
             try:
                 initialize_gateway()
             except EnvironmentConfigError as error:

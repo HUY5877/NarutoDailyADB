@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from io import StringIO
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -40,6 +41,13 @@ def invoke(monkeypatch, message, dependencies, *, now=1_800_000_000.0):
         use_watchdog=False,
     )
     return code, [json.loads(line) for line in output.getvalue().splitlines()]
+
+
+def test_worker_limits_opencv_threads_when_loading_drivers(monkeypatch):
+    calls = []
+    monkeypatch.setattr("cv2.setNumThreads", calls.append)
+    ldplayer_worker._load_dependencies()
+    assert calls == ([1] if sys.platform == "win32" else [])
 
 
 def test_worker_runs_ldplayer_and_qr_navigation_protocol(monkeypatch):

@@ -37,9 +37,11 @@ _capture_logger = logging.LoggerAdapter(
 
 def _load_dependencies():
     # Keep imports lazy: validation failures must not initialize ADB/UI modules.
+    from naruto_daily.common.visual import configure_opencv_threads
     from .ldplayer import LDPlayerError, LDPlayerManager
     from .qr_navigation import LoginDevice, fetch_login_qr
 
+    configure_opencv_threads()
     return LDPlayerManager, LDPlayerError, LoginDevice, fetch_login_qr
 
 
