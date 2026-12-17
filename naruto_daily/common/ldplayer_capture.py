@@ -21,20 +21,22 @@ BMP_HEADER = struct.pack('<2sI4xIIiiHH24x', b'BM', 54 + FRAME_SIZE, 54, 40, 1920
 CAPTURE_OFFSETS = (0., .05, .20)
 
 
-def _player(listing: bytes, index: int) -> int | None:
+def _player(listing: bytes, index: int, *, for_capture: bool = True) -> int | None:
     # list2 输出名称可能包含逗号。取末尾固定字段，PID 用播放器而非虚拟机进程。
     for line in listing.splitlines():
         if line.partition(b',')[0] != str(index).encode():
             continue
         fields = line.rsplit(b',', 8)
-        if len(fields) != 9 or fields[3] != b'1' or fields[6:8] != [b'1920', b'1080']:
+        if len(fields) != 9 or fields[3] != b'1':
+            return None
+        if for_capture and fields[6:8] != [b'1920', b'1080']:
             return None
         if fields[4].isdigit() and int(fields[4]) > 0:
             return int(fields[4])
     return None
 
 
-def _device(console: Path, serial: str) -> tuple[int, int] | None:
+def _device(console: Path, serial: str, *, for_capture: bool = True) -> tuple[int, int] | None:
     match = re.fullmatch(r'emulator-(\d{4,5})', serial)
     if not match:
         return None
@@ -46,7 +48,7 @@ def _device(console: Path, serial: str) -> tuple[int, int] | None:
     def run(*args):
         return subprocess.check_output([str(console), *args], timeout=1.5, stderr=subprocess.DEVNULL)
 
-    pid = _player(run('list2'), index)
+    pid = _player(run('list2'), index, for_capture=for_capture)
     if pid and run('adb', '--index', str(index), '--command', 'get-serialno').strip() == serial.encode():
         return index, pid
     return None

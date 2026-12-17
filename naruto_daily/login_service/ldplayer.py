@@ -106,7 +106,8 @@ def manual_session(serial: str | None):
     if pool is None:
         return nullcontext()
     try:
-        device = _device(pool.console_path, serial)
+        # 只核实实例和序列号。使用普通 ADB 截图的其他分辨率也要独占池中实例。
+        device = _device(pool.console_path, serial, for_capture=False)
     except (OSError, subprocess.SubprocessError):
         raise LDPlayerError("无法核对雷电固定池的设备，请检查雷电控制台后重试") from None
     if not device or device[0] not in pool.pool_indices:

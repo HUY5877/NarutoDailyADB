@@ -109,7 +109,8 @@ def test_manual_device_uses_only_a_confirmed_ldplayer_in_the_pool(
     client = FakeClient([serial])
     seen = []
 
-    def verify(console, chosen):
+    def verify(console, chosen, *, for_capture):
+        assert not for_capture
         seen.append((console, chosen))
         if kind == 'unknown':
             return None
@@ -139,9 +140,29 @@ def test_manual_device_uses_only_a_confirmed_ldplayer_in_the_pool(
         pass
 
 
+def test_non_full_hd_ldplayer_still_reserves_its_pool_slot(tmp_path, monkeypatch, fixed_pool, template_click, capsys):
+    # ADB 可使用 1280×720 的配置。原生截图只接受 1920×1080，不影响实例归属。
+    serial = 'emulator-5554'
+    client = FakeClient([serial])
+    listing = b'0,small screen,100,200,1,12345,6789,1280,720,240\r\n'
+    calls = []
+
+    def command(args, **kwargs):
+        calls.append(args[1:])
+        return listing if args[1] == 'list2' else serial.encode() + b'\n'
+
+    monkeypatch.setattr('naruto_daily.common.ldplayer_capture.subprocess.check_output', command)
+    path = config_path(tmp_path, actions=[template_action()])
+    with fixed_pool.manual_use(0):
+        assert main(['run', 'sign_in', '--config', str(path)], client_factory=factory_for(client)) == 2
+    assert not client.inputs
+    assert '已有命令行任务' in capsys.readouterr().err
+    assert calls == [['list2'], ['adb', '--index', '0', '--command', 'get-serialno']]
+
+
 def test_busy_manual_device_stops_before_any_tap(tmp_path, monkeypatch, fixed_pool, template_click, capsys):
     client = FakeClient(['emulator-5554'])
-    monkeypatch.setattr('naruto_daily.common.ldplayer_capture._device', lambda *_: (0, 123))
+    monkeypatch.setattr('naruto_daily.common.ldplayer_capture._device', lambda *_, **kw: (0, 123))
     path = config_path(tmp_path, actions=[template_action()])
     with fixed_pool.manual_use(0):
         assert main(['run', 'sign_in', '--config', str(path)], client_factory=factory_for(client)) == 2
