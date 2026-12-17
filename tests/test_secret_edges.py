@@ -68,6 +68,11 @@ def test_thunder_approaches_a_boss_clipped_at_the_left_edge():
     assert _lightning_edge_boss(hsv, left=True) is None
     assert _lightning_edge_boss(np.roll(hsv, 8, axis=1), scene.player, left=True) is None
     hsv[349:437, :12] = 0
+    # 大半电光在画外，只剩下靠近脚环的一小截。
+    hsv[405:437, :11] = (119, 137, 224)
+    assert _lightning_edge_boss(hsv, scene.player, left=True) == pytest.approx((0, 466), abs=2)
+    assert _lightning_edge_boss(hsv, (306, 315), left=True) is None
+    hsv[405:415, :11] = 0
     assert _lightning_edge_boss(hsv, scene.player, left=True) is None
 
 

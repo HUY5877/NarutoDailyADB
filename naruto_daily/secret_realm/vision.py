@@ -998,12 +998,12 @@ def _lightning_edge_boss(hsv, player=None, *, left=False):
         row = 252 + int(y+h//2)
         warm = cv2.inRange(edge[row-10:row+11], (14, 60, 210), (40, 235, 255))
         blue = cv2.inRange(edge[row-155:row-20], (96, 82, 115), (135, 255, 255))
-        if cv2.countNonZero(blue) < 540:
+        power = cv2.countNonZero(blue)
+        if power < 300:
             continue
-        if not left and cv2.countNonZero(warm) >= 35:
+        if not left and power >= 540 and cv2.countNonZero(warm) >= 35:
             return 904 + int(x+w//2), row
-        # 首领在画面外，黄心也会消失。只沿同排红圈追，确认红色延伸到边界、
-        # 上方电光一直连到脚边，避免被远处的落雷带去另一排。
+        # 首领快出画时黄心和大半电光都被裁掉。只能沿同排追，且要确认红圈紧贴边界，电光连到脚边。
         mid = row - 252
         if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == strip.shape[1]
                 and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240

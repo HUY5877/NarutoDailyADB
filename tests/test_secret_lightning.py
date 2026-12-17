@@ -830,6 +830,42 @@ def test_thunder_ignores_button_glow_and_ground_warnings_below_attack(shape):
     assert _lightning_boss_below_attack(hsv) is None
 
 
+@pytest.mark.parametrize('x, side', [(0, -1), (959, 1)])
+def test_thunder_follows_a_clipped_boss_once_after_damage_stops(x, side):
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.progress_at = 63.9
+    feet = (480+side*180, 462)
+    visible = Scene(player=feet, enemy=(x, 470), hp=55, boss_bar=True)
+    gone = Scene(player=feet, hp=55, boss_bar=True)
+    assert not plan.decide(visible, 65.5).move
+    assert plan.decide(gone, 66.2).move == (side, 0, 760)
+    assert not plan.decide(gone, 66.4).move
+
+
+@pytest.mark.parametrize('case', ['偏离', '非边界', '隔太久', '刚移动', '刚替身', '新伤害', '新目标', '箭头', '放电', '受击'])
+def test_thunder_checks_the_last_sighting_before_chasing_off_screen(case):
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.progress_at = 63.9
+    x = 35 if case == '非边界' else 0
+    plan.decide(Scene(player=(301, 462), enemy=(x, 470)), 65.5)
+    if case == '刚移动':
+        plan.last_move = 65.7
+    if case == '刚替身':
+        plan.last_escape = 65.7
+    if case == '新伤害':
+        plan.progress_at = 65.7
+    if case == '新目标':
+        plan.decide(Scene(enemy=(555, 470)), 65.7)
+    if case == '受击':
+        plan.under_attack_until = 67
+    gone = Scene(player=(290, 349 if case == '偏离' else 462), boss_bar=True,
+                 arrow=1 if case == '箭头' else None, danger=344 if case == '放电' else None)
+    step = plan.decide(gone, 66.8 if case == '隔太久' else 66.2).move
+    assert step == ((0, -1, 485) if case == '受击' else None)
+
+
 def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
     from naruto_daily.secret_realm.vision import _lightning_edge_boss
 

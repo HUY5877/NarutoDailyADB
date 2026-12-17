@@ -129,7 +129,7 @@ class Strategy:
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
         self.last_lightning_lane = (-100., 0)
-        self.edge_boss = (-100., 0)
+        self.edge_boss = (-100., 0, 0)
         self.checking_fire_escape = False
         self.cleanse_until = -100.
         self.last_cue = None
@@ -444,8 +444,8 @@ class Strategy:
         # 雷针和技能键会挡住脚环。停伤后连续两次看见首领靠边，才沿确定的方向追。
         if s.enemy and abs(s.enemy[0]-480) >= 280:
             x, y = s.enemy
-            at, previous = self.edge_boss
-            self.edge_boss = t, x
+            at, previous, _ = self.edge_boss
+            self.edge_boss = t, x, y
             if (not s.player and not s.cue and not s.arrow and t-self.last_lightning_lane[0] > 2.2
                     and t-at < .55 and abs(x-previous) < 60 and t-self.position_at > .5
                     and 0 < self.progress_at < t-6 and t >= self.under_attack_until
@@ -1478,6 +1478,14 @@ class Strategy:
             dx = s.enemy[0] - s.player[0]
             if dx*self.facing < -300 and abs(s.player[1]-s.enemy[1]) < 50:
                 return _approach('捡霸体后首领在身后，先回头再出招', dx)
+        # 首领被击出画面后，等打出的伤害结算完，再沿刚才看清的同排红圈追一步。
+        if self.realm == '雷霆秘境' and s.player and not (s.enemy or s.arrow or s.cue or s.danger):
+            at, x, y = self.edge_boss
+            if (x in (0, 959) and at == self.last_enemy and t-at < 1 and t-self.last_move > 1
+                    and at > max(self.progress_at, self.last_move, self.last_escape)
+                    and t >= self.under_attack_until and t-self.last_lightning_lane[0] > 2.2
+                    and abs(s.player[1]-y) <= 49 and abs(x-s.player[0]) > 205):
+                return walk('沿刚离屏的同排红圈追雷霆首领', _direction(x-480), 0, 760)
         if s.player and s.enemy and t - self.last_move > 1:
             dx, dy = s.enemy[0] - s.player[0], s.enemy[1] - s.player[1]
             # 远端首领仍在下排时，斜走可能再次撞上同一根石柱。先离开上排再横向追。
