@@ -358,6 +358,32 @@ def _poison_right_half_ring(hsv):
     return None
 
 
+def _ice_boss_on_floor(hsv):
+    # 冰面上首领的红圈会被反光冲淡。只认黄白色亮心、两侧粉红外沿和下方弧线都清晰的脚环。
+    floor = hsv[126:245]
+    warm = cv2.inRange(floor, (16, 22, 233), (40, 175, 255))
+    if cv2.countNonZero(warm) < 110:
+        return None
+    red = cv2.inRange(floor, (0, 52, 165), (10, 255, 255)) | cv2.inRange(floor, (168, 52, 165), (179, 255, 255))
+    red &= _playfield()[126:245]
+    if cv2.countNonZero(red) < 170:
+        return None
+    shape, radius = _ring_filter(False)
+    score = cv2.filter2D(red, cv2.CV_32F, shape, borderType=cv2.BORDER_CONSTANT)
+    _, value, _, (x, y) = cv2.minMaxLoc(score[13:-13, 29:-29])
+    if value < 145:
+        return None
+    x, y = x+29, y+13
+    area = red[y-13:y+14, x-29:x+30]
+    if (area[radius > 1.35].mean() < .18
+            and cv2.countNonZero(warm[y-5:y+6, x-12:x+13]) >= 110
+            and cv2.countNonZero(red[y-7:y+8, x-27:x-14]) >= 26
+            and cv2.countNonZero(red[y-7:y+8, x+15:x+28]) >= 26
+            and cv2.countNonZero(red[y+5:y+12, x-14:x+15]) >= 32):
+        return 2*x, 2*(y+126)
+    return None
+
+
 def _ice_boss_at_skills(hsv):
     # 冰墙消失后，右侧按键会盖住首领脚环。近卫也有白腰带，需同时看到绿领、深色上衣和脚下红圈。
     white = cv2.inRange(hsv[174:425, 544:], (0, 0, 137), (179, 91, 255))
@@ -1596,7 +1622,7 @@ def observe(screen, gray, realm):
         if not enemy:
             enemy = _lightning_by_controls(hsv, left=75)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
-        enemy = _ice_boss_at_skills(hsv)
+        enemy = _ice_boss_at_skills(hsv) or _ice_boss_on_floor(mini)
     if poison and boss_bar and wall is None:
         if not player or player[1] < 250:
             player = _saturated_ring(hsv, None)

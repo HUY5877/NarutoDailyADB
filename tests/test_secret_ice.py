@@ -83,6 +83,60 @@ def test_arrow_requires_agreement_on_side_and_no_recent_hit():
     assert '箭头' not in s.decide(Scene(arrow=-1, bars=8), 7).reason
 
 
+def _ice_boss_frame(center=(366, 446), *, missing='', player=True, bars=True):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    x, y = center
+    rim = (176, 81, 225)
+    gold = (28, 42, 252)
+    if missing == '方块':
+        hsv[y-22:y+23, x-56:x+57] = rim
+    else:
+        cv2.ellipse(hsv, center, (52, 19), 0, 0, 360, rim, -1)
+    if missing != '亮心':
+        cv2.ellipse(hsv, center, (34, 11), 0, 0, 360, gold, -1)
+    if missing == '左弧':
+        hsv[:, :x-26] = 0
+    if missing == '右弧':
+        hsv[:, x+26:] = 0
+    if missing == '下弧':
+        hsv[y+9:] = 0
+    if player:
+        cv2.ellipse(hsv, (90, 446), (43, 16), 0, 0, 360, (96, 154, 252), 7)
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if bars:
+        frame[462:535, 120:218] = cv2.cvtColor(PATCHES['bar1'][:73], cv2.COLOR_GRAY2BGR)
+    return frame
+
+
+@pytest.mark.parametrize('center', [(366, 446), (563, 290), (621, 365)])
+def test_ice_reacquires_boss_with_a_pale_red_ring(center):
+    frame = _ice_boss_frame(center)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    scene = observe(frame, gray, '罡体秘境')
+    assert scene.player and scene.enemy and max(abs(a-b) for a, b in zip(scene.enemy, center)) <= 5
+    assert not observe(frame, gray, '水牢秘境').enemy
+    assert Strategy('罡体秘境').decide(scene, 32).move[0] == 1
+
+
+@pytest.mark.parametrize('change', [
+    {'missing': '亮心'}, {'missing': '左弧'}, {'missing': '右弧'},
+    {'missing': '下弧'}, {'missing': '方块'}, {'player': False}, {'bars': False},
+])
+def test_ice_rejects_partial_boss_glow_and_missing_context(change):
+    frame = _ice_boss_frame(**change)
+    assert not observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '罡体秘境').enemy
+
+
+def test_ice_pale_ring_does_not_replace_the_regular_boss_or_show_through_skill_buttons():
+    frame = _ice_boss_frame(center=(858, 444))
+    assert not observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '罡体秘境').enemy
+    frame = _ice_boss_frame()
+    cv2.ellipse(frame, (568, 340), (43, 16), 0, 0, 360, (0, 32, 250), -1)
+    cv2.ellipse(frame, (568, 340), (24, 10), 0, 0, 360, (20, 210, 251), -1)
+    scene = observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert scene.enemy and abs(scene.enemy[0]-568) < 5
+
+
 def test_icy_floor_does_not_hide_player_or_mirror_the_scroll_position():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[316:401, :315] = PATCHES['ice']
