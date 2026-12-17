@@ -508,6 +508,38 @@ def test_dialog_blocks_covered_hud_and_active_room(stop):
     assert device.sent == []
 
 
+@pytest.mark.parametrize('stop', ['pause_menu', 'exit_dialog'])
+def test_seal_banner_covers_pause_dialog_title(stop):
+    from naruto_daily.secret_realm.hud import has_dialog, realm_title
+
+    # 毒风的解封横幅盖住“提示”，弹窗下方仍能读到地图名和暂停键。
+    battle = battle_frame('毒风秘境')
+    screen = gray_frame(fixture(stop))
+    screen[:70] = gray_frame(battle)[:70] // 4
+    screen[112:159, 365:595] = 0
+    assert realm_title(screen) == '毒风秘境'
+    assert has_dialog(screen)
+    covered = png(cv2.resize(screen, (1920, 1080), interpolation=cv2.INTER_NEAREST))
+    device = Device(battle, covered, covered, covered, fixture('result'))
+    assert play(device).taps == 0
+    assert device.sent == []
+
+
+@pytest.mark.parametrize('missing', ['shade', 'side', 'footer'])
+def test_covered_prompt_requires_dimming_and_both_panel_edges(missing):
+    from naruto_daily.secret_realm.hud import has_dialog
+
+    screen = gray_frame(fixture('exit_dialog'))
+    screen[112:159, 365:595] = 0
+    if missing == 'shade':
+        screen[:70] = gray_frame(battle_frame('毒风秘境'))[:70]
+    elif missing == 'side':
+        screen[180:300, 655:700] = 0
+    else:
+        screen[310:370] = 0
+    assert not has_dialog(screen)
+
+
 @pytest.mark.parametrize('fast', [True, False])
 def test_no_queued_actions_when_waiting_or_after_transition(fast):
     active = battle_frame('罡体秘境')

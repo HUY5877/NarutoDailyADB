@@ -56,6 +56,11 @@ def has_dialog(gray) -> bool:
         label = cv2.GaussianBlur(_templates()['other_login'], (5, 5), 1)
         if _score(message, label) >= .93:
             raise NonRetryableVisualError('游戏提示当前账号已在其他设备登录，已停止秘境操作')
+    # 毒风的解封横幅会盖住“提示”。暂停键变暗时，核对弹窗两侧的米色底和下方亮边。
+    if gray[11:39, 917:951].max() < 96:
+        sides = gray[190:291:6, (282, 672)]
+        if sides.min() >= 155 and sides.max() <= 195 and gray[323:360:6, (282, 672)].min() >= 200:
+            return True
     return _score(gray[80:230, 360:600], _templates()['prompt']) >= .80
 
 
