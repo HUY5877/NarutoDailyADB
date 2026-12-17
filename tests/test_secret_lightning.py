@@ -422,6 +422,49 @@ def test_lightning_uses_the_pale_arc_under_attack_to_leave_the_corner(x, y):
     assert plan.decide(scene, 81.86).move == (-1, 0, 915)
 
 
+def _behind_punch_button():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (915, 470), (8, 6), 0, 0, 360, (93, 208, 242), -1)
+    cv2.ellipse(hsv, (881, 470), (42, 19), 0, 49, 85, (93, 134, 177), 4)
+    return hsv
+
+
+def test_lightning_pursues_same_lane_boss_when_buttons_hide_head_and_feet():
+    hsv = _behind_punch_button()
+    hsv[497:505, 180:540] = (4, 200, 220)
+    cv2.ellipse(hsv, (468, 474), (52, 18), 0, 0, 360, (5, 205, 240), -1)
+    cv2.ellipse(hsv, (468, 474), (26, 9), 0, 0, 360, (20, 155, 245), -1)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+    assert scene.boss_bar and scene.enemy == pytest.approx((468, 474), abs=4)
+    assert scene.player == pytest.approx((881, 473), abs=4)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 69.2).move == (-1, 0, 915)
+
+
+@pytest.mark.parametrize('enemy', [None, (760, 470), (450, 365), (450, 422)])
+def test_lightning_hidden_foot_needs_a_distant_boss_on_the_same_lane(enemy):
+    from naruto_daily.secret_realm.vision import _lightning_behind_attack
+
+    assert _lightning_behind_attack(_behind_punch_button(), enemy) is None
+
+
+@pytest.mark.parametrize('mask', ['无亮斑', '无下弧', '大块闪电', '电光盖住下沿'])
+def test_lightning_rejects_partial_or_flooded_foot_behind_punch_button(mask):
+    from naruto_daily.secret_realm.vision import _lightning_behind_attack
+
+    hsv = _behind_punch_button()
+    if mask == '无亮斑':
+        hsv[:481] = 0
+    elif mask == '无下弧':
+        hsv[481:] = 0
+    elif mask == '大块闪电':
+        hsv[450:481, 905:950] = (93, 225, 235)
+    else:
+        hsv[482:505, 866:920] = (93, 134, 177)
+    assert _lightning_behind_attack(hsv, (468, 474)) is None
+
+
 @pytest.mark.parametrize('shape', ['横线', '电光', '半截', '实心', '暗光', '按钮以外'])
 def test_lightning_requires_a_clear_lower_arc_under_attack(shape):
     from naruto_daily.secret_realm.vision import _lightning_at_attack

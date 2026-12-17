@@ -783,6 +783,25 @@ def _lightning_behind_attack(hsv, enemy):
         for _, _, hw, hh, size in cv2.connectedComponentsWithStats(hair)[2][1:]:
             if 13 <= hw <= 33 and 8 <= hh <= 26 and 95 <= size <= 510:
                 return 906 + int(x+w//2) - 47, cy
+    return _lightning_lower_arc(hsv, enemy[1])
+
+
+def _lightning_lower_arc(hsv, boss_y):
+    # 在下排，奥义键还会挡住头部。只在首领同排时，核对普攻键右侧的青色亮斑和左下方的短弧。
+    if boss_y < 415:
+        return None
+    bright = cv2.inRange(hsv[444:484, 904:944], (85, 117, 196), (99, 255, 255))
+    if cv2.countNonZero(bright) < 74:
+        return None
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(bright)[2][1:]:
+        if not (10 <= w <= 26 and 7 <= h <= 22 and 74 <= area <= 280):
+            continue
+        cx, cy = 904 + int(x+w//2), 444 + int(y+h//2)
+        if abs(boss_y-cy) > 32:
+            continue
+        arc = cv2.inRange(hsv[cy+12:cy+29, cx-36:cx-5], (84, 65, 127), (101, 255, 255))
+        if 63 <= cv2.countNonZero(arc) <= 250:
+            return cx-34, cy+3
     return None
 
 
