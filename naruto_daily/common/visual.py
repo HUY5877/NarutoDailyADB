@@ -139,6 +139,38 @@ def _strong_channel(path: Path, mtime_ns: int, size: int):
     return channel, single
 
 
+@lru_cache(maxsize=4)
+def _close_shapes(path: Path, mtime_ns: int, size: int):
+    source = _read_template(path, mtime_ns, size)
+    shapes = []
+    # 常规页面、招募、组队副本街景。透明区域也参与轮廓比较，保留叉号笔画间的空隙。
+    for scale in (1.0, 0.9, 0.7):
+        scaled = cv2.resize(source, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        shape = cv2.GaussianBlur(scaled[:, :, 3], (3, 3), 0)
+        shapes.append((shape, scaled))
+    return tuple(shapes)
+
+
+def _locate_close(region: np.ndarray, shapes):
+    height, width = region.shape[:2]
+    candidates = [(shape, image) for shape, image in shapes
+                  if shape.shape[0] <= height and shape.shape[1] <= width]
+    if not candidates:
+        raise TemplateConfigurationError("模板尺寸大于检测区域")
+
+    # 只保留亮橙色，排除棕色木梁和被弹窗遮暗的叉。平滑处理缩放造成的边缘差异。
+    orange = cv2.inRange(cv2.cvtColor(region, cv2.COLOR_BGR2HSV), (2, 165, 150), (22, 255, 255))
+    orange = cv2.GaussianBlur(orange, (3, 3), 0)
+
+    best = None
+    for shape, image in candidates:
+        scores = cv2.matchTemplate(orange, shape, cv2.TM_CCOEFF_NORMED)
+        _, score, _, point = cv2.minMaxLoc(scores)
+        if best is None or score > best[0]:
+            best = score, point, image
+    return best
+
+
 def find_template_in_png(
     png_data: bytes,
     template_path: Path,
@@ -153,6 +185,15 @@ def find_template_in_png(
     template, mask, flat = _prepare_template(*key)
     left, top, right, bottom = roi
     region = screen[top:bottom, left:right]
+    if key[0].name == "promo_close.png" and mask is not None and not mask.all():
+        shape_score, (x, y), close = _locate_close(region, _close_shapes(*key))
+        if shape_score < 0.90:
+            return None, shape_score
+        # 只在最佳轮廓位置核对原有的彩色相似度和配置阈值，避免再次选中别处的木梁。
+        left, top = left + x, top + y
+        region = region[y:y + close.shape[0], x:x + close.shape[1]]
+        template, mask = close[:, :, :3], close[:, :, 3]
+
     template_height, template_width = template.shape[:2]
     if region.shape[0] < template_height or region.shape[1] < template_width:
         raise TemplateConfigurationError("模板尺寸大于检测区域")

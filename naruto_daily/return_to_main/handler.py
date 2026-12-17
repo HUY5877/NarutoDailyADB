@@ -163,7 +163,7 @@ def return_to_main(
         client.tap(*confirmed_center)
         click_count += 1
         idle_count = 0
-        LOGGER.info("关闭一层界面后等待 %.2f 秒", post_click_wait)
+        LOGGER.info("已点击关闭按钮，等待 %.2f 秒", post_click_wait)
         images.sleep(post_click_wait)
     else:
         message = (
