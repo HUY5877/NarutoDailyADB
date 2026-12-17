@@ -149,6 +149,54 @@ def test_ice_barrier_edge_is_not_a_player_but_a_complete_foot_ring_is():
     assert abs(x-370) < 5 and abs(y-380) < 5
 
 
+def _ice_clipped_ring(x, *, hidden=''):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    # 上缘被角色盖住，下缘与血量条重叠，剩下两段淡青色弧线。
+    cyan = (94, 125, 216)
+    for start in (-50, 130):
+        cv2.ellipse(hsv, (x, 484), (44, 16), 0, start, start + 100, cyan, 8)
+    hsv[494:509, :558] = (2, 177, 217)
+    cv2.ellipse(hsv, (485, 401), (46, 18), 0, 0, 360, (1, 209, 228), -1)
+    cv2.ellipse(hsv, (485, 401), (21, 8), 0, 0, 360, (19, 189, 253), -1)
+    if hidden == '冰面反光':
+        hsv[465:494, x-19:x+20] = (91, 61, 205)
+    if hidden == '左弧':
+        hsv[440:494, :x] = 0
+    if hidden == '右弧':
+        hsv[440:494, x:x+65] = 0
+    if hidden == '中间空隙':
+        hsv[472:494, x-22:x+22] = cyan
+    if hidden == '冰墙':
+        hsv[400:494, x-54:x+54] = cyan
+    if hidden == '间距过远':
+        hsv[430:494, x+24:x+63] = 0
+        hsv[471:494, x+76:x+99] = cyan
+    return hsv
+
+
+@pytest.mark.parametrize('x', [68, 237])
+def test_ice_tracks_both_arcs_cut_by_the_health_bar(x):
+    screen = cv2.cvtColor(_ice_clipped_ring(x), cv2.COLOR_HSV2BGR)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player == pytest.approx((x, 484), abs=5)
+    assert scene.enemy == pytest.approx((485, 401), abs=3)
+    plan = Strategy('罡体秘境')
+    plan.opening = 2
+    assert plan.decide(scene, 98.7).move[:2] == (1, -1)
+
+
+@pytest.mark.parametrize('hidden', ['左弧', '右弧', '中间空隙', '冰墙', '冰面反光', '间距过远'])
+def test_ice_rejects_glare_and_single_arcs_at_the_health_bar(hidden):
+    screen = cv2.cvtColor(_ice_clipped_ring(236, hidden=hidden), cv2.COLOR_HSV2BGR)
+    assert observe(screen, blank(), '罡体秘境').player is None
+
+
+def test_ice_rejects_arcs_under_the_barrier():
+    from naruto_daily.secret_realm.vision import _ice_ring_at_bar
+
+    assert _ice_ring_at_bar(_ice_clipped_ring(352), (389, 400)) is None
+
+
 def test_ice_prefers_a_real_ring_behind_the_buttons_to_barrier_glare():
     from naruto_daily.secret_realm.vision import _saturated_ring
     hsv = np.zeros((540, 960, 3), np.uint8)

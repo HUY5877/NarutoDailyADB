@@ -614,6 +614,30 @@ def _ice_faded_ring(hsv, candidate, barrier):
     return None
 
 
+def _ice_ring_at_bar(hsv, barrier):
+    # 首领血条挡住脚环下沿时，核对血条上方两段青弧的间距和中间的空隙。
+    strip = cv2.inRange(hsv[465:494, :590], (85, 105, 171), (101, 255, 255))
+    if cv2.countNonZero(strip) < 260:
+        return None
+    arcs = [(int(x+w//2), int(y), int(h)) for x, y, w, h, area in cv2.connectedComponentsWithStats(strip)[2][1:]
+            if 12 <= w <= 35 and 14 <= h <= 27 and y >= 2 and y+h >= 26 and 125 <= area <= 510]
+    if len(arcs) != 2:
+        return None
+    (a, y, height), (b, z, other_height) = sorted(arcs)
+    if not 68 <= b-a <= 94 or abs(y-z) > 7 or abs(height-other_height) > 7:
+        return None
+    x = (a+b)//2
+    if x < 54 or cv2.countNonZero(strip[:, x-19:x+20]) > 45:
+        return None
+    # 冰面裂缝也会形成双弧，圈心要有腿脚遮住，不能整块仍是亮冰面。
+    center = hsv[465:494, x-19:x+20, 2]
+    if (center < 155).mean() < .5:
+        return None
+    if barrier and abs(x-barrier[0]) < 105:
+        return None
+    return x, 465 + (y+z)//2 + 12
+
+
 def _ice_streak(hsv, x, y):
     # 蓝色斩击即使横穿脚环下沿，沿光束方向量仍是一条细长的直线。
     left = max(0, x-76)
@@ -1477,7 +1501,7 @@ def observe(screen, gray, realm):
     trapped = False
     if realm == '罡体秘境':
         feet = _saturated_ring(hsv, player, barrier, icy=True)
-        player = feet or _ice_faded_ring(hsv, player, barrier)
+        player = feet or _ice_faded_ring(hsv, player, barrier) or _ice_ring_at_bar(hsv, barrier)
         if player and len(barriers) == 2 and abs(player[0]-barriers[1][0]) <= 160:
             barrier = barriers[1]
     if realm == '水牢秘境':
