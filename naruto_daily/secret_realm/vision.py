@@ -1835,7 +1835,7 @@ def observe(screen, gray, realm):
             tendo_x = None
     ultimate_ready = (poison or gaara) and _ultimate_ready(hsv)
     check_edges = realm == '罡体秘境' and not (barrier or enemy or arrow)
-    right_barrier = check_edges and right_barrier_visible(screen)
+    right_barrier = check_edges and right_barrier_visible(screen, player)
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,

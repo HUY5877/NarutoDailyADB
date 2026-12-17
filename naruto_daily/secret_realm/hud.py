@@ -355,9 +355,10 @@ def left_barrier_visible(screen):
                for cap in _templates()['barrier'])
 
 
-def right_barrier_visible(screen):
-    # 第二面冰墙的中心可能在屏幕外。只在固定高度核对右边缘露出的左上角。
-    corner = screen[191:245, 882:]
+def right_barrier_visible(screen, player=None):
+    # 脚环在左半场时，右墙还可能被问号键遮住，向左多看一段上缘。
+    left = 742 if player and player[0] < 480 else 882
+    corner = screen[191:245, left:]
     cyan = cv2.subtract(corner[:, :, 0], corner[:, :, 2])
     return any(cv2.matchTemplate(cyan, cap[:, :44], cv2.TM_CCOEFF_NORMED).max() >= .91
                for cap in _templates()['barrier'])

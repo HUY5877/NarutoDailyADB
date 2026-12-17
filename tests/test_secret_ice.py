@@ -594,6 +594,22 @@ def test_ice_right_edge_alone_only_guides_a_blind_search(x, y, visible):
     assert plan.decide(scene, 55.3).move == (1 if visible else -1, 0, 760)
 
 
+@pytest.mark.parametrize('foot,top,visible', [
+    (262, 176, True), (None, 176, False), (699, 176, False), (262, 187, False),
+])
+def test_ice_corner_behind_help_button_needs_feet_on_the_left(foot, top, visible):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[top:top+68, 767:829] = PATCHES['barrier'][:, :62]
+    if foot is not None:
+        cv2.ellipse(screen, (foot, 360), (48, 15), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.barrier is None and scene.right_barrier == visible
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 32.8
+    assert plan.decide(scene, 34.84).keys
+    assert plan.decide(Scene(), 35.12).move == (1 if visible else -1, 0, 760)
+
+
 @pytest.mark.parametrize('width,y,body,visible', [
     (46, 176, True, True), (42, 176, True, True), (34, 176, True, False),
     (46, 176, False, False), (46, 195, True, False),
