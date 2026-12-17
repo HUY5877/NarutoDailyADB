@@ -411,6 +411,31 @@ def test_yin_yang_no_diagonal_before_landing_after_timeout_or_with_hidden_cue(ti
         assert command.move[:2] == (0, -1)
 
 
+def test_black_circle_rechecks_hidden_feet_soon_after_crossing_the_bottom():
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.crossings = 'black', 4, 1
+    plan.progress_at = 106.23
+    bottom = Scene(cue='black', player=(342, 528), hp=12)
+    assert plan.decide(bottom, 116.25).move == (-1, 0, 717)
+    hidden = Scene(cue='black', hp=12)
+    assert plan.decide(hidden, 117.282).move == (0, 1, 270)
+    assert plan.decide(hidden, 117.88).move == (0, -1, 495)
+
+
+@pytest.mark.parametrize('color,y,age,horizontal,escape', [
+    ('white', 528, 1, True, 0), ('black', 499, 1, True, 0),
+    ('black', 528, 2, True, 0), ('black', 528, 1, False, 0),
+    ('black', 528, 1, True, 119.6),
+])
+def test_hidden_feet_require_a_recent_horizontal_move_from_the_bottom(color, y, age, horizontal, escape):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = color, 4
+    plan.last_position, plan.position_at = (342, y), 120-age
+    plan.last_move, plan.last_move_horizontal = plan.position_at, horizontal
+    plan.last_escape = escape
+    assert plan.decide(Scene(cue=color), 120).move == (0, 1, 1080)
+
+
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_finishes_climbing_to_the_circle_after_buttons_hide_the_feet(color, side):
     plan = Strategy('阴阳秘境')

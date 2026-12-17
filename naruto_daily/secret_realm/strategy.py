@@ -1038,6 +1038,11 @@ class Strategy:
                     if abs(dy) > 24:
                         return walk('按脚底位置对准属性圈', 0, _direction(dy), min(915, abs(dy)*6+75))
                 elif self.alignments == 1:
+                    # 横穿黑圈下方，血条可能挡住脚环。刚从场底横走只需补一小步，再看落点。
+                    if (s.cue == self.color == 'black' and self.last_move_horizontal
+                            and self.last_escape < self.position_at == self.last_move
+                            and t-self.position_at < 2 and self.last_position[1] >= 500):
+                        return walk('刚在下沿横穿，短走后复查', 0, 1, 270)
                     return walk('技能遮挡，先贴住下沿', 0, 1, 1080)
                 elif self.alignments == 2:
                     return walk('从下沿回到属性圈', 0, -1, 495)
