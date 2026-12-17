@@ -4,8 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from naruto_daily.llm.agent import Joystick
-from naruto_daily.llm.agent.runner import GoalEvidence
+from naruto_daily.llm.agent import AgentError, AgentResult, AgentStep, Joystick
 from naruto_daily.llm.agent import claude_runner, compat_runner, completion_watch
 
 
@@ -95,8 +94,7 @@ def install_sdk(monkeypatch, backend, behavior, *, on_exit=None, process=None):
 
 def run(backend, device):
     return backend.run_agent(device, Model(), '到达封印', joystick=Joystick(327, 825, 80),
-                             sleep=lambda _: None, completion_probe=probe,
-                             evidence_type=GoalEvidence)
+                             sleep=lambda _: None, completion_probe=probe)
 
 
 @pytest.mark.parametrize('backend', [compat_runner, claude_runner])
@@ -109,6 +107,7 @@ def test_initial_boss_returns_without_starting_sdk(monkeypatch, backend):
 
     monkeypatch.setattr(backend, 'ModelAsyncClient' if backend is compat_runner else 'ClaudeSDKClient', forbidden)
     result = run(backend, device)
+    assert isinstance(result, AgentResult)
     assert result.reached and result.steps == 0
     assert not device.moves and device.screenshots == 1
 
@@ -148,7 +147,7 @@ def test_move_triggers_boss_and_returns_history_without_next_request(monkeypatch
     install_sdk(monkeypatch, backend, behavior)
     result = run(backend, device)
     assert result.reached and result.steps == 1
-    assert len(result.history) == 1 and result.history[0].action == 'd'
+    assert result.history == (AgentStep('旧截图仍有封印', 'd'),)
     assert device.moves == [(327, 825, 407, 825, 300)]
 
 
@@ -164,6 +163,19 @@ def test_new_boss_before_stale_move_prevents_input(monkeypatch, backend):
     install_sdk(monkeypatch, backend, behavior)
     result = run(backend, device)
     assert result.reached and result.steps == 0
+    assert not device.moves
+
+
+@pytest.mark.parametrize('backend', [compat_runner, claude_runner])
+def test_backend_navigation_error_is_caught_by_the_public_error_type(monkeypatch, backend):
+    device = Device()
+
+    async def behavior(move):
+        raise backend.AgentError('导航画面无法确认')
+
+    install_sdk(monkeypatch, backend, behavior)
+    with pytest.raises(AgentError, match='导航画面无法确认'):
+        run(backend, device)
     assert not device.moves
 
 
