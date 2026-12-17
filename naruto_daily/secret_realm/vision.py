@@ -1400,6 +1400,14 @@ def observe(screen, gray, realm):
         cast = _rock_cast(hsv) if cue in (None, 'statues') else None
         if gaara and not (cast or cue or mask) and bars in (3, 4, 5):
             cast = _rock_cast(hsv, through_sand=True)
+        if gaara and cast and not (cue or mask):
+            # 我爱罗放技能时的蓝光会一直射到屏幕上方。首领举手的两团蓝光只在手边。
+            # 只数窄光束，排除横跨天空的蓝色光晕。
+            x = cast[0]
+            rays = cv2.inRange(hsv[55:183, max(0, x-120):x+121], (96, 75, 105), (132, 255, 255))
+            widths = np.count_nonzero(rays, axis=1)
+            if np.count_nonzero((widths >= 5) & (widths <= 60)) >= 60:
+                cast = None
         # 石像受击时整座闪白。右上仍写着“石像”且首领面具没出现，忽略奥义里的假红圈和蓝光。
         if not mask and (enemy or cast) and stone_label_visible(gray):
             enemy = cast = None

@@ -286,6 +286,30 @@ def test_gaara_saves_a_fast_fourth_point_before_the_third_statue_wave(percent, h
     assert plan.decide(near(bars=4), 77).keys == ('大招',)
 
 
+@pytest.mark.parametrize('value,gaara,columns,height,banner,detect', [
+    (255, True, 9, 112, False, False), (172, True, 9, 112, False, False),
+    (255, True, 9, 112, True, True), (255, False, 9, 112, False, True),
+    (255, True, 180, 112, False, True), (255, True, 9, 31, False, True),
+])
+def test_gaara_skill_rays_dont_start_a_statue_wave(monkeypatch, value, gaara, columns, height, banner, detect):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda gray: (4, (0, 0)))
+    if banner:
+        monkeypatch.setattr(vision, 'battle_cue', lambda gray, realm: 'statues')
+    gray = np.zeros((540, 960), np.uint8)
+    if gaara:
+        gray[13:26, 64:137] = _templates()['gaara']
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for x in (286, 393):
+        cv2.circle(hsv, (x, 223), 11, (96, 128, value), -1)
+    hsv[62:62+height, 295:295+columns] = (114, 179, 230)
+    scene = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert (scene.cue == 'statues') == detect
+    if not detect:
+        assert scene.enemy is None
+
+
 @pytest.mark.parametrize('bars,gaara,lights,detect', [
     (4, True, 2, True), (3, True, 2, True), (6, True, 2, False),
     (4, False, 2, False), (4, True, 1, False), (4, True, 4, False),
