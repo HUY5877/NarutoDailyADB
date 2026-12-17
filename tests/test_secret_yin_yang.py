@@ -623,6 +623,38 @@ def test_yin_yang_can_find_the_player_under_the_ultimate_button():
     assert player and abs(player[0]-740) < 8 and abs(player[1]-480) < 8
 
 
+def _ring_under_stick(*, x=168, y=386, hue=67, cover=''):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[116:129, 281:600] = hue, 166, 213
+    cv2.ellipse(hsv, (x, y), (46, 16), 0, 0, 360, (94, 108, 113), 7)
+    cv2.circle(hsv, (164, 412), 26, (30, 45, 206), -1)
+    if cover == '左':
+        hsv[325:470, :x] = 0
+    if cover == '右':
+        hsv[325:470, x:280] = 0
+    if cover == '中':
+        hsv[y-8:y+8, x-18:x+18] = (94, 108, 113)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '阴阳秘境')
+
+
+@pytest.mark.parametrize('x', [146, 168])
+def test_black_circle_stops_when_both_sides_of_the_ring_are_dim(x):
+    scene = _ring_under_stick(x=x)
+    assert scene.player == pytest.approx((x, 386), abs=3)
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 4, 95
+    plan.alignments = 1
+    cmd = plan.decide(scene, 98.83)
+    assert cmd.move is None and '二技能' in cmd.keys
+
+
+@pytest.mark.parametrize('options', [
+    {'hue': 22}, {'x': 95}, {'y': 356}, {'cover': '左'}, {'cover': '右'}, {'cover': '中'},
+])
+def test_dim_arcs_must_flank_the_stick_inside_the_black_circle(options):
+    assert _ring_under_stick(**options).player is None
+
+
 def test_yin_yang_recovers_a_dim_ring_behind_the_joystick_only_on_black():
     hsv = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(hsv, (158, 394), (44, 16), 0, 0, 360, (94, 216, 125), 7)

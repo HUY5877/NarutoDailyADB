@@ -482,6 +482,15 @@ def _black_circle_player(mini):
         left = cv2.countNonZero(arc[:, :17])
         if min(left, cv2.countNonZero(arc[:, -17:])) >= 8:
             return x*2, (y+160)*2
+        # 圈内两侧弧线同时变暗时，确认摇杆左右仍有成对的青光。
+        if score >= 72 and 58 <= x <= 99 and 24 <= y <= 44:
+            rim = cv2.inRange(field[y-4:y+5, x-28:x+29], (86, 79, 82), (102, 255, 255))
+            sides = (rim[:, :14], rim[:, -14:])
+            counts = [cv2.countNonZero(part) for part in sides]
+            # 两段弧都要跨过圈心高度，避免把单侧的半圈和下方零星蓝光拼在一起。
+            if (min(counts) >= 10 and max(counts) >= 24 and cv2.countNonZero(rim[:, 18:39]) <= 17
+                    and all(cv2.countNonZero(half) >= 2 for part in sides for half in (part[:4], part[4:]))):
+                return x*2, (y+160)*2
         # 摇杆左缘盖住脚环右半边时，要求左弧清晰，右下方仍有一段暗青色的弧线。
         if score >= 88 and left >= 28 and 32 <= x <= 56 and 27 <= y <= 46:
             dim = cv2.inRange(field[y+3:y+12, x+10:x+26], (86, 85, 75), (100, 255, 255))
