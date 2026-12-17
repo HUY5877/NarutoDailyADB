@@ -109,6 +109,39 @@ def savings(total, target, reroll):
     return expected_exits(total, target) * (break_even(total, target) - reroll)
 
 
+def finish_chance(total, target=None, *, wins=5, limit=3):
+    """默认两连败停手时，不用人工重启就拿满目标胜场的概率。"""
+    win = total.wins / total.count
+    if target is None or not limit:
+        return (1 - (1 - win) ** 2) ** wins
+    reroll = target.count / total.count
+    other_win = (total.wins - target.wins) / total.count
+    other_loss = 1 - reroll - other_win
+    # 数组下标是剩余换图次数。胜利清空连败，退出重抽不清空。
+    fresh = [1.] * (limit + 1)
+    for _ in range(wins):
+        # 刚输过一场时必须赢。重抽后即使还是原图，也必须打。
+        must_win = [win * fresh[0]]
+        for j in range(1, limit + 1):
+            must_win.append(other_win * fresh[j] + reroll * win * fresh[j - 1])
+        # 没有连败时还可以先输一场。换图后才输则少一次换图机会。
+        fresh = [must_win[0] * (2 - win)]
+        for j in range(1, limit + 1):
+            fresh.append((1 + other_loss) * must_win[j] + reroll * (1 - win) * must_win[j - 1])
+    return fresh[limit]
+
+
+def chance_note(total, target=None):
+    if total.wins == total.count:
+        return '' if target else '，样本全胜，连败风险未知'
+    chance = finish_chance(total, target)
+    if chance >= .9995:
+        return '，一次跑完的概率超过 99.9%'
+    if chance < .0005:
+        return '，一次跑完的概率低于 0.1%'
+    return f'，一次跑完约 {chance:.1%}'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('path', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
@@ -131,6 +164,7 @@ def main(argv=None):
         parser.error(str(exc))
     print('从首次点击出战到第五胜回房。最多换三次，换完下一张必打。')
     print('按实测比例独立抽图，失败计时，未计中断后人工恢复的等待。样本少时结果易变。')
+    print('一次跑完指在两连败停手前拿满五胜，假设战败不扣券、换图不清空连败。')
     for (hero, power), maps in groups.items():
         total = Results(sum(x.count for x in maps.values()), sum(x.wins for x in maps.values()),
                         sum(x.seconds for x in maps.values()))
@@ -140,7 +174,7 @@ def main(argv=None):
             print('没有胜场，无法估计五胜时间')
             continue
         base = 5 * total.seconds / total.wins - args.gap
-        print(f'全打五胜约 {base:.1f} 秒')
+        print(f'全打五胜约 {base:.1f} 秒{chance_note(total)}')
         if len(maps) == 1:
             print('只遇到一张图，无法比较')
             continue
@@ -151,14 +185,15 @@ def main(argv=None):
             label = f'只换{name}（原记录 {row.wins} 胜 / {row.count} 场）'
             edge = break_even(total, row)
             threshold = f'每次换图约 {edge:.1f} 秒时持平' if edge > 0 else '换图即使不花时间也不会更快'
+            note = chance_note(total, row)
             if args.reroll is None:
-                print(f'{label}{threshold}')
+                print(f'{label}{threshold}{note}')
                 continue
             gain = savings(total, row, args.reroll)
             change = f'省 {gain:.1f} 秒' if gain > 0 else f'多 {-gain:.1f} 秒'
             if abs(gain) < .05:
                 change = '与全打持平'
-            print(f'{label}约 {base - gain:.1f} 秒，{change}。{threshold}')
+            print(f'{label}约 {base - gain:.1f} 秒，{change}{note}。{threshold}')
 
 
 if __name__ == '__main__':

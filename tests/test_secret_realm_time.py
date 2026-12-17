@@ -31,6 +31,45 @@ def test_include_losses_and_stop_charging_for_exits_after_three():
     assert timing.savings(both, timing.Results(1, 1, 90), 20) < 0
 
 
+@pytest.mark.parametrize('won, count', [(0, 3), (1, 2), (4, 5), (7, 7)])
+def test_five_wins_before_two_losses_in_a_row(won, count):
+    # 每次拿下一胜都有两次机会，赢一局后清空连败。
+    total = timing.Results(count, won)
+    expected = (1 - ((count - won) / count) ** 2) ** 5
+    assert timing.finish_chance(total) == pytest.approx(expected)
+    assert timing.finish_chance(total, timing.Results(1, int(won > 0)), limit=0) == pytest.approx(expected)
+    assert timing.finish_chance(total, total) == pytest.approx(expected)
+
+
+def test_reroll_repeats_can_end_the_run_and_cost_an_exit():
+    total = timing.Results(2, 1)
+    slow = timing.Results(1, 0)
+    fast = timing.Results(1, 1)
+    # 只换必输图。第一场输的概率是 1/4，已用完一次换图机会时，下一场仍有一半可能输。
+    assert timing.finish_chance(total, slow, wins=1, limit=1) == pytest.approx(7 / 8)
+    assert timing.finish_chance(total, slow, wins=1, limit=2) == pytest.approx(15 / 16)
+    # 只换必赢图。第一个原图输后仍可换图，但退出本身不能清空连败。
+    assert timing.finish_chance(total, fast, wins=1, limit=1) == pytest.approx(.5)
+    assert timing.finish_chance(total, slow) > timing.finish_chance(total) > timing.finish_chance(total, fast)
+
+
+def test_five_win_chance_is_not_a_guarantee_for_an_unbeaten_sample(tmp_path, capsys):
+    data = tmp_path / '记录.csv'
+    data.write_text(HEADER + '我爱罗,600,落岩,负,150\n我爱罗,600,水牢,胜,80\n'
+                    '天道,600,罡体,胜,110\n', encoding='utf-8-sig')
+    timing.main([str(data), '--gap', '5'])
+    out = capsys.readouterr().out
+    assert '两连败' in out and '一次跑完约 23.7%' in out
+    assert '样本全胜，连败风险未知' in out and '100.0%' not in out
+    timing.main([str(data), '--gap', '5', '--reroll', '25'])
+    assert '一次跑完约 23.7%' in capsys.readouterr().out
+
+
+def test_chance_does_not_round_a_rare_outcome_to_impossible():
+    assert '低于 0.1%' in timing.chance_note(timing.Results(100, 1))
+    assert '超过 99.9%' in timing.chance_note(timing.Results(200, 199))
+
+
 def test_csv_separates_power_and_hero_and_omits_final_gap(tmp_path, capsys):
     data = tmp_path / '记录.csv'
     data.write_text(HEADER + '我爱罗,600,落岩,负,150\n我爱罗,600,水牢,胜,80\n'
