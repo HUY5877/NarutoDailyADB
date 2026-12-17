@@ -142,6 +142,41 @@ def test_fast_break_without_visible_statues_still_reserves_sand_once(count, bars
     assert plan.decide(near(bars=bars), now+14).keys == ('大招',)
 
 
+def after_first_statues(last_seen=33):
+    plan = opening(bars=11)
+    plan.decide(near(bars=11), 19)
+    for t in (22, 29, last_seen):
+        plan.decide(near(bars=11, statues=((292, 446),), enemy=None), t)
+    return plan
+
+
+@pytest.mark.parametrize('last_seen,now,hold', [
+    (33, 46.2, True), (31, 54.9, True), (30.9, 46.2, False), (33, 55, False),
+])
+def test_after_long_first_wave_gaara_can_start_saving_at_ten_bars(last_seen, now, hold):
+    plan = after_first_statues(last_seen)
+    boss = near(cue=None)
+    plan.decide(boss, now-.2)
+    cmd = plan.decide(boss, now)
+    assert ('大招' not in cmd.keys) == hold
+    assert '普攻' in cmd.keys and not plan.sand_until
+    assert '大招' in plan.decide(boss, now+5).keys
+
+
+@pytest.mark.parametrize('percent,hold', [(62, True), (75, True), (76, False), (None, False)])
+def test_long_first_wave_keeps_sand_until_the_second_summon_if_close(percent, hold):
+    plan = after_first_statues()
+    for t in (46, 46.2, 51.4, 51.6):
+        plan.decide(near(bars=10 if t < 50 else 9, cue=None), t)
+    assert plan.sand_until == 62.6  # 提前留招不占用九管时的等候时间。
+    boss = near(bars=8, bar_percent=percent, cue=None)
+    for step in range(5):
+        cmd = plan.decide(boss, 62 + step*.2)
+    assert ('大招' not in cmd.keys) == hold
+    plan.decide(near(bars=8), 63)
+    assert plan.decide(near(bars=8), 65.1).keys == ('大招',)
+
+
 def approaching_second_summon():
     plan = opening()
     plan.decide(near(), 19)

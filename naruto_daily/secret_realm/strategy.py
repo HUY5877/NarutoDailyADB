@@ -1106,15 +1106,20 @@ class Strategy:
                 or t-self.stone_seen <= 2.5 or self.progress_at <= max(self.stone_seen, self.stone_prompt_at)
                 or t-self.progress_at >= 5):
             return False
+        # 首轮石像耗时较长时，首领重新掉到十管就可能有奥义。
+        # 先留给第二轮，九管再开始计时。
+        slow_first = self.sand_waves == 1 and self.stone_seen-self.stone_started >= 9
+        if slow_first and self.bars == 10 and t-self.stone_started < 33:
+            return True
         goal = 8 if self.sand_waves == 1 else 4
         # 第二轮破招后可能一次打掉半管。第六管剩约一半就留点，避免下一帧抢放奥义。
         early = (self.sand_waves == 2 and self.bars == 6
                  and self.bar_percent is not None and self.bar_percent <= 55)
         if not self.sand_until and (early or goal <= self.bars <= goal+1):
             self.sand_until = t + (14 if early else 11)
-        # 第二次召唤常在第八管的最后半管。刚打到这里时再留一会，避免奥义比石像早一秒。
+        # 第二次召唤多在第八管末段。首轮拖得久时，提前到还剩四分之三管就能续等。
         near_spawn = (self.sand_waves == 1 and self.bars == 8
-                      and self.bar_percent is not None and self.bar_percent <= 50)
+                      and self.bar_percent is not None and self.bar_percent <= (75 if slow_first else 50))
         return self.bars >= goal-1 and t < self.sand_until + (7 if near_spawn else 0)
 
     def _rock_opening(self, cmd, t):
