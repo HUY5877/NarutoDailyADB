@@ -57,6 +57,7 @@ class Scene:
     fire_exit_left: bool = False
     water_edge_x: int | None = None  # 只剩底边的一段脚环，只用来躲下排气泡
     left_barrier: bool = False
+    water_tendo_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
 
 
 def yin_yang(hsv):
@@ -1071,6 +1072,21 @@ def _bar_percent(hsv, bars, offset=(0, 0)):
     return round(float(filled.mean()) * 100)
 
 
+def _water_tendo_x(hsv):
+    # 右下血条和替身键会盖住脚环。用橙发、护额和深色衣领复核天道在下排。
+    hair = cv2.inRange(hsv[274:380, 474:734], (6, 151, 173), (22, 255, 255))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(hair)[2][1:]:
+        if not (16 <= w <= 30 and 10 <= h <= 22 and area >= .48*w*h):
+            continue
+        cx, top = int(474+x+w//2), int(274+y+h)
+        band = hsv[top-2:top+8, cx-18:cx+19, 2]
+        collar = hsv[top+14:top+45, cx-26:cx+27]
+        if (cv2.countNonZero(cv2.inRange(band, 0, 117)) >= 90
+                and cv2.countNonZero(cv2.inRange(collar, (0, 0, 8), (179, 200, 139))) >= 900):
+            return cx
+    return None
+
+
 def _water_edge_x(hsv, bubbles_x):
     # 技能键会遮住从右侧进入的上排气泡，等泡群离开按钮再判断。
     if bubbles_x >= 730:
@@ -1156,7 +1172,7 @@ def _water_jet(hsv, player):
     return bool(columns.max() >= 100 and 30 <= np.ptp(span) < 120)
 
 
-def _lower_bubbles(hsv):
+def _lower_bubbles(hsv, *, min_bottom=0):
     """下排飘来的黄绿色小泡会把角色抓起来吸血。用成群的小圆环定位，排除零星水花。"""
     bright = cv2.inRange(hsv[258:466], (20, 24, 198), (63, 209, 255))
     closed = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
@@ -1168,7 +1184,7 @@ def _lower_bubbles(hsv):
                 and cv2.contourArea(contour) > .46*w*h):
             centers.append(x + w//2)
             lowest = max(lowest, 258 + y + h//2)
-    if len(centers) >= 5 and 60 < max(centers)-min(centers) < 480:
+    if lowest >= min_bottom and len(centers) >= 5 and 60 < max(centers)-min(centers) < 480:
         center = sorted(centers)[len(centers)//2]
         # 上排泡群的下沿也会落入此区域。只有底下没有独立小泡、正上方又
         # 确认了同一簇时才排除，避免从安全的下方主动走进上排。
@@ -1540,6 +1556,13 @@ def observe(screen, gray, realm):
     hit_from = None
     if realm == '落岩秘境' and hp is None and substitute and not enemy:
         hit_from = _rock_hit_from(hsv)
+    pain_tendo = (poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray)
+    # 右侧技能键会挡住上排气泡。须在下方也看到独立气泡才参考天道的位置。
+    tendo_x = None
+    if lower is not None and lower >= 730 and not player and pain_tendo:
+        tendo_x = _water_tendo_x(hsv)
+        if tendo_x is not None and _lower_bubbles(hsv, min_bottom=380) is None:
+            tendo_x = None
     ultimate_ready = (poison or gaara) and _ultimate_ready(hsv)
     check_edges = realm == '罡体秘境' and not (barrier or enemy or arrow)
     right_barrier = check_edges and right_barrier_visible(screen)
@@ -1547,7 +1570,7 @@ def observe(screen, gray, realm):
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=_bar_percent(hsv, bars, bar_offset),
-        pain_tendo=(poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray),
+        pain_tendo=pain_tendo,
         gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
@@ -1561,5 +1584,6 @@ def observe(screen, gray, realm):
         left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
+        water_tendo_x=tendo_x,
         upper_bubbles_x=upper,
     )

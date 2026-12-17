@@ -76,6 +76,58 @@ def test_water_uses_both_side_arcs_above_substitute_only_when_bubbles_are_visibl
         assert Strategy('水牢秘境').decide(seen, 80).move == (0, -1, 1269)
 
 
+@pytest.mark.parametrize('missing', [None, 'portrait', 'hair', 'band', 'coat', 'low_bubble'])
+def test_water_uses_tendo_above_the_buttons_only_for_low_bubbles(monkeypatch, missing):
+    from naruto_daily.secret_realm import vision
+
+    # 第 1071 局。天道在右下角，脚环被特效挡住。上一次的脚环落在左侧首领附近。
+    hsv = np.full((540, 960, 3), (46, 110, 165), np.uint8)
+    if missing != 'hair':
+        hsv[296:310, 570:592] = (13, 211, 233)
+    if missing != 'band':
+        hsv[310:317, 570:592] = (112, 74, 65)
+    if missing != 'coat':
+        hsv[325:357, 556:606] = (112, 74, 65)
+    bottom = 330 if missing == 'low_bubble' else 423
+    for point in [(765, 290), (792, 319), (838, 345), (888, 292), (940, bottom)]:
+        cv2.circle(hsv, point, 9, (44, 130, 235), 2)
+    monkeypatch.setattr(vision, 'pain_tendo_visible', lambda _: missing != 'portrait')
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '水牢秘境')
+    assert scene.player is None and scene.bubbles_x == 838
+    assert scene.water_edge_x is None
+    assert scene.water_tendo_x == (None if missing else 581)
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = (358, 522), 123.4
+    move = plan.decide(scene, 124).move
+    assert (move == (0, -1, 1400)) == (missing is None)
+    assert plan.last_position == (358, 522)
+
+
+@pytest.mark.parametrize('prior,age,moved', [
+    ((408, 292), .2, False), ((600, 522), 6.34, False), ((600, 522), .25, True), (None, 0., False),
+])
+def test_water_tendo_cannot_infer_a_row_from_hair_alone(prior, age, moved):
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = prior, 42.7 - age
+    if moved:
+        plan.last_move = 42.6
+    # 第 482 局。技能中的人物已经在上排，不能只凭橙发向上走进另一排气泡。
+    scene = Scene(bubbles_x=912, water_tendo_x=600)
+    assert plan.decide(scene, 42.7).move != (0, -1, 1400)
+    assert plan.last_position == prior
+
+
+def test_water_latest_bottom_edge_takes_priority_over_stale_ring():
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = (50, 310), 83.1
+    # 第 937 局。首领血条下方露出脚环，不能沿用上一帧上排的位置。
+    scene = Scene(bubbles_x=445, water_edge_x=698)
+    assert plan.decide(scene, 83.36).move == (0, -1, 1400)
+    assert plan.last_position == (50, 310)
+    assert plan.decide(scene, 83.52).move != (0, -1, 1400)
+
+
 @pytest.mark.parametrize('upper,bottom,expected', [
     (110, 320, None),   # 上排泡群的下沿
     (None, 320, 264),   # 下排下半部分被特效挡住

@@ -471,10 +471,13 @@ class Strategy:
                 return walk('下移避开上排小气泡', 0, 1, min(1350, (465-s.player[1])*9))
         if s.bubbles_x is not None:
             player = s.player
-            if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
-                player = self.last_position
+            # 技能水光可能让上一帧的脚环落在首领脚下，优先用当前画面的下排位置。
             if not player and s.water_edge_x is not None:
                 player = (s.water_edge_x, 530)
+            if not player and self.last_move < self.position_at and t-self.position_at < 1.2:
+                player = self.last_position
+                if player and player[1] >= 400 and s.water_tendo_x is not None:
+                    player = (s.water_tendo_x, player[1])
             if player and player[1] >= 335 and self._lower_wave_near(s, player, t):
                 retry = t-self.last_bubble_dodge <= 3.5
                 self.last_bubble_dodge = self.last_dodge = t
