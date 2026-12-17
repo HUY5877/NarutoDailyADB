@@ -492,7 +492,7 @@ def test_lightning_does_not_follow_sparks_by_the_stick(hidden):
     assert _stick_robe(**{hidden: False}).player is None
 
 
-def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
+def _gaara_hud(missing):
     from naruto_daily.secret_realm.hud import _templates
 
     gray = blank()
@@ -500,6 +500,18 @@ def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
         gray[13:26, 64:137] = _templates()['gaara']
     if missing != '管数':
         gray[462:535, 120:218] = PATCHES['bar1']
+    return gray
+
+
+def _gaara_scene(hsv, gray, enemy):
+    if enemy:
+        cv2.ellipse(hsv, enemy, (50, 16), 0, 0, 360, (4, 205, 237), -1)
+        cv2.ellipse(hsv, enemy, (25, 8), 0, 0, 360, (20, 163, 241), -1)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+
+
+def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
+    gray = _gaara_hud(missing)
     hsv = np.zeros((540, 960, 3), np.uint8)
     if missing != '红袍':
         hsv[273:304, 827:848] = (174, 125, 117)
@@ -508,10 +520,7 @@ def _gaara_under_ultimate(*, missing='', enemy=(472, 304), right_y=382):
             cv2.ellipse(hsv, (x, y), (13, 9), 0, 0, 360, (95, 111, 180), -1)
     if missing in ('电弧', '强光'):
         hsv[379:388, 806:934] = (95, 111, 180) if missing == '电弧' else (95, 157, 200)
-    if enemy:
-        cv2.ellipse(hsv, enemy, (50, 16), 0, 0, 360, (4, 205, 237), -1)
-        cv2.ellipse(hsv, enemy, (25, 8), 0, 0, 360, (20, 163, 241), -1)
-    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+    return _gaara_scene(hsv, gray, enemy)
 
 
 @pytest.mark.parametrize('enemy, dy', [((472, 304), -1), ((480, 450), 1)])
@@ -535,6 +544,40 @@ def test_thunder_does_not_infer_gaara_from_sparks_near_skill_buttons(missing):
 @pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(680, 320)), dict(right_y=358)])
 def test_thunder_requires_distant_boss_and_aligned_arcs_for_gaara(case):
     assert _gaara_under_ultimate(**case).player is None
+
+
+def _gaara_above_ultimate(*, missing='', enemy=(724, 438), right_y=305):
+    gray = _gaara_hud(missing)
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '红发':
+        hsv[154:172, 847:871] = (174, 125, 117)
+    if missing != '红袍':
+        hsv[239:269, 821:843] = (174, 125, 117)
+    for side, x, y, size in [('左弧', 814, 307, (9, 8)), ('右弧', 906, right_y, (3, 3))]:
+        if missing != side:
+            cv2.ellipse(hsv, (x, y), size, 0, 0, 360, (94, 108, 184), -1)
+    if missing == '电光':
+        hsv[302:309, 814:913] = (94, 108, 184)
+    return _gaara_scene(hsv, gray, enemy)
+
+
+def test_gaara_above_ultimate_walks_down_to_the_boss():
+    scene = _gaara_above_ultimate()
+    assert scene.enemy == pytest.approx((724, 438), abs=4)
+    assert scene.player == pytest.approx((860, 306), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 93.2).move[:2] == (0, 1)
+
+
+@pytest.mark.parametrize('missing', ['名字', '管数', '红发', '红袍', '左弧', '右弧', '电光'])
+def test_gaara_above_ultimate_needs_two_arcs_and_the_character(missing):
+    assert _gaara_above_ultimate(missing=missing).player is None
+
+
+@pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(602, 315)), dict(enemy=(827, 431)), dict(right_y=291)])
+def test_gaara_above_ultimate_requires_aligned_arcs_and_a_lower_boss(case):
+    assert _gaara_above_ultimate(**case).player is None
 
 
 def _cape_by_attack(*, missing='', ring_y=467, enemy=(510, 520)):

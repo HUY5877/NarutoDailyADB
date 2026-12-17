@@ -918,6 +918,26 @@ def _lightning_between_skills(hsv, gray):
     return None
 
 
+def _lightning_above_ultimate(hsv, gray):
+    # 奥义挡住脚环中间时，看两侧短弧，同时确认我爱罗的头发和衣服。
+    band = cv2.inRange(hsv[283:323, 777:948], (85, 64, 140), (101, 255, 255))
+    left, right = band[:, :57], band[:, 114:]
+    a, b = cv2.countNonZero(left), cv2.countNonZero(right)
+    if min(a, b) < 22 or a+b < 135 or cv2.countNonZero(band[:, 57:114]) > 72:
+        return None
+    ly, lx = np.nonzero(left)
+    ry, rx = np.nonzero(right)
+    x1, y1 = 777 + lx.mean(), 283 + ly.mean()
+    x2, y2 = 891 + rx.mean(), 283 + ry.mean()
+    if not 76 <= x2-x1 <= 116 or abs(y2-y1) > 9:
+        return None
+    x, y = round((x1+x2)/2), round((y1+y2)/2)
+    if (_red_cloud_pixels(hsv[y-163:y-124, x-18:x+45]) >= 180
+            and _red_cloud_pixels(hsv[y-82:y-12, x-55:x+45]) >= 420 and gaara_visible(gray)):
+        return x, y
+    return None
+
+
 def _lightning_behind_attack(hsv, enemy):
     # 天道紧贴右侧时，上排技能键和下排普攻键都能挡住脚环。核对右侧短弧和橙发。
     if not enemy or enemy[0] > 600 or not 255 <= enemy[1] <= 485:
@@ -1654,9 +1674,11 @@ def observe(screen, gray, realm):
         if not player and not cue and enemy and enemy[0] >= 450 and 300 <= enemy[1] <= 480:
             player = _lightning_at_stick(hsv, gray, enemy)
     # 最后一管只剩半条时，长血条检测会失效，倍率和远处的红圈仍可交叉确认。
-    if (realm == '雷霆秘境' and not player and bars and enemy
-            and enemy[0] <= 600 and 255 <= enemy[1] <= 485):
-        player = _lightning_between_skills(hsv, gray)
+    if realm == '雷霆秘境' and not player and bars and enemy:
+        if enemy[0] <= 600 and 255 <= enemy[1] <= 485:
+            player = _lightning_between_skills(hsv, gray)
+        if not player and enemy[0] <= 760 and 374 <= enemy[1] <= 485:
+            player = _lightning_above_ultimate(hsv, gray)
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
