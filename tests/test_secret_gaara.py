@@ -191,6 +191,36 @@ def test_early_sand_turn_requires_gaara_full_points_and_room_to_move(reads, read
     assert not plan.decide(landed, 20.84).move
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_first_sand_retries_a_turn_interrupted_in_the_air_before_casting(side):
+    plan = opening(bars=11)
+    plan.facing = -side
+    x = 480 + 210*side
+    falling = near(player=(x, 408), enemy=(x+160*side, 444), bars=11)
+    assert plan.decide(falling, 19.62).move == (side, 0, 175)
+    # 落地后镜头还没转过去，离奥义起手还剩不到半秒。
+    landed = replace(falling, player=(x, 434))
+    assert not plan.decide(landed, 20.81).move
+    assert plan.decide(landed, 20.88).move == (side, 0, 175)
+    assert not plan.decide(landed, 21.12).move
+    turned = near(player=(480-62*side, 432), enemy=(480+54*side, 444), bars=11)
+    assert not plan.decide(turned, 21.31).keys
+    assert plan.decide(turned, 21.66).keys == ('大招',)
+
+
+@pytest.mark.parametrize('change', [
+    dict(player=None), dict(enemy=None), dict(enemy=(119, 330)), dict(enemy=(33, 444)),
+    dict(enemy=(208, 444)), dict(ultimate_ready=False), dict(player=(540, 434), enemy=(401, 444)),
+])
+def test_first_sand_does_not_repeat_a_turn_without_confirming_the_landing(change):
+    plan = opening()
+    plan.facing = 1
+    falling = near(player=(276, 408), enemy=(116, 444))
+    assert plan.decide(falling, 19.62).move == (-1, 0, 175)
+    landed = replace(falling, player=(276, 434))
+    assert not plan.decide(replace(landed, **change), 20.88).move
+
+
 def after_first_statues(last_seen=33):
     plan = opening(bars=11)
     plan.decide(near(bars=11), 19)
