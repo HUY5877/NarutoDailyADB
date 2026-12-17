@@ -102,6 +102,31 @@ def test_thunder_uses_the_bolt_row_for_evading_only_when_feet_are_hidden(lane, p
     assert plan.last_position == player
 
 
+@pytest.mark.parametrize('target, expected', [((314, 410), -1), ((850, 455), -1), ((314, 289), 1)])
+def test_lightning_keeps_the_lower_row_only_if_we_have_not_changed_rows(target, expected):
+    plan = Strategy('雷霆秘境')
+    plan.decide(Scene(player=(870, 452), enemy=target, cue='countdown', bars=6), 76.6)
+    assert plan.decide(Scene(cue='lightning'), 77.4).move == (0, expected, 485)
+
+
+@pytest.mark.parametrize('delay, escape, player, lane', [
+    (1.5, False, None, None), (.8, True, None, None), (.8, False, (506, 286), None), (.8, False, None, 265),
+])
+def test_lightning_ignores_the_lower_row_after_delay_substitution_or_new_sighting(delay, escape, player, lane):
+    plan = Strategy('雷霆秘境')
+    plan.decide(Scene(player=(870, 452), enemy=(314, 410), cue='countdown', bars=6), 76.6)
+    if escape:
+        plan.last_escape = 77
+    action = plan.decide(Scene(cue='lightning', player=player, bolt_y=lane), 76.6+delay)
+    assert action.move == (0, 1, 485)
+
+
+def test_lightning_does_not_use_a_recent_low_bolt_in_the_open_field():
+    plan = Strategy('雷霆秘境')
+    plan.decide(Scene(player=(244, 470), enemy=(247, 470), cue='countdown', bars=6), 46)
+    assert plan.decide(Scene(cue='lightning'), 46.2).move == (0, 1, 485)
+
+
 def test_lightning_keeps_a_pale_player_ring_but_rejects_an_arc_extending_beyond_it():
     from naruto_daily.secret_realm.vision import _lightning_player
 
@@ -578,6 +603,69 @@ def test_gaara_above_ultimate_needs_two_arcs_and_the_character(missing):
 @pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(602, 315)), dict(enemy=(827, 431)), dict(right_y=291)])
 def test_gaara_above_ultimate_requires_aligned_arcs_and_a_lower_boss(case):
     assert _gaara_above_ultimate(**case).player is None
+
+
+def _behind_punch(*, side=-1, missing='', boss=(316, 408)):
+    gray = _gaara_hud(missing)
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    x = 836 if side == -1 else 870
+    if missing != '葫芦':
+        hsv[311:369, x-65:x-39] = (15, 76, 201)
+    if missing != '头发':
+        hsv[282:301, x-23:x+2] = (174, 125, 117)
+    if missing != '红袍':
+        hsv[354:386, x-33:x-8] = (174, 125, 117)
+    if missing != '残弧':
+        cv2.ellipse(hsv, (x+48*side, 438), (9, 11), 0, 0, 360, (95, 111, 180), -1)
+    return _gaara_scene(hsv, gray, boss)
+
+
+@pytest.mark.parametrize('side, x', [(-1, 836), (1, 870)])
+def test_lightning_checks_the_gourd_before_chasing_from_behind_punch(side, x):
+    s = _behind_punch(side=side)
+    assert s.player == pytest.approx((x, 438), abs=2)
+    assert Strategy('雷霆秘境').decide(s, 98.3).move[0] == -1
+
+
+@pytest.mark.parametrize('missing', ['名字', '管数', '葫芦', '头发', '红袍', '残弧'])
+def test_lightning_ignores_sparks_or_sand_near_the_gourd(missing):
+    assert _behind_punch(missing=missing).player is None
+
+
+@pytest.mark.parametrize('boss', [None, (726, 430), (383, 282)])
+def test_lightning_only_uses_the_gourd_with_a_distant_visible_boss(boss):
+    assert _behind_punch(boss=boss).player is None
+
+
+def _both_behind_punch(missing=''):
+    gray = _gaara_hud(missing)
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '长血条':
+        hsv[494:506, 185:537] = (10, 233, 212)
+    hsv[273:304, 827:848] = (174, 125, 117)
+    for x in (828, 911):
+        if x == 828 and missing == '青弧':
+            continue
+        cv2.ellipse(hsv, (x, 388), (13, 9), 0, 0, 360, (95, 111, 180), -1)
+    hsv[476:514, 910:] = (4, 200, 235)
+    if missing != '黄心':
+        hsv[488:502, 920:949] = (23, 151, 254)
+    if missing != '电光':
+        hsv[409:470, 923:940] = (116, 170, 187)
+    return _gaara_scene(hsv, gray, None)
+
+
+def test_lightning_pairs_both_rings_hidden_by_punch():
+    s = _both_behind_punch()
+    assert s.player == pytest.approx((870, 388), abs=3)
+    assert s.enemy == pytest.approx((935, 495), abs=3)
+    assert Strategy('雷霆秘境').decide(s, 58.1).move[:2] == (0, 1)
+
+
+@pytest.mark.parametrize('missing', ['名字', '管数', '长血条', '青弧', '黄心', '电光'])
+def test_lightning_requires_both_rings_hidden_by_punch_to_be_confirmed(missing):
+    s = _both_behind_punch(missing)
+    assert s.player is None and s.enemy is None
 
 
 def _cape_by_attack(*, missing='', ring_y=467, enemy=(510, 520)):

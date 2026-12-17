@@ -404,6 +404,13 @@ class Strategy:
         if s.danger:
             self.last_lightning_lane = t, s.danger
         if s.cue == 'lightning' and t - self.last_dodge > 2.2:
+            # 只在按键附近沿用刚才的下排位置。场内的斜雷线也能短暂形成假脚环。
+            if (not s.player and s.bolt_y is None and self.last_position
+                    and self.last_position[0] >= 680 and self.last_position[1] >= 420
+                    and self.position_at > self.last_escape and t-self.position_at < 1.3
+                    and (self.last_move < self.position_at
+                         or self.last_move == self.position_at and self.last_move_horizontal)):
+                s = replace(s, player=self.last_position)
             return self._dodge(s, t, '落雷只剩一两秒，避开原位置')
         if s.cue == 'needle' and t - self.last_dodge > 10:
             # 第一轮雷针常遮住脚环。满血且刚才还在下排时向上躲，避免走到底边再反复换排。

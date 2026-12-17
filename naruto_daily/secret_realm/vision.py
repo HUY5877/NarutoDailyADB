@@ -918,6 +918,30 @@ def _lightning_between_skills(hsv, gray):
     return None
 
 
+def _lightning_by_gourd(hsv, gray):
+    # 普攻键只露出脚环侧弧。用弧线上方的葫芦和红衣复查角色。
+    band = cv2.inRange(hsv[404:475, 730:950], (85, 70, 144), (101, 255, 255))
+    if cv2.countNonZero(band) < 65:
+        return None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(band)[2][1:]:
+        if not (7 <= w <= 46 and 8 <= h <= 35 and 65 <= n <= 570):
+            continue
+        cx, cy = 730 + int(x+w//2), 404 + int(y+h//2)
+        if 756 <= cx <= 820:
+            cx += 48
+        elif 904 <= cx <= 943:
+            cx -= 48
+        else:
+            continue
+        if cy < 418:
+            continue
+        gourd = cv2.inRange(hsv[cy-155:cy-62, cx-70:cx-18], (8, 38, 148), (22, 96, 242))
+        if (cv2.countNonZero(gourd) >= 1050 and _red_cloud_pixels(hsv[cy-165:cy-123, cx-34:cx+22]) >= 180
+                and _red_cloud_pixels(hsv[cy-102:cy-42, cx-40:cx+12]) >= 380 and gaara_visible(gray)):
+            return cx, cy
+    return None
+
+
 def _lightning_above_ultimate(hsv, gray):
     # 奥义挡住脚环中间时，看两侧短弧，同时确认我爱罗的头发和衣服。
     band = cv2.inRange(hsv[283:323, 777:948], (85, 64, 140), (101, 255, 255))
@@ -1677,8 +1701,17 @@ def observe(screen, gray, realm):
     if realm == '雷霆秘境' and not player and bars and enemy:
         if enemy[0] <= 600 and 255 <= enemy[1] <= 485:
             player = _lightning_between_skills(hsv, gray)
+            if not player and enemy[1] >= 330:
+                player = _lightning_by_gourd(hsv, gray)
         if not player and enemy[0] <= 760 and 374 <= enemy[1] <= 485:
             player = _lightning_above_ultimate(hsv, gray)
+    # 两人都在普攻键旁，先看按键间的青弧，再核对右下角有黄心的红圈。
+    if realm == '雷霆秘境' and not player and not enemy and bars and boss_bar:
+        feet = _lightning_between_skills(hsv, gray)
+        if feet:
+            edge = _lightning_edge_boss(hsv)
+            if edge and edge[1] >= 475:
+                player, enemy = feet, edge
     if realm == '雷霆秘境' and not enemy and boss_bar and player and player[1] >= 275:
         if player[1] <= 498:
             enemy = _lightning_bottom_boss(hsv)
