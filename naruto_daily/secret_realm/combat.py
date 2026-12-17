@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
+from functools import partial
 import logging
 from pathlib import Path
 import time
@@ -81,7 +82,11 @@ def _finished_by_model(model, png, timeout):
 def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_root=Path('.'),
                sleep=time.sleep, model=None, end_detector=None, before_attack=None,
                prefer_fast_taps=True, strategy=None, clock=time.monotonic) -> BattleSummary:
-    images = ImageRecognition(client, template_matcher, asset_root, sleep)
+    # 本循环只区分命中与否，其他调用者仍能拿到未命中时的实际相似度。
+    matcher = template_matcher
+    if matcher is find_template_in_png:
+        matcher = partial(matcher, presence_only=True)
+    images = ImageRecognition(client, matcher, asset_root, sleep)
     strategy = strategy or Strategy(None)
     capture = getattr(client, 'battle_screenshot', client.screenshot)
     start = clock()

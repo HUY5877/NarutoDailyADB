@@ -127,14 +127,30 @@ def _prepare_template(
     return template, mask, float(template.std()) < 1e-6
 
 
+@lru_cache(maxsize=8)
+def _strong_channel(path: Path, mtime_ns: int, size: int):
+    template, _, _ = _prepare_template(path, mtime_ns, size)
+    _, std = cv2.meanStdDev(template)
+    channel = int(std.argmax())
+    if std[channel, 0] < 25:
+        return None
+    single = cv2.extractChannel(template, channel)
+    single.setflags(write=False)
+    return channel, single
+
+
 def find_template_in_png(
     png_data: bytes,
     template_path: Path,
     roi: tuple[int, int, int, int],
     threshold: float,
+    *,
+    presence_only: bool = False,
 ) -> tuple[tuple[int, int] | None, float]:
+    """仅判断是否命中时，可提前排除明显不符的颜色。提前排除时不计算实际分数。"""
     screen = _decode_png(png_data)
-    template, mask, flat = _prepare_template(*_template_key(template_path))
+    key = _template_key(template_path)
+    template, mask, flat = _prepare_template(*key)
     left, top, right, bottom = roi
     region = screen[top:bottom, left:right]
     template_height, template_width = template.shape[:2]
@@ -153,6 +169,16 @@ def find_template_in_png(
         score = 1.0 - float(minimum)
         location = minimum_location
     else:
+        if (presence_only and threshold >= .9 and template.ndim == 3 and template.shape[2] == 3
+                and template.dtype == np.uint8):
+            # 去均值后，变化最大的通道至少占模板能量的 1/3。若该通道最高相关性不到 .4，
+            # 三通道得分至多 sqrt(2/3 + .4²/3) < .85。所有可能命中的位置仍用彩色原图核对。
+            strong = _strong_channel(*key)
+            if strong:
+                channel, single = strong
+                scores = cv2.matchTemplate(cv2.extractChannel(region, channel), single, cv2.TM_CCOEFF_NORMED)
+                if cv2.minMaxLoc(scores)[1] < .4:
+                    return None, -1.
         result = cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED)
         _, maximum, _, maximum_location = cv2.minMaxLoc(result)
         score = float(maximum)

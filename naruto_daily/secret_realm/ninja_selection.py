@@ -28,12 +28,13 @@ def _template(name):
         return None
 
 
-def _find(screen, name):
+def _find(screen, name, origin=(0, 0)):
     template = _template(name)
     if template is None:
         return None
     (left, top, right, bottom), threshold = _TARGETS[name]
-    region = screen[top:bottom, left:right]
+    x, y = origin
+    region = screen[top-y:bottom-y, left-x:right-x]
     height, width = template.shape
     if height > region.shape[0] or width > region.shape[1]:
         return None
@@ -53,6 +54,11 @@ def find_ninja_selection_return(png: bytes) -> tuple[int, int] | None:
         height, width = screen.shape
         if height < 270 or abs(width / height - 16 / 9) > .04:
             return None
+        if (width, height) == (1920, 1080):
+            # 战斗中每帧都会检查换人。只缩放确认键附近，比例及起点与整图缩到 622×350 完全一致。
+            corner = cv2.resize(screen[756:972, 960:], (311, 70), interpolation=cv2.INTER_AREA)
+            if _find(corner, 'confirm', (311, 245)) is None:
+                return None
         screen = cv2.resize(screen, _REFERENCE_SIZE, interpolation=cv2.INTER_AREA)
         # 角色加载中没有衣服图标，改用固定的“查看信息”标记。
         # 两条路径都要求右下确认，不能只凭通用返回按钮认定页面。

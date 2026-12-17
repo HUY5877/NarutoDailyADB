@@ -17,6 +17,65 @@ def encode(image):
     return data.tobytes()
 
 
+@pytest.mark.parametrize('channel', range(3))
+def test_presence_rejects_unrelated_frames_without_a_full_color_match(tmp_path, channel):
+    rng = np.random.default_rng(231)
+    template = np.full((35, 47, 3), 117, np.uint8)
+    template[:, :, channel] = rng.integers(0, 256, template.shape[:2], dtype=np.uint8)
+    path = tmp_path / 'title.png'
+    path.write_bytes(encode(template))
+    frame = encode(rng.integers(0, 256, (90, 120, 3), dtype=np.uint8))
+    args = frame, path, (0, 0, 120, 90), .9
+    with patch.object(cv2, 'matchTemplate', wraps=cv2.matchTemplate) as match:
+        assert find_template_in_png(*args, presence_only=True) == (None, -1.)
+    assert match.call_count == 1
+    assert match.call_args.args[1].ndim == 2
+    center, score = find_template_in_png(*args)
+    assert center is None and -1 < score < .9
+
+
+@pytest.mark.parametrize('noise', [0, 18, 23, 45])
+def test_presence_keeps_the_color_score_and_coordinates_for_candidates(tmp_path, noise):
+    rng = np.random.default_rng(44)
+    template = rng.integers(51, 205, (32, 44, 3), dtype=np.uint8)
+    path = tmp_path / 'overlay.png'
+    path.write_bytes(encode(template))
+    screen = np.zeros((100, 120, 3), np.uint8)
+    screen[37:69, 36:80] = np.clip(template + rng.normal(0, noise, template.shape), 0, 255)
+    args = encode(screen), path, (10, 15, 108, 78), .9
+    center, score = find_template_in_png(*args)
+    assert center == ((58, 53) if noise <= 18 else None)
+    assert find_template_in_png(*args, presence_only=True) == (center, score)
+
+
+def test_a_matching_strong_channel_cannot_confirm_a_wrong_color(tmp_path):
+    rng = np.random.default_rng(137)
+    template = rng.integers(0, 256, (40, 50, 3), dtype=np.uint8)
+    path = tmp_path / 'color.png'
+    path.write_bytes(encode(template))
+    channel = np.argmax(template.std(axis=(0, 1)))
+    screen = 255-template
+    screen[:, :, channel] = template[:, :, channel]
+    assert find_template_in_png(encode(screen), path, (0, 0, 50, 40), .9, presence_only=True)[0] is None
+
+
+@pytest.mark.parametrize('kind', ['透明', '单色', '低对比度', '低阈值'])
+def test_presence_leaves_other_matching_modes_unchanged(tmp_path, kind):
+    rng = np.random.default_rng(751)
+    template = rng.integers(0, 256, (32, 40, 3), dtype=np.uint8)
+    if kind == '透明':
+        template = np.dstack((template, np.full(template.shape[:2], 220, np.uint8)))
+    if kind == '单色':
+        template[:] = 150
+    if kind == '低对比度':
+        template = 120 + template // 8
+    path = tmp_path / 'other.png'
+    path.write_bytes(encode(template))
+    screen = encode(rng.integers(0, 256, (60, 80, 3), dtype=np.uint8))
+    args = screen, path, (0, 0, 80, 60), .8 if kind == '低阈值' else .9
+    assert find_template_in_png(*args, presence_only=True) == find_template_in_png(*args)
+
+
 def test_same_frame_and_templates_are_decoded_once(tmp_path):
     screen = np.random.default_rng(176).integers(0, 256, (30, 40, 3), dtype=np.uint8)
     png = encode(screen)
