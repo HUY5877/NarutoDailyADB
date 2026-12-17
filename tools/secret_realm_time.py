@@ -1,13 +1,19 @@
-"""从同一账号的完整单刷记录估算五胜总时间。只读本地 CSV，不连接游戏。"""
+"""从同一账号的完整单刷记录估算五胜总时间。只读本地 CSV 或一份单刷日志，不连接游戏。"""
 
 import argparse
 import csv
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import re
 
 
 MAPS = ('水牢', '落岩', '毒风', '雷霆', '罡体', '阴阳', '烈炎')
+# 只读 handler 在已确认回房后写的这一行。胜利动画和首胜通知都不能单独证明领奖。
+ROUND = re.compile(
+    r'秘境第(\d+)场回房，地图 ([^，]+)秘境，停止原因 ([^，]+)，(已确认奖励|未确认奖励)。'
+    r'.*?。出战到回房 (\d+\.\d+) 秒(?:，上次回房到出战 (\d+\.\d+) 秒)?'
+)
 
 
 @dataclass
@@ -15,6 +21,46 @@ class Results:
     count: int = 0
     wins: int = 0
     seconds: float = 0
+
+    def add(self, won, seconds):
+        self.count += 1
+        self.wins += won
+        self.seconds += seconds
+
+
+def read_log(path, gap):
+    maps = {}
+    count = 0
+    intervals = 0.
+    with path.open(encoding='utf-8-sig') as stream:
+        for line_no, line in enumerate(stream, 1):
+            if '场回房，地图' not in line:
+                continue
+            found = ROUND.search(line)
+            if not found:
+                raise ValueError(f'第 {line_no} 行缺少地图、结果或出战到回房用时')
+            number, name, stop, reward, raw, pause = found.groups()
+            if int(number) != count+1 or bool(pause) != bool(count):
+                raise ValueError(f'第 {line_no} 行场次或间隔不连续，请只选一次单刷的完整日志')
+            won = reward == '已确认奖励'
+            if name not in MAPS or (not won and stop != '秘境失败结算'):
+                raise ValueError(f'第 {line_no} 行地图或胜负未确认，无法估算')
+            seconds = float(raw)
+            intervals += float(pause or 0)
+            if not math.isfinite(seconds) or seconds <= 0 or not math.isfinite(intervals):
+                raise ValueError(f'第 {line_no} 行用时有误')
+            maps.setdefault(name, Results()).add(won, seconds)
+            count += 1
+    if not count:
+        raise ValueError('未找到秘境回房日志')
+    if gap is None:
+        if count == 1:
+            raise ValueError('只有一场，无法计算间隔，请用 --gap 填回房到下次出战的秒数')
+        gap = intervals / (count-1)
+    elapsed = sum(item.seconds for item in maps.values()) + intervals
+    for item in maps.values():
+        item.seconds += item.count * gap
+    return maps, gap, elapsed
 
 
 def read_results(path, gap):
@@ -34,9 +80,7 @@ def read_results(path, gap):
                     or not math.isfinite(seconds) or seconds <= 0):
                 raise ValueError(f'第 {reader.line_num} 行有误，请填忍者、战力、地图、胜或负、正数秒数')
             item = groups.setdefault((hero, power), {}).setdefault(name, Results())
-            item.count += 1
-            item.wins += result == '胜'
-            item.seconds += seconds + gap
+            item.add(result == '胜', seconds + gap)
     if not groups:
         raise ValueError('没有单刷记录')
     return groups
@@ -67,14 +111,22 @@ def savings(total, target, reroll):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('csv', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
-    parser.add_argument('--gap', type=float, required=True, help='正常回房到下次点击出战的平均秒数')
+    parser.add_argument('path', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
+    parser.add_argument('--log', action='store_true', help='读取单次秘境任务的回房日志，默认使用实际平均间隔')
+    parser.add_argument('--gap', type=float, help='正常回房到下次点击出战的平均秒数，CSV 必填')
     parser.add_argument('--reroll', type=float, help='出战、退出到再次点击出战的总秒数。不填时只估算换图要多快才省时')
     args = parser.parse_args(argv)
     if not all(math.isfinite(t) and t >= 0 for t in (args.gap, args.reroll) if t is not None):
         parser.error('时间必须是有限的非负秒数')
     try:
-        groups = read_results(args.csv, args.gap)
+        if args.log:
+            maps, args.gap, elapsed = read_log(args.path, args.gap)
+            groups = {('本次单刷', None): maps}
+            print(f'日志中出战至最后回房共 {elapsed:.1f} 秒。估算采用每场间隔 {args.gap:.2f} 秒。')
+        else:
+            if args.gap is None:
+                parser.error('读取 CSV 请填写 --gap')
+            groups = read_results(args.path, args.gap)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
     print('从首次点击出战到第五胜回房。最多换三次，换完下一张必打。')
@@ -82,7 +134,8 @@ def main(argv=None):
     for (hero, power), maps in groups.items():
         total = Results(sum(x.count for x in maps.values()), sum(x.wins for x in maps.values()),
                         sum(x.seconds for x in maps.values()))
-        print(f'\n{hero} {power} 战力，{total.wins} 胜 / {total.count} 场')
+        label = f'{hero} {power} 战力' if power else hero
+        print(f'\n{label}，{total.wins} 胜 / {total.count} 场')
         if not total.wins:
             print('没有胜场，无法估计五胜时间')
             continue

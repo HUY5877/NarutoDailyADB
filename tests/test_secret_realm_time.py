@@ -81,3 +81,45 @@ def test_invalid_cost_fails_before_reading_file(args, capsys):
     with pytest.raises(SystemExit):
         timing.main(['unused.csv', '--gap', '3', '--reroll', '20', *args])
     assert '非负' in capsys.readouterr().err
+
+
+FAIL = ('秘境第1场回房，地图 落岩秘境，停止原因 秘境失败结算，未确认奖励。'
+        '本场 76.0 秒，累计 78.0 秒，已确认 0 场奖励。出战到回房 74.0 秒')
+WIN = ('秘境第2场回房，地图 水牢秘境，停止原因 秘境结算翻牌说明，已确认奖励。'
+       '本场 71.0 秒，累计 150.0 秒，已确认 1 场奖励。出战到回房 70.0 秒，上次回房到出战 2.0 秒')
+
+
+def test_log_and_csv_produce_the_same_five_win_estimate(tmp_path, capsys):
+    log = tmp_path / '秘境.log'
+    log.write_text(f'INFO {FAIL}\n已确认首次秘境探险成功结算\nINFO {WIN}\n', encoding='utf-8-sig')
+    timing.main([str(log), '--log', '--reroll', '15'])
+    out = capsys.readouterr().out
+    assert '最后回房共 146.0 秒' in out and '间隔 2.00 秒' in out
+    assert '1 胜 / 2 场' in out and '五胜约 738.0 秒' in out
+    data = tmp_path / '记录.csv'
+    data.write_text(HEADER + '天道,600,落岩,负,74\n天道,600,水牢,胜,70\n', encoding='utf-8')
+    timing.main([str(data), '--gap', '2', '--reroll', '15'])
+    assert out.split('全打五胜')[-1] == capsys.readouterr().out.split('全打五胜')[-1]
+
+
+def test_manual_gap_only_changes_estimate(tmp_path):
+    log = tmp_path / '单次.txt'
+    log.write_text(FAIL, encoding='utf-8')
+    with pytest.raises(ValueError, match='--gap'):
+        timing.read_log(log, None)
+    log.write_text(f'{FAIL}\n{WIN}', encoding='utf-8')
+    maps, gap, actual = timing.read_log(log, 3)
+    assert actual == 146 and gap == 3
+    assert maps == {'落岩': timing.Results(1, 0, 77), '水牢': timing.Results(1, 1, 73)}
+
+
+@pytest.mark.parametrize('record', [
+    '', WIN, FAIL+'\n'+FAIL, FAIL+'\n'+WIN+'\n'+WIN, FAIL+'\n'+WIN.split('，上次回房')[0],
+    FAIL.replace('落岩', '未知'), FAIL.replace('秘境失败结算', '秘境胜利动画'),
+    FAIL.replace('秘境失败结算', '主动退出'), FAIL.split('出战到回房')[0], FAIL.replace('74.0', '0.0'),
+])
+def test_log_rejects_unknown_outcome_or_broken_sequence(tmp_path, record):
+    log = tmp_path / '单次.txt'
+    log.write_text(record, encoding='utf-8')
+    with pytest.raises(ValueError):
+        timing.read_log(log, 4)
