@@ -434,6 +434,16 @@ def _poison_boss_at_skills(hsv):
     return None
 
 
+def _poison_arrow_glare(hsv, enemy):
+    # 左侧箭头叠在红色预警上时，也能凑出红圈和亮心。检查箭头以外的黄色内圈。
+    x, y = enemy
+    if not (58 <= x <= 90 and 270 <= y <= 300):
+        return False
+    arrow = cv2.inRange(hsv[267:281, 38:59], (5, 130, 155), (23, 255, 255))
+    core = cv2.inRange(hsv[y-10:y+11, 69:x+23], (16, 45, 210), (40, 255, 255))
+    return cv2.countNonZero(arrow) >= 120 and cv2.countNonZero(core) < 18
+
+
 def _poison_wind(hsv, player, enemy):
     x, y = enemy
     # 最下排预警的上沿也会形成红弧。血条挡在中间，改看血条下方的整排红带。
@@ -2091,6 +2101,11 @@ def observe(screen, gray, realm):
     elif poison or realm == '雷霆秘境':
         danger = _fire_lane(mini, lightning=not poison)
     arrow = _enemy_arrow(hsv)
+    if poison and enemy and _poison_arrow_glare(hsv, enemy):
+        enemy = None
+        # 红带能遮住左箭头的尖端。右边也有箭头时，不能当作只有右侧有目标。
+        if arrow == 1:
+            arrow = None
     if realm == '雷霆秘境' and boss_bar and not (arrow or enemy or cue or danger):
         arrow = _lightning_edge_hint(hsv, player)
     if poison_bar and not enemy and not arrow and danger is None:

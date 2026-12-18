@@ -840,6 +840,36 @@ def test_poison_chases_the_boss_instead_of_turning_back_to_a_distant_scroll(side
         assert '掉落秘卷' in after_seal().decide(nearby, 5.3).reason
 
 
+def _poison_arrow_scene(case, y=286):
+    x = 60
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (270, 388), (46, 15), 0, 0, 360, (93, 215, 234), 7)
+    cv2.ellipse(hsv, (x, y), (44, 16), 0, 0, 360, (3, 215, 237), 8)
+    if case == 'boss':
+        cv2.ellipse(hsv, (x, y), (28, 11), 0, 0, 360, (22, 170, 250), -1)
+    cv2.fillPoly(hsv, [np.int32([(66, 248), (27, 274), (66, 299), (57, 274)])], (13, 224, 242))
+    if case in ('both', 'covered'):
+        cv2.fillPoly(hsv, [np.int32([(822, 248), (861, 274), (822, 299), (831, 274)])], (13, 224, 242))
+    if case == 'covered':
+        hsv[270:279, 27:39] = (3, 215, 237)  # 左箭头尖端被红带遮住
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    return observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+
+
+@pytest.mark.parametrize('case, direction', [('arrow', -1), ('both', None), ('covered', None)])
+def test_poison_does_not_chase_the_offscreen_pointer_over_a_red_warning(case, direction):
+    scene = _poison_arrow_scene(case)
+    assert scene.player and scene.enemy is None
+    assert scene.arrow == direction
+
+
+@pytest.mark.parametrize('row', [286, 296, 390])
+def test_poison_keeps_a_boss_with_a_separate_yellow_core_beside_the_pointer(row):
+    scene = _poison_arrow_scene('boss', row)
+    assert scene.arrow == -1
+    assert scene.enemy == pytest.approx((60, row), abs=3)
+
+
 def _casting_at_right(missing=None):
     hsv = np.zeros((540, 960, 3), np.uint8)
     if missing != 'left':
