@@ -882,11 +882,15 @@ def _lightning_position(hsv, player):
     arc = cv2.inRange(base, (85, 146, 156), (99, 255, 255))
     cyan = cv2.countNonZero(arc)
     lower = cv2.countNonZero(arc[20:])
-    if 75 <= cyan < 220 and lower * 3 >= cyan * 2:
+    faint = 75 <= cyan < 220 and lower * 3 >= cyan * 2
+    # 亮电流被截成一小段时，青色比淡光多，但仍是窄条，脚环上半段完全不亮。
+    flat = (75 <= cyan < 300 and lower * 2 >= cyan and not cv2.countNonZero(arc[:9])
+            and np.count_nonzero(arc.any(axis=1)) <= 12)
+    if faint or flat:
         row = _faint_bolt_row(hsv, x, y)
         if row is None:
             return feet, None
-        required = 400
+        required = 400 if faint else max(400, 2*cyan)
     elif lower < 25 and cyan >= 300 and np.count_nonzero(arc, axis=1).max() >= 90:
         row, required = y, cyan
     else:
@@ -990,6 +994,33 @@ def _lightning_at_bottom_right(hsv, gray, enemy):
         robe = hsv[cy-112:cy-20, 880:949]
         if _red_cloud_pixels(robe) >= 170 and pain_tendo_visible(gray):
             return 903 + int(x+w) - 55, cy
+    return None
+
+
+def _lightning_split_ring(hsv):
+    # 奥义键会挡住整个脚环中段。两侧必须各露出一小段青弧，排除连成片的电光。
+    zone = hsv[274:378, 764:951]
+    cyan = cv2.inRange(zone, (85, 50, 124), (104, 255, 255))
+    if not 120 <= cv2.countNonZero(cyan) <= 1250:
+        return None
+    spots = cv2.connectedComponentsWithStats(cyan)[2][1:]
+    left = []
+    right = []
+    for x, y, w, h, n in spots:
+        if not 4 <= w <= 42 or not 7 <= h <= 36 or n < 22:
+            continue
+        x, y = 764 + int(x), 274 + int(y+h//2)
+        if 780 <= x and 810 <= x+w <= 833:
+            left.append((x, y, n))
+        if 890 <= x <= 910 and x+w <= 941:
+            right.append((x+int(w), y, n))
+    for x, y, n in left:
+        for u, v, m in right:
+            if 95 <= u-x <= 141 and abs(y-v) <= 12 and n+m >= 128 and 298 <= (y+v)//2 <= 345:
+                row = (y+v)//2
+                line = cv2.inRange(hsv[row-16:row+17, :760], (93, 96, 125), (114, 255, 255))
+                if np.count_nonzero(line, axis=1).max() < 160:
+                    return (x+u)//2, row
     return None
 
 
@@ -1900,6 +1931,8 @@ def observe(screen, gray, realm):
             player = _lightning_between_skills(hsv, gray)
             if not player and enemy[1] >= 330:
                 player = _lightning_by_gourd(hsv, gray)
+            if not player and boss_bar and enemy[1] <= 355 and cue in (None, 'weak'):
+                player = _lightning_split_ring(hsv)
         # 首领贴着右沿时，两人的脚环会在奥义键上、下方同时露出。
         below = enemy[0] <= 760 and 374 <= enemy[1] <= 485
         right = enemy[0] >= 860 and 350 <= enemy[1] <= 400

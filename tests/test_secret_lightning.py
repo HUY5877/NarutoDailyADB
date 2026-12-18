@@ -1325,3 +1325,54 @@ def test_lightning_needs_both_countdown_and_one_or_two_seconds():
     assert '避雷针' not in s.decide(Scene(cue='needle'), 10).reason
     assert '落雷' in s.decide(Scene(cue='lightning'), 18).reason
     assert '落雷' not in s.decide(Scene(cue='lightning'), 19).reason
+
+
+@pytest.mark.parametrize('x', [60, 404, 590])
+@pytest.mark.parametrize('case', ['bolt', 'high', 'pale', 'curve', 'body', 'short', 'other'])
+def test_lightning_bright_patch_is_not_a_player_on_a_long_horizontal_discharge(x, case):
+    from naruto_daily.secret_realm.vision import _lightning_position
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    center = (x, 370)
+    if case == 'short':
+        hsv[377:390, x-49:x+50] = (106, 200, 214)
+    else:
+        hsv[377:390, :735] = (106, 200, 214)
+    hsv[378:388, x-12:x+12] = (94, 202, 225)
+    if case == 'high':
+        hsv[368:371, x-3:x+3] = (93, 214, 229)
+    if case == 'pale':
+        hsv[354:359, x-9:x+9] = (94, 88, 202)
+    if case == 'curve':
+        hsv[373:377, x-9:x-4] = (94, 204, 215)
+    if case == 'body':
+        hsv[264:293, x-15:x+15] = (106, 192, 241)
+    if case == 'other':
+        cv2.ellipse(hsv, (460, 296), (46, 15), 0, 0, 180, (93, 221, 241), 6)
+    pos, lane = _lightning_position(hsv, center)
+    if case in ('bolt', 'other'):
+        assert 377 <= lane <= 389
+        if case == 'bolt':
+            assert pos is None
+        else:
+            assert pos == pytest.approx((460, 296), abs=5)
+    else:
+        assert (pos, lane) == (center, None)
+
+
+@pytest.mark.parametrize('case', ['both', 'left', 'right', 'height', 'spark', 'line', 'tall', 'narrow'])
+def test_lightning_ring_split_by_skill_button_requires_both_arcs_and_no_bolt(case):
+    from naruto_daily.secret_realm.vision import _lightning_split_ring
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cyan = (93, 144, 174)
+    if case != 'right':
+        x = 822 if case == 'narrow' else 802
+        hsv[314:338, x:x+13] = cyan
+    if case != 'left':
+        y = 340 if case == 'height' else 318
+        height = {'tall': 45, 'spark': 3}.get(case, 17)
+        hsv[y:y+height, 900:914] = cyan
+    if case == 'line':
+        hsv[326:335, 10:701] = (109, 155, 240)
+    assert _lightning_split_ring(hsv) == ((858, 326) if case == 'both' else None)
