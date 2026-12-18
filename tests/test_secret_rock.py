@@ -272,6 +272,101 @@ def test_rock_does_not_cut_a_turn_short_during_meteors():
     assert plan.decide(visible, 90).move == (-1, 0, 175)
 
 
+@pytest.mark.parametrize('glow', [False, True])
+def test_rock_tells_white_clouds_from_summoning_lights_with_bright_centers(glow):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for center in ((449, 234), (553, 231)):
+        if glow:
+            cv2.circle(hsv, center, 20, (105, 220, 198), -1)
+        cv2.ellipse(hsv, center, (17, 9), 0, 0, 360, (96, 32, 226), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert s.cue == ('statues' if glow else None)
+    assert s.enemy == ((501, 444) if glow else None)
+
+
+@pytest.mark.parametrize('ring,expected,cast', [
+    ((370, 444), (370, 444), False),   # 红圈在左，右侧是玩家技能
+    ((690, 444), (690, 444), True),
+    ((424, 320), (688, 444), True),    # 技能挡在首领前，红圈误落在半空
+    ((340, 474), (688, 444), True),
+])
+def test_rock_matches_summoning_lights_to_the_boss_on_the_cast_row(ring, expected, cast):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for point in ((644, 222), (732, 226)):
+        cv2.circle(hsv, point, 15, (100, 125, 248), -1)
+    cv2.ellipse(hsv, ring, (48, 14), 0, 0, 360, (2, 245, 252), 7)
+    cv2.ellipse(hsv, ring, (32, 9), 0, 0, 360, (24, 180, 248), -1)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '落岩秘境')
+    assert s.enemy == pytest.approx(expected, abs=5)
+    assert s.cue == ('statues' if cast else None)
+
+
+@pytest.mark.parametrize('first_seen,second_at,expected', [
+    (False, 44, 2), (True, 44, 2), (False, 46, 1),
+])
+def test_rock_counts_a_missed_wave_only_with_a_fresh_summon(first_seen, second_at, expected):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    statue = Scene(statues=((352, 444),), hp=85, bars=8, first_skill_soon=True)
+    plan.decide(Scene(cue='statues'), 19)
+    if first_seen:
+        plan.decide(statue, 23)
+    plan.decide(Scene(cue='statues'), 40)
+    action = plan.decide(statue, second_at)
+    assert plan.summons == 2 and plan.stone_waves == expected
+    assert (action.keys == ('一技能',)) == (expected == 2)
+    plan.decide(statue, second_at+.3)
+    assert plan.stone_waves == expected
+
+
+def test_rock_keeps_points_for_meteors_when_the_first_statues_were_missed():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues'), 19)
+    plan.decide(Scene(cue='statues'), 40)
+    statue = Scene(player=(302, 440), statues=((352, 444),), hp=40, bars=8, substitute=True)
+    early = plan.decide(statue, 44)
+    assert '大招' not in early.keys and '二技能' in early.keys
+    plan.decide(statue, 51)
+    late = plan.decide(statue, 58)
+    assert '大招' not in late.keys and '替身' in late.reason
+    assert plan.decide(Scene(hit_from=40, substitute=True), 58.1).keys == ('替身',)
+
+
+@pytest.mark.parametrize('third,save', [(False, True), (True, False)])
+def test_rock_releases_first_skill_after_final_prompt_even_without_visible_statues(third, save):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for t in (19, 40):
+        plan.decide(Scene(cue='statues'), t)
+        plan.decide(Scene(statues=((362, 444),)), t+4)
+    plan.bars = 7
+    boss = Scene(player=(310, 444), enemy=(363, 444), bars=5, hp=63)
+    plan.decide(boss, 64)
+    plan.decide(boss, 64.25)
+    if third:
+        plan.decide(Scene(cue='statues'), 81)
+    boss = Scene(player=(310, 444), enemy=(363, 444), bars=4, hp=63)
+    plan.decide(boss, 87.8)
+    plan.decide(boss, 88)
+    action = plan.decide(boss, 88.25)
+    assert plan.stone_waves == 2 and '普攻' in action.keys
+    assert ('一技能' not in action.keys) == save
+
+
+def test_rock_does_not_hold_first_skill_for_the_second_wave_on_the_third_summon():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for t in (19, 40, 83):
+        plan.decide(Scene(cue='statues'), t)
+    scene = Scene(player=(335, 444), statues=((378, 446),), bars=4, first_skill_soon=True)
+    action = plan.decide(scene, 87)
+    assert plan.stone_waves == plan.summons == 3
+    assert '一技能' in action.keys and '二技能' in action.keys
+
+
 @pytest.mark.parametrize('cue,progress,age', [(True, False, 13), (False, True, 13), (False, False, 24)])
 def test_rock_recognizes_a_new_wave_after_a_hint_boss_damage_or_timeout(cue, progress, age):
     plan = Strategy('落岩秘境')

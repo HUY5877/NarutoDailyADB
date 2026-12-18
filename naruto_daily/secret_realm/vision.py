@@ -262,7 +262,11 @@ def _rock_cast(hsv, *, through_sand=False):
     pairs = [((x+u)//2, (y+v)//2) for x, y in hands for u, v in hands
              if 68 <= u-x <= 114 and abs(y-v) <= 30 and 207 <= (y+v)//2 <= 236]
     if pairs:
-        return min(pairs, key=lambda p: abs(p[1]-226))[0], 444
+        x, y = min(pairs, key=lambda p: abs(p[1]-226))
+        # 暴风中的两片白云也能对上双手。发白的光心周围仍须有蓝光。
+        blue = cv2.inRange(hsv[y-30:y+31, max(0, x-82):x+83], (85, 80, 152), (124, 255, 255))
+        if cv2.countNonZero(blue) >= 24:
+            return x, 444
     return None
 
 
@@ -1840,9 +1844,12 @@ def observe(screen, gray, realm):
         # 石像受击时整座闪白。右上仍写着“石像”且首领面具没出现，忽略奥义里的假红圈和蓝光。
         if not mask and (enemy or cast) and stone_label_visible(gray):
             enemy = cast = None
-        # 奥义闪光也可能分成两团。首领面具清晰可见时，蓝光应在他身旁。
-        if cast and (not mask or abs(cast[0]-mask[0]) < 90):
-            cue, enemy = 'statues', enemy or cast
+        # 奥义闪光也可能分成两团。面具或召唤所在排的红圈能确认首领位置。
+        # 其他排的红圈可能是技能特效，双手清晰时以手下方的落点为准。
+        if cast:
+            anchored = mask or (enemy and abs(enemy[1]-cast[1]) < 20)
+            if not anchored or abs(cast[0]-enemy[0]) < 90:
+                cue, enemy = 'statues', enemy if anchored else cast
         # 召唤时双手和身旁的蓝光都可能被当成脚环。只在首领上方复核亮青色下弧。
         if (cue == 'statues' and enemy and player
                 and abs(player[0]-enemy[0]) < 95 and enemy[1]-player[1] > 95):

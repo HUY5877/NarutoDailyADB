@@ -386,6 +386,9 @@ def _statues(plan, s, t):
                      and t-plan.stone_started < 24 and plan.progress_at <= plan.stone_seen)
         if t-plan.stone_seen > 9 and not same_wave:
             plan.stone_waves += 1
+            # 上一轮出土前就破招时，只看见召唤提示。新石像如期出现，按已确认的轮次留招。
+            if t-plan.stone_prompt_at < 6 and plan.stone_waves < plan.summons <= 3:
+                plan.stone_waves = plan.summons
             plan.stone_started = t
             # 第二轮有时只差零点几秒转好。优先按一技能，别让普攻或二技能占住出招时间。
             if plan.stone_waves == 2 and not s.ultimate_ready and s.first_skill_soon:
@@ -441,7 +444,8 @@ def _statues(plan, s, t):
 def boss_strike(plan, reason, t):
     if plan.summons and _reserve_ultimate(plan, t):
         return strike('保留奥义等待后续石像', '一技能', '二技能', '普攻')
-    if not plan.bars:
+    # 第三次召唤已经开始，即使石像没露头就被打破，也不用再给下一轮留技能。
+    if not plan.bars or plan.summons >= 3:
         return strike(reason)
     # 首轮拖到陨石后只剩半血时，首领重现到第二波出土常不足一次技能冷却。
     # 只在这段空隙留招，石像迟迟没来或首领快倒下就恢复输出。
