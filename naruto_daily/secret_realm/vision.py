@@ -784,6 +784,24 @@ def _gaara_between_buttons(hsv):
     return None
 
 
+def _rock_feet_between_skills(hsv):
+    # 替身和一技能中间只能露出两段青弧。上下都要能看清，中间应有空隙。
+    gap = hsv[440:494, 684:718]
+    cyan = cv2.inRange(gap, (85, 64, 151), (100, 255, 255))
+    if cv2.countNonZero(cyan[22:31]) > 25:
+        return None
+    upper, lower = cyan[:22], cyan[31:]
+    if any(cv2.countNonZero(arc) < 50 or np.count_nonzero(arc.any(axis=0)) < 14 for arc in (upper, lower)):
+        return None
+    if cv2.countNonZero(cv2.inRange(gap, (85, 105, 170), (100, 255, 255))) < 55:
+        return None
+    top = np.nonzero(upper)[0].mean()
+    bottom = 31 + np.nonzero(lower)[0].mean()
+    if 25 <= bottom-top <= 40:
+        return 701, 440 + round((top+bottom)/2)
+    return None
+
+
 def _rock_skill_rays(mini, player):
     # 出招时蓝光以角色上半身为中心放射，横向光束下方还有一大片斜向光束。
     x, y = player[0]//2, player[1]//2
@@ -1794,7 +1812,7 @@ def observe(screen, gray, realm):
             rays = bool(statues) and 310 <= player[1] < 400 and _rock_skill_rays(mini, player)
             player = _rock_player(hsv, player, rays)
         if statues and not player:
-            player = _feet_at_skills(hsv)
+            player = _feet_at_skills(hsv) or _rock_feet_between_skills(hsv)
         if gaara and not player and enemy and not statues:
             if cue == 'statues':
                 player = _rock_overlapping_player(hsv, enemy)

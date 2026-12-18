@@ -105,6 +105,30 @@ def test_rock_rechecks_feet_when_skill_rays_cross_the_statues(row, feet):
         assert seen.player is None
 
 
+@pytest.mark.parametrize('case', ['feet', 'single', 'filled', 'too_close', 'faint', 'narrow', 'no_stone'])
+def test_rock_finds_only_two_separate_cyan_arcs_between_buttons(case):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cyan = (92, 76 if case == 'faint' else 175, 222)
+    width = 9 if case == 'narrow' else 27
+    top = 456 if case == 'too_close' else 449
+    bottom = 473 if case == 'too_close' else 482
+    hsv[top:top+6, 688:688+width] = cyan
+    if case != 'single':
+        hsv[bottom:bottom+6, 685:685+width] = cyan
+    if case == 'filled':
+        hsv[450:487, 686:716] = cyan
+    gray = blank()
+    if case != 'no_stone':
+        gray[331:379, 183:215] = _templates()['stone']
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    if case == 'feet':
+        assert seen.player == (701, 468)
+    else:
+        assert seen.player is None
+
+
 def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (230, 454), (44, 15), 0, 0, 360, (233, 72, 12), 6)
