@@ -280,3 +280,60 @@ def test_log_rejects_unknown_outcome_or_broken_sequence(tmp_path, record):
     log.write_text(record, encoding='utf-8')
     with pytest.raises(ValueError):
         timing.read_log(log, 4)
+
+
+def test_holdout_uses_later_games_only_to_check_the_frozen_pick(tmp_path, capsys):
+    path = tmp_path / '两个时期.csv'
+    path.write_text(HEADER + '甲,600,水牢,胜,40\n甲,600,落岩,胜,160\n'
+                    '甲,600,水牢,胜,150\n甲,600,落岩,胜,50\n', encoding='utf8')
+    timing.main([str(path), '--gap', '4', '--reroll', '20', '--best', '--holdout', '2'])
+    out = capsys.readouterr().out
+    assert '前段，2 胜 / 2 场' in out and '按五胜用时选，换落岩' in out
+    assert '后段 2 胜 / 2 场，全打五胜约 516.0 秒' in out and '仍换落岩约' in out
+    assert '多用 ' in out.split('仍换落岩约')[1].splitlines()[0]
+    assert '（落岩 1 场）' in out and '仍换水牢' not in out
+
+
+def test_holdout_groups_interleaved_heroes_power_and_versions_before_splitting(tmp_path):
+    path = tmp_path / '分组.csv'
+    rows = ['甲,600,水牢,胜,51,旧', '乙,600,水牢,负,30,旧', '甲,601,水牢,负,80,旧',
+            '甲,600,落岩,胜,150,新', '甲,600,毒风,负,61,旧', '甲,601,阴阳,胜,70,旧']
+    path.write_text(HEADER.strip()+',版本\n'+'\n'.join(rows), encoding='utf8')
+    early, later = timing.read_periods(path, 5, 1)
+    assert len(early) == len(later) == 4
+    assert early['甲', '600', '旧'] == {'水牢': timing.Results(1, 1, 56)}
+    assert later['甲', '600', '旧'] == {'毒风': timing.Results(1, 0, 66)}
+    assert not early['甲', '600', '新'] and not early['乙', '600', '旧']
+    assert later['甲', '601', '旧'] == {'阴阳': timing.Results(1, 1, 75)}
+
+
+def test_read_results_preserves_plain_groups_and_separates_builds(tmp_path):
+    path = tmp_path / '单刷.csv'
+    path.write_text(HEADER + '甲,600,水牢,胜,51\n', encoding='utf8')
+    assert timing.read_results(path, 4) == {('甲', '600'): {'水牢': timing.Results(1, 1, 55)}}
+    path.write_text(HEADER.strip()+',版本\n甲,600,水牢,胜,51,旧\n甲,600,落岩,负,150,新\n', encoding='utf8')
+    assert set(timing.read_results(path, 4)) == {('甲', '600', '旧'), ('甲', '600', '新')}
+
+
+def test_not_enough_games_to_make_a_pick(tmp_path, capsys):
+    data = tmp_path / '一局.csv'
+    data.write_text(HEADER + '甲,600,水牢,胜,40\n', encoding='utf8')
+    timing.main([str(data), '--gap', '4', '--reroll', '20', '--best', '--holdout', '2'])
+    out = capsys.readouterr().out
+    assert '只有 1 场，留出后没有前段记录' in out
+    assert '按五胜用时选' not in out
+
+
+def test_holdout_lacks_a_map_or_a_win():
+    later = {'水牢': timing.Results(1, 1, 44)}
+    assert '缺少落岩记录' in timing.check_pick(later, ['落岩'], 4, 20)
+    assert '没有名单外' in timing.check_pick(later, ['水牢'], 4, 20)
+    assert '全打五胜约 216.0 秒' in timing.check_pick(later, [], 4, 20)
+    assert '缺少胜场' in timing.check_pick({'水牢': timing.Results(1, 0, 54)}, [], 4, 20)
+
+
+@pytest.mark.parametrize('args', [['0', '--best'], ['-2', '--best'], ['1'], ['1', '--best', '--log']])
+def test_holdout_requires_positive_size_csv_and_best(args, capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['unused.csv', '--gap', '3', '--reroll', '19', '--holdout', *args])
+    assert '--holdout 需要正整数' in capsys.readouterr().err

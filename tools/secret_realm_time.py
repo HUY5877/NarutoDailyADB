@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from itertools import combinations
 import math
@@ -64,8 +65,13 @@ def read_log(path, gap):
     return maps, gap, elapsed
 
 
-def read_results(path, gap):
-    groups = {}
+def read_periods(path, gap, holdout):
+    early, tails = {}, defaultdict(deque)
+
+    def add(maps, name, won, seconds):
+        maps.setdefault(name, Results()).add(won, seconds + gap)
+
+
     with path.open(encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream)
         required = ('忍者', '战力', '地图', '结果', '出战到回房秒')
@@ -80,11 +86,31 @@ def read_results(path, gap):
             if (not hero or not power or name not in MAPS or result not in ('胜', '负')
                     or not math.isfinite(seconds) or seconds <= 0):
                 raise ValueError(f'第 {reader.line_num} 行有误，请填忍者、战力、地图、胜或负、正数秒数')
-            item = groups.setdefault((hero, power), {}).setdefault(name, Results())
-            item.add(result == '胜', seconds + gap)
-    if not groups:
+            version = (row.get('版本') or '').strip()
+            key = hero, power, version
+            maps = early.setdefault(key, {})
+            won = result == '胜'
+            if holdout:
+                # 每组只缓存最后几场，数据交错时仍按本组的实战顺序分段。
+                tail = tails[key]
+                tail.append((name, won, seconds))
+                if len(tail) <= holdout:
+                    continue
+                name, won, seconds = tail.popleft()
+            add(maps, name, won, seconds)
+    if not early:
         raise ValueError('没有单刷记录')
-    return groups
+    later = {}
+    for key, tail in tails.items():
+        later[key] = {}
+        for row in tail:
+            add(later[key], *row)
+    return early, later
+
+
+def read_results(path, gap):
+    early, _ = read_periods(path, gap, 0)
+    return {key[:2] if not key[2] else key: maps for key, maps in early.items()}
 
 
 def combine(rows):
@@ -184,6 +210,30 @@ def chance_note(total, target=None):
     return f'，一次跑完约 {chance:.1%}'
 
 
+def check_pick(maps, pick, gap, reroll):
+    total = combine(maps.values())
+    label = f'后段 {total.wins} 胜 / {total.count} 场'
+    if not total.wins:
+        return f'{label}，缺少胜场，无法复核'
+    base = 5 * total.seconds / total.wins - gap
+    label += f'，全打五胜约 {base:.1f} 秒'
+    label += chance_note(total)
+    if not pick:
+        return label
+    missing = [name for name in pick if name not in maps]
+    if missing:
+        return f'{label}。缺少{"、".join(missing)}记录，无法复核换图'
+    if len(pick) == len(maps):
+        return f'{label}。没有名单外的对局，无法复核换图'
+    target = combine(maps[name] for name in pick)
+    gain = savings(total, target, reroll)
+    change = f'省 {gain:.1f} 秒' if gain > 0 else f'多用 {-gain:.1f} 秒'
+    if abs(gain) < .05:
+        change = '与全打持平'
+    sample = '、'.join(f'{name} {maps[name].count} 场' for name in pick)
+    return f'{label}。仍换{"、".join(pick)}约 {base-gain:.1f} 秒，{change}{chance_note(total, target)}（{sample}）'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('path', type=Path, help='同一账号、同一打法的 UTF-8 对局记录')
@@ -193,7 +243,11 @@ def main(argv=None):
     parser.add_argument('--combine', nargs='+', choices=MAPS, metavar='地图',
                         help='额外比较一份换图名单，例如 --combine 落岩 罡体')
     parser.add_argument('--best', action='store_true', help='结合 --reroll 比较所有换图名单，同时检查一次跑完概率')
+    parser.add_argument('--holdout', type=int, metavar='场数',
+                        help='配合 --best，按 CSV 顺序在每组末尾留出这些场次，仅复核前段挑出的名单')
     args = parser.parse_args(argv)
+    if args.holdout is not None and (args.holdout < 1 or not args.best or args.log):
+        parser.error('--holdout 需要正整数，只用于 CSV 与 --best')
     if args.best and args.reroll is None:
         parser.error('--best 需要用 --reroll 填写一次换图的总秒数')
     if args.combine and (not 2 <= len(args.combine) <= 6 or len(set(args.combine)) != len(args.combine)):
@@ -203,20 +257,30 @@ def main(argv=None):
     try:
         if args.log:
             maps, args.gap, elapsed = read_log(args.path, args.gap)
-            groups = {('本次单刷', None): maps}
+            groups = {('本次单刷', None, ''): maps}
             print(f'日志中出战至最后回房共 {elapsed:.1f} 秒。估算采用每场间隔 {args.gap:.2f} 秒。')
         else:
             if args.gap is None:
                 parser.error('读取 CSV 请填写 --gap')
-            groups = read_results(args.path, args.gap)
+            groups, later = read_periods(args.path, args.gap, args.holdout or 0)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
     print('从首次点击出战到第五胜回房。最多换三次，换完下一张必打。')
     print('按实测比例独立抽图，失败计时，未计中断后人工恢复的等待。样本少时结果易变。')
     print('一次跑完指在两连败停手前拿满五胜，假设战败不扣券、换图不清空连败。')
-    for (hero, power), maps in groups.items():
+    if args.holdout:
+        print(f'每组只用前段选图，留出最后 {args.holdout} 场复核。后段仍是估算，未实际退出换图。')
+    for key, maps in groups.items():
+        hero, power, version = key
         total = combine(maps.values())
         label = f'{hero} {power} 战力' if power else hero
+        if version:
+            label += f'，版本 {version}'
+        if args.holdout:
+            if not maps:
+                print(f'{label}，只有 {combine(later[key].values()).count} 场，留出后没有前段记录')
+                continue
+            label += '，前段'
         print(f'\n{label}，{total.wins} 胜 / {total.count} 场')
         if not total.wins:
             print('没有胜场，无法估计五胜时间')
@@ -236,6 +300,8 @@ def main(argv=None):
                           f'{chance_note(total, target)}')
                 else:
                     print(f'{title}，保留全打')
+                if args.holdout:
+                    print('  ' + check_pick(later[key], pick, args.gap, args.reroll))
                 if quickest == steady:
                     break
         choices = [[name] for name in MAPS if name in maps]
