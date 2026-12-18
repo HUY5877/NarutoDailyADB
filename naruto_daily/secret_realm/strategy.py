@@ -421,6 +421,10 @@ class Strategy:
             # 刚打中时还没到长距离追击的时机，短走也不能背离连续两帧的场外箭头。
             if s.arrow and self.arrow == s.arrow and s.arrow != side:
                 return walk('失去目标，按连续出现的箭头找回首领', s.arrow, 0, 760)
+            if self.realm == '阴阳秘境':
+                step = yin_yang.search(self, s, t, side)
+                if step:
+                    return step
             return walk('失去目标，向场内重新靠近', side, 0, 760)
         if self.realm == '落岩秘境':
             guard = rock.watch_meteors(self, s, t)

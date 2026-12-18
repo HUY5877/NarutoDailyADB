@@ -103,6 +103,13 @@ def react(plan, s, t):
     if (s.substitute and s.hp is not None and plan.last_hp is not None
             and plan.last_hp-s.hp >= (4 if offscreen else 7) and t-plan.last_escape > escape_interval):
         plan.checking_rock_escape = False
+        # 第一波石像后被击飞，此时替身可能落到首领远处，还会花掉一格奥义。
+        # 最近仍能打中首领、血量充足时才等一帧。连击、场外追击和陨石照常处理。
+        if (plan.summons == 1 and 10 <= t-plan.stone_prompt_at <= 14 and not recent_stone
+                and plan.bars in (9, 10) and t-plan.progress_at <= 2 and t >= plan.under_attack_until
+                and s.ultimate_points == 2 and s.hp >= 80 and plan.last_hp-s.hp <= 8
+                and not (s.arrow or s.statues or s.cue) and s.danger is None):
+            return Command('首轮石像后轻伤，留两格奥义复查')
         plan.last_escape = plan.last_dodge = t
         return strike('受击后替身追场外首领' if offscreen else '陨石连续命中，尝试替身脱离', '替身')
     if s.cue == 'pillars' and t - plan.last_dodge > 3.5:

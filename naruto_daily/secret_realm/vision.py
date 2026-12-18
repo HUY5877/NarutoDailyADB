@@ -806,6 +806,23 @@ def _gaara_between_buttons(hsv):
     return None
 
 
+def _rock_feet_at_bar(hsv):
+    # 石像阶段的血条遮住脚环下半圈，人物挡住中间。只核对上弧两端和脚下的空隙。
+    band = hsv[447:494, 133:570]
+    cyan = cv2.inRange(band, (85, 64, 145), (101, 255, 255))
+    if cv2.countNonZero(cyan) < 70:
+        return None
+    rim = _skill_foot_rim()[:21].copy()
+    rim[:, 40:-40] = 0
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
+    if score < .4 or cv2.countNonZero(cyan[y:y+21, x+43:x+80]) > 32:
+        return None
+    arc = cv2.inRange(band[y:y+21, x:x+123], (85, 125, 152), (99, 255, 255)) & rim
+    if min(cv2.countNonZero(arc[:, :40]), cv2.countNonZero(arc[:, -40:])) >= 35:
+        return x+194, y+468
+    return None
+
+
 def _rock_feet_between_skills(hsv):
     # 替身和一技能中间只能露出两段青弧。上下都要能看清，中间应有空隙。
     gap = hsv[440:494, 684:718]
@@ -1936,7 +1953,7 @@ def observe(screen, gray, realm):
             rays = bool(statues) and 310 <= player[1] < 400 and _rock_skill_rays(mini, player)
             player = _rock_player(hsv, player, rays)
         if statues and not player:
-            player = _feet_at_skills(hsv) or _rock_feet_between_skills(hsv)
+            player = _feet_at_skills(hsv) or _rock_feet_between_skills(hsv) or _rock_feet_at_bar(hsv)
         if gaara and not player and enemy and not statues:
             if cue == 'statues':
                 player = _rock_overlapping_player(hsv, enemy)

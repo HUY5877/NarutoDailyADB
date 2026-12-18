@@ -10,6 +10,16 @@ def opening(plan, s, t):
         return walk('阴阳开场先避开中间的冲刺', 0, 1, 1400)
 
 
+def search(plan, s, t, side):
+    # 黑圈左边丢失目标，长走容易越过圈心，紧接着又要折返。只缩短向右的盲走。
+    if (side == 1 and s.cue == plan.color == 'black' and plan.color_step == 6 and not s.arrow
+            and s.bars and s.bar_percent is not None and t-plan.healing_at < 4 and t-plan.progress_at > 4
+            and t-plan.position_at < .75 and plan.position_at > max(plan.last_move, plan.last_escape)):
+        x, y = plan.last_position
+        if x < 90 and abs(y-390) <= 45:
+            return walk('黑圈左侧丢失目标，短走到圈心复查', 1, 0, min(370, (133-x)*3+90))
+
+
 def react(plan, s, t):
     if s.cue in ('white', 'black') and plan.color != s.cue:
         prepared = plan.color_gap is not None or (not plan.color and plan.opening == 1)

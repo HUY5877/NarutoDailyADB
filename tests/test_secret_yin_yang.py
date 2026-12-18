@@ -892,3 +892,49 @@ def test_white_needs_a_recent_uninterrupted_return_from_the_bottom(change):
         plan.color_at = 3
     action = plan.decide(Scene(cue='white', hp=82), 13.5 if change == 'later' else 12.8)
     assert action.move == (0, 1, 1080)
+
+
+def _searching_black_circle():
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step, plan.color_at = 'black', 6, 80
+    plan.last_move, plan.last_enemy = 99, 97
+    plan.progress_at, plan.healing_at = 96.5, 102.6
+    plan.last_position, plan.position_at = (37, 396), 103.68
+    plan.bars, plan.bar_percent = 7, 40
+    plan.explore = 1
+    return plan
+
+
+@pytest.mark.parametrize('feet, duration', [(None, 370), ((30, 396), 370), ((70, 390), 279)])
+def test_yin_yang_blind_search_from_the_left_stops_near_the_black_circle(feet, duration):
+    plan = _searching_black_circle()
+    frame = Scene(cue='black', player=feet, hp=37, bars=7, bar_percent=40)
+    step = plan.decide(frame, 104.125)
+    assert step.move == (1, 0, duration)
+    inside = Scene(cue='black', player=(133, 390), enemy=(187, 391), hp=37, bars=7, bar_percent=46)
+    assert plan.decide(inside, 104.9).keys
+
+
+@pytest.mark.parametrize('change', [
+    'stale', 'escaped', 'above', 'at_center', 'recent_damage', 'no_heal',
+    'no_percent', 'no_banner', 'arrow', 'other_way',
+])
+def test_yin_yang_only_shortens_blind_search_after_confirmed_healing(change):
+    plan = _searching_black_circle()
+    if change == 'stale':
+        plan.position_at = 103.375
+    elif change == 'escaped':
+        plan.last_escape = 103.72
+    elif change == 'above':
+        plan.last_position = (34, 325)
+    elif change == 'at_center':
+        plan.last_position = (133, 394)
+    elif change == 'recent_damage':
+        plan.progress_at = 101
+    elif change == 'no_heal':
+        plan.healing_at = 100
+    elif change == 'other_way':
+        plan.explore = 0
+    frame = Scene(cue=None if change == 'no_banner' else 'black', hp=37, bars=7,
+                  bar_percent=None if change == 'no_percent' else 40, arrow=1 if change == 'arrow' else None)
+    assert plan.decide(frame, 104.125).move == (-1 if change == 'other_way' else 1, 0, 760)

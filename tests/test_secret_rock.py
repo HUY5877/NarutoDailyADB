@@ -24,6 +24,46 @@ def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     assert scene().pickup is None
 
 
+@pytest.mark.parametrize('center', [(265, 482), (332, 491), (420, 485), (465, 486)])
+def test_rock_uses_upper_arcs_when_the_boss_bar_covers_the_lower_ring(center):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, center, (54, 19), 0, 0, 360, (92, 213, 240), 6)
+    hsv[494:] = 0
+    hsv[:, center[0]-22:center[0]+22] = 0
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    gray = blank()
+    assert observe(screen, gray, '落岩秘境').player is None
+    gray[331:379, 183:215] = _templates()['stone']
+    seen = observe(screen, gray, '落岩秘境')
+    assert seen.statues == ((199, 440),)
+    assert seen.player == pytest.approx(center, abs=2)
+    # 其他位置的完整脚环仍然优先。
+    cv2.ellipse(screen, (760, 341), (54, 19), 0, 0, 360, (230, 207, 36), 6)
+    assert observe(screen, gray, '落岩秘境').player == pytest.approx((760, 341), abs=12)
+
+
+@pytest.mark.parametrize('case', ['single', 'filled', 'faint', 'ray'])
+def test_rock_does_not_infer_feet_from_a_glow_on_the_boss_bar(case):
+    from naruto_daily.secret_realm.vision import _rock_feet_at_bar
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (420, 485), (54, 19), 0, 0, 360, (92, 213, 240), 6)
+    hsv[494:] = 0
+    hsv[:, 398:442] = 0
+    if case == 'single':
+        hsv[:, 441:] = 0
+    elif case == 'filled':
+        hsv[464:494, 399:443] = (91, 230, 230)
+    elif case == 'faint':
+        hsv[:, :, 1] = 73
+    else:
+        hsv[:] = 0
+        cv2.line(hsv, (140, 471), (556, 477), (92, 177, 219), 5)
+    assert _rock_feet_at_bar(hsv) is None
+
+
 def test_rock_tracks_the_bottom_arc_and_the_sliver_outside_the_buttons():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (850, 518), (55, 13), 0, 0, 180, (230, 196, 45), 7)
@@ -462,6 +502,42 @@ def test_rock_substitutes_on_a_smaller_hit_only_when_boss_stays_offscreen(hit, e
     for t in (30, 31, 31.7):
         plan.decide(Scene(hp=95, arrow=1), t)
     assert (plan.decide(hit, 33.2).keys == ('替身',)) is escape
+
+
+def _rock_after_first_wave(hp=94, bars=9):
+    plan = Strategy('落岩秘境')
+    plan.decide(Scene(hp=hp, cue='statues'), 19)
+    for t, percent in ((29, 75), (29.3, 75), (29.6, 75), (30, 75), (30.2, 63), (30.5, 63)):
+        plan.decide(Scene(hp=hp, bars=bars, bar_percent=percent), t)
+    assert plan.summons == 1 and plan.progress_at == 30.5
+    return plan
+
+
+@pytest.mark.parametrize('bars, enemy, damage', [(9, (730, 444), 8), (10, None, 7)])
+def test_rock_saves_two_points_at_a_single_hit_then_escapes_the_follow_up(bars, enemy, damage):
+    plan = _rock_after_first_wave(88, bars)
+    first = Scene(hp=88-damage, substitute=True, ultimate_points=2, enemy=enemy)
+    cmd = plan.decide(first, 31.2)
+    assert not cmd.keys and not cmd.move
+    assert plan.last_escape < 0
+    second = Scene(hp=88-damage-7, substitute=True, ultimate_points=2, enemy=enemy)
+    assert plan.decide(second, 31.4).keys == ('替身',)
+
+
+@pytest.mark.parametrize('state, hit', [
+    ({'last_hp': 87}, {'hp': 79}), ({}, {'hp': 85}), ({}, {'ultimate_points': None}),
+    ({}, {'ultimate_points': 1}), ({}, {'ultimate_points': 3}), ({}, {'arrow': 1}),
+    ({}, {'cue': 'pillars'}), ({}, {'statues': ((305, 384),)}), ({}, {'danger': 370}),
+    ({'bars': 8}, {}), ({'bars': 11}, {}), ({'summons': 2}, {}), ({'stone_seen': 26}, {}),
+    ({'stone_prompt_at': 17}, {}), ({'stone_prompt_at': 22}, {}),
+    ({'progress_at': 29}, {}), ({'under_attack_until': 32}, {}),
+])
+def test_rock_keeps_normal_substitution_outside_the_single_hit_window(state, hit):
+    plan = _rock_after_first_wave(state.get('last_hp', 94), state.get('bars', 9))
+    for key, value in state.items():
+        setattr(plan, key, value)
+    scene = Scene(**dict({'hp': 86, 'substitute': True, 'ultimate_points': 2}, **hit))
+    assert plan.decide(scene, 31.2).keys == ('替身',)
 
 
 @pytest.mark.parametrize('at,hp,available,retry', [
