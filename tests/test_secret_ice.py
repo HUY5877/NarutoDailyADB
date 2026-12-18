@@ -519,6 +519,33 @@ def test_ice_uses_ultimate_at_barrier_and_substitutes_on_a_series_of_small_hits(
     assert plan.decide(Scene(hp=30, substitute=True), 114).keys != ('替身',)
 
 
+@pytest.mark.parametrize('before,after,gap,ready,escape', [
+    (5, 4, 3, True, True),   # 下一段伤害可能直接清空血条。
+    (6, 5, 3, True, True),
+    (7, 6, 3, True, False),  # 常规血量仍要求两点伤害。
+    (5, 4, 2, True, False),  # 首领仍在掉血，继续连招。
+    (5, 5, 3, True, False),
+    (5, 4, 3, False, False),
+])
+def test_ice_tries_substitution_on_a_last_small_hit_when_damage_stalls(before, after, gap, ready, escape):
+    plan = Strategy('罡体秘境')
+    for t in (72, 72.4, 72.6, 72.8):
+        plan.decide(Scene(hp=before), t)
+    plan.progress_at = 73 - gap
+    cmd = plan.decide(Scene(hp=after, substitute=ready), 73)
+    assert (cmd.keys == ('替身',)) is escape
+    if escape:
+        assert plan.decide(Scene(hp=after-1, substitute=True), 73.9).keys != ('替身',)
+
+
+def test_ice_ignores_a_small_drop_after_the_health_bar_was_hidden():
+    plan = Strategy('罡体秘境')
+    for t in (70, 70.2, 70.4, 70.6):
+        plan.decide(Scene(hp=5), t)
+    plan.decide(Scene(), 71.6)
+    assert plan.decide(Scene(hp=4, substitute=True), 72).keys != ('替身',)
+
+
 @pytest.mark.parametrize('hp,loss,escape', [(70, 3, True), (19, 2, True), (61, 2, False), (16, 1, False)])
 def test_ice_can_escape_a_combo_after_the_barrier_disappears(hp, loss, escape):
     plan = Strategy('罡体秘境')

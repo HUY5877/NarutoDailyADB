@@ -504,6 +504,10 @@ class Strategy:
         loss = max(hp for _, hp in self.ice_health) - self.last_hp
         combo = loss >= 4 and s.hp < self.last_hp and t >= self.under_attack_until
         threshold = 2 if s.barrier or s.hp <= 20 else 3
+        # 血量见底又没打动首领时，近卫连击的下一段可能致命。只比较近期连续读到的血量。
+        if (s.hp <= 5 and t-self.progress_at > 2.2
+                and len(self.ice_health) >= 3 and t-self.ice_health[-3][0] <= .6):
+            threshold = 1
         # 连招中第一次可能按不出去。木桩仍亮且再次受伤时，尽早再试。
         if s.substitute and t-self.last_escape > 1.25 and (combo or self.last_hp-s.hp >= threshold):
             self.last_escape = self.last_dodge = t
