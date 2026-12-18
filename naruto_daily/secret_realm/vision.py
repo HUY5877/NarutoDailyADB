@@ -63,6 +63,7 @@ class Scene:
     bolt_y: int | None = None  # 地走的横向电流，仅用于判断纵向闪避方向
     ultimate_points: int | None = None  # 毒风和落岩的奥义点，画面不清时不计数
     other_barrier: Point | None = None  # 罡体脚环被挡时，同排另一座仍可见的冰墙
+    yin_white_feet: bool = False  # 要进黑圈，脚下却仍有白炎
 
 
 def yin_yang(hsv):
@@ -570,6 +571,22 @@ def _black_lower_edge(hsv):
         if max(bottom, end) >= 28 and 70 <= u-x <= 94 and abs(top-other) <= 7:
             return int((x+u)//2), int(510+(top+other)//2)
     return None
+
+
+def _white_at_black_circle(hsv, player):
+    # 贴着左边缘时蓝色脚环已经碰到黑圈，脚上的白炎却可能还没换掉。
+    if not player or player[0] > 92 or not 350 <= player[1] <= 425:
+        return False
+    x, y = player
+    feet = hsv[y-51:y+10, max(0, x-43):x+44]
+    white = cv2.inRange(feet, (0, 0, 235), (179, 47, 255))
+    if not 180 <= cv2.countNonZero(white) <= 1700:
+        return False
+    # 排除上方的伤害数字、黑炎上的闪光，以及脚环已经消失的整屏特效。
+    base = cv2.inRange(feet[31:52], (0, 0, 225), (179, 69, 255))
+    rim = cv2.inRange(hsv[y+2:y+25, max(0, x-55):x+56], (85, 68, 160), (100, 255, 255))
+    return (cv2.countNonZero(base) >= 100 and cv2.countNonZero(rim) >= 60
+            and np.count_nonzero(feet[:, :, 2] <= 57) <= 400)
 
 
 def _yin_guard(hsv, player):
@@ -2042,5 +2059,6 @@ def observe(screen, gray, realm):
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
         water_lower_x=tendo_x,
         yin_guard=realm == '阴阳秘境' and cue == 'black' and _yin_guard(hsv, player),
+        yin_white_feet=realm == '阴阳秘境' and cue == 'black' and _white_at_black_circle(hsv, player),
         upper_bubbles_x=upper,
     )

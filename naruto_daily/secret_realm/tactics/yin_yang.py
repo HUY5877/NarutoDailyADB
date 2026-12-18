@@ -40,6 +40,19 @@ def react(plan, s, t):
             and plan.last_hp - s.hp >= threshold and t - plan.last_escape > 3):
         plan.last_escape = plan.last_dodge = t
         return strike('阴阳受击，先替身脱身再找圈', '替身')
+    # 进圈后首领还在回血。连续看见两次白炎才补走，避免把一次受击闪光当成没换色。
+    previous_white = plan.yin_white_at
+    plan.yin_white_at = -100.
+    if (s.yin_white_feet and s.cue == plan.color == 'black' and plan.color_step == 6
+            and offset is not None and offset >= 41 and s.hp is not None and s.hp >= 15
+            and s.bars and s.bar_percent is not None and t >= plan.under_attack_until
+            and s.bars == plan.bars and plan.bar_percent is not None and s.bar_percent > plan.bar_percent-5
+            and t-plan.progress_at >= 8 and t-plan.healing_at < 4
+            and t-max(plan.last_move, plan.last_escape) > 1.5 and plan.yin_return_at < plan.color_at):
+        plan.yin_white_at = t
+        if t-previous_white <= .5:
+            plan.yin_return_at = t
+            return walk('脚下仍有白炎，向右补走到黑圈中心', 1, 0, min(360, offset*3+60))
     # 首轮换色前横幅会消失约四秒，此时追怪容易被困在中路。先下移避开冲刺，
     # 新颜色仍须实际看见，单帧漏读不走位，长时间没有提示也不无限等待。
     if not s.cue and plan.cue_at >= 55 and t-plan.cue_at < 5:

@@ -58,6 +58,7 @@ class Strategy:
         self.last_crossing = (-100., 0)
         self.color_at = 0.
         self.yin_return_at = -100.
+        self.yin_white_at = -100.
         self.seal_step = 0
         self.unsealed = False
         self.wall_since = None
