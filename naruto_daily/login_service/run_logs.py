@@ -47,6 +47,7 @@ SAFE_RUN_ERRORS = {
     "instance_cleanup_failed": "任务结束后未能关闭模拟器，请联系管理员检查执行服务器。",
     "worker_stopped": "执行服务器已停止，任务执行中断。",
     "admin_interrupted": "管理员已中断任务，请重新申请。",
+    "user_cancelled": SAFE_DRIVER_ERRORS["user_cancelled"],
 }
 
 # Retry is safe even when Redis accepted the write but its response was lost.
@@ -61,6 +62,10 @@ if old.workerId ~= ARGV[1] then return 0 end
 if old.taskId and old.taskId ~= update.taskId then return 0 end
 if old.attemptId and old.attemptId ~= update.attemptId then return 0 end
 if old.status == 'interrupted' then
+    if old.errorCode == 'user_cancelled' then
+        if update.status == 'interrupted' and update.errorCode == 'user_cancelled' then return 1 end
+        return -2
+    end
     if update.status == 'interrupted' then return 1 end
     return -1
 end
@@ -140,6 +145,7 @@ class RedisRunReporter:
         self.log_publisher = log_publisher
         self.retention_seconds = retention_seconds
         self.on_interrupted = on_interrupted
+        self.on_user_cancelled = on_interrupted
         self._interrupted_attempts: dict[str, str | None] = {}
         # Legacy keyword arguments remain accepted for existing callers.
         self._states: dict[str, dict] = {}
@@ -238,7 +244,7 @@ class RedisRunReporter:
     def refresh(self, record: TaskRecord) -> None:
         """Refresh an active execution checkpoint without adding a public log."""
         previous = self._states.get(record.id)
-        if (self._closed or record._admin_interrupted or record.id in self._finished
+        if (self._closed or record.interruption_code or record.id in self._finished
                 or previous is None or previous.get("attemptId") != record.attempt_id
                 or previous["status"] in TERMINAL):
             return
@@ -286,12 +292,13 @@ class RedisRunReporter:
             f"{prefix}:refresh:{task_id}", self.queue.owner, str(update.snapshot["sequence"]),
             json.dumps(update.snapshot, ensure_ascii=False), str(run_ttl), prefix,
         )
-        if result == -1:
+        if result in (-1, -2):
             attempt_id = update.snapshot.get("attemptId")
             if (task_id not in self._interrupted_attempts
                     or self._interrupted_attempts[task_id] != attempt_id):
-                if self.on_interrupted is not None:
-                    self.on_interrupted(task_id, attempt_id)
+                callback = self.on_user_cancelled if result == -2 else self.on_interrupted
+                if callback is not None:
+                    callback(task_id, attempt_id)
                 self._interrupted_attempts[task_id] = attempt_id
             # Drop only this execution's buffered progress, never a newer claim.
             pending = self._pending.get(task_id)

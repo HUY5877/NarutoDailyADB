@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from datetime import datetime
+from functools import partial
 import json
 import logging
 import math
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 FAILED_INSTANCE_HOLD_SECONDS = 60.0
+CANCELLATION_CHECK_SECONDS = 2.0
 
 _CHILD_ENV_ALLOWLIST = frozenset({
     "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
@@ -116,6 +118,7 @@ class LoginRuntime:
         self._children: dict[str, subprocess.Popen[bytes]] = {}
         if isinstance(self._run_reporter, RedisRunReporter):
             self._run_reporter.on_interrupted = self._on_run_interrupted
+            self._run_reporter.on_user_cancelled = partial(self._on_run_interrupted, user_cancelled=True)
         self._pending_deletes: set[str] = set()
         self._pending_session_failures: dict[str, TaskRecord] = {}
         self._workers: list[asyncio.Task[None]] = []
@@ -127,6 +130,7 @@ class LoginRuntime:
         self._stopping = False
         self._initialized = False
         self._next_storage_sweep_at = 0.0
+        self._next_cancellation_check = 0.0
 
     async def start(self) -> None:
         if self._stopping:
@@ -189,23 +193,39 @@ class LoginRuntime:
         except TimeoutError:
             pass
 
-    def _on_run_interrupted(self, task_id: str, attempt_id: str | None) -> None:
-        record = self._tasks.get(task_id)
-        if record is None or record.attempt_id != attempt_id:
+    async def _check_user_cancellations(self, records: list[TaskRecord]) -> None:
+        if not isinstance(self._redis_queue, RedisTaskQueue):
             return
-        first_interruption = not record._admin_interrupted
-        record._admin_interrupted = True
+        active = [r for r in records if r._processing and r.attempt_id and not r.interruption_code]
+        try:
+            cancelled = await self._redis_queue.cancelled_attempts(active)
+        except RedisQueueError:
+            # The retained task is authoritative. Retry on the next sweep.
+            return
+        for record in cancelled:
+            self._on_run_interrupted(record.id, record.attempt_id, user_cancelled=True)
+
+    def _on_run_interrupted(self, task_id: str, attempt_id: str | None, *, user_cancelled: bool = False) -> None:
+        record = self._tasks.get(task_id)
+        if record is None or record.attempt_id != attempt_id or record.interruption_code:
+            return
+        record._user_cancelled = user_cancelled
+        record._admin_interrupted = not user_cancelled
+        # 过期清理已经登记。删除失败会重试，延迟上传也会再次登记。
+        if not record._qr_expiry_scheduled:
+            self._pending_deletes.add(task_id)
         if record._interrupt_event is not None:
             record._interrupt_event.set()
-        self._set_daily_status(record, "interrupted", error_code="admin_interrupted")
-        logger.info("Task %s: 管理员已中断任务，停止对应执行进程", task_id)
-        if first_interruption and self._run_reporter is not None:
-            self._run_reporter.emit(record, status="interrupted", error_code="admin_interrupted",
-                                    level="WARNING", message="管理员已中断任务，停止对应执行进程")
+        self._set_daily_status(record, "interrupted", error_code=record.interruption_code)
+        message = "用户已取消申请，停止对应执行进程" if user_cancelled else "管理员已中断任务，停止对应执行进程"
+        logger.info("Task %s: %s", task_id, message)
+        if self._run_reporter is not None:
+            self._run_reporter.emit(record, status="interrupted", error_code=record.interruption_code,
+                                    level="WARNING", message=message)
         child = self._children.get(task_id)
         if child is not None:
             self._kill(child)
-        if first_interruption and record._instance_released and not record._processing:
+        if record._instance_released and not record._processing:
             # A slow final write may discover cancellation after normal cleanup.
             # Never await this from the reporter's own publication loop.
             cleanup = asyncio.create_task(self._finish_failed_session(record))
@@ -214,7 +234,7 @@ class LoginRuntime:
 
     @staticmethod
     def _check_interrupted(record: TaskRecord) -> None:
-        if record._admin_interrupted:
+        if record.interruption_code:
             raise _TaskInterrupted
 
     async def _set_status(self, record: TaskRecord, status: str) -> None:
@@ -539,6 +559,7 @@ class LoginRuntime:
                                            + max(0, record.execution_deadline - time.time()))
                         if self._redis_queue is not None:
                             while True:
+                                self._check_interrupted(record)
                                 try:
                                     if not await self._redis_queue.mark_authorized(record):
                                         raise _TaskExpired
@@ -659,7 +680,11 @@ class LoginRuntime:
     async def _collect_failure_diagnostic(self, record: TaskRecord) -> None:
         """Attempt one bounded diagnostic before this task releases its emulator."""
         if (self.config.emulator_driver != 'ldplayer' or self._stopping
-                or record._admin_interrupted or record._failure_screenshot_attempted):
+                or record.interruption_code or record._failure_screenshot_attempted):
+            return
+        # A cancelled login may first be noticed as a rejected phase change.
+        await self._check_user_cancellations([record])
+        if record.interruption_code:
             return
         record._failure_screenshot_attempted = True
         try:
@@ -886,7 +911,7 @@ class LoginRuntime:
                 raise ValueError('Task identity is unavailable')
             user_name = await self._notification_username(record)
             member = await self._notification_member(record)
-            if record.status != 'qr_ready' or record.expires_at_ms <= time.time() * 1000:
+            if record.interruption_code or record.status != 'qr_ready' or record.expires_at_ms <= time.time() * 1000:
                 return
             if await self._redis_queue.notification_user_id(record) != user_id:
                 return
@@ -909,6 +934,7 @@ class LoginRuntime:
             else:
                 assert self._redis_queue is not None
                 while True:
+                    self._check_interrupted(record)
                     if record.expires_at_ms <= time.time() * 1000:
                         raise _TaskExpired
                     try:
@@ -1178,7 +1204,7 @@ class LoginRuntime:
                 except Exception:
                     logger.warning("Could not mark the LDPlayer pool slot ready for task %s", task_id)
         except _TaskInterrupted:
-            self._set_daily_status(record, "interrupted", error_code="admin_interrupted")
+            self._set_daily_status(record, "interrupted", error_code=record.interruption_code)
             self._pending_deletes.add(task_id)
         except asyncio.CancelledError:
             cancelled = True
@@ -1186,10 +1212,10 @@ class LoginRuntime:
             requeue_on_exit = not record.qr_published and self._redis_queue is not None
             raise
         except Exception as error:
-            if record._admin_interrupted:
+            if record.interruption_code:
                 # An interruption received while a failure image was uploading
                 # takes precedence over the exception that started that upload.
-                self._set_daily_status(record, 'interrupted', error_code='admin_interrupted')
+                self._set_daily_status(record, 'interrupted', error_code=record.interruption_code)
                 self._pending_deletes.add(task_id)
                 return
             failed_exit = not self._stopping and not isinstance(error, _WorkerStopping)
@@ -1255,6 +1281,9 @@ class LoginRuntime:
                 )
                 try:
                     await self._set_status(record, "failed")
+                except _TaskInterrupted:
+                    # The interruption callback already recorded the outcome.
+                    return
                 except _TaskExpired:
                     self._expire(record)
                 except _WorkerStopping:
@@ -1278,14 +1307,14 @@ class LoginRuntime:
             interruption_reported = False
             requeue_on_exit = requeue_on_exit and not (
                 record.qr_published or record.authorized_at is not None
-                or record.daily_started_at is not None or record._admin_interrupted
+                or record.daily_started_at is not None or record.interruption_code
             )
-            keep_ldplayer = keep_ldplayer and not record._admin_interrupted
+            keep_ldplayer = keep_ldplayer and not record.interruption_code
             if requeue_on_exit:
                 interruption_reported = await self._release_and_requeue(record)
             elif self.config.emulator_driver == "ldplayer" and not keep_ldplayer:
                 try:
-                    if (not self._stopping and not record._admin_interrupted and not cancelled
+                    if (not self._stopping and not record.interruption_code and not cancelled
                             and (record.daily_status == "failed" or record.status == "failed")):
                         await self._hold_failed_ldplayer(record)
                 finally:
@@ -1294,7 +1323,7 @@ class LoginRuntime:
                     released = await self._cleanup_ldplayer(task_id)
                     record._instance_released = released
                     if not released and (record.qr_published or record.daily_status == "interrupted"):
-                        self._set_daily_status(record, "interrupted" if record._admin_interrupted else "failed",
+                        self._set_daily_status(record, "interrupted" if record.interruption_code else "failed",
                                                error_code="instance_cleanup_failed")
             final_status = record.daily_status
             if final_status not in RUN_TERMINAL_STATUSES:
@@ -1316,7 +1345,7 @@ class LoginRuntime:
                 delivered = committed
                 if isinstance(self._run_reporter, RedisRunReporter):
                     delivered = await self._run_reporter.flush(task_id) and committed
-                if record._admin_interrupted:
+                if record.interruption_code:
                     final_status = record.daily_status
                     if record._instance_released and record.status != "failed":
                         await self._finish_failed_session(record)
@@ -1338,6 +1367,9 @@ class LoginRuntime:
                 await self._sweep()
 
     async def _sweep(self) -> None:
+        if time.monotonic() >= self._next_cancellation_check:
+            self._next_cancellation_check = time.monotonic() + CANCELLATION_CHECK_SECONDS
+            await self._check_user_cancellations(list(self._tasks.values()))
         now = time.time() * 1000
         for record in list(self._pending_session_failures.values()):
             await self._finish_failed_session(record)
