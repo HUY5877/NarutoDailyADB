@@ -623,6 +623,19 @@ def _cyan_ring(hsv, candidate):
             if score > highest:
                 best, highest = (int(x+w//2), int(top+y+h-14)), score
     if best:
+        # 技能蓝光能拼出一条暗弧。先在亮青色里找完整脚环，断开时再核对椭圆两侧。
+        if (candidate and highest < 20
+                and (abs(best[0]-candidate[0]) > 64 or abs(best[1]-candidate[1]) > 42)):
+            feet = _saturated_ring(hsv, candidate)
+            x, y = feet or candidate
+            if y >= 260:
+                # 贯穿中央的实心光束也会很亮。脚环中心留空，两侧的亮点合计应更多。
+                arc = cv2.inRange(hsv[y-22:y+23, max(0, x-54):x+55], (86, 142, 172), (98, 255, 255))
+                left, right = cv2.countNonZero(arc[:, :32]), cv2.countNonZero(arc[:, -32:])
+                if min(left, right) >= 4 and left+right >= cv2.countNonZero(arc[:, 32:-32]):
+                    return x, y
+            if feet or not highest:
+                return None
         return best
     # 摇杆遮住瓶身时，蓝色底座也能通过通用脚环检测，但没有青色的下弧。
     for point in (_edge_ring(hsv), candidate):

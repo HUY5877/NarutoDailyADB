@@ -49,6 +49,48 @@ def test_fire_ignores_blue_rays_that_shift_the_chase_to_a_wrong_lane(effect, see
     assert scene.player == (None if hidden else (748, 339))
 
 
+@pytest.mark.parametrize('realm', ['烈炎秘境', '落岩秘境'])
+def test_dim_skill_ray_cannot_pull_a_split_bright_foot_ring_to_the_left(realm):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.line(screen, (38, 298), (140, 271), (199, 152, 68), 6)
+    cv2.ellipse(screen, (266, 340), (46, 16), 0, 0, 360, (252, 211, 22), 7)
+    screen[308:362, 248:272] = 0
+    screen[308:362, 288:296] = 0
+    feet = observe(screen, blank(), realm).player
+    assert feet and abs(feet[0]-266) < 8 and abs(feet[1]-340) < 8
+
+
+def test_bright_ring_wins_when_rays_merge_with_the_outer_edge():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.line(screen, (374, 253), (448, 243), (199, 152, 68), 7)
+    cv2.ellipse(screen, (265, 344), (45, 16), 0, 0, 360, (251, 226, 24), 8)
+    cv2.line(screen, (305, 339), (405, 408), (199, 152, 68), 9)
+    feet = observe(screen, blank(), '烈炎秘境').player
+    assert feet and abs(feet[0]-265) < 10 and abs(feet[1]-344) < 12
+
+
+def test_conflicting_blue_rays_need_visible_rim_on_both_sides():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (266, 340), (46, 16), 0, 0, 360, (229, 110, 39), 7)
+    cv2.line(screen, (38, 298), (140, 271), (199, 152, 68), 6)
+    assert observe(screen, blank(), '烈炎秘境').player is None
+    screen[336:342, 218:228] = (188, 153, 39)
+    assert observe(screen, blank(), '烈炎秘境').player is None
+    screen[336:342, 305:315] = (188, 153, 39)
+    feet = observe(screen, blank(), '烈炎秘境').player
+    assert feet and abs(feet[0]-266) < 8 and abs(feet[1]-340) < 8
+
+
+def test_bright_solid_skill_ray_is_not_a_foot_ring():
+    from naruto_daily.secret_realm.vision import _cyan_ring
+
+    screen = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(screen, (266, 340), (46, 16), 0, 0, 360, (229, 110, 39), 7)
+    cv2.line(screen, (38, 298), (140, 271), (199, 152, 68), 6)
+    screen[334:356, 242:293] = (255, 230, 19)
+    assert _cyan_ring(cv2.cvtColor(screen, cv2.COLOR_BGR2HSV), (266, 340)) is None
+
+
 def test_fire_skill_rays_do_not_suppress_ground_fire_or_a_complete_ring():
     screen = fire_skill_frame()
     cv2.ellipse(screen, (728, 329), (183, 53), 0, 0, 360, (12, 29, 93), 22)
