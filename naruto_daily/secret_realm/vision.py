@@ -837,6 +837,19 @@ def _rock_player(hsv, player, rays):
     return None
 
 
+def _faint_bolt_row(hsv, x, y):
+    # 摇杆或技能键会截掉地走的一段，只剩脚下像青弧的亮斑。
+    # 上面没有另一段淡青色弧线，下方还有横穿场地的蓝色电流，才按地走处理。
+    upper = hsv[y-18:y-1, max(0, x-52):x+53]
+    if cv2.countNonZero(cv2.inRange(upper, (84, 56, 148), (100, 255, 255))) >= 35:
+        return None
+    line = cv2.inRange(hsv[y+6:y+21], (93, 104, 140), (114, 255, 255))
+    widths = np.count_nonzero(line, axis=1)
+    if widths.max() >= 220 and np.count_nonzero(widths >= 160) >= 3:
+        return y+6+int(widths.argmax())
+    return None
+
+
 def _lightning_position(hsv, player):
     # 地走的亮线能穿过技能键，看起来像脚环。只保留它的高度供受击时纵向闪避。
     feet = _lightning_player(hsv, player)
@@ -845,16 +858,24 @@ def _lightning_position(hsv, player):
     x, y = feet
     base = hsv[y-8:y+24, max(0, x-53):x+54]
     arc = cv2.inRange(base, (85, 146, 156), (99, 255, 255))
-    # 真脚环有下弧。被电中时脚环可能看不清，但上方还有发蓝的人影。
-    if cv2.countNonZero(arc[20:]) >= 25 or np.count_nonzero(arc, axis=1).max() < 90:
-        return feet, None
     cyan = cv2.countNonZero(arc)
-    if cyan < 300 or cv2.countNonZero(cv2.inRange(base, (95, 108, 144), (117, 255, 255))) < cyan:
+    lower = cv2.countNonZero(arc[20:])
+    if 75 <= cyan < 220 and lower * 3 >= cyan * 2:
+        row = _faint_bolt_row(hsv, x, y)
+        if row is None:
+            return feet, None
+        required = 400
+    elif lower < 25 and cyan >= 300 and np.count_nonzero(arc, axis=1).max() >= 90:
+        row, required = y, cyan
+    else:
         return feet, None
+    if cv2.countNonZero(cv2.inRange(base, (95, 108, 144), (117, 255, 255))) < required:
+        return feet, None
+    # 被电中时脚环可能看不清，但人物上半身仍会发蓝。
     body = hsv[y-128:y-34, max(0, x-47):x+48]
     if cv2.countNonZero(cv2.inRange(body, (100, 144, 220), (109, 255, 255))) >= 500:
         return feet, None
-    return _saturated_ring(hsv, None, bolt_y=y), y
+    return _saturated_ring(hsv, None, bolt_y=row), row
 
 
 def _lightning_player(hsv, player):

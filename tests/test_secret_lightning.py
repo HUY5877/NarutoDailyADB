@@ -79,6 +79,39 @@ def test_thunder_bright_line_needs_feet_or_a_shocked_player_above_it():
     assert _lightning_position(hsv, point) == (point, None)
 
 
+@pytest.mark.parametrize('x', [222, 730])
+@pytest.mark.parametrize('case', ['line', 'other_feet', 'pale_top', 'short', 'thin', 'shocked', 'no_line_here'])
+def test_thunder_does_not_walk_toward_a_small_glow_on_a_long_bolt(x, case):
+    from naruto_daily.secret_realm.vision import _lightning_position
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    point = (x, 424)
+    if case in ('short', 'thin'):
+        hsv[432:443, x-60:x+65] = (106, 217, 210)
+    else:
+        hsv[432:443, 100:860] = (106, 217, 210)
+    if case == 'thin':
+        hsv[432, 100:860] = (106, 217, 210)
+    if case == 'no_line_here':
+        hsv[:, x-56:x+58] = 0
+    hsv[436:442, x-8:x+10] = (94, 183, 218)
+    if case == 'pale_top':
+        hsv[411:415, x-10:x+10] = (93, 75, 201)
+    if case == 'shocked':
+        hsv[325:351, x-12:x+12] = (106, 193, 244)
+    if case == 'other_feet':
+        cv2.ellipse(hsv, (552, 379), (48, 15), 0, 0, 180, (93, 220, 231), 6)
+    feet, row = _lightning_position(hsv, point)
+    if case in ('line', 'other_feet'):
+        assert 432 <= row <= 442
+        if case == 'line':
+            assert feet is None
+        else:
+            assert feet == pytest.approx((552, 379), abs=5)
+    else:
+        assert (feet, row) == (point, None)
+
+
 def test_thunder_rejects_a_second_piece_of_the_same_line_but_uses_a_separate_ring():
     from naruto_daily.secret_realm.vision import _lightning_position
 
