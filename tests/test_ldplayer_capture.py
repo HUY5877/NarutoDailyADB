@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
 from types import SimpleNamespace
 
 import cv2
@@ -168,6 +169,49 @@ def test_stalled_native_capture_is_closed_without_waiting_for_the_next_frame():
     with closing(ld.FrameReader(process)) as reader:
         assert reader.capture(.08) is None
     assert not reader.reader.is_alive() and process.poll() is not None
+
+
+def test_late_helper_exit_does_not_block_on_stdout_or_hide_the_original_error():
+    reading, release = Event(), Event()
+    calls = []
+
+    class Pipe(BytesIO):
+        def read(self, size):
+            reading.set()
+            release.wait(5)
+            return b''
+
+    def wait(timeout):
+        calls.append(timeout)
+        raise subprocess.TimeoutExpired('capture', timeout)
+
+    proc = SimpleNamespace(stdin=BytesIO(), stdout=Pipe(), wait=wait, kill=lambda: calls.append('kill'))
+    reader = ld.FrameReader(proc)
+    try:
+        assert reading.wait(1)
+        with pytest.raises(LookupError, match='原错误'), closing(reader):
+            raise LookupError('原错误')
+        assert calls == [.5, 'kill', 1]
+        assert proc.stdin.closed and not proc.stdout.closed
+        assert reader.failed and reader.capture(.1) is None
+    finally:
+        release.set()
+        reader.reader.join(1)
+    assert proc.stdout.closed and not reader.reader.is_alive()
+
+
+def test_late_helper_exit_during_recheck_preserves_adb_frame(monkeypatch):
+    def wait(timeout):
+        raise subprocess.TimeoutExpired('capture', timeout)
+
+    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BytesIO(), wait=wait, kill=lambda: None))
+    monkeypatch.setattr(ld, 'open_frames', lambda *args: closing(reader))
+    client = AdbClient(Path('adb.exe'), 'emulator-5556')
+    monkeypatch.setattr(client, '_adb_battle_screenshot', lambda: b'new-adb-frame')
+    with client.battle_capture(lambda frame: False):
+        assert client.battle_screenshot() == b'new-adb-frame'
+        assert client._battle_reader is None
+    assert reader.failed and reader.process.stdout.closed
 
 
 class StubReader:

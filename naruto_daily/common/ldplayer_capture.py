@@ -96,12 +96,14 @@ class FrameReader:
         self.reader.start()
 
     def _read(self):
+        # 由读取线程关管道，避免主线程在退出超时后又卡在缓冲区的读取锁上。
         try:
-            while True:
-                data = self.process.stdout.read(FRAME_SIZE)
-                if len(data) != FRAME_SIZE:
-                    break
-                self.frames.put(data)
+            with self.process.stdout as pipe:
+                while True:
+                    data = pipe.read(FRAME_SIZE)
+                    if len(data) != FRAME_SIZE:
+                        break
+                    self.frames.put(data)
         except (OSError, ValueError):
             pass
         finally:
@@ -149,6 +151,7 @@ class FrameReader:
         return None
 
     def close(self):
+        self.failed = True
         self.previous = None
         try:
             self.process.stdin.close()
@@ -158,9 +161,12 @@ class FrameReader:
             self.process.wait(timeout=.5)
         except subprocess.TimeoutExpired:
             self.process.kill()
-            self.process.wait(timeout=1)
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                LOGGER.warning('雷电截图子进程结束较慢，已停用该通道')
+                return
         self.reader.join(timeout=1)
-        self.process.stdout.close()
 
 
 @contextmanager
