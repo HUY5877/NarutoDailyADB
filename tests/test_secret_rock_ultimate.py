@@ -81,7 +81,7 @@ def test_rock_hidden_approach_still_required_without_confirmed_range(reason):
     plan.decide(near(player=None, enemy=None), 18.84)
     hidden = near(player=None, enemy=(106, 446), ultimate_ready=reason != 'cooldown',
                   arrow=-1 if reason == 'arrow' else None)
-    assert plan.decide(hidden, 20.2).move == (-1, 0, 920)
+    assert plan.decide(hidden, 20.2).move == (-1, 0, 175 if reason == 'turn' else 920)
 
 
 @pytest.mark.parametrize('hp,ready,save', [(80, True, True), (79, True, False), (81, False, False)])
@@ -334,3 +334,34 @@ def test_rock_saves_a_fast_fourth_point_before_the_third_statue_wave(percent, ho
         assert '大招' in plan.decide(boss, 72.5).keys
     plan.decide(near(bars=4), 75)
     assert plan.decide(near(bars=4), 77).keys == ('大招',)
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_first_knockdown_turns_in_place_when_already_near_the_summoner(side):
+    plan = opening(reads=0)
+    plan.facing = -side
+    x = 480 + 212*side
+    boss = (x+133*side, 444)
+    plan.decide(near(player=(x, 424), enemy=(x+43*side, 445), cue=None), 16.78)
+    plan.decide(near(player=None, enemy=None), 18.88)
+    unseen = near(player=None, enemy=boss)
+    assert plan.decide(unseen, 20.33).move == (side, 0, 175)
+    assert not plan.decide(unseen, 20.89).keys
+    # 等待脚环，不能对着转身前的落点直接放招。
+    landed = near(player=(480-140*side, 431), enemy=(480-35*side, 444))
+    assert plan.decide(landed, 21.6).keys == ('大招',)
+
+
+@pytest.mark.parametrize('change', ['row', 'far', 'old', 'escape', 'arrow', 'empty', 'late'])
+def test_knockdown_turn_requires_a_recent_uninterrupted_close_position(change):
+    plan = opening(reads=0)
+    plan.facing = 1
+    x = 362 if change == 'far' else 268
+    y = 370 if change == 'row' else 424
+    plan.decide(near(player=(x, y), enemy=(x+90, y), cue=None), 16 if change == 'old' else 16.78)
+    if change == 'escape':
+        plan.last_escape = 17.5
+    plan.decide(near(player=None, enemy=None), 18.88)
+    unseen = near(player=None, enemy=(135, 444), ultimate_ready=change != 'empty',
+                  arrow=-1 if change == 'arrow' else None)
+    assert plan.decide(unseen, 21.2 if change == 'late' else 20.33).move == (-1, 0, 920)

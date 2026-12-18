@@ -473,6 +473,27 @@ def _poison_edge_boss(hsv):
     return None
 
 
+def _poison_caster_at_buttons(hsv):
+    # 分身也缠着白绷带。真身举手放毒时，头顶有两团紫光，袖口发绿。
+    glow = cv2.inRange(hsv[48:168, 760:945], (125, 70, 158), (170, 255, 255))
+    if cv2.countNonZero(glow) < 3300:
+        return None
+    if min(cv2.countNonZero(glow[:, 32:89]), cv2.countNonZero(glow[:, 98:148])) < 850:
+        return None
+    arms = cv2.inRange(hsv[140:207, 805:907], (38, 48, 94), (92, 255, 255))
+    if cv2.countNonZero(arms) < 52:
+        return None
+    wrap = cv2.inRange(hsv[142:208, 878:918], (0, 0, 163), (179, 56, 255))
+    if not 153 <= cv2.countNonZero(wrap) <= 1110:
+        return None
+    belt = cv2.inRange(hsv[220:289, 877:923], (0, 0, 140), (179, 65, 255))
+    uniform = cv2.inRange(hsv[235:288, 880:919], (100, 37, 25), (160, 255, 172))
+    if cv2.countNonZero(belt) >= 160 and cv2.countNonZero(uniform) >= 123:
+        y, x = np.nonzero(wrap)
+        return round(x.mean()+863), round(y.mean()+282)
+    return None
+
+
 def _poison_edge_core(hsv, *, player_visible=False):
     # 真身的红圈刚好被边界切开时，场外箭头可能指向另一侧的分身。
     # 看见黄心和绑腿才采信，红光向上下延伸的预警带不算。
@@ -1839,6 +1860,11 @@ def observe(screen, gray, realm):
                 enemy = edge
     if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv, player_visible=player is not None)
+    if (poison and player and not (enemy or cue or danger or arrow) and boss_bar
+            and bars and bars <= 8):
+        enemy = _poison_caster_at_buttons(hsv)
+        if enemy:
+            cue = 'poison_cast'
     water = realm == '水牢秘境' and not trapped
     if water and not cue and player and player[1] <= 480 and _water_jet(hsv, player):
         cue = 'water_jet'

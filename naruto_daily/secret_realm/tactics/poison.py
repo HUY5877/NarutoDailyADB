@@ -16,6 +16,12 @@ def react(plan, s, t):
         if plan.wall_since is not None:
             plan.wall_since = None
             return walk('已清施术者，回到首领身边', -side, 0, 1240)
+        # 分身也有场外箭头。首领在右边举手放毒时，跟着左右闪烁的箭头会离真身越来越远。
+        if (s.cue == 'poison_cast' and s.player and s.enemy and not (s.danger or s.scroll)
+                and t-plan.last_move > 1.5 and t-plan.progress_at > 1.55 and t >= plan.under_attack_until):
+            dx = s.enemy[0]-s.player[0]
+            if dx > 305 and abs(s.enemy[1]-s.player[1]) <= 65:
+                return walk('分身出现后贴近右侧施术首领', 1, 0, min(1460, (dx-70)*3))
         return None
     if s.wall is not None or s.boss_bar or s.cue == 'wall':
         plan.unsealed = True

@@ -816,3 +816,58 @@ def test_poison_chases_the_boss_instead_of_turning_back_to_a_distant_scroll(side
     for dx in (-84, 220):
         nearby = Scene(player=(480, 370), pickup=(480+dx*side, 420), arrow=side)
         assert '掉落秘卷' in after_seal().decide(nearby, 5.3).reason
+
+
+def _casting_at_right(missing=None):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != 'left':
+        hsv[61:141, 801:835] = (149, 187, 239)
+    if missing != 'right':
+        hsv[61:141, 873:903] = (144, 196, 242)
+    if missing != 'arms':
+        hsv[168:176, 825:839] = (52, 124, 212)
+    if missing != 'head':
+        hsv[159:181, 886:906] = (7, 25, 220)
+    if missing == 'flash':
+        hsv[142:208, 878:918] = 255
+    if missing != 'belt':
+        hsv[237:249, 881:900] = (7, 18, 212)
+    if missing != 'uniform':
+        hsv[253:281, 889:907] = (115, 166, 102)
+    return hsv
+
+
+@pytest.mark.parametrize('missing', ['left', 'right', 'arms', 'head', 'flash', 'belt', 'uniform'])
+def test_poison_clone_and_skill_flash_are_not_the_casting_boss(missing):
+    from naruto_daily.secret_realm.vision import _poison_caster_at_buttons
+
+    assert _poison_caster_at_buttons(_casting_at_right(missing)) is None
+
+
+def test_poison_pursues_the_caster_hiding_behind_the_buttons_before_arrows_can_flip():
+    from naruto_daily.secret_realm.vision import _poison_caster_at_buttons
+
+    target = _poison_caster_at_buttons(_casting_at_right())
+    assert target == pytest.approx((881, 310), abs=2)
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    plan.progress_at = 67.37
+    plan.opening = 1
+    casting = Scene(player=(368, 324), enemy=target, cue='poison_cast', bars=5)
+    assert plan.decide(casting, 69.2).move[:2] == (1, 0)
+    assert not plan.decide(casting, 69.5).move
+
+
+@pytest.mark.parametrize('danger,scroll,hit', [(330, False, False), (None, True, False), (None, False, True)])
+def test_poison_dodges_and_uses_scroll_before_pursuing_a_cast(danger, scroll, hit):
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    plan.opening = 1
+    if hit:
+        plan.under_attack_until = 70
+    casting = Scene(player=(368, 324), enemy=(880, 310), cue='poison_cast', bars=5, danger=danger, scroll=scroll)
+    command = plan.decide(casting, 69.2)
+    if scroll:
+        assert command.keys == ('特殊秘卷',)
+    else:
+        assert command.move[0] == 0

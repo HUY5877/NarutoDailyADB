@@ -351,13 +351,16 @@ def _statues(plan, s, t):
         if (not player and s.enemy and 1.2 < t-plan.stone_prompt_at < 4
                 and plan.last_move < plan.stone_prompt_at and 330 <= s.enemy[1] <= 510
                 and abs(s.enemy[0]-480) > 310):
-            # 首轮被击倒时脚环可能消失两秒。上次已在奥义范围内就先等落地，
-            # 不盲走穿过首领。旧位置只用来等待，施放仍要复核脚环。
+            # 击倒前已在奥义范围内，起身时脚环可能晚半秒出现。根据旧位置等待或短按转向，
+            # 避免长走穿过真身。放奥义前仍须看清落点。
             if (plan.summons == 1 and s.ultimate_ready and not s.arrow and plan.last_position
-                    and t < 22.31 and max(plan.last_move, plan.last_escape) < plan.position_at
-                    and t-plan.position_at < 3.2):
+                    and t < 22.31 and max(plan.last_move, plan.last_escape) < plan.position_at):
                 x, y = plan.last_position
-                if 0 <= (s.enemy[0]-x)*plan.facing <= 235 and abs(s.enemy[1]-y) <= 55:
+                dx, dy = s.enemy[0]-x, abs(s.enemy[1]-y)
+                if (20.1 <= t < 21.18 and t-plan.position_at < 4.1 and -185 <= dx*plan.facing < -55
+                        and dy <= 42 and (x-480)*_direction(dx) > 140):
+                    return walk('击倒前已在近处，起身只转向石像', _direction(dx), 0, 175)
+                if t-plan.position_at < 3.2 and 0 <= dx*plan.facing <= 235 and dy <= 55:
                     return Command('等待起身，再确认石像位置')
             return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
         if (not s.enemy and s.player and s.arrow and plan.arrow == s.arrow
