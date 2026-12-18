@@ -40,6 +40,7 @@ SAFE_DRIVER_ERRORS = {
     "daily_failed": "Could not complete the daily tasks.",
     "worker_stopped": "执行服务器已停止，任务执行中断，请重新申请。",
     "admin_interrupted": "管理员已中断任务，请重新申请。",
+    "user_cancelled": "用户已取消申请。",
 }
 SAFE_REJECTION_ERRORS = {
     "worker_clock_skew": "执行服务器时间与任务服务器不同步，请同步执行服务器系统时间后重新申请。",
@@ -178,6 +179,23 @@ if session.status ~= 'starting_emulator' and session.status ~= 'opening_game'
     and session.status ~= 'preparing_qr' then return 0 end
 """
 
+# Waiting for a QR scan or an emulator can produce no progress for minutes.
+# Return only matching indices, never full task records or credentials.
+_CANCELLED = """
+local cancelled = {}
+for i, raw in ipairs(redis.call('MGET', unpack(KEYS))) do
+    if raw and #raw <= 8192 then
+        local ok, run = pcall(cjson.decode, raw)
+        if ok and type(run) == 'table' and run.status == 'interrupted'
+            and run.errorCode == 'user_cancelled' and run.workerId == ARGV[1]
+            and run.attemptId == ARGV[i+1] and run.id == string.match(KEYS[i], '([^:]+)$') then
+            table.insert(cancelled, i)
+        end
+    end
+end
+return cancelled
+"""
+
 _STATUS_SCRIPT = _LOGIN_GUARD + _OWNER_GUARD + """
 -- A completed write whose response was lost is safe to acknowledge again.
 -- Do not rewrite a terminal session or refresh its original expiry.
@@ -266,8 +284,8 @@ local target = ARGV[6]
 if session.status == 'queued' then return 0 end
 local terminal = {completed=true, failed=true, interrupted=true, expired=true}
 if terminal[session.status] and session.status ~= target then return 0 end
-if session.status == 'interrupted' and session.errorCode == 'admin_interrupted'
-    and ARGV[7] ~= 'admin_interrupted' then return 0 end
+if session.status == 'interrupted' and (session.errorCode == 'admin_interrupted'
+    or session.errorCode == 'user_cancelled') and ARGV[7] ~= session.errorCode then return 0 end
 if not terminal[target] and session.loginAuthorized ~= true
     and session.status ~= 'finishing_login' and session.status ~= 'running_daily' then return 0 end
 session.status = target
@@ -541,12 +559,21 @@ class RedisTaskQueue:
     async def notification_user_id(self, record: TaskRecord) -> str:
         """Read identity only from this worker's retained task and current attempt."""
         script = _RUN_GUARD + _OWNER_GUARD + """
-if type(session.userId) ~= 'string' then return '' end
+if session.status == 'interrupted' or type(session.userId) ~= 'string' then return '' end
 return session.userId
 """
         value = await self._call('eval', script, 1, self._run_key(record),
                                  *self._run_args(record), record.attempt_id or '')
         return value if isinstance(value, str) and UUID_PATTERN.fullmatch(value) else ''
+
+    async def cancelled_attempts(self, records: list[TaskRecord]) -> list[TaskRecord]:
+        if not records:
+            return []
+        indices = await self._call(
+            'eval', _CANCELLED, len(records), *(self._run_key(record) for record in records),
+            self.owner, *(record.attempt_id for record in records),
+        )
+        return [records[index - 1] for index in indices]
 
     async def pending_refresh(self, record: TaskRecord, request_id: str) -> bool:
         raw = await self._call('get', f'{self.config.redis_queue_key}:refresh:{record.id}')
@@ -599,7 +626,7 @@ return session.userId
         return bool(changed)
 
     async def finish_failed(self, record: TaskRecord) -> bool:
-        changed = await self.set_execution_status(record, 'interrupted' if record._admin_interrupted else 'failed')
+        changed = await self.set_execution_status(record, 'interrupted' if record.interruption_code else 'failed')
         if changed:
             record.status = 'failed'
             record.error = SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR)
