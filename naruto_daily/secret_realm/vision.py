@@ -1050,11 +1050,42 @@ def _lightning_lower_arc(hsv, boss_y):
     return None
 
 
-def _lightning_edge_boss(hsv, player=None, *, left=False):
+def _lightning_edge(hsv, left):
     # 首领走出画面时只露出一小段红圈。把左边缘翻转，与普攻键右侧共用电光和贴边检查。
     edge = cv2.flip(hsv[:, :56], 1) if left else hsv[:, 904:]
     strip = edge[252:]
     red = cv2.inRange(strip, (0, 122, 140), (12, 255, 255)) | cv2.inRange(strip, (172, 122, 140), (179, 255, 255))
+    return edge, red
+
+
+def _lightning_edge_hint(hsv, player):
+    # 只有一小段贴边红弧时无法确定距离。把方向交给场外箭头的连续两帧判断。
+    def visible(left):
+        edge, red = _lightning_edge(hsv, left)
+        if cv2.countNonZero(red) < 200:
+            return False
+        joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
+        for x, y, w, h, n in cv2.connectedComponentsWithStats(joined)[2][1:]:
+            if x+w != edge.shape[1] or not (12 <= w <= 46 and 20 <= h <= 49 and n >= 200):
+                continue
+            mid = int(y+h//2)
+            row = 252 + mid
+            if not 270 <= row <= 495 or cv2.countNonZero(red[mid-9:mid+10, -16:]) < 180:
+                continue
+            blue = cv2.inRange(edge[row-155:row-20], (96, 82, 115), (135, 255, 255))
+            if cv2.countNonZero(blue) >= 260 and cv2.countNonZero(blue[-55:]) >= 110:
+                return True
+        return False
+
+    left, right = visible(True), visible(False)
+    if left != right:
+        side = -1 if left else 1
+        if not player or (player[0]-480)*side <= 230:
+            return side
+
+
+def _lightning_edge_boss(hsv, player=None, *, left=False):
+    edge, red = _lightning_edge(hsv, left)
     if cv2.countNonZero(red) < 350:
         return None
     joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
@@ -1071,7 +1102,7 @@ def _lightning_edge_boss(hsv, player=None, *, left=False):
             return 904 + int(x+w//2), row
         # 首领快出画时黄心和大半电光都被裁掉。只能沿同排追，且要确认红圈紧贴边界，电光连到脚边。
         mid = row - 252
-        if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == strip.shape[1]
+        if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == edge.shape[1]
                 and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240
                 and cv2.countNonZero(blue[-55:]) >= 140):
             return (0 if left else hsv.shape[1]-1), row
@@ -1859,6 +1890,8 @@ def observe(screen, gray, realm):
     elif poison or realm == '雷霆秘境':
         danger = _fire_lane(mini, lightning=not poison)
     arrow = _enemy_arrow(hsv)
+    if realm == '雷霆秘境' and boss_bar and not (arrow or enemy or cue or danger):
+        arrow = _lightning_edge_hint(hsv, player)
     if poison and not enemy and not arrow and danger is None and boss_bar:
         if player and wall is None:
             enemy = _poison_boss_at_skills(hsv)

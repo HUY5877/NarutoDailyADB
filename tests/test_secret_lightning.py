@@ -1023,6 +1023,51 @@ def test_thunder_checks_the_last_sighting_before_chasing_off_screen(case):
     assert step == ((0, -1, 485) if case == '受击' else None)
 
 
+def test_thunder_matching_edge_hint_does_not_cancel_a_confirmed_sighting():
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.progress_at = 63.9
+    plan.decide(Scene(player=(301, 462), enemy=(0, 470)), 65.5)
+    clipped = Scene(player=(290, 462), boss_bar=True, arrow=-1)
+    assert plan.decide(clipped, 66.2).move == (-1, 0, 760)
+
+
+def lightning_sliver():
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (-29, 313), (46, 19), 0, 0, 360, (4, 180, 222), -1)
+    hsv[183:289, :9] = (119, 140, 210)
+    hsv[495:503, 186:535] = (7, 208, 202)
+    return hsv
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_lightning_narrow_edge_requires_two_sightings_before_moving(side):
+    hsv = lightning_sliver()
+    if side == 1:
+        hsv = cv2.flip(hsv, 1)
+        hsv[495:503, 186:535] = (7, 208, 202)
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(frame, blank(), '雷霆秘境')
+    assert scene.boss_bar and scene.enemy is None and scene.arrow == side
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.last_enemy = plan.last_move = plan.progress_at = 70
+    assert plan.decide(scene, 73.3).move is None
+    assert plan.decide(scene, 73.5).move == (side, 0, 1150)
+
+
+def test_lightning_narrow_edge_rejects_a_nearby_player_ambiguous_side_or_missing_sparks():
+    from naruto_daily.secret_realm.vision import _lightning_edge_hint
+
+    hsv = lightning_sliver()
+    assert _lightning_edge_hint(hsv, (80, 366)) is None
+    assert _lightning_edge_hint(hsv, (589, 421)) == -1
+    assert _lightning_edge_hint(np.maximum(hsv, cv2.flip(hsv, 1)), None) is None
+    assert _lightning_edge_hint(np.roll(hsv, 8, axis=1), None) is None
+    hsv[238:299] = 0
+    assert _lightning_edge_hint(hsv, None) is None
+
+
 def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():
     from naruto_daily.secret_realm.vision import _lightning_edge_boss
 

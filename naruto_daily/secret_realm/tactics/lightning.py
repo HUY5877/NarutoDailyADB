@@ -70,9 +70,10 @@ def react(plan, s, t):
 
 def pursue(plan, s, t):
     # 首领被击出画面后，等打出的伤害结算完，再沿刚才看清的同排红圈追一步。
-    if s.player and not (s.enemy or s.arrow or s.cue or s.danger):
+    if s.player and not (s.enemy or s.cue or s.danger):
         at, x, y = plan.edge_boss
         if (x in (0, 959) and at == plan.last_enemy and t-at < 1 and t-plan.last_move > 1
+                and (not s.arrow or s.arrow == _direction(x-480))
                 and at > max(plan.progress_at, plan.last_move, plan.last_escape)
                 and t >= plan.under_attack_until and t-plan.last_lightning_lane[0] > 2.2
                 and abs(s.player[1]-y) <= 49 and abs(x-s.player[0]) > 205):
