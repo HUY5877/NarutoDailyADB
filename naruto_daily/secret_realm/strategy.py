@@ -84,7 +84,7 @@ class Strategy:
         self.reserve_ultimate = False
         self.summons = 0
         self.reserve_until = 0.
-        self.charged_at = -100.
+        self.three_points_at = self.charged_at = -100.
         self.first_skill_until = -100.
         self.lane = -1
         self.lane_at = 0.

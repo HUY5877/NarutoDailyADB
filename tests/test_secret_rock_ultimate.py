@@ -269,6 +269,41 @@ def test_rock_avoids_queueing_an_ultimate_while_refilling_at_bar_eight(bars, ela
     assert set(cmd.keys) >= {'一技能', '二技能', '普攻'}
 
 
+@pytest.mark.parametrize('bars,percent,elapsed,last_hit,hold', [
+    (9, 25, 5.8, .2, True), (9, 26, 5.8, .2, False), (9, None, 5.8, .2, False),
+    (8, None, 2.5, .2, True), (8, 89, 6.9, 1.9, True), (8, 89, 7, .2, False),
+    (8, 87, 3, 2, False), (7, 89, 2.6, .2, False),
+])
+def test_rock_three_points_before_second_summon(bars, percent, elapsed, last_hit, hold):
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=bars, bar_percent=percent, ultimate_ready=False, ultimate_points=3)
+    for t in (38.2, 38.4, 38.6, 38.8):
+        plan.decide(boss, t)
+    plan.progress_at = 41 + elapsed - last_hit
+    cmd = plan.decide(boss, 41 + elapsed)
+    assert ('大招' not in cmd.keys) == hold
+    assert set(cmd.keys) >= {'一技能', '二技能', '普攻'}
+
+
+@pytest.mark.parametrize('points,gap,hold', [(None, .18, True), (None, .5, False), (2, .18, False)])
+def test_rock_distinguishes_a_flash_at_bar_change_from_spending_a_point(points, gap, hold):
+    plan = approaching_second_summon(ready=False)
+    boss = near(cue=None, bars=9, bar_percent=12, ultimate_ready=False, ultimate_points=3)
+    for t in (43.8, 44, 44.2):
+        plan.decide(replace(boss, bar_percent=42), t)
+    for t in (44.4, 44.6, 44.8):
+        plan.decide(boss, t)
+    changing = replace(boss, bars=8, bar_percent=None)
+    assert '大招' not in plan.decide(changing, 45).keys
+    cmd = plan.decide(replace(changing, ultimate_points=points), 45 + gap)
+    assert ('大招' not in cmd.keys) == hold
+    if hold:
+        full = replace(changing, ultimate_points=4, ultimate_ready=True)
+        assert '大招' not in plan.decide(full, 45.4).keys
+        plan.decide(near(bars=8), 50)
+        assert plan.decide(near(bars=8), 52.2).keys == ('大招',)
+
+
 def test_rock_keeps_attacking_while_the_last_point_lights_up():
     plan = approaching_second_summon(ready=False)
     boss = near(cue=None, bars=8, bar_percent=94, ultimate_ready=False)

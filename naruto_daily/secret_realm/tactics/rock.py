@@ -8,6 +8,8 @@ STONE_FLASH_SECONDS = 1.5
 
 
 def observe(plan, scene, now):
+    if scene.ultimate_points is not None:
+        plan.three_points_at = now if scene.ultimate_points == 3 else -100.
     if scene.cue:
         if (scene.cue == 'statues' and not scene.statues and now-plan.stone_prompt_at > 8
                 and (plan.last_cue != scene.cue or now-plan.cue_at > 4)):
@@ -157,8 +159,9 @@ def _reserve_ultimate(plan, t):
     # 第四点往往在九管见底时亮起，首领血条还要几帧才更新。
     # 按这次充满的时刻补留六秒。停伤时只等血条刷新，不能反复续期。
     charged = t-plan.charged_at
+    end_of_nine = plan.bars == 9 and plan.bar_percent is not None and plan.bar_percent <= 25
     if (plan.summons == 1 and plan.reserve_until and charged < 6
-            and (plan.bars in (7, 8) or (plan.bars == 9 and plan.bar_percent is not None and plan.bar_percent <= 25))
+            and (plan.bars in (7, 8) or end_of_nine)
             and (t-plan.progress_at < 5 or charged < .75)):
         return True
     # 升到四点的同一帧可能已经按下奥义，提前一管开始留。超时、停伤或快收尾时放开。
@@ -180,10 +183,12 @@ def _reserve_ultimate(plan, t):
     # 第二次召唤多在第八管末段。首轮拖得久时，提前到还剩四分之三管就能续等。
     near_spawn = (plan.summons == 1 and plan.bars == 8
                   and plan.bar_percent is not None and plan.bar_percent <= (75 if slow_first else 50))
-    # 刚打到第八管时，游戏可能在第四点亮起前就接收了连招里的奥义。
-    if (plan.summons == 1 and plan.bars == 8 and plan.charged_at < 0
-            and t-plan.progress_at < 2 and t < plan.reserve_until+2):
-        return True
+    # 第四点亮前游戏就可能接收奥义。换管时特效会遮住蓝点，沿用至多半秒。
+    if plan.summons == 1 and plan.charged_at < 0 and t-plan.progress_at < 2:
+        if plan.bars == 8 and t < plan.reserve_until+2:
+            return True
+        if (plan.bars == 8 or end_of_nine) and t-plan.three_points_at < .5 and t < plan.reserve_until+7:
+            return True
     return plan.bars >= goal-1 and t < plan.reserve_until + (7 if near_spawn else 0)
 
 

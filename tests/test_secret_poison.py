@@ -97,12 +97,13 @@ def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outsid
 
 
 @pytest.mark.parametrize('points', [0, 1, 2, 3, 4])
-def test_poison_reads_full_and_partial_gauge_without_a_name(points):
+@pytest.mark.parametrize('realm', ['毒风秘境', '落岩秘境'])
+def test_reads_full_and_partial_gauge_without_a_name(points, realm):
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[38:48, 52:92] = (107, 133, 90)
     hsv[38:48, 52:52+10*points] = (24, 180, 226) if points == 4 else (96, 145, 214)
     pic = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
-    seen = observe(pic, blank(), '毒风秘境')
+    seen = observe(pic, blank(), realm)
     assert seen.ultimate_points == points and seen.ultimate_ready is (points == 4)
     assert observe(pic, blank(), '水牢秘境').ultimate_points is None
 

@@ -61,7 +61,7 @@ class Scene:
     water_lower_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
     yin_guard: bool = False
     bolt_y: int | None = None  # 地走的横向电流，仅用于判断纵向闪避方向
-    ultimate_points: int | None = None  # 毒风试打时的奥义点，画面不清时不计数
+    ultimate_points: int | None = None  # 毒风和落岩的奥义点，画面不清时不计数
 
 
 def yin_yang(hsv):
@@ -1936,7 +1936,8 @@ def observe(screen, gray, realm):
         tendo_x = _water_tendo_x(hsv)
         if tendo_x is not None and _lower_bubbles(hsv, min_bottom=380) is None:
             tendo_x = None
-    ultimate_ready = (poison or realm == '落岩秘境') and _ultimate_ready(hsv)
+    track_points = poison or realm == '落岩秘境'
+    ultimate_ready = track_points and _ultimate_ready(hsv)
     check_edges = realm == '罡体秘境' and not (barrier or enemy or arrow)
     right_barrier = check_edges and right_barrier_visible(screen, player)
     return Scene(
@@ -1944,7 +1945,7 @@ def observe(screen, gray, realm):
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=_bar_percent(hsv, bars, bar_offset),
         pain_tendo=pain_tendo,
-        ultimate_points=(4 if ultimate_ready else _blue_points(hsv)) if poison else None,
+        ultimate_points=(4 if ultimate_ready else _blue_points(hsv)) if track_points else None,
         gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
