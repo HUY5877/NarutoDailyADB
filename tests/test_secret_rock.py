@@ -83,6 +83,28 @@ def test_rock_prefers_a_clear_lower_ring_to_a_wide_skill_ray():
     assert seen.player == pytest.approx((270, 440), abs=5)
 
 
+@pytest.mark.parametrize('row', [336, 376])
+@pytest.mark.parametrize('feet', [None, (320, 437), (320, 335)])
+def test_rock_rechecks_feet_when_skill_rays_cross_the_statues(row, feet):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    for end in (310, 520, 700):
+        cv2.line(hsv, (475, 315), (end, 125), (112, 241, 221), 16)
+        cv2.line(hsv, (475, 315), (end, 490), (112, 241, 221), 16)
+    cv2.line(hsv, (495, row), (589, row+14), (92, 220, 225), 9)
+    if feet:
+        cv2.ellipse(hsv, feet, (54, 19), 0, 0, 360, (92, 135, 225), 5)
+    gray = blank()
+    gray[331:379, 183:215] = _templates()['stone']
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert seen.statues == ((199, 440),)
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=5)
+    else:
+        assert seen.player is None
+
+
 def test_rock_does_not_chase_a_bottle_base_when_the_joystick_hides_the_label():
     screen = np.zeros((540, 960, 3), np.uint8)
     cv2.ellipse(screen, (230, 454), (44, 15), 0, 0, 360, (233, 72, 12), 6)

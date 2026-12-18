@@ -784,21 +784,32 @@ def _gaara_between_buttons(hsv):
     return None
 
 
-def _rock_player(hsv, player):
+def _rock_skill_rays(mini, player):
+    # 出招时蓝光以角色上半身为中心放射，横向光束下方还有一大片斜向光束。
+    x, y = player[0]//2, player[1]//2
+    blue = cv2.inRange(mini[50:250, max(0, x-120):x+121], (96, 75, 105), (132, 255, 255))
+    if cv2.countNonZero(blue[y-30:]) < 500:
+        return False
+    return np.count_nonzero(np.count_nonzero(blue, axis=1) >= 6) >= 110
+
+
+def _rock_player(hsv, player, rays):
     x, y = player
-    if y >= 370:
-        return player
-    # 横穿上排的技能光束也能拼成宽弧。下方有更清楚的脚环时优先用它。
-    lower = _saturated_ring(hsv, None)
-    if lower and lower[1] >= 370:
-        return lower
-    if y < 310:
-        # 放射蓝光会把上方的光束连成一片。在场地内同时核对脚环两侧和下弧。
+    if not rays:
+        if y >= 370:
+            return player
+        # 横穿上排的技能光束也能拼成宽弧。下方有更清楚的脚环时优先用它。
+        lower = _saturated_ring(hsv, None)
+        if lower and lower[1] >= 370:
+            return lower
+    if y < 310 or rays:
+        # 受击石像旁的蓝光也会拼成弧。看见长光束时，要求脚环更贴合扁圆。
         mask = cv2.inRange(hsv[289:], (85, 118, 158), (99, 255, 255))
         rim = _skill_foot_rim()
         _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(mask, rim, cv2.TM_CCOEFF_NORMED))
         arc = mask[y:y+43, x:x+123] & rim
-        if score >= .21 and min(cv2.countNonZero(a) for a in (arc[:, :35], arc[:, -35:], arc[23:])) >= 110:
+        threshold = .30 if rays else .21
+        if score >= threshold and min(cv2.countNonZero(a) for a in (arc[:, :35], arc[:, -35:], arc[23:])) >= 110:
             return x+61, y+310
         return None
     # 石像受击时的蓝光上宽下窄，真脚环在可行走区域内有一段横向下弧。
@@ -1780,7 +1791,8 @@ def observe(screen, gray, realm):
             player = _saturated_ring(hsv, player)
         statues = statue_targets(gray)
         if player and (statues or not enemy or player[1] < 310):
-            player = _rock_player(hsv, player)
+            rays = bool(statues) and 310 <= player[1] < 400 and _rock_skill_rays(mini, player)
+            player = _rock_player(hsv, player, rays)
         if statues and not player:
             player = _feet_at_skills(hsv)
         if gaara and not player and enemy and not statues:
