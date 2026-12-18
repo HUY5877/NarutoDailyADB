@@ -96,6 +96,7 @@ class Strategy:
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
         self.last_lightning_lane = (-100., 0)
+        self.last_lane_correction = -100.
         self.lightning_feet = (-100., None)
         self.edge_boss = (-100., 0, 0)
         self.checking_fire_escape = False

@@ -60,8 +60,13 @@ def react(plan, s, t):
     # 横向追击后重新看清脚环就能避雷。半血以下还可沿用刚出发时的排位。
     recent = plan.position_at > plan.last_move and t-plan.position_at < .65
     horizontal = plan.last_move_horizontal and (low_hp or recent) and t-plan.last_move <= 1.4
+    # 纵向追击后可能正好落入新出现的红带。只按这一帧同时看清的红带和脚环补躲。
+    inside = (s.player and 300 < s.player[1] < 420 and s.danger and s.cue in (None, 'countdown')
+              and not plan.last_move_horizontal and t-plan.last_lane_correction > 1.4
+              and .65 <= t-plan.last_move <= 1.4 and t-plan.last_escape > 1.4
+              and abs(s.player[1]-s.danger) < _DISCHARGE_MARGIN)
     if (lane and s.cue != 'weak' and t-plan.last_dodge > 2.2
-            and (t-plan.last_move > 1.4 or horizontal) and t >= plan.under_attack_until
+            and (t-plan.last_move > 1.4 or horizontal or inside) and t >= plan.under_attack_until
             and (t-plan.progress_at > 2.2 or low_hp)):
         player = s.player
         if (not player and plan.position_at > plan.last_escape
@@ -71,6 +76,8 @@ def react(plan, s, t):
             direction = -1 if lane >= 350 else 1
             if 300 < player[1] < 420 and abs(player[1]-lane) > 16:
                 direction = _direction(player[1]-lane)
+            if inside:
+                plan.last_lane_correction = t
             return walk('离开雷霆放电红带', 0, direction, 565)
     # 雷针和技能键会挡住脚环。停伤后连续两次看见首领靠边，才沿确定的方向追。
     if s.enemy and abs(s.enemy[0]-480) >= 280:

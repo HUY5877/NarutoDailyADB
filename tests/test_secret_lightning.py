@@ -237,6 +237,52 @@ def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(
     assert '雷针' not in plan.decide(cue, now+.3).reason
 
 
+@pytest.mark.parametrize('case,dy', [
+    ('vertical', -1), ('below', 1), ('countdown', -1), ('waiting', 0), ('edge', 0),
+    ('hidden_feet', 0), ('old_lane', 0), ('near_edge', 0), ('weak', 0),
+    ('escape', 0), ('being_hit', 0), ('combo', 0),
+])
+def test_thunder_checks_a_new_warning_after_crossing_rows(case, dy):
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=87), t)
+    plan.last_move = 36.21 if case == 'waiting' else 35.56
+    plan.last_move_horizontal = False
+    plan.last_position, plan.position_at = (392, 370), 36.49
+    plan.last_lightning_lane = 36.53, 400
+    plan.lightning_feet = 36.67, (392, 370)
+    plan.progress_at = 36 if case == 'combo' else 29
+    if case == 'escape':
+        plan.last_escape = 36.1
+    if case == 'being_hit':
+        plan.under_attack_until = 37
+    pos = {'hidden_feet': None, 'near_edge': (392, 360),
+           'below': (400, 419), 'edge': (400, 427)}.get(case, (392, 370))
+    cue = case if case in ('countdown', 'weak') else None
+    scene = Scene(player=pos, enemy=(562, 402), hp=87, cue=cue,
+                  danger=None if case == 'old_lane' else 400)
+    cmd = plan.decide(scene, 36.81)
+    if dy:
+        assert cmd.move == (0, dy, 565) and cmd.reason == '离开雷霆放电红带'
+        assert plan.decide(scene, 37.69).reason != cmd.reason
+        assert plan.last_dodge < 36.81
+    else:
+        assert cmd.reason != '离开雷霆放电红带'
+
+
+def test_thunder_correcting_after_a_vertical_step_does_not_block_substitute():
+    plan = Strategy('雷霆秘境')
+    for t in (30, 31, 32):
+        plan.decide(Scene(hp=30), t)
+    plan.progress_at = 33
+    plan.last_move = 33.2
+    plan.last_move_horizontal = False
+    cmd = plan.decide(Scene(hp=30, player=(392, 370), danger=400), 34)
+    assert cmd.move == (0, -1, 565)
+    plan.decide(Scene(hp=24), 35.3)
+    assert plan.decide(Scene(hp=24, substitute=True), 35.5).keys == ('替身',)
+
+
 @pytest.mark.parametrize('change,step', [
     ('still_in_lane', -1), ('countdown', -1), ('old', 0), ('away', 0), ('escape', 0),
     ('one_flash', 0), ('far', 0), ('old_feet', 0), ('walk', 0), ('hidden', 0), ('weak', 0), ('high_hp_combo', 0),
