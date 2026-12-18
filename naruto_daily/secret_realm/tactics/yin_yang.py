@@ -29,7 +29,12 @@ def react(plan, s, t):
     # 横穿途中尽早解控。已经到圈边或圈下方时，只有残血或重击才值得冒折返风险。
     crossing = plan.color_step < 6 or plan.color_gap is not None
     threshold = 3 if crossing else 5
-    if near_circle and s.hp is not None and s.hp > 35:
+    # 开场从场边短走进圈后，第一轮技能会遮住脚环。此时替身可能把人送回反色圈。
+    # 只沿用这一步的受击阈值。看到新位置、换色或再次移动后立即失效。
+    returned = (not s.player and s.cue == plan.color and plan.color_step == 6
+                and t-plan.yin_return_at < 2.5
+                and plan.position_at == plan.last_move == plan.yin_return_at)
+    if (near_circle or returned) and s.hp is not None and s.hp > 35:
         threshold = 10
     if (s.substitute and s.hp is not None and plan.last_hp is not None
             and plan.last_hp - s.hp >= threshold and t - plan.last_escape > 3):
@@ -178,6 +183,8 @@ def react(plan, s, t):
             return strike('上次还没到属性圈，先清理围攻再确认位置')
         # 首次从场边回走时还没有受到围攻，按正常速度走。走满 370 毫秒会越过圈心。
         if t < 10 and s.cue == plan.color and offset is not None and offset >= 75:
+            if abs(s.player[1]-390) < 50:
+                plan.yin_return_at = t
             return walk('开场向内短走至属性圈中心', -side, 0, offset*2+22)
         if offset is None or offset > 35:
             return walk('向场内走到属性圈中心', -side, 0, 285 if offset is None else min(370, offset*3+90))

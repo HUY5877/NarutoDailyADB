@@ -242,6 +242,43 @@ def test_yin_yang_uses_short_return_from_edge_only_during_opening(color, side):
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+def test_yin_yang_keeps_the_circle_when_skills_hide_the_feet_after_turning_in(color, side):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = color, 4
+    edge = Scene(cue=color, player=(480+side*441, 391), hp=92)
+    assert plan.decide(edge, 8.42).move == (-side, 0, 210)
+    for t in (9, 9.2):
+        plan.decide(Scene(cue=color, hp=92), t)
+    cmd = plan.decide(Scene(cue=color, hp=86, substitute=True), 10.19)
+    assert '普攻' in cmd.keys and '替身' not in cmd.keys
+    # 第二次受击已经超过圈内也该脱身的幅度。
+    hit = Scene(cue=color, hp=76, substitute=True)
+    assert plan.decide(hit, 10.34).keys == ('替身',)
+
+
+@pytest.mark.parametrize('change', [
+    'hard', 'low', 'new_position', 'lost_cue', 'old', 'moved', 'wrong_row',
+])
+def test_yin_yang_can_still_escape_when_the_opening_return_is_unsafe(change):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = 'white', 4
+    if change == 'wrong_row':
+        plan.alignments = 3
+    hp = 41 if change == 'low' else 92
+    edge = Scene(cue='white', player=(921, 331 if change == 'wrong_row' else 391), hp=hp)
+    assert plan.decide(edge, 8.42).move == (-1, 0, 210)
+    for t in (9, 9.2):
+        plan.decide(Scene(cue='white', hp=hp), t)
+    if change == 'new_position':
+        plan.decide(Scene(cue='white', player=(533, 423), hp=hp), 9.4)
+    if change == 'moved':
+        plan.last_move = 9.6
+    hit = Scene(cue=None if change == 'lost_cue' else 'white', hp=hp-(10 if change == 'hard' else 6),
+                substitute=True)
+    assert plan.decide(hit, 10.92 if change == 'old' else 10.19).keys == ('替身',)
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
 def test_yin_yang_turns_in_once_when_feet_reappear_beyond_the_circle(color, side):
     plan = Strategy('阴阳秘境')
     plan.color, plan.color_step, plan.color_at = color, 4, 49.2
