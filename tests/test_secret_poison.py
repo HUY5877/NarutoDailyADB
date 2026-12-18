@@ -568,6 +568,18 @@ def test_poison_tornado_across_the_boss_cannot_reverse_the_player():
     assert seen.player == pytest.approx((382, 344), abs=5)
 
 
+@pytest.mark.parametrize('x,cyan,found', [(2, True, True), (2, False, False), (25, True, False)])
+def test_poison_matches_a_clipped_scroll_only_at_the_edge(x, cyan, found):
+    from naruto_daily.secret_realm.hud import _templates, poison_scroll_glow
+
+    gray = blank()
+    gray[232:255, x:x+17] = _templates()['caster_drop'][5:28, 12:29]
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if cyan:
+        hsv[232:255, x:x+17] = (92, 123, 211)
+    assert poison_scroll_glow(gray, hsv, (58, 284)) is found
+
+
 def test_poison_faded_scroll_requires_cyan_at_the_matching_core():
     from naruto_daily.secret_realm.hud import _templates, poison_scroll_glow
 
@@ -634,6 +646,7 @@ def test_poison_checks_wrap_over_red_arc_but_ignores_a_thin_tornado_rim(left, he
 
 @pytest.mark.parametrize('left', [False, True])
 @pytest.mark.parametrize('missing,bars,visible', [
+    ('', 1, True), ('empty', 1, False), ('flash', 1, False), ('wrap', 1, False),
     ('', 6, True), ('', 10, False), ('center', 6, False), ('wrap', 6, False),
     ('ring', 6, False), ('thin', 6, False), ('warning', 6, False),
 ])
@@ -654,10 +667,18 @@ def test_poison_checks_visible_boss_against_an_opposite_clone_arrow(left, missin
     else:
         hsv = cv2.flip(hsv, 1)
         hsv[240:300, 24:74] = cv2.flip(arrow, 1)
-    hsv[494:506, 218:537] = (10, 233, 212)
+    if bars == 1:
+        if missing != 'empty':
+            hsv[494:506, 476:550] = (21, 235, 255)
+        if missing == 'flash':
+            hsv[494:506, 351:425] = (0, 0, 255)
+    else:
+        hsv[494:506, 218:537] = (10, 233, 212)
     screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
     screen[462:535, 120:218] = PATCHES['bar'+str(bars)][:, :, None]
     scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    if bars == 1:
+        assert not scene.boss_bar
     assert scene.arrow == (1 if left else -1)
     assert scene.bars == bars and scene.player is None
     if visible:

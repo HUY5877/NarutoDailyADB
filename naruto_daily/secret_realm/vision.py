@@ -1829,7 +1829,10 @@ def observe(screen, gray, realm):
             enemy = _lightning_by_controls(hsv, left=75)
     if realm == '罡体秘境' and bars and player and not enemy and not barrier:
         enemy = _ice_boss_at_skills(hsv) or _ice_boss_on_floor(mini)
-    if poison and boss_bar and wall is None:
+    # 最后一管短于半条时，长血条检查会落空。倍率和右侧黄条都清晰才补查毒风真身。
+    bar_percent = _bar_percent(hsv, bars, bar_offset)
+    poison_bar = poison and (boss_bar or (bars == 1 and bar_percent is not None and bar_percent > 0))
+    if poison_bar and wall is None:
         if not player or player[1] < 250:
             player = _saturated_ring(hsv, None)
             if not player and enemy:
@@ -1867,7 +1870,7 @@ def observe(screen, gray, realm):
     if poison and wall is None and player:
         # 两排卷轴的蓝光像脚环。整卷被挡住时仍可排除蓝光，再找真正的青色下弧。
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
-        if near_scroll or (boss_bar and poison_scroll_glow(gray, hsv, player)):
+        if near_scroll or (poison_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
     if poison and enemy and _poison_wind(hsv, player, enemy):
         enemy = None
@@ -1892,7 +1895,7 @@ def observe(screen, gray, realm):
     arrow = _enemy_arrow(hsv)
     if realm == '雷霆秘境' and boss_bar and not (arrow or enemy or cue or danger):
         arrow = _lightning_edge_hint(hsv, player)
-    if poison and not enemy and not arrow and danger is None and boss_bar:
+    if poison_bar and not enemy and not arrow and danger is None:
         if player and wall is None:
             enemy = _poison_boss_at_skills(hsv)
         if not enemy and bars and bars <= 7:
@@ -1904,9 +1907,9 @@ def observe(screen, gray, realm):
                     player = feet
             if player:
                 enemy = edge
-    if poison and not enemy and boss_bar and wall is None and danger is None and bars and bars <= 7:
+    if poison_bar and not enemy and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv, player_visible=player is not None)
-    if (poison and player and not (enemy or cue or danger or arrow) and boss_bar
+    if (poison_bar and player and not (enemy or cue or danger or arrow)
             and bars and bars <= 8):
         enemy = _poison_caster_at_buttons(hsv)
         if enemy:
@@ -1943,7 +1946,7 @@ def observe(screen, gray, realm):
     return Scene(
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
-        bar_percent=_bar_percent(hsv, bars, bar_offset),
+        bar_percent=bar_percent,
         pain_tendo=pain_tendo,
         ultimate_points=(4 if ultimate_ready else _blue_points(hsv)) if track_points else None,
         gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),

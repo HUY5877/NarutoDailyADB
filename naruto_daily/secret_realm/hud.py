@@ -181,7 +181,13 @@ def poison_scroll_glow(gray, hsv, player):
     if score >= .82:
         return True
     if score < .75:
-        return False
+        if x >= 76:
+            return False
+        # 卷轴贴左边时卷心也会被裁开。只在屏幕边缘核对右半边和青色。
+        icon = icon[:, 6:]
+        _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(area[:, :23], icon, cv2.TM_CCOEFF_NORMED))
+        if score < .88:
+            return False
     # 卷心被特效冲淡时，额外核对同一位置的青色。单独降低相似度会误伤真实脚环。
     x, y = left+dx, top+dy
     core = hsv[y:y+icon.shape[0], x:x+icon.shape[1]]
