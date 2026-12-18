@@ -96,7 +96,7 @@ def test_water_uses_tendo_above_the_buttons_only_for_low_bubbles(monkeypatch, mi
     scene = observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '水牢秘境')
     assert scene.player is None and scene.bubbles_x == 838
     assert scene.water_edge_x is None
-    assert scene.water_tendo_x == (None if missing else 581)
+    assert scene.water_lower_x == (None if missing else 581)
     plan = Strategy('水牢秘境')
     plan.last_position, plan.position_at = (358, 522), 123.4
     move = plan.decide(scene, 124).move
@@ -107,13 +107,13 @@ def test_water_uses_tendo_above_the_buttons_only_for_low_bubbles(monkeypatch, mi
 @pytest.mark.parametrize('prior,age,moved', [
     ((408, 292), .2, False), ((600, 522), 6.34, False), ((600, 522), .25, True), (None, 0., False),
 ])
-def test_water_tendo_cannot_infer_a_row_from_hair_alone(prior, age, moved):
+def test_water_cannot_infer_a_row_from_hair_alone(prior, age, moved):
     plan = Strategy('水牢秘境')
     plan.last_position, plan.position_at = prior, 42.7 - age
     if moved:
         plan.last_move = 42.6
     # 第 482 局。技能中的人物已经在上排，不能只凭橙发向上走进另一排气泡。
-    scene = Scene(bubbles_x=912, water_tendo_x=600)
+    scene = Scene(bubbles_x=912, water_lower_x=600)
     assert plan.decide(scene, 42.7).move != (0, -1, 1400)
     assert plan.last_position == prior
 
@@ -517,9 +517,9 @@ def test_water_dragon_and_own_explosion_do_not_waste_substitution():
     (13.51, 264, True, True, False),
     (12.56, 666, True, True, False),
     (12.56, 264, False, True, False),
-    (12.56, 264, True, False, False),
+    (12.56, 264, True, False, True),
 ])
-def test_water_tendo_rechecks_both_missing_rings_after_the_opening_ultimate(t, x, recent, tendo, wait):
+def test_water_rechecks_both_missing_rings_after_the_opening_ultimate(t, x, recent, tendo, wait):
     plan = Strategy('水牢秘境')
     plan.opening = 1
     plan.last_position, plan.position_at = (x, 354), t-5
@@ -534,7 +534,7 @@ def test_water_tendo_rechecks_both_missing_rings_after_the_opening_ultimate(t, x
         assert command.move == (-1, 0, 760)
 
 
-def test_water_tendo_never_delays_an_escape_while_waiting_for_the_opening_rings():
+def test_water_never_delays_an_escape_while_waiting_for_the_opening_rings():
     plan = Strategy('水牢秘境')
     plan.opening = 1
     plan.last_position, plan.position_at = (264, 354), 7
@@ -543,8 +543,9 @@ def test_water_tendo_never_delays_an_escape_while_waiting_for_the_opening_rings(
     assert plan.decide(scene, 12.56).keys == ('替身',)
 
 
-def test_water_meets_the_boss_below_his_landing_point_after_tendos_opener():
-    scene = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404))
+@pytest.mark.parametrize('tendo', [True, False])
+def test_water_meets_the_boss_below_his_landing_point_after_the_opener(tendo):
+    scene = Scene(pain_tendo=tendo, player=(328, 408), enemy=(538, 404))
     plan = Strategy('水牢秘境')
     assert plan.decide(scene, 13.03).move == (1, 1, 650)
     assert plan.decide(Scene(player=(420, 459), enemy=(434, 452)), 14.25).keys
@@ -552,7 +553,7 @@ def test_water_meets_the_boss_below_his_landing_point_after_tendos_opener():
 
 @pytest.mark.parametrize('t, tendo, player, enemy', [
     (10, True, (328, 408), (538, 404)), (14, True, (328, 408), (538, 404)),
-    (13, False, (328, 408), (538, 404)), (13, True, (328, 354), (538, 354)),
+    (13, False, (328, 408), (589, 404)), (13, True, (328, 354), (538, 354)),
     (13, True, (328, 408), (538, 384)), (13, True, (328, 408), (613, 404)),
 ])
 def test_water_keeps_a_horizontal_chase_outside_the_opening_landing(t, tendo, player, enemy):
@@ -560,7 +561,12 @@ def test_water_keeps_a_horizontal_chase_outside_the_opening_landing(t, tendo, pl
     assert Strategy('水牢秘境').decide(scene, t).move[:2] == (1, 0)
 
 
-def test_water_never_cuts_down_into_bubbles_to_follow_tendos_opener():
+def test_water_attacks_an_enemy_within_reach_instead_of_chasing():
+    scene = Scene(player=(328, 408), enemy=(512, 404))
+    assert Strategy('水牢秘境').decide(scene, 13).keys
+
+
+def test_water_never_cuts_down_into_bubbles_to_follow_the_opener():
     scene = Scene(pain_tendo=True, player=(328, 408), enemy=(538, 404), bubbles_x=498)
     assert Strategy('水牢秘境').decide(scene, 13).move[:2] == (0, -1)
 

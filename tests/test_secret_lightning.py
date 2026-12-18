@@ -652,9 +652,10 @@ def _gaara_above_ultimate(*, missing='', enemy=(724, 438), right_y=305):
     return _gaara_scene(hsv, gray, enemy)
 
 
-def test_gaara_above_ultimate_walks_down_to_the_boss():
-    scene = _gaara_above_ultimate()
-    assert scene.enemy == pytest.approx((724, 438), abs=4)
+@pytest.mark.parametrize('boss', [(724, 438), (896, 366)])
+def test_standing_above_ultimate_walks_down_to_the_boss(boss):
+    scene = _gaara_above_ultimate(enemy=boss)
+    assert scene.enemy == pytest.approx(boss, abs=4)
     assert scene.player == pytest.approx((860, 306), abs=3)
     plan = Strategy('雷霆秘境')
     plan.opening = 1
@@ -662,11 +663,13 @@ def test_gaara_above_ultimate_walks_down_to_the_boss():
 
 
 @pytest.mark.parametrize('missing', ['名字', '管数', '红发', '红袍', '左弧', '右弧', '电光'])
-def test_gaara_above_ultimate_needs_two_arcs_and_the_character(missing):
-    assert _gaara_above_ultimate(missing=missing).player is None
+@pytest.mark.parametrize('boss', [(724, 438), (896, 366)])
+def test_gaara_above_ultimate_needs_two_arcs_and_the_character(missing, boss):
+    assert _gaara_above_ultimate(missing=missing, enemy=boss).player is None
 
 
-@pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(602, 315)), dict(enemy=(827, 431)), dict(right_y=291)])
+@pytest.mark.parametrize('case', [dict(enemy=None), dict(enemy=(602, 315)), dict(enemy=(827, 431)),
+                                  dict(enemy=(896, 418)), dict(enemy=(896, 335)), dict(right_y=291)])
 def test_gaara_above_ultimate_requires_aligned_arcs_and_a_lower_boss(case):
     assert _gaara_above_ultimate(**case).player is None
 

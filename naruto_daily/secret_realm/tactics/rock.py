@@ -8,16 +8,14 @@ STONE_FLASH_SECONDS = 1.5
 
 
 def observe(plan, scene, now):
-    if scene.gaara and now < 12:
-        plan.gaara_reads += 1
     if scene.cue:
         if (scene.cue == 'statues' and not scene.statues and now-plan.stone_prompt_at > 8
                 and (plan.last_cue != scene.cue or now-plan.cue_at > 4)):
             plan.stone_prompt_at = now
-            # 砂瀑可能在石像被识别前就打碎真身。用召唤提示记录我爱罗需要留招的轮次。
-            if plan.gaara_reads >= 2 and now >= 14:
-                plan.sand_waves += 1
-                plan.sand_until = 0.
+            # 出土前就打碎真身时可能看不见石像。按召唤提示计算下一次留招的时机。
+            if now >= 14:
+                plan.summons += 1
+                plan.reserve_until = 0.
         plan.last_cue, plan.cue_at = scene.cue, now
     # 石像刚被打白时，头顶的火焰斩击偶尔先于右上血条出现。短暂保留原落点。
     if (scene.enemy and scene.enemy[1] < 390 and not scene.statues
@@ -48,24 +46,22 @@ def opening(plan, s, t):
         return walk('落岩开场对齐下排', 0, 1, 240)
     # 下移后复查双方间距，仍在出生点附近才合并两次横移。
     if at_spawn(plan, s, t):
-        return walk('天道开场直接靠近首领', 1, 0, 1690)
+        return walk('落岩开场同排，直接靠近首领', 1, 0, 1690)
     return walk('落岩开场靠近首领', 1, 0, 1370)
 
 
 def after_action(plan, scene, now, cmd):
     if plan.stone_seen < 0 and now < 27:
-        # 出招闪光会遮住名字。只在本场开局两次读到天道后用他的连招。
-        if scene.pain_tendo:
-            plan.rock_tendo_reads += 1
-        return opening_combo(plan, cmd, now)
+        if not plan._rapid_damage(scene, now):
+            return opening_combo(plan, scene, cmd, now)
     return cmd
 
 
 def react(plan, s, t):
-    if plan.sand_waves == 1 and s.ultimate_ready and t-plan.stone_prompt_at > 7 and plan.sand_charge_at < 0:
-        plan.sand_charge_at = t
+    if plan.summons == 1 and s.ultimate_ready and t-plan.stone_prompt_at > 7 and plan.charged_at < 0:
+        plan.charged_at = t
     # 首次击飞时替身会花掉奥义点。只在血量充足时留点，场外追击和后续陨石照常替身。
-    if (plan.gaara_reads >= 2 and not plan.stone_waves and 17 <= t < 20.5
+    if (not plan.stone_waves and 17 <= t < 20.5
             and s.substitute and not s.arrow and s.ultimate_ready and plan.bars and plan.bars >= 9
             and s.hp is not None and s.hp >= 80):
         s = replace(s, substitute=False)
@@ -110,22 +106,22 @@ def react(plan, s, t):
         s = replace(s, scroll=False, pickup=None)
     stone = _statues(plan, s, t)
     if stone:
-        if t < plan.rock_pull_until and '一技能' in stone.keys:
-            return strike('一技能即将转好，石像换位前先抓', '一技能')
+        if t < plan.first_skill_until and not s.ultimate_ready and '一技能' in stone.keys:
+            return strike('一技能即将转好，石像换位前先出招', '一技能')
         return stone
     return plan._engage(s, t)
 
 
 def at_spawn(plan, s, t):
-    if plan.rock_tendo_reads < 2 or not s.enemy or not plan.last_position or t-plan.position_at >= 1:
+    if not s.enemy or not plan.last_position or t-plan.position_at >= 1:
         return False
     x, y = plan.last_position
     return 650 <= s.enemy[0]-x <= 700 and abs(s.enemy[1]-y) <= 35
 
 
-def _sand_at_statues(plan, s, t):
-    # 砂瀑要在石像出土前起手。只认刚落地的脚环，贴身时别再走过首领。
-    first = plan.sand_waves == 1
+def _cast_at_statues(plan, s, t):
+    # 只在奥义已亮、面向真身且脚环刚落地时提前出招，贴身时别再走过首领。
+    first = plan.summons == 1
     # 击飞中发出的转向可能被打断。奥义起手前看落地后的镜头，仍然背对石像就补转一次。
     if (first and s.ultimate_ready and s.player and s.enemy
             and 20.8 <= t < 21.18 and t-plan.last_move > 1.2):
@@ -134,7 +130,7 @@ def _sand_at_statues(plan, s, t):
         if 72 < abs(dx) <= 235 and abs(s.enemy[1]-y) <= 55 and (x-480)*_direction(dx) > 140:
             return walk('落地后重新转向石像', _direction(dx), 0, 175)
     since = t-plan.stone_prompt_at
-    if (not s.ultimate_ready or not s.enemy or not plan.bars or plan.sand_waves not in (1, 2, 3)
+    if (not s.ultimate_ready or not s.enemy or not plan.bars or plan.summons not in (1, 2, 3)
             or plan.bars < (6 if first else 3) or not 1.45 < since < 3.6):
         return None
     player = s.player
@@ -154,57 +150,53 @@ def _sand_at_statues(plan, s, t):
         return None
     if since <= 1.7 or (not first and since > 3.2) or t-plan.last_move < .65:
         return None
-    return strike('我爱罗提前引砂覆盖出土石像' if first else '我爱罗引砂覆盖后续石像', '大招')
+    return strike('对准召唤位置，提前用奥义打石像', '大招')
 
 
-def _save_sand(plan, t):
+def _reserve_ultimate(plan, t):
     # 第四点往往在九管见底时亮起，首领血条还要几帧才更新。
     # 按这次充满的时刻补留六秒。停伤时只等血条刷新，不能反复续期。
-    charged = t-plan.sand_charge_at
-    if (plan.sand_waves == 1 and plan.sand_until and charged < 6
+    charged = t-plan.charged_at
+    if (plan.summons == 1 and plan.reserve_until and charged < 6
             and (plan.bars in (7, 8) or (plan.bars == 9 and plan.bar_percent is not None and plan.bar_percent <= 25))
             and (t-plan.progress_at < 5 or charged < .75)):
         return True
     # 升到四点的同一帧可能已经按下奥义，提前一管开始留。超时、停伤或快收尾时放开。
-    if (plan.sand_waves not in (1, 2) or not plan.bars or t-plan.stone_prompt_at < 7
+    if (plan.summons not in (1, 2) or not plan.bars or t-plan.stone_prompt_at < 7
             or t-plan.stone_seen <= 2.5 or plan.progress_at <= max(plan.stone_seen, plan.stone_prompt_at)
             or t-plan.progress_at >= 5):
         return False
     # 首轮石像耗时较长时，首领重新掉到十管就可能有奥义。
     # 先留给第二轮，九管再开始计时。
-    slow_first = plan.sand_waves == 1 and plan.stone_seen-plan.stone_started >= 9
+    slow_first = plan.summons == 1 and plan.stone_seen-plan.stone_started >= 9
     if slow_first and plan.bars == 10 and t-plan.stone_started < 33:
         return True
-    goal = 8 if plan.sand_waves == 1 else 4
+    goal = 8 if plan.summons == 1 else 4
     # 第二轮破招后可能一次打掉半管。第六管剩约一半就留点，避免下一帧抢放奥义。
-    early = (plan.sand_waves == 2 and plan.bars == 6
+    early = (plan.summons == 2 and plan.bars == 6
              and plan.bar_percent is not None and plan.bar_percent <= 55)
-    if not plan.sand_until and (early or goal <= plan.bars <= goal+1):
-        plan.sand_until = t + (14 if early else 11)
+    if not plan.reserve_until and (early or goal <= plan.bars <= goal+1):
+        plan.reserve_until = t + (14 if early else 11)
     # 第二次召唤多在第八管末段。首轮拖得久时，提前到还剩四分之三管就能续等。
-    near_spawn = (plan.sand_waves == 1 and plan.bars == 8
+    near_spawn = (plan.summons == 1 and plan.bars == 8
                   and plan.bar_percent is not None and plan.bar_percent <= (75 if slow_first else 50))
     # 刚打到第八管时，游戏可能在第四点亮起前就接收了连招里的奥义。
-    if (plan.sand_waves == 1 and plan.bars == 8 and plan.sand_charge_at < 0
-            and t-plan.progress_at < 2 and t < plan.sand_until+2):
+    if (plan.summons == 1 and plan.bars == 8 and plan.charged_at < 0
+            and t-plan.progress_at < 2 and t < plan.reserve_until+2):
         return True
-    return plan.bars >= goal-1 and t < plan.sand_until + (7 if near_spawn else 0)
+    return plan.bars >= goal-1 and t < plan.reserve_until + (7 if near_spawn else 0)
 
 
-def opening_combo(plan, cmd, t):
+def opening_combo(plan, s, cmd, t):
     # 专门对准出土时机的单独奥义已经通过站位检查，不再按开局连招过滤。
-    if not plan.bars or t < 5 or (plan.sand_waves and cmd.keys == ('大招',)):
+    if not plan.bars or t < 5 or (plan.summons and cmd.keys == ('大招',)):
         return cmd
     if t >= 12.5 and plan.bars >= 9:
         plan.reserve_ultimate = True
     slow = plan.bars >= (6 if plan.reserve_ultimate else 9)
-    if plan.rock_tendo_reads >= 2:
-        # 天道的奥义动画很长，石像刚出现时放容易让真身跑出范围。
-        # 先用奥义打首领。约第 18 秒一技能恢复时别抢放，出土后再抓。
-        if t < 15 and slow and '大招' in cmd.keys:
-            return strike('天道开场先用奥义打首领', '大招', '二技能', '一技能', '普攻')
-        if 16.55 <= t < 24.5 and plan.bars >= 6 and '一技能' in cmd.keys:
-            return strike('天道保留一技能打首轮石像', '二技能', '普攻')
+    # 奥义还没亮时，给马上出土的石像留一个小技能。已蓄满就继续用小技能压血。
+    if not s.ultimate_ready and 16.55 <= t < 24.5 and plan.bars >= 6 and '一技能' in cmd.keys:
+        return strike('保留一技能打首轮石像', '二技能', '普攻')
     # 首轮伤害不足时，降到八管仍留奥义。只剩五管或石像迟迟未出现就放开。
     if slow and '大招' in cmd.keys:
         return strike('落岩首轮先留奥义给石像', '二技能', '一技能', '普攻')
@@ -321,8 +313,8 @@ def _statues(plan, s, t):
     player = s.player or (plan.last_position if t-plan.position_at < 1.6 else None)
     can_move = t-plan.last_move > 1.8 or plan.last_attack > plan.last_move
     if not s.statues and plan.stone_seen < plan.stone_prompt_at and t-plan.stone_prompt_at < 6:
-        if plan.sand_waves:
-            cast = _sand_at_statues(plan, s, t)
+        if plan.summons:
+            cast = _cast_at_statues(plan, s, t)
             if cast:
                 return cast
         # 横幅或双手蓝光比石像早约四秒，蓝光消失到石像现身之间也要留招。
@@ -336,16 +328,16 @@ def _statues(plan, s, t):
                 return walk('提前对准石像所在行', _direction(dx) if abs(dx) > 195 else 0,
                             _direction(dy), min(700, 6*abs(dy)))
             if abs(dx) > 235:
-                # 天道首轮落地后距真身常有三四百像素。留出约 80 像素出招，
+                # 首轮落地后距真身常有三四百像素。留出约 80 像素出招，
                 # 别在击飞中沿用旧坐标长走，也别走过石像换位的时机。
-                if plan.rock_tendo_reads >= 2 and plan.stone_seen < 0 and s.player and 20.1 < t < 22.2:
+                if plan.stone_seen < 0 and s.player and 20.1 < t < 22.2:
                     duration = min(1120, round(3.5*(abs(dx)-80)))
                     return walk('按落地距离贴近首座石像', _direction(dx), 0, duration)
                 # 替身键会短暂挡住脚环。只沿用击飞落地且走位之后的位置。
                 recent = (t-plan.position_at < .4
                           and plan.position_at > max(plan.last_move, plan.stone_prompt_at+1))
                 if plan.stone_waves and (s.player or recent) and abs(dx) > 325:
-                    return _approach('贴近后续远端石像再抓', dx)
+                    return _approach('贴近后续远端石像再出招', dx)
                 return walk('预先靠近即将变身的石像', _direction(dx), 0, 500)
             if dx*plan.facing < -55:
                 return walk('提前转向即将变身的石像', _direction(dx), 0, 175)
@@ -359,14 +351,14 @@ def _statues(plan, s, t):
         if (not player and s.enemy and 1.2 < t-plan.stone_prompt_at < 4
                 and plan.last_move < plan.stone_prompt_at and 330 <= s.enemy[1] <= 510
                 and abs(s.enemy[0]-480) > 310):
-            # 我爱罗首轮被击倒时脚环会消失两秒。上次已在奥义范围内就先等落地，
+            # 首轮被击倒时脚环可能消失两秒。上次已在奥义范围内就先等落地，
             # 不盲走穿过首领。旧位置只用来等待，施放仍要复核脚环。
-            if (plan.sand_waves == 1 and s.ultimate_ready and not s.arrow and plan.last_position
+            if (plan.summons == 1 and s.ultimate_ready and not s.arrow and plan.last_position
                     and t < 22.31 and max(plan.last_move, plan.last_escape) < plan.position_at
                     and t-plan.position_at < 3.2):
                 x, y = plan.last_position
                 if 0 <= (s.enemy[0]-x)*plan.facing <= 235 and abs(s.enemy[1]-y) <= 55:
-                    return Command('等待我爱罗起身，再确认石像位置')
+                    return Command('等待起身，再确认石像位置')
             return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
         if (not s.enemy and s.player and s.arrow and plan.arrow == s.arrow
                 and plan.last_move < plan.stone_prompt_at and 1 < t-plan.stone_prompt_at < 3.3
@@ -387,9 +379,9 @@ def _statues(plan, s, t):
         if t-plan.stone_seen > 9 and not same_wave:
             plan.stone_waves += 1
             plan.stone_started = t
-            # 第二轮有时只差零点几秒转好。先按抓取，别让普攻或二技能占住出招时间。
-            if plan.stone_waves == 2 and plan.rock_tendo_reads >= 2 and s.first_skill_soon:
-                plan.rock_pull_until = t + .75
+            # 第二轮有时只差零点几秒转好。优先按一技能，别让普攻或二技能占住出招时间。
+            if plan.stone_waves == 2 and not s.ultimate_ready and s.first_skill_soon:
+                plan.first_skill_until = t + .75
         target = _follow_stone(plan, s.statues, player, t)
         plan.stone_seen = t
         if target is None:
@@ -405,22 +397,20 @@ def _statues(plan, s, t):
                 return approach
         if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
             if plan.stone_waves >= 2:
-                # 出土后很快换位。只有确认天道时才用小技能抓真身。
-                tendo = plan.rock_tendo_reads >= 2
-                if tendo and t-plan.stone_started < 1.9:
-                    return strike('后续石像出土先用小技能抓取', '二技能', '一技能', '普攻')
-                # 后段一轮陨石可能打掉六成血。低血量时也给替身留点，继续用小技能破招。
-                low_health = plan.last_hp is not None and plan.last_hp <= 60
-                # 天道的奥义动画容易拖到陨石落下。残血时提前两秒留点，照常用小技能抓石像。
-                start = 12 if tendo and low_health and plan.last_hp <= 40 else 14
-                if (tendo or low_health) and _can_escape_meteors(plan, s, t, start=start):
-                    return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
+                # 出土后很快换位。没有奥义时先用小技能，避免攒满后在换位中放空。
+                if not s.ultimate_ready and t-plan.stone_started < 1.9:
+                    return strike('后续石像出土先用小技能', '二技能', '一技能', '普攻')
+                # 血量不足或没看清时给替身留点。残血时提前两秒，免得被连击。
+                if plan.last_hp is None or plan.last_hp <= 60:
+                    start = 12 if plan.last_hp is not None and plan.last_hp <= 40 else 14
+                    if _can_escape_meteors(plan, s, t, start=start):
+                        return strike('陨石将落，给替身留奥义点', '二技能', '一技能', '普攻')
             return strike('石像现身，用奥义和范围技能破招', '大招', '二技能', '一技能', '普攻')
     elif (not player and plan.last_move < plan.rock_at <= plan.last_attack
           and plan.rock_at <= plan.stone_seen
           and (t-plan.rock_at < STONE_FLASH_SECONDS
                or (t-plan.stone_started < 2.5 and t-plan.stone_seen < 1.2))):
-        # 真身闪白后有时只看得见分身。出土后短暂补招，别在砂浪或引力特效中盲走。
+        # 真身闪白后有时只看得见分身。出土后短暂补招，别在技能特效中盲走。
         return strike('脚环和石像同时被挡住，保持朝向补招', '二技能', '一技能', '普攻')
     elif player and can_move and t-plan.stone_seen < 3.5 and plan.rock_target:
         dx = plan.rock_target[0] - player[0]
@@ -441,17 +431,17 @@ def _statues(plan, s, t):
 
 
 def boss_strike(plan, reason, t):
-    if plan.sand_waves and _save_sand(plan, t):
-        return strike('我爱罗保留奥义等待后续石像', '一技能', '二技能', '普攻')
-    if plan.rock_tendo_reads < 2 or not plan.bars:
+    if plan.summons and _reserve_ultimate(plan, t):
+        return strike('保留奥义等待后续石像', '一技能', '二技能', '普攻')
+    if not plan.bars:
         return strike(reason)
-    # 首轮拖到陨石后只剩半血时，首领重现到第二波出土常不足一次抓取冷却。
+    # 首轮拖到陨石后只剩半血时，首领重现到第二波出土常不足一次技能冷却。
     # 只在这段空隙留招，石像迟迟没来或首领快倒下就恢复输出。
     if (plan.stone_waves == 1 and plan.stone_seen-plan.stone_started >= 9
             and 20 <= t-plan.stone_started < 33 and plan.bars >= 4
             and plan.last_hp is not None and plan.last_hp <= 50):
         return strike('陨石后血量偏低，留一技能打第二轮', '二技能', '大招', '普攻')
-    # 天道在第二轮破招后一技能往往已恢复。留给下一轮，
+    # 第二轮破招后一技能往往已恢复。留给下一轮，
     # 但打不动首领、快收尾或石像还没破时都正常出招。
     if plan.stone_waves == 2 and 3 <= plan.bars <= 6 and plan.progress_at > plan.stone_seen:
         # 刚追上被击飞的首领，换管前常有短暂空档。临近召唤时多留两秒，免得出土时还在冷却。
@@ -459,11 +449,11 @@ def boss_strike(plan, reason, t):
                                             and plan.bar_percent <= 50)
         window = 8
         if near_wave and t-plan.last_enemy < 1.5:
-            # 残血时很难扛过下一轮陨石。刚追上首领再给普攻两秒，避免石像出现前交掉抓取。
+            # 残血时很难扛过下一轮陨石。刚追上首领再给普攻两秒，避免石像出现前交掉一技能。
             low = plan.last_hp is not None and plan.last_hp <= 40
             window = 12 if low and t-plan.last_move < 3 else 10
         if t-plan.progress_at < window:
-            return strike('天道留一技能打后段石像', '二技能', '大招', '普攻')
+            return strike('留一技能打后段石像', '二技能', '大招', '普攻')
     return strike(reason)
 
 

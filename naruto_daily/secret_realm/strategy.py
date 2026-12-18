@@ -40,6 +40,8 @@ class Strategy:
         self.ice_at_feet = None
         self.ice_anchor = (None, -100.)
         self.recent_bars = deque(maxlen=3)
+        self.burst_at = -100.
+        self.burst_bars = 0
         self.bars = None
         self.fractions = deque(maxlen=3)
         self.bar_percent = None
@@ -64,7 +66,8 @@ class Strategy:
         self.pursue_until = 0.
         self.defeated = set()
         self.dueling_boss = False
-        self.pain_rounds = 0
+        self.wall_trial = None
+        self.wall_gains = self.charge_rounds = 0
         self.charge_at = self.aim_at = None
         self.cast_at = -100.
         self.last_position = self.rock_target = None
@@ -79,11 +82,10 @@ class Strategy:
         self.stone_turn = None
         self.checking_rock_escape = False
         self.reserve_ultimate = False
-        self.rock_tendo_reads = 0
-        self.gaara_reads = self.sand_waves = 0
-        self.sand_until = 0.
-        self.sand_charge_at = -100.
-        self.rock_pull_until = -100.
+        self.summons = 0
+        self.reserve_until = 0.
+        self.charged_at = -100.
+        self.first_skill_until = -100.
         self.lane = -1
         self.lane_at = 0.
         self.lane_step = 0
@@ -137,8 +139,17 @@ class Strategy:
         return cmd
 
     def _track_boss(self, s, t):
-        self.recent_bars.append(s.bars)
-        if not s.bars or self.recent_bars.count(s.bars) < 2:
+        self.recent_bars.append((s.bars, t))
+        if not s.bars:
+            return
+        # 伤害高时数字可能连续从 12 跳到 8、5，等不到两个相同读数。
+        # 仅短暂允许继续进攻。保留正式管数，避免把一次跳读当成后续回血。
+        if len(self.recent_bars) == 3:
+            (first, start), (middle, _), _ = self.recent_bars
+            if (first and middle and first > middle > s.bars and first - s.bars >= 4
+                    and t - start <= 2 and self.bars and middle <= self.bars):
+                self.burst_at, self.burst_bars = t, s.bars
+        if sum(n == s.bars for n, _ in self.recent_bars) < 2:
             return
         if s.bars != self.bars:
             if self.bars and s.bars < self.bars:
@@ -162,6 +173,17 @@ class Strategy:
             else:
                 self.healing_at = t
             self.bar_percent = percent
+
+    def _rapid_damage(self, s, t):
+        if (t-self.burst_at >= 1.5 or self.burst_at <= self.healing_at
+                or t < self.under_attack_until or self.last_hp is None or self.last_hp <= 50
+                or s.hp is None or s.hp <= 50 or s.bars and s.bars > self.burst_bars
+                or s.arrow or s.danger or s.cue or s.barrier or s.statues):
+            return False
+        if s.enemy:
+            return (s.player is not None and abs(s.enemy[1]-s.player[1]) <= 49
+                    and -53 <= (s.enemy[0]-s.player[0])*self.facing <= 184)
+        return True
 
     def _choose(self, s, t):
         # 先处理开场和地图机制。每次只发一个动作，下一帧重新观察。
@@ -321,6 +343,8 @@ class Strategy:
             self.opening = 1
             if self.realm in ('雷霆秘境', '烈炎秘境', '水牢秘境') and not s.enemy:
                 return walk('开场接近首领', 1, 0, 930)
+        if self._rapid_damage(s, t):
+            return strike('首领连续掉管，原地继续连招')
         if self.progress_at > self.healing_at and t - self.progress_at < 2.2:
             return self._boss_strike('首领持续掉血，保持当前位置', t)
         if (s.arrow and self.arrow == s.arrow and t - self.last_enemy > 1.5

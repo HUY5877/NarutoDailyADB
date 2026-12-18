@@ -106,23 +106,22 @@ def test_last_boss_bar_accepts_ice_and_grass_but_not_hit_flash(background, expec
     assert _bar_percent(hsv, 1) is None
 
 
-def test_tendo_is_detected_on_three_maps_but_only_poison_reads_his_four_gold_cells():
+@pytest.mark.parametrize('named', [False, True])
+def test_rock_and_poison_detect_four_gold_cells_regardless_of_name(named):
     from naruto_daily.secret_realm.hud import _templates
 
     gray = blank()
-    gray[12:27, 63:116] = _templates()['pain_tendo']
+    if named:
+        gray[12:27, 63:116] = _templates()['pain_tendo']
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[38:48, 52:82] = (15, 186, 244)
-    partial = observe(screen, gray, '毒风秘境')
-    assert partial.pain_tendo and not partial.ultimate_ready
+    for realm in ('毒风秘境', '落岩秘境'):
+        assert not observe(screen, gray, realm).ultimate_ready
     screen[38:48, 82:92] = (15, 186, 244)
-    assert observe(screen, gray, '毒风秘境').ultimate_ready
-    rock = observe(screen, gray, '落岩秘境')
-    assert rock.pain_tendo and not rock.ultimate_ready
-    water = observe(screen, gray, '水牢秘境')
-    assert water.pain_tendo and not water.ultimate_ready
-    assert not observe(screen, blank(), '毒风秘境').pain_tendo
-    assert not observe(screen, gray, '罡体秘境').pain_tendo
+    for realm in ('毒风秘境', '落岩秘境'):
+        assert observe(screen, gray, realm).ultimate_ready
+    for realm in ('水牢秘境', '罡体秘境'):
+        assert not observe(screen, gray, realm).ultimate_ready
 
 
 @pytest.mark.parametrize('button, light, dark, casting', [

@@ -39,8 +39,8 @@ def react(plan, s, t):
             return Command('等待解封或首领出现')
         plan.seal_step += 1
         return walk('沿封印路线重新寻找蓝圈', 1, (0, 1, 0, -1)[plan.seal_step % 4], 610)
-    if plan.wall_side and t >= plan.pursue_until and (s.pain_tendo or plan.pain_rounds):
-        action = _pain_wall(plan, s, t, side)
+    if plan.wall_side and t >= plan.pursue_until:
+        action = _charge_at_wall(plan, s, t, side)
         if action is not None:
             return action
     if t < plan.pursue_until:
@@ -96,6 +96,9 @@ def react(plan, s, t):
         if s.substitute and t < plan.under_attack_until and t - plan.last_escape > 3:
             plan.last_escape = t
             return strike('在结界边受击，替身后重新对准', '替身')
+        if (not plan.wall_trial and not plan.charge_rounds and s.outside == side
+                and s.ultimate_points is not None and not s.ultimate_ready):
+            plan.wall_trial = (t, s.ultimate_points)
         if s.player and abs(s.player[1]-target) <= 24 and t-plan.lane_at > 5:
             return strike('站稳后用范围技能追击墙外施术者', '大招', '二技能', '一技能', '普攻')
         return strike('隔墙打上排施术者' if plan.lane == -1 else '隔墙打下排施术者',
@@ -114,19 +117,39 @@ def react(plan, s, t):
     return None
 
 
-def _pain_wall(plan, s, t, side):
-    """天道的小技能够不到墙外。打首领攒点，贴回结界再放地爆天星。"""
+def _need_charge(plan, s, t):
+    """先隔墙试打。能攒点就原地输出，够不到再回场内蓄力。"""
+    if not plan.wall_trial or plan.defeated or t >= 80:
+        return False
+    started, base = plan.wall_trial
+    if s.ultimate_ready or s.ultimate_casting:
+        plan.wall_gains = 2
+        return False
+    points = s.ultimate_points
+    if points is not None:
+        if points > base:
+            plan.wall_gains = min(2, plan.wall_gains+1)
+        elif plan.wall_gains == 1:
+            plan.wall_gains = 0
+    # 加点只说明曾打中。整轮技能过后墙还在、两排都没掉落，就换个角度。
+    if t-started >= 24:
+        return True
+    return t-started >= 5.5 and not plan.wall_gains and points is not None
+
+
+def _charge_at_wall(plan, s, t, side):
+    """打首领攒点，贴回结界再放奥义。"""
     # 奥义和旋风会把结界挤出画面。过了动画仍确认首领回到高血量，说明还有施术者。
     # 已在首领身边，直接留点，不必等墙重新入镜，也不再向场内走一遍。
-    can_retry = 0 < plan.pain_rounds < 3 and t < 111
+    can_retry = 0 < plan.charge_rounds < 3 and t < 111
     if (can_retry and plan.charge_at is None and plan.aim_at is None
             and 0 < plan.cast_at <= t-8 and s.wall is None
             and plan.healing_at == t and plan.bars >= 11):
-        plan.pain_rounds += 1
+        plan.charge_rounds += 1
         plan.charge_at = t
     if plan.charge_at is not None:
         # 高战力能压过回血。血条可能从九管直接跳到八管，不要求两帧完全相同。
-        low_bars = sum(1 for n in plan.recent_bars if n and n <= 9)
+        low_bars = sum(1 for n, _ in plan.recent_bars if n and n <= 9)
         if low_bars >= 2:
             plan.charge_at = plan.wall_since = None
             plan.pursue_until = t + 24
@@ -138,7 +161,7 @@ def _pain_wall(plan, s, t, side):
         # 避免空跑到墙边等待。沿用原有的次数和时间上限。
         if (timed_out and can_retry and not s.ultimate_ready
                 and s.wall is None and s.boss_bar and t-plan.last_enemy < 5):
-            plan.pain_rounds += 1
+            plan.charge_rounds += 1
             plan.charge_at = t
         elif s.ultimate_ready or timed_out:
             plan.charge_at = None
@@ -154,7 +177,7 @@ def _pain_wall(plan, s, t, side):
         if '大招' in command.keys:
             # 首轮奥义后还在回血，普攻末段会穿过首领，让下一次小技能打空。
             # 刚接近时照常起手，久未攒满也恢复普攻。
-            if (plan.pain_rounds >= 2 and 0 < plan.cast_at <= plan.healing_at
+            if (plan.charge_rounds >= 2 and 0 < plan.cast_at <= plan.healing_at
                     and plan.bars and plan.bars >= 11 and 3 < t-plan.charge_at < 28):
                 return strike('首领在回血，蓄力时不用普攻穿身', '二技能', '一技能')
             return strike('先用小技能攒奥义点', '二技能', '一技能', '普攻')
@@ -186,15 +209,15 @@ def _pain_wall(plan, s, t, side):
                 # 已看见动画也从当前帧开始等待，避免上一回按键被击飞打断后提前换排。
                 plan.cast_at = t
                 if s.ultimate_casting:
-                    return Command('地爆天星已经发动，等待结界变化')
+                    return Command('奥义已经发动，等待结界变化')
                 return strike('对准墙外施术者使用奥义', '大招')
             if age < 6:
                 return Command('确认奥义点')
 
-    first = not plan.pain_rounds and t < 17 and not plan.defeated
-    retry = can_retry and plan.aim_at is None and t-plan.cast_at >= 5.5
+    first = not plan.charge_rounds and _need_charge(plan, s, t)
+    retry = can_retry and plan.aim_at is None and not s.ultimate_ready and t-plan.cast_at >= 5.5
     if (first or retry) and s.wall is not None and s.outside == side and s.bars and s.bars >= 10:
-        plan.pain_rounds += 1
+        plan.charge_rounds += 1
         plan.charge_at = t
         plan.pursue_until = 0.
         plan.opening = 3

@@ -653,7 +653,6 @@ def test_next_stone_wave_without_banner_keeps_facing_the_recent_boss(side):
 
     plan = Strategy('落岩秘境')
     plan.opening = 2
-    plan.rock_tendo_reads = 2
     plan.facing = side
     plan.decide(Scene(statues=((480, 440),)), 23)
     plan.decide(Scene(player=(x(354), 420), enemy=(x(452), 444)), 54.7)
@@ -793,14 +792,14 @@ def test_stagnant_rock_fight_does_not_repeatedly_push_against_a_pillar():
     assert plan.decide(s, 10).move[:2] == (-1, 1)
 
 
-def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue_appears():
+def test_rock_saves_ultimate_and_keeps_a_small_skill_if_it_is_not_ready():
     plan = Strategy('落岩秘境')
     plan.opening = 2
     seen = Scene(pain_tendo=True, bars=12)
     plan.decide(seen, 3)
     plan.decide(seen, 4)
-    # 奥义点满时名字可能被遮住。仍应沿用本场已确认的忍者。
-    assert plan.decide(Scene(bars=12), 6).keys == ('大招', '二技能', '一技能', '普攻')
+    # 只要首领掉血慢，名字被遮住或奥义已亮时都为石像留招。
+    assert plan.decide(Scene(bars=12, ultimate_ready=True), 6).keys == ('二技能', '一技能', '普攻')
     assert plan.decide(Scene(bars=10, enemy=(480, 440)), 15.8).keys == ('二技能', '一技能', '普攻')
     assert plan.decide(Scene(bars=8, enemy=(480, 440)), 18).keys == ('二技能', '普攻')
     assert not plan.decide(Scene(cue='statues', bars=8), 19).keys
@@ -809,7 +808,7 @@ def test_rock_tendo_spends_ultimate_early_and_saves_first_skill_until_the_statue
     assert '一技能' in plan.decide(Scene(bars=8, enemy=(480, 440)), 24).keys
 
 
-def test_rock_tendo_saves_first_skill_after_second_break_until_third_statue():
+def test_rock_saves_first_skill_after_second_break_until_third_statue():
     plan = Strategy('落岩秘境')
     for at in (3, 4):
         plan.decide(Scene(pain_tendo=True, bars=12), at)
@@ -833,7 +832,7 @@ def test_rock_tendo_saves_first_skill_after_second_break_until_third_statue():
 
 
 @pytest.mark.parametrize('reads', [0, 1, 2])
-def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
+def test_rock_uses_short_attacks_before_the_later_statues_swap(reads):
     plan = Strategy('落岩秘境')
     for i in range(reads):
         plan.decide(Scene(pain_tendo=True, bars=12), 3+i)
@@ -842,7 +841,7 @@ def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
     for start in (42, 76):
         for offset in (0, .3, 1.8):
             keys = plan.decide(stone, start+offset).keys
-            assert ('大招' in keys) == (reads < 2)
+            assert '大招' not in keys
             assert keys[-3:] == ('二技能', '一技能', '普攻')
         # 一直看见同一个目标时，不应重复延后奥义。
         assert '大招' in plan.decide(stone, start+2).keys
@@ -854,13 +853,14 @@ def test_rock_tendo_uses_short_attacks_before_the_later_statues_swap(reads):
     (2, 37, 11.98, True, False),
     (2, 41, 13.9, True, False),
     (2, 37, 12.03, False, False),
-    (1, 37, 12.03, True, False),
-    (0, 32, 12.69, True, False),
+    (1, 37, 12.03, True, True),
+    (0, 32, 12.69, True, True),
 ])
-def test_only_low_health_tendo_saves_points_two_seconds_earlier_at_a_visible_stone(
+def test_low_health_saves_points_two_seconds_earlier_at_a_visible_stone(
         reads, hp, elapsed, ready, save):
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = reads
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True), .1+i*.2)
     plan.stone_waves = 3
     plan.stone_started = 74.5
     now = plan.stone_started + elapsed
@@ -875,7 +875,6 @@ def test_only_low_health_tendo_saves_points_two_seconds_earlier_at_a_visible_sto
 
 def test_rock_short_grab_does_not_replace_walk_to_a_distant_statue():
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = 2
     plan.decide(Scene(statues=((600, 440),)), 23)
     far = Scene(player=(215, 442), statues=((620, 440),), first_skill_soon=True)
     assert plan.decide(far, 44).move[0] == 1

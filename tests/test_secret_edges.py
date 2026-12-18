@@ -308,7 +308,7 @@ def test_ice_ignores_camera_motion_another_lane_or_a_recent_substitute(previous,
 @pytest.mark.parametrize('visible', [False, True])
 def test_rock_does_not_reverse_after_the_camera_moves_without_a_new_ring(visible):
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads, plan.stone_waves = 2, 1
+    plan.stone_waves = 1
     plan.last_position, plan.position_at = (266, 438), 35.58
     assert plan.decide(Scene(statues=((209, 439),)), 36.22).move == (-1, 0, 175)
     assert plan.decide(Scene(statues=((373, 439),)), 36.74).keys
@@ -338,9 +338,9 @@ def test_rock_holds_position_only_when_the_boss_reappears_after_a_statue(age, en
     (5, 55, 0, 9.5, True), (4, 89, .5, 8.4, True), (3, 50, .5, 8.4, False),
     (4, 89, 2, 8.4, False), (4, 89, 0, 10, False), (4, 89, 3, 7, True),
 ])
-def test_tendo_keeps_the_pull_for_two_more_seconds_only_near_the_next_statues(bars, percent, last_seen, age, hold):
+def test_rock_keeps_the_first_skill_for_two_more_seconds_only_near_the_next_statues(bars, percent, last_seen, age, hold):
     plan = Strategy('落岩秘境')
-    plan.opening = plan.rock_tendo_reads = plan.stone_waves = 2
+    plan.opening = plan.stone_waves = 2
     plan.bars, plan.bar_percent = bars, percent
     plan.stone_seen, plan.progress_at, plan.last_enemy = 37, 60-age, 60-last_seen
     action = plan.decide(Scene(bars=bars, hp=77), 60)
@@ -382,9 +382,9 @@ def test_water_rejects_a_short_fragment_splash_or_river_bank(x, y, w, h):
     (32, 3, 0, 10.03, False), (32, 1.06, 1.5, 10.03, False),
     (32, 1.06, 0, 12, False),
 ])
-def test_tendo_saves_the_pull_when_low_on_health_just_after_closing_in(hp, move_age, enemy_age, age, hold):
+def test_rock_saves_the_first_skill_when_low_on_health_just_after_closing_in(hp, move_age, enemy_age, age, hold):
     plan = Strategy('落岩秘境')
-    plan.opening = plan.rock_tendo_reads = plan.stone_waves = 2
+    plan.opening = plan.stone_waves = 2
     plan.facing = -1
     if hp is not None:
         plan.health.extend([hp, hp])

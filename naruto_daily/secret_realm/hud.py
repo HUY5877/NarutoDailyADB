@@ -189,12 +189,12 @@ def poison_scroll_glow(gray, hsv, player):
 
 
 def pain_tendo_visible(gray):
-    # 左上角角色栏的「佩恩[天道]」字样，其他形态不能沿用他的奥义范围。
+    # 技能键遮住脚环时，用角色栏核对画面上的衣服、发色。
     return _score(gray[8:31, 60:120], _templates()['pain_tendo']) >= .86
 
 
 def gaara_visible(gray):
-    # 只匹配「我爱罗[疾风传]」，其他形态的奥义起手时间不同。
+    # 用角色栏核对葫芦、红发和技能光束，避免把特效当作目标。
     return _score(gray[8:31, 60:144], _templates()['gaara']) >= .86
 
 

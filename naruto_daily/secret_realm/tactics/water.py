@@ -22,8 +22,8 @@ def react(plan, s, t):
             player = (s.water_edge_x, 530)
         if not player and plan.last_move < plan.position_at and t-plan.position_at < 1.2:
             player = plan.last_position
-            if player and player[1] >= 400 and s.water_tendo_x is not None:
-                player = (s.water_tendo_x, player[1])
+            if player and player[1] >= 400 and s.water_lower_x is not None:
+                player = (s.water_lower_x, player[1])
         if player and player[1] >= 335 and _lower_wave_near(plan, s, player, t):
             retry = t-plan.last_bubble_dodge <= 3.5
             plan.last_bubble_dodge = plan.last_dodge = t
@@ -87,17 +87,17 @@ def align(plan, s, t, dx, dy):
                 abs(s.player[0]-s.bubbles_x), abs(s.enemy[0]-s.bubbles_x)) < 360
             if recent or (s.player[1] <= 360 and near):
                 return strike('暂留在下排气泡外侧攻击')
-    # 天道开场奥义结束时，水牢首领常在右侧落地后立刻往下走。
+    # 开场首领在右侧落地后常会立刻往下走。
     # 只在这一排看清双方且下排没有气泡时斜走，避免横走后再追一段。
-    if (s.pain_tendo and 11 <= t <= 13.5
+    if (11 <= t <= 13.5
             and 390 <= s.player[1] <= 425 and 185 <= dx <= 260 and abs(dy) <= 15
             and s.bubbles_x is None):
-        return walk('天道奥义结束，斜走追水牢首领', 1, 1, 650)
+        return walk('首领落在右侧，斜走追到下排', 1, 1, 650)
 
 
 def search(plan, s, t):
-    # 天道开场奥义的黑幕会同时盖住两边脚环，首领刚在画面右侧落地时不要盲目向左走。
-    if (s.pain_tendo and 11 <= t <= 13.5
+    # 开场特效会同时盖住两边脚环，刚打中时不要盲目向左走。
+    if (11 <= t <= 13.5
             and not (s.player or s.enemy or s.arrow) and t-plan.progress_at < 4
             and plan.last_position and plan.last_position[0] < 480):
-        return Command('天道奥义收尾，等脚环露出再追')
+        return Command('开场命中后等脚环露出再追')

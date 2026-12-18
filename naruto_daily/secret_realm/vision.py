@@ -46,7 +46,7 @@ class Scene:
     bubbles_x: int | None = None
     curse_estimate: Point | None = None
     wall_top: bool = False
-    pain_tendo: bool = False
+    pain_tendo: bool = False  # 旧录像中的标记，只用于核查特效遮挡，不决定出招
     ultimate_ready: bool = False
     fire_center_x: int | None = None
     upper_bubbles_x: int | None = None
@@ -58,9 +58,10 @@ class Scene:
     fire_exit_left: bool = False
     water_edge_x: int | None = None  # 只剩底边的一段脚环，只用来躲下排气泡
     left_barrier: bool = False
-    water_tendo_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
+    water_lower_x: int | None = None  # 只校正刚在下排确认过的站位，不用于追敌
     yin_guard: bool = False
     bolt_y: int | None = None  # 地走的横向电流，仅用于判断纵向闪避方向
+    ultimate_points: int | None = None  # 毒风试打时的奥义点，画面不清时不计数
 
 
 def yin_yang(hsv):
@@ -1243,8 +1244,21 @@ def _ultimate_ready(hsv):
     return bool((np.count_nonzero(gold.reshape(10, 4, 10), axis=(0, 2)) >= 12).all())
 
 
+def _blue_points(hsv):
+    # 未蓄满时亮格从左到右连续排列。特效遮住任一空格，宁可等下一帧。
+    gauge = hsv[38:48, 52:92]
+    bright = cv2.inRange(gauge, (78, 23, 185), (118, 255, 255))
+    empty = cv2.inRange(gauge, (90, 88, 42), (129, 255, 152))
+    on = np.count_nonzero(bright.reshape(10, 4, 10), axis=(0, 2)) >= 17
+    dim = np.count_nonzero(empty.reshape(10, 4, 10), axis=(0, 2)) >= 7
+    n = int(on.sum())
+    if n < 4 and on[:n].all() and dim[n:].all():
+        return n
+    return None
+
+
 def _ultimate_casting(hsv):
-    # 地爆天星放出后金点会短暂重现。按钮变灰并且左侧出现大幅黑边白字，才确认正在放奥义。
+    # 奥义放出后金点会短暂重现。按钮变灰并且左侧出现大幅黑边白字，才确认正在放奥义。
     # 单看按钮会混入冷却中的画面，刚攒满时按钮还会闪白。
     gray = cv2.inRange(hsv[302:342, 837:877], (0, 0, 53), (180, 49, 176))
     if cv2.countNonZero(gray) < 800:
@@ -1727,7 +1741,10 @@ def observe(screen, gray, realm):
             player = _lightning_between_skills(hsv, gray)
             if not player and enemy[1] >= 330:
                 player = _lightning_by_gourd(hsv, gray)
-        if not player and enemy[0] <= 760 and 374 <= enemy[1] <= 485:
+        # 首领贴着右沿时，两人的脚环会在奥义键上、下方同时露出。
+        below = enemy[0] <= 760 and 374 <= enemy[1] <= 485
+        right = enemy[0] >= 860 and 350 <= enemy[1] <= 400
+        if not player and (below or right):
             player = _lightning_above_ultimate(hsv, gray)
     # 两人都在普攻键旁，先看按键间的青弧，再核对右下角有黄心的红圈。
     if realm == '雷霆秘境' and not player and not enemy and bars and boss_bar:
@@ -1840,14 +1857,14 @@ def observe(screen, gray, realm):
     hit_from = None
     if realm == '落岩秘境' and hp is None and substitute and not enemy:
         hit_from = _rock_hit_from(hsv)
-    pain_tendo = (poison or realm in ('落岩秘境', '水牢秘境')) and pain_tendo_visible(gray)
+    pain_tendo = lower is not None and lower >= 730 and not player and pain_tendo_visible(gray)
     # 右侧技能键会挡住上排气泡。须在下方也看到独立气泡才参考天道的位置。
     tendo_x = None
-    if lower is not None and lower >= 730 and not player and pain_tendo:
+    if pain_tendo:
         tendo_x = _water_tendo_x(hsv)
         if tendo_x is not None and _lower_bubbles(hsv, min_bottom=380) is None:
             tendo_x = None
-    ultimate_ready = (poison or gaara) and _ultimate_ready(hsv)
+    ultimate_ready = (poison or realm == '落岩秘境') and _ultimate_ready(hsv)
     check_edges = realm == '罡体秘境' and not (barrier or enemy or arrow)
     right_barrier = check_edges and right_barrier_visible(screen, player)
     return Scene(
@@ -1855,6 +1872,7 @@ def observe(screen, gray, realm):
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=_bar_percent(hsv, bars, bar_offset),
         pain_tendo=pain_tendo,
+        ultimate_points=(4 if ultimate_ready else _blue_points(hsv)) if poison else None,
         gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),
         boss_bar=boss_bar, scroll=bool(available),
         cursed=bool(curses), curse_estimate=estimate,
@@ -1868,7 +1886,7 @@ def observe(screen, gray, realm):
         left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
-        water_tendo_x=tendo_x,
+        water_lower_x=tendo_x,
         yin_guard=realm == '阴阳秘境' and cue == 'black' and _yin_guard(hsv, player),
         upper_bubbles_x=upper,
     )

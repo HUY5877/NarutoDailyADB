@@ -501,9 +501,10 @@ def test_rock_does_not_walk_away_when_both_target_and_feet_flash_white():
     assert '石像' not in plan.decide(Scene(), 43).reason
 
 
-def test_tendo_aligns_while_waiting_then_reaches_rock_boss_in_one_swipe():
+@pytest.mark.parametrize('flags', [{}, {'pain_tendo': True}, {'gaara': True}])
+def test_rock_aligns_while_waiting_then_reaches_rock_boss_in_one_swipe(flags):
     plan = Strategy('落岩秘境')
-    spawn = Scene(player=(262, 419), enemy=(937, 447), pain_tendo=True)
+    spawn = Scene(player=(262, 419), enemy=(937, 447), **flags)
     for t in (.35, .56, .77):
         assert not plan.decide(spawn, t).move
     assert plan.decide(spawn, .96).move == (0, 1, 240)
@@ -514,29 +515,26 @@ def test_tendo_aligns_while_waiting_then_reaches_rock_boss_in_one_swipe():
     assert '二技能' in plan.decide(close, 3.75).keys
 
 
-@pytest.mark.parametrize('reads,player,enemy', [
-    (0, (260, 419), (934, 447)), (1, (260, 419), (934, 447)),
-    (2, None, (934, 447)), (2, (260, 419), None),
-    (2, (260, 419), (854, 447)), (2, (230, 419), (939, 447)),
-    (2, (260, 398), (934, 447)),
+@pytest.mark.parametrize('player,enemy', [
+    (None, (934, 447)), ((260, 419), None),
+    ((260, 419), (854, 447)), ((230, 419), (939, 447)),
+    ((260, 398), (934, 447)), ((260, 419), (909, 441)), ((260, 419), (961, 441)),
 ])
-def test_rock_keeps_the_normal_start_without_tendo_or_a_clear_path(reads, player, enemy):
+def test_rock_keeps_the_normal_start_without_a_clear_path(player, enemy):
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = reads
     spawn = Scene(player=player, enemy=enemy)
     assert not plan.decide(spawn, 1.1).move
     assert plan.decide(spawn, 1.6).move == (0, 1, 240)
     assert plan.decide(spawn, 2.2).move == (1, 0, 1370)
 
 
-def test_tendo_rechecks_the_gap_after_the_opening_step():
+def test_rock_rechecks_the_gap_after_the_opening_step():
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = 2
     assert plan.decide(Scene(player=(261, 419), enemy=(934, 447)), .95).move == (0, 1, 240)
     assert plan.decide(Scene(enemy=(934, 447)), 2.12).move == (1, 0, 1370)
 
 
-def test_rock_tendo_saves_first_skill_after_a_long_first_wave_when_hurt():
+def test_rock_saves_first_skill_after_a_long_first_wave_when_hurt():
     plan = Strategy('落岩秘境')
     for at in (3, 4):
         plan.decide(Scene(pain_tendo=True, bars=12), at)
@@ -546,21 +544,22 @@ def test_rock_tendo_saves_first_skill_after_a_long_first_wave_when_hurt():
     boss = Scene(player=(385, 441), enemy=(498, 440), bars=8, hp=47)
     plan.decide(boss, 46.5)
     plan.decide(boss, 46.7)
-    # 首轮陨石打掉近半血。刚见到首领时先用二技能，给第二座真身留抓取。
+    # 首轮陨石打掉近半血。刚见到首领时先用二技能，给第二座真身留一技能。
     assert plan.decide(boss, 47.7).keys == ('二技能', '大招', '普攻')
     assert '一技能' not in plan.decide(Scene(bars=5, hp=41, enemy=(498, 440)), 55.3).keys
     assert plan.decide(stone, 55.8).keys == ('二技能', '一技能', '普攻')
 
 
 @pytest.mark.parametrize('reads,hp,bars,duration,elapsed,save', [
-    (2, 50, 4, 12, 24, True), (1, 40, 8, 12, 24, False), (2, 51, 8, 12, 24, False),
+    (2, 50, 4, 12, 24, True), (1, 40, 8, 12, 24, True), (2, 51, 8, 12, 24, False),
     (2, 40, 3, 12, 24, False), (2, 40, 8, 2, 24, False), (2, 40, 8, 12, 19, False),
     (2, 40, 8, 12, 33, False), (2, None, 8, 12, 24, False),
 ])
 def test_rock_first_wave_reservation_does_not_delay_a_quick_finish(reads, hp, bars, duration, elapsed, save):
     plan = Strategy('落岩秘境')
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True), .1+i*.2)
     plan.opening = 2
-    plan.rock_tendo_reads = reads
     plan.stone_waves = 1
     plan.stone_started = 23
     plan.stone_seen = 23 + duration
@@ -570,11 +569,12 @@ def test_rock_first_wave_reservation_does_not_delay_a_quick_finish(reads, hp, ba
 
 
 @pytest.mark.parametrize('reads,bars,reserve', [
-    (1, 5, False), (2, 2, False), (2, 3, True), (2, 4, True), (2, 6, True), (2, 7, False),
+    (1, 5, True), (2, 2, False), (2, 3, True), (2, 4, True), (2, 6, True), (2, 7, False),
 ])
-def test_rock_late_reservation_only_in_range_for_confirmed_tendo(reads, bars, reserve):
+def test_rock_late_reservation_only_in_range(reads, bars, reserve):
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = reads
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True), .1+i*.2)
     plan.opening = 2
     for at in (23, 23.2, 42, 42.2):
         plan.decide(Scene(statues=((500, 440),), bars=8), at)
@@ -588,17 +588,18 @@ def test_rock_late_reservation_only_in_range_for_confirmed_tendo(reads, bars, re
     (2, 2, 16.8, True, None, 20, True),
     (2, 3, 19, True, None, 12, True),
     (2, 1, 16, True, None, 15, False),
-    (1, 2, 16, True, None, 15, False),
+    (1, 2, 16, True, None, 15, True),
     (2, 2, 13.9, True, None, 15, False),
     (2, 2, 24, True, None, 15, False),
     (2, 2, 16, False, None, 15, False),
     (2, 2, 16, True, (495, 441), 15, False),
     (2, 2, 16, True, None, 5, False),
 ])
-def test_rock_tendo_keeps_points_for_substitution_when_meteors_are_due(
+def test_rock_keeps_points_for_substitution_when_meteors_are_due(
         reads, waves, elapsed, ready, enemy, progress, save):
     plan = Strategy('落岩秘境')
-    plan.rock_tendo_reads = reads
+    for i in range(reads):
+        plan.decide(Scene(pain_tendo=True), .1+i*.2)
     plan.stone_waves = waves
     plan.stone_started = 50
     now = plan.stone_started + elapsed
@@ -646,8 +647,8 @@ def test_rock_one_bad_health_read_cannot_disable_a_normal_ultimate():
     assert '大招' in plan.decide(stone, 75).keys
 
 
-@pytest.mark.parametrize('reads,soon,expected', [(2, True, True), (1, True, False), (2, False, False)])
-def test_rock_short_grab_window_starts_once_on_the_second_wave(reads, soon, expected):
+@pytest.mark.parametrize('reads,soon,expected', [(2, True, True), (1, True, True), (0, True, True), (2, False, False)])
+def test_rock_short_first_skill_window_starts_once_on_the_second_wave(reads, soon, expected):
     plan = Strategy('落岩秘境')
     for i in range(reads):
         plan.decide(Scene(pain_tendo=True, bars=12), 3+i)
@@ -662,10 +663,10 @@ def test_rock_short_grab_window_starts_once_on_the_second_wave(reads, soon, expe
 
 @pytest.mark.parametrize('dx,at,reads,visible,duration', [
     (-353, 21.3, 2, True, 956), (-236, 21.4, 2, True, 546), (450, 21, 2, True, 1120),
-    (353, 19.8, 2, True, 500), (353, 22.3, 2, True, 500), (353, 21, 1, True, 500),
+    (353, 19.8, 2, True, 500), (353, 22.3, 2, True, 500), (353, 21, 1, True, 956),
     (353, 21, 2, False, 500),
 ])
-def test_rock_tendo_only_extends_approach_with_live_feet_after_landing(dx, at, reads, visible, duration):
+def test_rock_only_extends_approach_with_live_feet_after_landing(dx, at, reads, visible, duration):
     plan = Strategy('落岩秘境')
     plan.opening = 2
     for i in range(reads):
@@ -698,8 +699,8 @@ def test_rock_landing_after_a_dodge_can_chase_a_visible_distant_summoner_once(
         assert not plan.decide(frame, 34.65).move
 
 
-@pytest.mark.parametrize('reads,bars,at', [(1, 12, 18), (2, 5, 18), (2, 11, 25), (2, None, 18)])
-def test_rock_does_not_reserve_tendos_first_skill_outside_the_first_slow_wave(reads, bars, at):
+@pytest.mark.parametrize('reads,bars,at', [(1, 12, 16.54), (2, 5, 18), (2, 11, 25), (2, None, 18)])
+def test_rock_does_not_reserve_first_skill_outside_the_first_slow_wave(reads, bars, at):
     plan = Strategy('落岩秘境')
     plan.opening = 2
     plan.decide(Scene(pain_tendo=True, bars=bars), 3)

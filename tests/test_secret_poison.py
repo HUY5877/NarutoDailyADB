@@ -96,11 +96,84 @@ def test_poison_recovers_distance_to_same_wall_without_resetting_the_lane(outsid
     assert plan.decide(wall, 32).move[1] == 1
 
 
+@pytest.mark.parametrize('points', [0, 1, 2, 3, 4])
+def test_poison_reads_full_and_partial_gauge_without_a_name(points):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[38:48, 52:92] = (107, 133, 90)
+    hsv[38:48, 52:52+10*points] = (24, 180, 226) if points == 4 else (96, 145, 214)
+    pic = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(pic, blank(), '毒风秘境')
+    assert seen.ultimate_points == points and seen.ultimate_ready is (points == 4)
+    assert observe(pic, blank(), '水牢秘境').ultimate_points is None
+
+
+@pytest.mark.parametrize('blocked', [False, True])
+def test_poison_ignores_an_incomplete_gauge_or_a_gap_between_bright_points(blocked):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[38:48, 52:92] = (107, 133, 90)
+    if blocked:
+        hsv[38:48, 82:92] = 0
+    else:
+        hsv[38:48, 72:82] = (96, 145, 214)
+    pic = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    assert observe(pic, blank(), '毒风秘境').ultimate_points is None
+
+
+def _try_wall(plan, side=-1):
+    wall = dict(wall=480, outside=side, bars=13, player=(480-side*126, 292), ultimate_points=2)
+    plan.facing = -side
+    assert plan.decide(Scene(**wall), 6.7).move[0] == side
+    assert plan.decide(Scene(**wall), 8.2).keys
+    assert plan.wall_trial == (8.2, 2)
+    return wall
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('flags', [{}, {'gaara': True}, {'pain_tendo': True}])
+def test_poison_tries_the_wall_first_and_changes_target_only_when_it_cannot_reach(side, flags):
+    plan = Strategy('毒风秘境')
+    wall = dict(_try_wall(plan, side), **flags)
+    assert plan.decide(Scene(**wall), 13.6).keys
+    assert plan.decide(Scene(**wall), 13.8).move == (-side, 0, 1390)
+    assert plan.charge_rounds == 1 and plan.charge_at == 13.8
+
+
+@pytest.mark.parametrize('points', [3, 4])
+def test_poison_keeps_attacking_after_a_confirmed_gain_until_a_drop_or_timeout(points):
+    plan = Strategy('毒风秘境')
+    wall = _try_wall(plan)
+    earned = Scene(**dict(wall, ultimate_points=points, ultimate_ready=points == 4))
+    plan.decide(earned, 12.4)
+    plan.decide(earned, 13.1)
+    assert plan.decide(Scene(**dict(wall, ultimate_points=0)), 16).keys
+    assert plan.charge_rounds == 0
+    assert plan.decide(Scene(**wall), 32.3).move == (1, 0, 1390)
+
+
+def test_poison_waits_out_a_flash_then_checks_the_wall_and_side_again():
+    plan = Strategy('毒风秘境')
+    wall = _try_wall(plan)
+    plan.decide(Scene(**dict(wall, ultimate_points=3)), 12.2)
+    for t, change in [(14, dict(ultimate_points=None)), (14.3, dict(outside=1)), (14.6, dict(bars=9))]:
+        plan.decide(Scene(**dict(wall, **change)), t)
+        assert plan.charge_at is None
+    assert plan.decide(Scene(**wall), 15).move == (1, 0, 1390)
+
+
+def test_poison_does_not_leave_the_wall_when_a_caster_has_already_dropped_a_scroll():
+    plan = Strategy('毒风秘境')
+    wall = _try_wall(plan)
+    assert plan.decide(Scene(**wall, drop=-1), 14).move[1] == 1
+    plan.decide(Scene(**wall), 33)
+    assert not plan.charge_rounds
+
+
 @pytest.mark.parametrize('casting', [False, True])
 def test_poison_ultimate_waits_at_the_wall_without_repeating_an_active_cast(casting):
-    # 第 263 局第 43 帧已经出现地爆天星。等待动画的时间与正常放出一致，不提前换排。
+    # 第 263 局第 43 帧已经出现奥义动画。等待动画的时间与正常放出一致，不提前换排。
     plan = Strategy('毒风秘境')
-    wall = dict(wall=574, outside=-1, bars=13, pain_tendo=True)
+    plan.wall_trial = (0., 2)
+    wall = dict(wall=574, outside=-1, bars=13, ultimate_points=2)
     plan.decide(Scene(**wall), 6.5)
     plan.decide(Scene(bars=12, ultimate_ready=True), 11)
     plan.decide(Scene(**wall, player=(848, 343), ultimate_ready=True), 13)
@@ -116,13 +189,14 @@ def test_poison_ultimate_waits_at_the_wall_without_repeating_an_active_cast(cast
 
 
 @pytest.mark.parametrize('side', [-1, 1])
-def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(side):
+def test_poison_charges_on_boss_then_aims_at_wall_and_returns_on_venom(side):
     plan = Strategy('毒风秘境')
-    wall = dict(wall=480, outside=side, bars=13, pain_tendo=True)
+    plan.wall_trial = (0., 2)
+    wall = dict(wall=480, outside=side, bars=13, ultimate_points=2)
     assert plan.decide(Scene(**wall), 6.4).move == (-side, 0, 1390)
     assert plan.decide(Scene(bars=13, boss_bar=True), 8).keys == ('二技能', '一技能', '普攻')
     assert plan.decide(Scene(bars=12, ultimate_ready=True), 10.8).move == (side, 0, 1790)
-    ready = dict(wall, ultimate_ready=True)
+    ready = dict(wall, ultimate_ready=True, ultimate_points=4)
     assert plan.decide(Scene(**ready, player=(480-side*300, 317)), 13).move[0] == side
     x = 480-side*136
     assert plan.decide(Scene(**ready, player=(x, 415)), 14).move[:2] == (0, -1)
@@ -140,18 +214,18 @@ def test_poison_tendo_charges_on_boss_then_aims_at_wall_and_returns_on_venom(sid
 
 
 @pytest.mark.parametrize('side', [-1, 1])
-def test_tendo_saves_the_next_ultimate_when_the_wall_is_hidden_and_boss_heals(side):
+def test_poison_saves_the_next_ultimate_when_the_wall_is_hidden_and_boss_heals(side):
     plan = Strategy('毒风秘境')
     plan.wall_side = side
     plan.unsealed = True
-    plan.pain_rounds, plan.cast_at = 1, 15.5
+    plan.charge_rounds, plan.cast_at = 1, 15.5
     plan.decide(Scene(bars=12), 26)
     plan.decide(Scene(bars=12), 26.2)
     plan.decide(Scene(bars=13), 28.1)
     assert plan.charge_at is None
     cmd = plan.decide(Scene(bars=13), 28.3)
     assert cmd.keys == ('二技能', '一技能', '普攻')
-    assert plan.charge_at == 28.3 and plan.pain_rounds == 2
+    assert plan.charge_at == 28.3 and plan.charge_rounds == 2
     assert plan.decide(Scene(bars=12, ultimate_ready=True), 55.8).move == (side, 0, 1790)
     assert plan.decide(Scene(wall=480, outside=side, ultimate_ready=True), 58).move[0] == side
     assert plan.decide(Scene(wall=480, outside=side, ultimate_ready=True), 59).keys == ('大招',)
@@ -163,19 +237,19 @@ def test_tendo_saves_the_next_ultimate_when_the_wall_is_hidden_and_boss_heals(si
     (8, 1, 15, 19, 13, True), (8, 2, -100, 19, 13, True),
     (8, 2, 15, 10, 13, True), (8, 2, 15, 19, 10, True),
 ])
-def test_tendo_avoids_crossing_a_healing_boss_only_during_recharge(age, rounds, cast, heal, bars, attacks):
+def test_poison_avoids_crossing_a_healing_boss_only_during_recharge(age, rounds, cast, heal, bars, attacks):
     plan = Strategy('毒风秘境')
     plan.unsealed, plan.wall_side = True, -1
-    plan.pain_rounds, plan.charge_at = rounds, 22
+    plan.charge_rounds, plan.charge_at = rounds, 22
     plan.cast_at, plan.healing_at, plan.bars = cast, heal, bars
     cmd = plan.decide(Scene(bars=bars, enemy=(530, 360), player=(480, 360)), 22+age)
     assert cmd.keys == (('二技能', '一技能', '普攻') if attacks else ('二技能', '一技能'))
 
 
-def test_tendo_can_reposition_and_cast_during_recharge():
+def test_poison_can_reposition_and_cast_during_recharge():
     plan = Strategy('毒风秘境')
     plan.unsealed, plan.wall_side = True, -1
-    plan.pain_rounds, plan.charge_at = 2, 22
+    plan.charge_rounds, plan.charge_at = 2, 22
     plan.cast_at, plan.healing_at, plan.bars = 15, 19, 12
     assert plan.decide(Scene(bars=12, player=(290, 360), enemy=(690, 360)), 29).move == (1, 0, 915)
     assert plan.decide(Scene(bars=12, ultimate_ready=True), 38).move == (-1, 0, 1790)
@@ -185,24 +259,25 @@ def test_tendo_can_reposition_and_cast_during_recharge():
     (20, 13, 1, None), (28, 10, 1, None), (28, 13, 3, None),
     (111, 13, 1, None), (28, 13, 1, 'venom'),
 ])
-def test_tendo_does_not_restart_on_early_healing_low_bars_or_after_the_wall_phase(time, bars, rounds, cue):
+def test_poison_does_not_restart_on_early_healing_low_bars_or_after_the_wall_phase(time, bars, rounds, cue):
     plan = Strategy('毒风秘境')
     plan.wall_side = -1
     plan.unsealed = True
-    plan.pain_rounds, plan.cast_at = rounds, 15.5
+    plan.charge_rounds, plan.cast_at = rounds, 15.5
     plan.decide(Scene(bars=bars-1), time-1)
     plan.decide(Scene(bars=bars-1), time-.8)
     plan.decide(Scene(bars=bars), time-.2)
     plan.decide(Scene(bars=bars, cue=cue), time)
     assert plan.healing_at == time
-    assert plan.pain_rounds == rounds and plan.charge_at is None
+    assert plan.charge_rounds == rounds and plan.charge_at is None
 
 
 @pytest.mark.parametrize('side', [-1, 1])
-def test_tendo_pushed_back_to_wall_looks_inside_only_while_charging(side):
+def test_poison_pushed_back_to_wall_looks_inside_only_while_charging(side):
     plan = Strategy('毒风秘境')
     x = 480-side*215
-    wall = dict(player=(x, 343), wall=x+side*120, outside=side, bars=13, pain_tendo=True)
+    plan.wall_trial = (0., 2)
+    wall = dict(player=(x, 343), wall=x+side*120, outside=side, bars=13, ultimate_points=2)
     assert plan.decide(Scene(**wall), 6.5).move == (-side, 0, 1390)
     assert not plan.decide(Scene(**wall), 9).move
     assert plan.decide(Scene(**wall), 12).move == (-side, 0, 1390)
@@ -213,22 +288,23 @@ def test_tendo_pushed_back_to_wall_looks_inside_only_while_charging(side):
 
 
 @pytest.mark.parametrize('second', [8, 9])
-def test_poison_tendo_keeps_attacking_when_damage_outpaces_healing(second):
+def test_poison_keeps_attacking_when_damage_outpaces_healing(second):
     plan = Strategy('毒风秘境')
-    plan.decide(Scene(wall=470, outside=-1, bars=13, pain_tendo=True), 7)
+    plan.wall_trial = (0., 2)
+    plan.decide(Scene(wall=470, outside=-1, bars=13, ultimate_points=2), 7)
     assert not plan.decide(Scene(bars=9, ultimate_ready=True), 11).move
     assert '大招' in plan.decide(Scene(bars=second, ultimate_ready=True), 11.3).keys
     assert plan.charge_at is None and plan.pursue_until > 30
 
 
-def test_poison_tendo_uses_the_next_attempt_in_place_when_just_back_at_the_boss():
+def test_poison_uses_the_next_attempt_in_place_when_just_back_at_the_boss():
     plan = Strategy('毒风秘境')
     plan.unsealed, plan.wall_side = True, -1
-    plan.pain_rounds, plan.charge_at = 2, 21.9
+    plan.charge_rounds, plan.charge_at = 2, 21.9
     plan.decide(Scene(bars=13, boss_bar=True, enemy=(678, 372)), 67.7)
     cmd = plan.decide(Scene(bars=13, boss_bar=True, player=(326, 336)), 71)
     assert cmd.keys == ('二技能', '一技能', '普攻')
-    assert plan.pain_rounds == 3 and plan.charge_at == 71
+    assert plan.charge_rounds == 3 and plan.charge_at == 71
     assert plan.decide(Scene(bars=13, ultimate_ready=True), 77).move == (-1, 0, 1790)
 
 
@@ -236,24 +312,25 @@ def test_poison_tendo_uses_the_next_attempt_in_place_when_just_back_at_the_boss(
 def test_poison_charge_timeout_still_limits_attempts_and_searches_for_a_lost_target(rounds, at, last_seen):
     plan = Strategy('毒风秘境')
     plan.unsealed, plan.wall_side = True, -1
-    plan.pain_rounds, plan.charge_at = rounds, at-49
+    plan.charge_rounds, plan.charge_at = rounds, at-49
     plan.last_enemy = last_seen
     assert plan.decide(Scene(bars=13, boss_bar=True), at).move == (-1, 0, 1790)
-    assert plan.pain_rounds == rounds and plan.charge_at is None
+    assert plan.charge_rounds == rounds and plan.charge_at is None
 
 
-def test_poison_tendo_does_not_chase_an_unknown_wall_or_charge_forever():
+def test_poison_does_not_chase_an_unknown_wall_or_charge_forever():
     plan = Strategy('毒风秘境')
     normal = Strategy('毒风秘境').decide(Scene(boss_bar=True, bars=13), 7)
-    assert plan.decide(Scene(boss_bar=True, bars=13, pain_tendo=True), 7) == normal
-    wall = Scene(wall=470, outside=-1, bars=13, pain_tendo=True)
+    assert plan.decide(Scene(boss_bar=True, bars=13, ultimate_points=2), 7) == normal
+    plan.wall_trial = (0., 2)
+    wall = Scene(wall=470, outside=-1, bars=13, ultimate_points=2)
     assert plan.decide(wall, 8).move[0] == 1
     assert plan.decide(Scene(bars=13), 57).move[0] == -1
     assert plan.charge_at is None
     plan.decide(wall, 70)
     assert plan.decide(Scene(bars=13), 120).move[0] == -1
     plan.decide(wall, 133)
-    assert plan.charge_at is None and plan.pain_rounds == 2
+    assert plan.charge_at is None and plan.charge_rounds == 2
 
 
 def test_poison_does_not_chase_a_distant_wall_when_the_side_is_unclear():
