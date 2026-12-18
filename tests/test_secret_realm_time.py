@@ -337,3 +337,52 @@ def test_holdout_requires_positive_size_csv_and_best(args, capsys):
     with pytest.raises(SystemExit):
         timing.main(['unused.csv', '--gap', '3', '--reroll', '19', '--holdout', *args])
     assert '--holdout 需要正整数' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('limit, chance', [(1, .75), (3, 1 - .25**3), (4, 1 - .25**3 * .5)])
+def test_first_win_before_stop_with_a_shared_reroll_limit(limit, chance):
+    # 抽到慢图必输，换一次后仍抽到它就记一败。三次换完后，第四场输的概率回到一半。
+    total = timing.Results(2, 1, 238)
+    slow = timing.Results(1, 0, 154)
+    assert timing.finish_chance(total, wins=1, defeat_limit=limit) == pytest.approx(1 - .5**limit)
+    assert timing.finish_chance(total, slow, wins=1, defeat_limit=limit) == pytest.approx(chance)
+
+
+def test_first_win_changes_the_estimate_and_the_held_out_comparison(tmp_path, capsys):
+    path = tmp_path / '记录.csv'
+    path.write_text(HEADER + ('甲,600,水牢,胜,80\n甲,600,落岩,负,150\n' * 2), encoding='utf8')
+    timing.main([str(path), '--gap', '4', '--wins', '1', '--defeat-limit', '3',
+                 '--best', '--reroll', '20', '--holdout', '2'])
+    out = capsys.readouterr().out
+    assert '到首胜回房' in out and '连续战败 3 场' in out and '五胜' not in out
+    assert '全打首胜约 234.0 秒，一次跑完约 87.5%' in out
+    assert '按首胜用时选，换落岩，约 146.1 秒，省 87.9 秒，一次跑完约 98.4%' in out
+    assert '仍换落岩约 146.1 秒，省 87.9 秒，一次跑完约 98.4%' in out
+
+
+def test_goal_applies_to_a_real_log_without_rewriting_elapsed_time(tmp_path, capsys):
+    path = tmp_path / '单刷.log'
+    path.write_text(FAIL + '\n' + WIN, encoding='utf8')
+    timing.main([str(path), '--log', '--wins', '2', '--defeat-limit', '1'])
+    out = capsys.readouterr().out
+    assert '首次战败' in out and '一次跑完约 25.0%' in out
+    assert '最后回房共 146.0 秒' in out and '全打 2 胜约 294.0 秒' in out
+    assert '五胜' not in out
+
+
+def test_rare_success_is_not_rounded_to_zero_when_selecting_a_safer_route():
+    # 只换慢图更快，但一起换掉必败图才能保住原来的胜率。两者都很低，不能当作相同。
+    maps = {'落岩': timing.Results(1, 1, 360), '毒风': timing.Results(1, 0, 10),
+            '水牢': timing.Results(2, 1, 14)}
+    quick, steady = timing.best_choices(maps, 20, timing.Goal(50, 1))
+    assert quick[0] == ('落岩',) and steady[0] == ('落岩', '毒风')
+    assert steady[2] == .5**50
+    assert 0 < quick[2] < steady[2] < 1e-12
+
+
+@pytest.mark.parametrize('arg, value', [('--wins', '0'), ('--wins', '-2'),
+                                        ('--defeat-limit', '0'), ('--defeat-limit', '11')])
+def test_reject_bad_goal_before_reading_file(arg, value, capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['unused.csv', '--gap', '4', arg, value])
+    assert arg in capsys.readouterr().err

@@ -1,4 +1,4 @@
-"""从同一账号的完整单刷记录估算五胜总时间。只读本地 CSV 或一份单刷日志，不连接游戏。"""
+"""从同一账号的完整单刷记录估算拿满目标胜场的总时间，默认五胜。只读本地 CSV 或一份单刷日志，不连接游戏。"""
 
 import argparse
 import csv
@@ -128,13 +128,14 @@ def expected_exits(total, target, *, wins=5, limit=3):
     p = target.count / total.count
     win = total.wins / total.count
     other_win = (total.wins - target.wins) / total.count
-    exits = [[0.] * (limit + 1) for _ in range(wins + 1)]
-    for i in range(1, wins + 1):
+    exits = [0.] * (limit + 1)
+    for _ in range(wins):
+        previous, exits = exits, [0.] * (limit + 1)
         for j in range(1, limit + 1):
-            after = win * exits[i - 1][j - 1] + (1 - win) * exits[i][j - 1]
+            after = win * previous[j - 1] + (1 - win) * exits[j - 1]
             # 普通战败后胜场、换图机会均不变，把这部分移到等式左边。
-            exits[i][j] = (p * (1 + after) + other_win * exits[i - 1][j]) / (p + other_win)
-    return exits[wins][limit]
+            exits[j] = (p * (1 + after) + other_win * previous[j]) / (p + other_win)
+    return exits[limit]
 
 
 def break_even(total, target):
@@ -152,57 +153,75 @@ def round_time_limits(total, target, gap, reroll):
     return (reroll - gap + target.wins / target.count * per_win, reroll - gap + per_win)
 
 
-def savings(total, target, reroll):
-    return expected_exits(total, target) * (break_even(total, target) - reroll)
+def savings(total, target, reroll, *, wins=5):
+    return expected_exits(total, target, wins=wins) * (break_even(total, target) - reroll)
 
 
-def finish_chance(total, target=None, *, wins=5, limit=3):
-    """默认两连败停手时，不用人工重启就拿满目标胜场的概率。"""
+def finish_chance(total, target=None, *, wins=5, limit=3, defeat_limit=2):
+    """在连败停手前拿满目标胜场的概率。"""
     win = total.wins / total.count
     if target is None or not limit:
-        return (1 - (1 - win) ** 2) ** wins
+        return (1 - (1 - win) ** defeat_limit) ** wins
     reroll = target.count / total.count
     other_win = (total.wins - target.wins) / total.count
     other_loss = 1 - reroll - other_win
     # 数组下标是剩余换图次数。胜利清空连败，退出重抽不清空。
     fresh = [1.] * (limit + 1)
     for _ in range(wins):
-        # 刚输过一场时必须赢。重抽后即使还是原图，也必须打。
-        must_win = [win * fresh[0]]
-        for j in range(1, limit + 1):
-            must_win.append(other_win * fresh[j] + reroll * win * fresh[j - 1])
-        # 没有连败时还可以先输一场。换图后才输则少一次换图机会。
-        fresh = [must_win[0] * (2 - win)]
-        for j in range(1, limit + 1):
-            fresh.append((1 + other_loss) * must_win[j] + reroll * (1 - win) * must_win[j - 1])
+        # 从再输一次就停手开始往回算。胜利后还差的胜场减一，并清空连败。
+        retry = [0.] * (limit + 1)
+        for _ in range(defeat_limit):
+            # 换完的那一场必须打，输掉后不清空连败。
+            forced = [win * a + (1 - win) * b for a, b in zip(fresh, retry)]
+            current = [forced[0]]
+            for j in range(1, limit + 1):
+                current.append(other_win * fresh[j] + other_loss * retry[j] + reroll * forced[j - 1])
+            retry = current
+        fresh = retry
     return fresh[limit]
 
 
-def best_choices(maps, reroll):
+@dataclass(frozen=True)
+class Goal:
+    wins: int = 5
+    defeat_limit: int = 2
+
+    @property
+    def label(self):
+        return {1: '首胜', 5: '五胜'}.get(self.wins, f' {self.wins} 胜')
+
+    def chance(self, total, target=None):
+        return finish_chance(total, target, wins=self.wins, defeat_limit=self.defeat_limit)
+
+    def elapsed(self, total, gap):
+        return self.wins * total.seconds / total.wins - gap
+
+
+def best_choices(maps, reroll, goal=Goal()):
     """同一批记录比较所有名单。返回最快的一组，以及估计一次跑完概率不低于全打的最快一组。"""
     total = combine(maps.values())
-    baseline = finish_chance(total)
+    baseline = goal.chance(total)
     candidates = [((), 0., baseline)]
     names = [name for name in MAPS if name in maps]
     # 每张图都退只会花掉换图时间，所以至少保留一种。
     for n in range(1, len(names)):
         for pick in combinations(names, n):
             target = combine(maps[name] for name in pick)
-            gain = savings(total, target, reroll)
+            gain = savings(total, target, reroll, wins=goal.wins)
             if gain >= .05:
-                candidates.append((pick, gain, finish_chance(total, target)))
+                candidates.append((pick, gain, goal.chance(total, target)))
 
     def order(item):
         return round(item[1], 1), round(item[2], 12), -len(item[0])
 
-    steady = [c for c in candidates if round(c[2], 12) >= round(baseline, 12)]
+    steady = [c for c in candidates if c[2] >= baseline or math.isclose(c[2], baseline, rel_tol=1e-12)]
     return max(candidates, key=order), max(steady, key=order)
 
 
-def chance_note(total, target=None):
+def chance_note(total, target=None, goal=Goal()):
     if total.wins == total.count:
         return '' if target else '，样本全胜，连败风险未知'
-    chance = finish_chance(total, target)
+    chance = goal.chance(total, target)
     if chance >= .9995:
         return '，一次跑完的概率超过 99.9%'
     if chance < .0005:
@@ -210,14 +229,14 @@ def chance_note(total, target=None):
     return f'，一次跑完约 {chance:.1%}'
 
 
-def check_pick(maps, pick, gap, reroll):
+def check_pick(maps, pick, gap, reroll, goal=Goal()):
     total = combine(maps.values())
     label = f'后段 {total.wins} 胜 / {total.count} 场'
     if not total.wins:
         return f'{label}，缺少胜场，无法复核'
-    base = 5 * total.seconds / total.wins - gap
-    label += f'，全打五胜约 {base:.1f} 秒'
-    label += chance_note(total)
+    base = goal.elapsed(total, gap)
+    label += f'，全打{goal.label}约 {base:.1f} 秒'
+    label += chance_note(total, goal=goal)
     if not pick:
         return label
     missing = [name for name in pick if name not in maps]
@@ -226,12 +245,12 @@ def check_pick(maps, pick, gap, reroll):
     if len(pick) == len(maps):
         return f'{label}。没有名单外的对局，无法复核换图'
     target = combine(maps[name] for name in pick)
-    gain = savings(total, target, reroll)
+    gain = savings(total, target, reroll, wins=goal.wins)
     change = f'省 {gain:.1f} 秒' if gain > 0 else f'多用 {-gain:.1f} 秒'
     if abs(gain) < .05:
         change = '与全打持平'
     sample = '、'.join(f'{name} {maps[name].count} 场' for name in pick)
-    return f'{label}。仍换{"、".join(pick)}约 {base-gain:.1f} 秒，{change}{chance_note(total, target)}（{sample}）'
+    return f'{label}。仍换{"、".join(pick)}约 {base-gain:.1f} 秒，{change}{chance_note(total, target, goal)}（{sample}）'
 
 
 def main(argv=None):
@@ -245,7 +264,14 @@ def main(argv=None):
     parser.add_argument('--best', action='store_true', help='结合 --reroll 比较所有换图名单，同时检查一次跑完概率')
     parser.add_argument('--holdout', type=int, metavar='场数',
                         help='配合 --best，按 CSV 顺序在每组末尾留出这些场次，仅复核前段挑出的名单')
+    parser.add_argument('--wins', type=int, default=5, help='目标胜场，默认 5。只拿首胜时填 1')
+    parser.add_argument('--defeat-limit', type=int, default=2, help='连续战败几场会停手，默认 2，对应 max_consecutive_defeats')
     args = parser.parse_args(argv)
+    if args.wins < 1:
+        parser.error('--wins 需要正整数')
+    if not 1 <= args.defeat_limit <= 10:
+        parser.error('--defeat-limit 需要 1 到 10 之间的整数')
+    goal = Goal(args.wins, args.defeat_limit)
     if args.holdout is not None and (args.holdout < 1 or not args.best or args.log):
         parser.error('--holdout 需要正整数，只用于 CSV 与 --best')
     if args.best and args.reroll is None:
@@ -265,9 +291,14 @@ def main(argv=None):
             groups, later = read_periods(args.path, args.gap, args.holdout or 0)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
-    print('从首次点击出战到第五胜回房。最多换三次，换完下一张必打。')
+    if goal.wins == 1:
+        print('从首次点击出战到首胜回房。最多换三次，换完下一张必打。')
+    else:
+        print(f'从首次点击出战到第{goal.label}回房。最多换三次，换完下一张必打。')
     print('按实测比例独立抽图，失败计时，未计中断后人工恢复的等待。样本少时结果易变。')
-    print('一次跑完指在两连败停手前拿满五胜，假设战败不扣券、换图不清空连败。')
+    stop = {1: '首次战败', 2: '两连败'}.get(goal.defeat_limit, f'连续战败 {goal.defeat_limit} 场')
+    target = '拿到首胜' if goal.wins == 1 else f'拿满{goal.label}'
+    print(f'一次跑完指在{stop}停手前{target}，假设战败不扣券、换图不清空连败。')
     if args.holdout:
         print(f'每组只用前段选图，留出最后 {args.holdout} 场复核。后段仍是估算，未实际退出换图。')
     for key, maps in groups.items():
@@ -283,25 +314,25 @@ def main(argv=None):
             label += '，前段'
         print(f'\n{label}，{total.wins} 胜 / {total.count} 场')
         if not total.wins:
-            print('没有胜场，无法估计五胜时间')
+            print(f'没有胜场，无法估计{goal.label}时间')
             continue
-        base = 5 * total.seconds / total.wins - args.gap
-        print(f'全打五胜约 {base:.1f} 秒{chance_note(total)}')
+        base = goal.elapsed(total, args.gap)
+        print(f'全打{goal.label}约 {base:.1f} 秒{chance_note(total, goal=goal)}')
         if len(maps) == 1:
             print('只遇到一张图，无法比较')
             continue
         if args.best:
-            quickest, steady = best_choices(maps, args.reroll)
+            quickest, steady = best_choices(maps, args.reroll, goal)
             print(f'已遇到 {len(maps)} 种图。用同一批记录挑选和估算，结果可能偏乐观，建议用后续记录复测。')
-            for title, (pick, gain, _) in [('按五胜用时选', quickest), ('要求一次跑完概率不低于全打', steady)]:
+            for title, (pick, gain, _) in [(f'按{goal.label}用时选', quickest), ('要求一次跑完概率不低于全打', steady)]:
                 if pick:
                     target = combine(maps[name] for name in pick)
                     print(f'{title}，换{"、".join(pick)}，约 {base - gain:.1f} 秒，省 {gain:.1f} 秒'
-                          f'{chance_note(total, target)}')
+                          f'{chance_note(total, target, goal)}')
                 else:
                     print(f'{title}，保留全打')
                 if args.holdout:
-                    print('  ' + check_pick(later[key], pick, args.gap, args.reroll))
+                    print('  ' + check_pick(later[key], pick, args.gap, args.reroll, goal))
                 if quickest == steady:
                     break
         choices = [[name] for name in MAPS if name in maps]
@@ -316,11 +347,11 @@ def main(argv=None):
             label = f'只换{"、".join(names)}（原记录 {row.wins} 胜 / {row.count} 场）'
             edge = break_even(total, row)
             threshold = f'每次换图约 {edge:.1f} 秒时持平' if edge > 0 else '换图即使不花时间也不会更快'
-            note = chance_note(total, row)
+            note = chance_note(total, row, goal)
             if args.reroll is None:
                 print(f'{label}{threshold}{note}')
                 continue
-            gain = savings(total, row, args.reroll)
+            gain = savings(total, row, args.reroll, wins=goal.wins)
             change = f'省 {gain:.1f} 秒' if gain > 0 else f'多 {-gain:.1f} 秒'
             if abs(gain) < .05:
                 change = '与全打持平'
