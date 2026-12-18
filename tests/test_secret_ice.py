@@ -108,6 +108,28 @@ def _ice_boss_frame(center=(366, 446), *, missing='', player=True, bars=True):
     return frame
 
 
+@pytest.mark.parametrize('boss', [False, True])
+def test_ice_ignores_flying_mask_above_the_boss(boss):
+    frame = _ice_boss_frame((538, 390)) if boss else np.zeros((540, 960, 3), np.uint8)
+    # 替身落地时，偶忍飞出的橙色面具比冰面上的脚环更显眼。
+    cv2.circle(frame, (544, 264), 28, (95, 159, 242), -1)
+    scene = observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    if boss:
+        assert scene.enemy and abs(scene.enemy[0] - 538) <= 5 and abs(scene.enemy[1] - 390) <= 5
+    else:
+        assert scene.enemy is None
+
+
+@pytest.mark.parametrize('rim', [(13, 155, 242), (175, 180, 214)])
+def test_ice_boss_ring_can_keep_its_yellow_center_when_the_red_rim_fades(rim):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (550, 396), (49, 20), 0, 0, 360, rim, -1)
+    cv2.ellipse(hsv, (550, 396), (32, 11), 0, 0, 360, (26, 125, 252), -1)
+    frame = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    scene = observe(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), '罡体秘境')
+    assert scene.enemy and abs(scene.enemy[0] - 550) <= 5 and abs(scene.enemy[1] - 396) <= 5
+
+
 @pytest.mark.parametrize('center', [(366, 446), (563, 290), (621, 365)])
 def test_ice_reacquires_boss_with_a_pale_red_ring(center):
     frame = _ice_boss_frame(center)
