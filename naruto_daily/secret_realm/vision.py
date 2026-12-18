@@ -775,6 +775,29 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False, bolt_y=None):
     return best
 
 
+def _rock_ring_above_boss(hsv, boss):
+    # 首领盘坐在下排时，身体会挡住上一排的脚环。只找露在两侧的青弧。
+    x, y = boss
+    if x < 104 or x + 104 >= hsv.shape[1]:
+        return None
+    area = hsv[y-165:y-54, x-104:x+105]
+    cyan = cv2.inRange(area, (83, 46, 92), (105, 255, 255))
+    if not 110 <= cv2.countNonZero(cyan) <= 2100:
+        return None
+    rim = _skill_foot_rim().copy()
+    rim[:, 36:-36] = 0
+    _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
+    if score < .30:
+        return None
+    patch = cyan[v:v+43, u:u+123]
+    arcs = patch & rim
+    left = cv2.countNonZero(arcs[:, :36])
+    right = cv2.countNonZero(arcs[:, -36:])
+    if (min(left, right) >= 40 and cv2.countNonZero(patch[:, 36:-36]) <= 38
+            and left+right >= .65*cv2.countNonZero(patch)):
+        return x-104+u+61, y-165+v+21
+
+
 def _rock_overlapping_player(hsv, enemy):
     # 两个脚环叠在一起时，红圈盖住下沿，青圈只在两边露出小段。
     x, y = enemy
@@ -1959,6 +1982,8 @@ def observe(screen, gray, realm):
                 player = _rock_overlapping_player(hsv, enemy)
             if not player and mask and 585 <= mask[0] <= 820 and mask[1] >= 395:
                 player = _gaara_between_buttons(hsv)
+        if not player and mask and not (statues or cue):
+            player = _rock_ring_above_boss(hsv, mask)
     if realm == '雷霆秘境' and not player:
         if enemy and enemy[1] > 380:
             player = _feet_at_skills(hsv, lightning=True)

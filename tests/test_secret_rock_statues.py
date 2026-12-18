@@ -28,6 +28,56 @@ def test_rock_rejects_the_narrow_lower_edge_of_a_statue_hit(with_feet):
         assert seen.player is None
 
 
+def _seated_boss_scene(x, case='both'):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    mask = _templates()['rock_mask']
+    h, w = mask.shape
+    if case != 'no_mask':
+        gray[250:250+h, x-w//2:x-w//2+w] = mask
+    if case == 'statue':
+        gray[331:379, 345:377] = _templates()['stone']
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    dim = (96, 83, 118)
+    cv2.ellipse(hsv, (x, 339), (55, 19), 0, 0, 360, dim, 6)
+    hsv[:, x-29:x+29] = 0  # 下排首领遮住了青色脚环中间
+    if case == 'right':
+        hsv[:, :x] = 0
+    elif case == 'left':
+        hsv[:, x:] = 0
+    elif case == 'ray':
+        hsv[334:342, x-60:x+60] = dim
+    elif case == 'flash':
+        hsv[303:391, x-54:x+54] = dim
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+
+
+@pytest.mark.parametrize('x', [104, 271, 648, 855])
+def test_rock_uses_both_dim_arcs_to_find_the_player_behind_a_seated_boss(x):
+    scene = _seated_boss_scene(x)
+    assert scene.player == pytest.approx((x, 339), abs=3)
+    assert scene.enemy[1] - scene.player[1] > 90
+    plan = Strategy('落岩秘境')
+    plan.opening = 3
+    plan.last_move = 70
+    step = plan.decide(scene, 78)
+    assert step.move[:2] == (0, 1)
+    assert 500 <= step.move[2] <= 720
+    assert not plan.decide(scene, 78.4).move
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'ray', 'flash', 'statue', 'no_mask'])
+def test_rock_rejects_unconfirmed_arcs_above_the_boss(case):
+    assert _seated_boss_scene(271, case).player is None
+
+
+@pytest.mark.parametrize('x', [99, 862])
+def test_rock_does_not_search_an_incomplete_area_at_an_edge(x):
+    assert _seated_boss_scene(x).player is None
+
+
 def test_rock_finds_a_flashing_statue_between_two_decoys_only_in_the_spawn_row():
     from naruto_daily.secret_realm.hud import _templates
 
