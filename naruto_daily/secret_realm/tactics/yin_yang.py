@@ -154,11 +154,15 @@ def react(plan, s, t):
                 if abs(dy) > 24:
                     return walk('按脚底位置对准属性圈', 0, _direction(dy), min(915, abs(dy)*6+75))
             elif plan.alignments == 1:
-                # 横穿黑圈下方，血条可能挡住脚环。刚从场底横走只需补一小步，再看落点。
-                if (s.cue == plan.color == 'black' and plan.last_move_horizontal
+                # 贴着下沿横穿后脚环可能被挡。被打出圈后刚沿原侧折返时，
+                # 也已在下排，短按后复查，避免再走一秒撞到底边。
+                if (s.cue == plan.color and plan.last_move_horizontal
                         and plan.last_escape < plan.position_at == plan.last_move
-                        and t-plan.position_at < 2 and plan.last_position[1] >= 500):
-                    return walk('刚在下沿横穿，短走后复查', 0, 1, 270)
+                        and t-plan.position_at < 2):
+                    y = plan.last_position[1]
+                    returning = plan.last_move == plan.color_at and y >= 460
+                    if returning or (plan.color == 'black' and y >= 500):
+                        return walk('刚在下沿横穿，短走后复查', 0, 1, 270)
                 return walk('技能遮挡，先贴住下沿', 0, 1, 1080)
             elif plan.alignments == 2:
                 return walk('从下沿回到属性圈', 0, -1, 495)

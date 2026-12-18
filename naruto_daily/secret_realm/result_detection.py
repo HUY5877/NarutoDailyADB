@@ -41,6 +41,30 @@ def _failure_templates():
                  for scale in (1., .92, .96, .9, 1.04, 1.1))
 
 
+@lru_cache(maxsize=1)
+def _growing_failure_words():
+    templates = _failure_templates()
+    if not templates:
+        return ()
+    # 笔画模板宽度以 1200 为基准，战斗观察图宽 960。放大时字样下沿基本不动。
+    words = []
+    for percent in range(25, 101, 5):
+        scale = percent / 100
+        word = cv2.resize(templates[0], None, fx=.8*scale, fy=.8*scale, interpolation=cv2.INTER_AREA)
+        h, w = word.shape
+        x, y = 480-round(4*scale)-w//2, 270-round(64*scale)-h//2
+        words.append((np.s_[y-4:y+h+4, x-5:x+w+5], word))
+    return tuple(words)
+
+
+def failure_animation_pending(gray) -> bool:
+    """暂停键变暗且失败字样正在放大，只暂停出招，不能据此结算或点击。"""
+    if gray is None or gray[10:41, 915:952].max() >= 190:
+        return False
+    return any(cv2.matchTemplate(gray[region], word, cv2.TM_CCOEFF_NORMED).max() >= .80
+               for region, word in _growing_failure_words())
+
+
 def secret_failure_visible(png: bytes) -> bool:
     """按16:9画面归一化，确认中央失败字样；解码或匹配不确定时不授权点击。"""
     if not isinstance(png, (bytes, bytearray)) or not png:

@@ -24,6 +24,11 @@ def observe(plan, scene, now):
             and now-plan.stone_seen < .65 and plan.last_attack >= plan.rock_at):
         scene = replace(scene, enemy=None)
     if scene.enemy and not scene.statues:
+        plan.summoner_still = (
+            plan.rock_target is not None and plan.rock_at >= plan.stone_prompt_at
+            and now-plan.rock_at < .45 and abs(scene.enemy[0]-plan.rock_target[0]) <= 20
+            and abs(scene.enemy[1]-plan.rock_target[1]) <= 20
+        )
         plan.rock_target, plan.rock_at = scene.enemy, now
         plan.rock_velocity = (0., 0.)
     if scene.player:
@@ -193,6 +198,13 @@ def _reserve_ultimate(plan, t):
 
 
 def opening_combo(plan, s, cmd, t):
+    # 开场从满血掉到十二管，可能夹着一帧闪白。等到两次读数一致再留招，
+    # 第四点刚亮时游戏可能已经接收了前一串按键里的奥义。只暂缓这个键。
+    if not plan.bars and 4 <= t < 10 and '大招' in cmd.keys:
+        recent = [n for n, at in plan.recent_bars if n and t-at < .6]
+        if 13 in recent and min(recent) >= 12:
+            return replace(cmd, reason='首领刚开始掉血，先留奥义给石像',
+                           keys=tuple(k for k in cmd.keys if k != '大招'))
     # 专门对准出土时机的单独奥义已经通过站位检查，不再按开局连招过滤。
     if not plan.bars or t < 5 or (plan.summons and cmd.keys == ('大招',)):
         return cmd
@@ -367,6 +379,11 @@ def _statues(plan, s, t):
                     return walk('击倒前已在近处，起身只转向石像', _direction(dx), 0, 175)
                 if t-plan.position_at < 3.2 and 0 <= dx*plan.facing <= 235 and dy <= 55:
                     return Command('等待起身，再确认石像位置')
+                # 连续看见首领在边上召唤，脚环却还没从倒地特效中露出。
+                # 旧坐标只能用来少走一步，等起身后再决定转向，最迟等到第 21 秒。
+                if (plan.summoner_still and 20 <= t < 21 and (x-480)*_direction(dx) > 140
+                        and abs(dx) <= 235 and dy <= 55):
+                    return Command('召唤位置未变，等起身再靠近')
             return walk('脚环被遮挡，在石像出现前靠近远端首领', _direction(s.enemy[0]-480), 0, 920)
         if (not s.enemy and s.player and s.arrow and plan.arrow == s.arrow
                 and plan.last_move < plan.stone_prompt_at and 1 < t-plan.stone_prompt_at < 3.3

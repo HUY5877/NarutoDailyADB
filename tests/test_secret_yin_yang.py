@@ -862,3 +862,33 @@ def test_black_circle_reentry_waits_for_two_white_flames_and_recent_healing(case
         assert cmd.move == (1, 0, 255)
         assert plan.decide(scene, 52.1).reason != reason
         assert plan.decide(scene, 52.3).reason != reason
+
+
+@pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
+@pytest.mark.parametrize('height, expected', [(459, 1080), (460, 270), (466, 270), (520, 270)])
+def test_horizontal_return_from_bottom_rechecks_before_walking_into_the_wall(color, side, height, expected):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = color, 6
+    start = Scene(cue=color, player=(480+side*80, height), hp=82)
+    assert plan.decide(start, 11.5).move == (side, 0, 891)
+    hidden = Scene(cue=color, hp=82)
+    assert plan.decide(hidden, 12.8).move == (0, 1, expected)
+    clear = Scene(cue=color, player=(480+side*344, 488), hp=82)
+    assert plan.decide(clear, 13.42).move == (0, -1, 882)
+
+
+@pytest.mark.parametrize('change', ['later', 'escape', 'vertical', 'different_step', 'not_returning'])
+def test_white_needs_a_recent_uninterrupted_return_from_the_bottom(change):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_step = 'white', 6
+    assert plan.decide(Scene(cue='white', player=(560, 466), hp=82), 11.5).move == (1, 0, 891)
+    if change == 'escape':
+        plan.last_escape = 11.7
+    elif change == 'vertical':
+        plan.last_move_horizontal = False
+    elif change == 'different_step':
+        plan.position_at = 11.36
+    elif change == 'not_returning':
+        plan.color_at = 3
+    action = plan.decide(Scene(cue='white', hp=82), 13.5 if change == 'later' else 12.8)
+    assert action.move == (0, 1, 1080)

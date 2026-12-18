@@ -15,7 +15,7 @@ from naruto_daily.secret_realm.boss_detection import poison_boss_visible
 from naruto_daily.secret_realm.combat import DEFEAT, VICTORY, run_battle
 from naruto_daily.secret_realm.handler import _ninja_selection_end, finish_secret_result
 from naruto_daily.secret_realm.hud import gray_frame
-from naruto_daily.secret_realm.result_detection import reward_under_lightning, secret_failure_visible
+from naruto_daily.secret_realm.result_detection import failure_animation_pending, reward_under_lightning, secret_failure_visible
 from naruto_daily.secret_realm.pre_battle import prepare_secret_battle
 from naruto_daily.secret_realm.strategy import Strategy
 from test_secret_realm import secret_action
@@ -658,3 +658,42 @@ def test_model_title_requires_verified_controls_on_each_frame_and_retries_uncert
     play(device, strategy=strategy, before_attack=prepare)
     assert calls == [2, 3]
     assert [n for n, _, _ in device.sent] == [6]
+
+
+def growing_failure(percent, *, dark=True, offset=0):
+    image = gray_frame(battle_frame('烈炎秘境'))
+    if dark:
+        image = cv2.convertScaleAbs(image, alpha=.72)
+    glyph = cv2.imdecode(np.frombuffer((ROOT / 'assets/secret_poison_failure.png').read_bytes(), np.uint8), 0)
+    size = .008*percent
+    glyph = cv2.resize(glyph[:, 62:265], None, fx=size, fy=size, interpolation=cv2.INTER_AREA)
+    h, w = glyph.shape
+    x, y = 478-w//2+offset, 270-round(.64*percent)-h//2
+    image[y:y+h, x:x+w] = glyph
+    return png(cv2.resize(image, (1920, 1080), interpolation=cv2.INTER_NEAREST))
+
+
+@pytest.mark.parametrize('percent', [25, 34, 49, 67, 76, 85])
+def test_growing_failure_stops_input_before_confirmed_settlement(percent):
+    frame = growing_failure(percent)
+    assert failure_animation_pending(gray_frame(frame))
+    if percent <= 76:
+        assert not secret_failure_visible(frame)
+    active = battle_frame('烈炎秘境')
+    device = Device(*([active]*4), frame, active, active, fixture('yinyang_battle'))
+    assert play(device).end_target == DEFEAT
+    assert [i for i, *_ in device.sent] == [4]
+
+
+def test_growing_failure_requires_dimmed_controls_and_centered_text():
+    assert not failure_animation_pending(None)
+    assert not failure_animation_pending(np.zeros((540, 960), np.uint8))
+    assert not failure_animation_pending(gray_frame(growing_failure(67, dark=False)))
+    assert not failure_animation_pending(gray_frame(growing_failure(67, offset=50)))
+
+
+def test_false_failure_hint_allows_resuming_only_after_battle_is_reconfirmed():
+    active = battle_frame('烈炎秘境')
+    device = Device(*([active]*4), growing_failure(67), active, active, active, battle_frame('烈炎秘境', victory=True))
+    assert play(device).end_target == VICTORY
+    assert [i for i, *_ in device.sent] == [4, 8]

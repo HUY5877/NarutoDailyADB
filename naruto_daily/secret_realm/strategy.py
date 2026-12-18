@@ -84,6 +84,7 @@ class Strategy:
         self.stone_chase = (-100., 0)
         self.stone_turn = None
         self.checking_rock_escape = False
+        self.summoner_still = False
         self.reserve_ultimate = False
         self.summons = 0
         self.reserve_until = 0.

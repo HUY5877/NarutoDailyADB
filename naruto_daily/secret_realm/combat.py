@@ -22,7 +22,7 @@ from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from .hud import battle_controls_visible, gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
 from .pre_battle import UnconfirmedRealm
 from .memory import check_memory
-from .result_detection import reward_under_lightning, secret_failure_visible
+from .result_detection import failure_animation_pending, reward_under_lightning, secret_failure_visible
 from .strategy import Command, Strategy
 from .vision import observe
 
@@ -169,7 +169,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
             return 'end', target_name, taken
         if won:
             return 'end', VICTORY, taken
-        if waiting_for_result(gray):
+        if waiting_for_result(gray) or failure_animation_pending(gray):
             resume_frames = 3
             return 'hold', '等待服务器结算', taken
         pause = images.match(png, battle['battle_marker'])[0] is not None

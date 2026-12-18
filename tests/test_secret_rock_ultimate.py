@@ -400,3 +400,70 @@ def test_knockdown_turn_requires_a_recent_uninterrupted_close_position(change):
     unseen = near(player=None, enemy=(135, 444), ultimate_ready=change != 'empty',
                   arrow=-1 if change == 'arrow' else None)
     assert plan.decide(unseen, 21.2 if change == 'late' else 20.33).move == (-1, 0, 920)
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('facing', [-1, 1])
+def test_wait_for_feet_before_chasing_stationary_summoner_after_knockdown(side, facing):
+    plan = opening(reads=0)
+    x = 480+side*214
+    plan.facing = facing
+    plan.decide(near(player=(x, 430), enemy=(x+side*35, 446), cue=None), 16.22)
+    plan.decide(near(player=None, enemy=None), 19.27)
+    hidden = near(player=None, enemy=(x+side*128, 444))
+    plan.decide(hidden, 20.28)
+    wait = plan.decide(hidden, 20.5)
+    assert not wait.move and not wait.keys
+    landed = replace(hidden, player=(x+side*5, 432))
+    assert plan.decide(landed, 20.87).move == (side, 0, 175)
+    front = near(player=(480-side*146, 432), enemy=(480-side*42, 444))
+    assert plan.decide(front, 21.6).keys == ('大招',)
+
+
+@pytest.mark.parametrize('change', ['later', 'moved', 'height', 'stale', 'escape', 'arrow', 'row',
+                                    'far', 'other_side', 'unready', 'next'])
+def test_wait_after_knockdown_requires_a_stable_nearby_first_summon(change):
+    plan = opening(reads=0)
+    plan.facing = 1
+    plan.decide(near(player=(266, 365 if change == 'row' else 430), cue=None), 16.22)
+    plan.decide(near(player=None, enemy=None), 19.27)
+    if change == 'escape':
+        plan.last_escape = 18.7
+    if change == 'next':
+        plan.summons = 2
+    x = {'far': 25, 'other_side': 814}.get(change, 138)
+    hidden = near(player=None, enemy=(x, 444), arrow=-1 if change == 'arrow' else None,
+                  ultimate_ready=change != 'unready')
+    earlier = {'moved': (100, 444), 'height': (138, 414)}.get(change, hidden.enemy)
+    plan.decide(replace(hidden, enemy=earlier), 19.92 if change == 'stale' else 20.28)
+    if change == 'later':
+        assert not plan.decide(hidden, 20.45).move
+        assert not plan.decide(hidden, 20.8).move
+    action = plan.decide(hidden, 21 if change == 'later' else 20.5)
+    assert action.move == (1 if change == 'other_side' else -1, 0, 920)
+
+
+def test_opening_does_not_queue_ultimate_during_the_first_bar_flash():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    early = Scene(hp=100, ultimate_points=2)
+    for t, bars in [(4.97, 13), (5.14, None), (5.34, 12)]:
+        reading = replace(early, bars=bars, ultimate_points=3 if bars == 12 else None)
+        assert plan.decide(reading, t).keys == ('一技能', '二技能', '普攻')
+        assert plan.bars is None
+    charged = replace(early, bars=12, ultimate_ready=True, ultimate_points=4)
+    assert '大招' not in plan.decide(charged, 5.54).keys
+    assert plan.bars == 12
+    plan.decide(near(bars=10), 19.5)
+    assert plan.decide(near(bars=10), 21.45).keys == ('大招',)
+
+
+@pytest.mark.parametrize('first, second, elapsed', [
+    (13, 11, .21), (13, 7, .18), (13, None, .61), (12, None, .2), (None, 12, .2)
+])
+def test_no_extra_hold_when_opening_bars_drop_fast_are_old_or_never_show_full(first, second, elapsed):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(hp=100, bars=first), 5.05)
+    action = plan.decide(Scene(hp=100, bars=second, ultimate_ready=True), 5.05+elapsed)
+    assert '大招' in action.keys
