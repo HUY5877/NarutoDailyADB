@@ -48,6 +48,53 @@ def test_bar_flash_does_not_block_normal_search(bars, percent, healed, scene):
     assert plan.decide(scene, 22).move
 
 
+@pytest.fixture
+def idle_boss():
+    plan = Strategy('罡体秘境')
+    for t in (6, 6.2, 6.4, 6.6):
+        plan.decide(Scene(enemy=(384, 410), boss_bar=True, bars=2, bar_percent=75), t)
+    return plan
+
+
+@pytest.mark.parametrize('player', [None, (221, 415)])
+def test_first_hit_before_a_flash_delays_search_without_confirming_damage(idle_boss, player):
+    plan = idle_boss
+    hit = Scene(boss_bar=True, bars=2, bar_percent=64, player=player)
+    assert '复查后再走' in plan.decide(hit, 12).reason
+    # 短暂白屏时读不到管数，但仍能看到首领血条。
+    assert '复查后再走' in plan.decide(Scene(boss_bar=True), 12.19).reason
+    assert plan.progress_at == 0 and plan.bar_percent == 75
+    assert plan.decide(Scene(boss_bar=True), 12.5).move
+    assert plan.progress_at == 0
+
+
+@pytest.mark.parametrize('case', ['命中', '回弹', '箭头', '预警', '没血条', '读到其他管数', '刚回血', '受击'])
+def test_pending_damage_cannot_take_over_tracking_or_defence(idle_boss, case):
+    plan = idle_boss
+    plan.decide(Scene(boss_bar=True, bars=2, bar_percent=64), 11.5)
+    if case == '刚回血':
+        plan.healing_at = 11
+    if case == '受击':
+        plan.under_attack_until = 13
+    changes = {
+        '命中': dict(bars=2, bar_percent=43),
+        '回弹': dict(bars=2, bar_percent=75),
+        '箭头': dict(arrow=-1),
+        '预警': dict(danger=388),
+        '读到其他管数': dict(bars=3),
+    }
+    cmd = plan.decide(Scene(boss_bar=case != '没血条', **changes.get(case, {})), 11.8)
+    if case == '命中':
+        assert '持续掉血' in cmd.reason and plan.progress_at == 11.8
+    else:
+        assert cmd.move and plan.progress_at == 0
+
+
+def test_visible_enemy_still_takes_priority_over_tentative_damage(idle_boss):
+    hit = Scene(player=(642, 390), enemy=(270, 398), boss_bar=True, bars=2, bar_percent=64)
+    assert idle_boss.decide(hit, 12).move[0] == -1
+
+
 def test_cool_scroll_and_critical_health():
     g = blank()
     g[182:256, 824:911] = PATCHES['cool']

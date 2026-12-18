@@ -46,6 +46,7 @@ class Strategy:
         self.fractions = deque(maxlen=3)
         self.bar_percent = None
         self.progress_at = self.healing_at = 0.
+        self.pending_hit_at = -100.
         self.under_attack_until = 0.
         self.opening = 0
         self.explore = 0
@@ -159,6 +160,7 @@ class Strategy:
             self.bars = s.bars
             self.bar_percent = None
             self.fractions.clear()
+            self.pending_hit_at = -100.
         if s.bar_percent is None:
             return
         self.fractions.append(s.bar_percent)
@@ -173,6 +175,8 @@ class Strategy:
             else:
                 self.healing_at = t
             self.bar_percent = percent
+        # 单帧下降只用来暂缓盲走。确认命中仍看连续读数的中位数。
+        self.pending_hit_at = t if self.bar_percent - s.bar_percent >= 5 else -100.
 
     def _rapid_damage(self, s, t):
         if (t-self.burst_at >= 1.5 or self.burst_at <= self.healing_at
@@ -400,6 +404,10 @@ class Strategy:
                 wait = water.search(self, s, t)
                 if wait:
                     return wait
+            if (s.boss_bar and not (s.arrow or s.danger) and s.bars in (None, self.bars)
+                    and self.progress_at >= self.healing_at and t >= self.under_attack_until
+                    and t - self.pending_hit_at < .45):
+                return self._boss_strike('首领血条刚缩短，复查后再走', t)
             side = self._inward(s.player)
             if self.realm == '罡体秘境':
                 chase = ice.search(self, s, t, side)
