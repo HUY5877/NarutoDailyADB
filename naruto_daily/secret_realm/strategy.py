@@ -107,6 +107,7 @@ class Strategy:
         self.charge_at = self.aim_at = None
         self.cast_at = -100.
         self.last_position = self.rock_target = None
+        self.rock_alignment = (-100., 0, 0)
         self.rock_velocity = (0., 0.)
         self.position_at = self.rock_at = self.stone_seen = -100.
         self.stone_prompt_at = self.stone_started = self.last_detour = -100.
@@ -1577,6 +1578,13 @@ class Strategy:
                         and self.progress_at > 0 and t-self.progress_at > 6):
                     duration = min(1200, (abs(dx)-90)*3, abs(dy)*14)
                     return walk('雷霆停伤，斜走靠近远端首领', _direction(dx), _direction(dy), duration)
+                if self.realm == '落岩秘境' and abs(dx) > 380 and dy > 60 and t-self.progress_at < 5:
+                    # 斜走后还在原处，沿石柱边缘下移一次。没有新伤害就保留原来的长距离绕行。
+                    at, x, y = self.rock_alignment
+                    if (at == self.last_move > max(self.last_escape, self.progress_at) and t-at < 2
+                            and abs(s.player[0]-x) < 55 and abs(s.player[1]-y) < 16):
+                        return walk('斜走撞上石柱，先下移到首领所在行', 0, 1, min(1080, dy*9))
+                    self.rock_alignment = (t, *s.player)
                 return walk('对准首领所在行', _direction(dx) if abs(dx) > 205 else 0,
                             _direction(dy), min(720, abs(dy)*6+60))
             # 天道开场奥义结束时，水牢首领常在右侧落地后立刻往下走。

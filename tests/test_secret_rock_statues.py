@@ -240,6 +240,33 @@ def test_rock_waits_for_substitution_before_swiping_toward_a_vanished_statue(hp,
         assert cmd.move[0] == -1
 
 
+@pytest.mark.parametrize('side', (-1, 1))
+def test_rock_changes_row_before_retrying_a_blocked_diagonal(side):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.progress_at = 118.5
+    boss = (480+side*320, 446)
+    stuck = Scene(player=(480-side*226, 370), enemy=boss)
+    assert plan.decide(stuck, 120.8).move[:2] == (side, 1)
+    assert plan.decide(stuck, 122).move == (0, 1, 684)
+    assert plan.decide(stuck, 123.2).move[:2] == (side, 1)
+    assert plan.decide(stuck, 125).move == (side, -1, 1520)
+
+
+@pytest.mark.parametrize('feet,now,escape', [
+    ((315, 372), 122, False), ((254, 355), 122, False),
+    ((254, 372), 123, False), ((254, 372), 122, True),
+])
+def test_rock_keeps_the_diagonal_after_progress_or_an_unreliable_step(feet, now, escape):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.progress_at = 118.5
+    assert plan.decide(Scene(player=(258, 372), enemy=(675, 444)), 120.8).move[:2] == (1, 1)
+    if escape:
+        plan.last_escape = 121.1
+    assert plan.decide(Scene(player=feet, enemy=(801, 446)), now).move[:2] == (1, 1)
+
+
 def test_rock_short_steps_blocked_by_a_pillar_do_not_delay_detour_forever():
     plan = Strategy('落岩秘境')
     plan.opening = 2
