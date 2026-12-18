@@ -9,6 +9,19 @@ from naruto_daily.secret_realm.vision import Scene, observe
 from secret_frames import PATCHES, blank
 
 
+@pytest.mark.parametrize('row, move', [(370, True), (310, False)])
+def test_fire_closes_the_vertical_gap_before_attacking_outside_the_circle(row, move):
+    plan = Strategy(None)
+    plan.realm = '烈炎秘境'
+    plan.opening = 1
+    plan.progress_at = 8
+    cmd = plan.decide(Scene(player=(325, 310), enemy=(553, row)), 12)
+    if move:
+        assert cmd.move[:2] == (1, 1)
+    else:
+        assert '普攻' in cmd.keys
+
+
 def fire_skill_frame(effect='rays', see_boss=True):
     screen = np.zeros((540, 960, 3), np.uint8)
     if see_boss:
