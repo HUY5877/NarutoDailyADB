@@ -666,6 +666,41 @@ def test_ice_favors_a_confirmed_nearby_barrier(x, y, feet, near):
         assert scene.barrier == (686, 400)
 
 
+def test_ice_keeps_both_walls_when_the_player_is_hidden():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 136:274] = PATCHES['barrier'][:, 32:]
+    screen[176:244, 600:770] = PATCHES['barrier']
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player is None and scene.barrier == (686, 400)
+    assert scene.other_barrier == pytest.approx((190, 400), abs=10)
+    screen[:, :300] = 0
+    assert observe(screen, blank(), '罡体秘境').other_barrier is None
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_ice_keeps_the_near_wall_if_it_is_still_visible_as_the_feet_disappear(side):
+    plan = Strategy('罡体秘境')
+    near, far = (480+side*245, 400), (480-side*251, 400)
+    plan.facing = side
+    assert not plan.decide(Scene(player=(480+side*184, 401), barrier=near), 12).move
+    cmd = plan.decide(Scene(barrier=far, other_barrier=near), 12.2)
+    assert not cmd.move and '普攻' in cmd.keys
+
+
+@pytest.mark.parametrize('prior,second,age,escape', [
+    (None, 775, .2, False), (775, None, .2, False), (660, 775, .2, False),
+    (775, 775, 1.5, False), (775, 775, .2, True),
+])
+def test_ice_cannot_reuse_a_wall_after_losing_the_position_or_the_target(prior, second, age, escape):
+    plan = Strategy('罡体秘境')
+    plan.last_position, plan.position_at = (690, 400), 12
+    plan.ice_at_feet = (prior, 400) if prior else None
+    if escape:
+        plan.last_escape = 12.1
+    cmd = plan.decide(Scene(barrier=(279, 400), other_barrier=(second, 400) if second else None), 12+age)
+    assert cmd.move and cmd.move[0] == -1
+
+
 def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:244, 632:770] = PATCHES['barrier'][:, 32:]

@@ -62,6 +62,7 @@ class Scene:
     yin_guard: bool = False
     bolt_y: int | None = None  # 地走的横向电流，仅用于判断纵向闪避方向
     ultimate_points: int | None = None  # 毒风和落岩的奥义点，画面不清时不计数
+    other_barrier: Point | None = None  # 罡体脚环被挡时，同排另一座仍可见的冰墙
 
 
 def yin_yang(hsv):
@@ -2009,6 +2010,7 @@ def observe(screen, gray, realm):
         trapped=trapped, substitute=substitute,
         statues=statues, first_skill_soon=bool(statues) and _first_skill_soon(hsv),
         arrow=arrow, barrier=barrier,
+        other_barrier=barriers[1] if len(barriers) == 2 and not player else None,
         right_barrier=right_barrier,
         left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
