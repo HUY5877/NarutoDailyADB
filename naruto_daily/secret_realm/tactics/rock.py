@@ -500,8 +500,17 @@ def pursue(plan, s, t):
         player = s.player or (plan.last_position if t-plan.position_at < 2 else None)
         if not player or abs(s.enemy[0]-player[0]) > 380:
             plan.last_detour = t
+            side = _direction(s.enemy[0]-480)
+            # 首轮石像破得快，首领已经重新出现，奥义特效却还挡着脚环。
+            # 刚才就在同一排、同一侧时先走半程复查，避免穿过首领再折返。
+            if (not player and plan.last_position and plan.summons == 1 and not plan.stone_waves
+                    and 6 <= t-plan.stone_prompt_at < 10 and plan.summoner_still and not s.arrow
+                    and t-plan.position_at < 5 and plan.last_escape < plan.position_at):
+                x, y = plan.last_position
+                if 0 < (s.enemy[0]-x)*side <= 235 and abs(s.enemy[1]-y) <= 50:
+                    return walk('首轮破招后首领仍在近处，短走复查', side, 0, 650)
             dy = -1 if player and player[1] >= 370 else 0
-            return walk('落岩长时间没打中，绕过石柱追到远端', _direction(s.enemy[0]-480), dy, 1520)
+            return walk('落岩长时间没打中，绕过石柱追到远端', side, dy, 1520)
     # 捡霸体时首领可能在背后重现。等满一秒再转身，会先向错误方向放掉奥义。
     if (s.player and s.enemy and plan.last_pickup == plan.last_move
             and .5 < t-plan.last_move <= 1 and t-plan.progress_at > 4):

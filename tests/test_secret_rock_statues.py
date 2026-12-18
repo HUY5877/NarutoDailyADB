@@ -267,6 +267,43 @@ def test_rock_keeps_the_diagonal_after_progress_or_an_unreliable_step(feet, now,
     assert plan.decide(Scene(player=feet, enemy=(801, 446)), now).move[:2] == (1, 1)
 
 
+def after_quick_break(direction):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.summons = 1
+    plan.stone_prompt_at = 18.7
+    plan.progress_at = 18.2
+    plan.last_position = 480+direction*212, 438
+    plan.position_at = 22.1
+    plan.last_move = 23.2
+    plan.facing = direction
+    plan.rock_target = 480+direction*383, 446
+    plan.rock_at = 26.4
+    return plan
+
+
+@pytest.mark.parametrize('direction', (-1, 1))
+def test_rock_rechecks_before_crossing_a_hidden_nearby_summoner(direction):
+    plan = after_quick_break(direction)
+    hidden = Scene(enemy=(480+direction*383, 444))
+    assert plan.decide(hidden, 26.6).move == (direction, 0, 650)
+    assert plan.last_detour == 26.6
+    arrived = Scene(player=(480+direction*325, 438), enemy=hidden.enemy)
+    assert not plan.decide(arrived, 27.6).move
+
+
+@pytest.mark.parametrize('change', [
+    {'position_at': 21.5}, {'last_position': (620, 435)}, {'last_position': (690, 365)},
+    {'last_position': (878, 438)}, {'last_escape': 24}, {'rock_at': 25},
+    {'rock_target': (744, 444)}, {'summons': 2}, {'stone_waves': 1}, {'stone_prompt_at': 16.6},
+])
+def test_rock_keeps_the_full_detour_if_a_nearby_target_is_uncertain(change):
+    plan = after_quick_break(1)
+    for name, value in change.items():
+        setattr(plan, name, value)
+    assert plan.decide(Scene(enemy=(863, 444)), 26.6).move == (1, 0, 1520)
+
+
 def test_rock_short_steps_blocked_by_a_pillar_do_not_delay_detour_forever():
     plan = Strategy('落岩秘境')
     plan.opening = 2
