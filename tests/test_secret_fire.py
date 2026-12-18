@@ -442,6 +442,23 @@ def test_fire_does_not_chase_back_before_dodge_is_ready(before, row, y, target, 
         assert result.move and not result.keys
 
 
+@pytest.mark.parametrize('hp,delay,hold', [(31, 2.11, True), (36, 2.11, False), (31, 3.4, False)])
+def test_fire_keeps_the_old_landing_in_mind_when_another_warning_is_far_away(hp, delay, hold):
+    plan = Strategy('烈炎秘境')
+    for t in (100, 101, 102):
+        plan.decide(Scene(hp=hp), t)
+    circle = Scene(hp=hp, player=(310, 334), danger=342, fire_center_x=416)
+    assert plan.decide(circle, 103.67).move == (0, 1, 610)
+    away = Scene(hp=hp, player=(282, 402), enemy=(352, 344), danger=257)
+    command = plan.decide(away, 103.67+delay)
+    if hold:
+        assert command.keys and not command.move
+        close = Scene(hp=hp, player=(282, 402), enemy=(352, 344), danger=368)
+        assert plan.decide(close, 106).move == (0, 1, 610)
+    else:
+        assert command.move == (0, -1, 408)
+
+
 @pytest.mark.parametrize('hp, enemy_y, elapsed, wait', [
     (17, 326, 1.8, True), (35, 326, 2.8, True), (36, 326, 1.8, False),
     (17, 274, 1.8, False), (17, 326, 3.4, False),
