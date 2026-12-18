@@ -237,6 +237,43 @@ def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(
     assert '雷针' not in plan.decide(cue, now+.3).reason
 
 
+@pytest.mark.parametrize('change,step', [
+    ('still_in_lane', -1), ('countdown', -1), ('old', 0), ('away', 0), ('escape', 0),
+    ('one_flash', 0), ('far', 0), ('old_feet', 0), ('walk', 0), ('hidden', 0), ('weak', 0), ('high_hp_combo', 0),
+])
+def test_late_lightning_warning_needs_new_feet_and_no_move_since_the_band(change, step):
+    plan = Strategy('雷霆秘境')
+    for t in (24, 24.5, 25):
+        plan.decide(Scene(hp=94), t)
+    plan.last_move = 23
+    plan.progress_at = 25 if change == 'high_hp_combo' else 21
+    assert not plan.decide(Scene(danger=416, hp=94), 25.73).move
+    if change != 'one_flash':
+        x = 615 if change == 'far' else 364
+        plan.decide(Scene(hp=94, player=(x, 408)), 25.86)
+    if change == 'escape':
+        plan.last_escape = 25.82
+    if change == 'walk':
+        plan.last_move, plan.last_move_horizontal = 25.82, True
+    player = None if change == 'hidden' else (290, 365 if change == 'away' else 410)
+    cue = change if change in ('weak', 'countdown') else None
+    now = {'old': 26.5, 'old_feet': 26.28}.get(change, 25.98)
+    cmd = plan.decide(Scene(player=player, enemy=(0, 419), cue=cue, hp=94), now)
+    assert (cmd.move[1] if cmd.move else 0) == step
+
+
+@pytest.mark.parametrize('age,row,cue,hold', [
+    (.27, 416, None, True), (.27, 416, 'weak', False), (.27, 305, None, False),
+    (.8, 416, None, False), (.8, 416, 'lightning', True), (.8, 416, 'needle', True),
+])
+def test_thunder_does_not_start_a_long_chase_during_a_second_discharge(age, row, cue, hold):
+    plan = Strategy('雷霆秘境')
+    plan.last_lightning_lane = 29-age, row
+    plan.last_dodge = plan.last_move = 27.1
+    cmd = plan.decide(Scene(player=(374, 410), enemy=(0, 419), cue=cue, hp=86), 29)
+    assert (cmd.move is None) == hold
+
+
 def test_thunder_sees_the_horizontal_discharge_before_the_bolt():
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[386:434, 10:830] = (7, 166, 151)
@@ -264,6 +301,43 @@ def test_faint_discharge_ignores_the_top_slope_and_local_red_effects(top, height
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[top:top+height, :width] = (10, 130, 140)
     assert observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境').danger is None
+
+
+def _under_health_bar(top=470, height=48, width=700):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[top:top+height, :width] = (8, 134, 150)
+    hsv[490:512, 138:594] = 0
+    hsv[496:508, 173:565] = (3, 230, 220)
+    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+
+@pytest.mark.parametrize('top', [468, 470, 478, 486])
+def test_thunder_sees_both_edges_of_a_discharge_across_the_boss_bar(top):
+    scene = observe(_under_health_bar(top), blank(), '雷霆秘境')
+    assert scene.danger == pytest.approx(top+24, abs=2)
+
+
+@pytest.mark.parametrize('top,height,width', [
+    (470, 0, 700), (468, 34, 700), (470, 66, 700), (494, 38, 700), (470, 48, 290),
+])
+def test_boss_bar_and_partial_red_effects_are_not_a_low_discharge(top, height, width):
+    screen = _under_health_bar(top, height, width)
+    assert observe(screen, blank(), '雷霆秘境').danger is None
+
+
+@pytest.mark.parametrize('realm', ['烈炎秘境', '毒风秘境'])
+def test_thunder_lower_lane_does_not_change_other_realms(realm):
+    assert observe(_under_health_bar(), blank(), realm).danger is None
+
+
+@pytest.mark.parametrize('feet,step', [(488, -1), (524, -1), (420, 0)])
+def test_thunder_dodges_from_the_bottom_row_even_when_the_boss_is_losing_hp(feet, step):
+    plan = Strategy('雷霆秘境')
+    for t in (124.8, 125, 125.5):
+        plan.decide(Scene(hp=17, player=(114, feet)), t)
+    plan.progress_at = 125.5
+    cmd = plan.decide(Scene(hp=17, danger=494), 125.61)
+    assert (cmd.move[1] if cmd.move else 0) == step
 
 
 @pytest.mark.parametrize('extra', ['满屏', '两条', '红色背景'])
@@ -1099,6 +1173,33 @@ def test_lightning_narrow_edge_rejects_a_nearby_player_ambiguous_side_or_missing
     assert _lightning_edge_hint(np.roll(hsv, 8, axis=1), None) is None
     hsv[238:299] = 0
     assert _lightning_edge_hint(hsv, None) is None
+
+
+def test_lightning_left_edge_ring_can_show_its_yellow_center_instead_of_a_red_arc():
+    from naruto_daily.secret_realm.vision import _lightning_edge_boss
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, (0, 418), (60, 21), 0, 0, 360, (5, 168, 207), -1)
+    hsv[409:427, :20] = (22, 135, 235)
+    hsv[302:383, 23:36] = (119, 137, 224)
+    cv2.ellipse(hsv, (482, 410), (51, 16), 0, 0, 360, (93, 200, 240), 6)
+
+    def see():
+        return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), blank(), '雷霆秘境')
+
+    assert see().enemy is None
+    hsv[495:503, 186:535] = (7, 208, 202)
+    scene = see()
+    assert scene.enemy == pytest.approx((0, 418), abs=2)
+    assert Strategy('雷霆秘境').decide(scene, 32.5).move[:2] == (-1, 0)
+    for player in (None, (145, 410), (482, 301)):
+        assert _lightning_edge_boss(hsv, player, left=True) is None
+    assert _lightning_edge_boss(np.roll(hsv, 6, axis=1), (482, 410), left=True) is None
+    hsv[350:383, 23:36] = 0
+    assert see().enemy is None
+    hsv[350:383, 23:36] = (119, 137, 224)
+    hsv[409:427, :20] = (5, 168, 207)
+    assert see().enemy is None
 
 
 def test_lightning_follows_a_clipped_red_ring_only_in_its_own_lane():

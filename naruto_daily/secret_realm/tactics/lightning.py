@@ -4,9 +4,29 @@ from dataclasses import replace
 from .actions import _direction, strike, walk
 
 
-def react(plan, s, t):
+# 预警消失后的短时间内，只认放电中心附近的站位。
+_DISCHARGE_WINDOW = .65
+_DISCHARGE_MARGIN = 40
+
+
+def _discharge(plan, s, t):
+    seen, feet = plan.lightning_feet
+    if s.player:
+        plan.lightning_feet = t, s.player
     if s.danger:
         plan.last_lightning_lane = t, s.danger
+        return s.danger
+    # 预警消失时，放电线也可能被当成脚环。只在短时间内两次看到相邻的脚环，
+    # 位置仍在红带内且没有走动或替身时补躲。
+    at, row = plan.last_lightning_lane
+    if (s.player and feet and s.cue in (None, 'countdown') and t-at < _DISCHARGE_WINDOW
+            and at > max(plan.last_move, plan.last_escape) and abs(s.player[1]-row) < _DISCHARGE_MARGIN
+            and t-seen <= .32 and abs(s.player[0]-feet[0]) < 105 and abs(s.player[1]-feet[1]) < 20):
+        return row
+
+
+def react(plan, s, t):
+    lane = _discharge(plan, s, t)
     if s.cue == 'lightning' and t - plan.last_dodge > 2.2:
         # 只在按键附近沿用刚才的下排位置。场内的斜雷线也能短暂形成假脚环。
         if (not s.player and s.bolt_y is None and plan.last_position
@@ -40,17 +60,17 @@ def react(plan, s, t):
     # 横向追击后重新看清脚环就能避雷。半血以下还可沿用刚出发时的排位。
     recent = plan.position_at > plan.last_move and t-plan.position_at < .65
     horizontal = plan.last_move_horizontal and (low_hp or recent) and t-plan.last_move <= 1.4
-    if (s.danger and s.cue != 'weak' and t-plan.last_dodge > 2.2
+    if (lane and s.cue != 'weak' and t-plan.last_dodge > 2.2
             and (t-plan.last_move > 1.4 or horizontal) and t >= plan.under_attack_until
             and (t-plan.progress_at > 2.2 or low_hp)):
         player = s.player
         if (not player and plan.position_at > plan.last_escape
                 and (recent or horizontal and plan.position_at == plan.last_move)):
             player = plan.last_position
-        if player and 270 <= player[1] <= 508 and abs(player[1]-s.danger) < 58:
-            direction = -1 if s.danger >= 350 else 1
-            if 300 < player[1] < 420 and abs(player[1]-s.danger) > 16:
-                direction = _direction(player[1]-s.danger)
+        if player and 270 <= player[1] <= 530 and abs(player[1]-lane) < 58:
+            direction = -1 if lane >= 350 else 1
+            if 300 < player[1] < 420 and abs(player[1]-lane) > 16:
+                direction = _direction(player[1]-lane)
             return walk('离开雷霆放电红带', 0, direction, 565)
     # 雷针和技能键会挡住脚环。停伤后连续两次看见首领靠边，才沿确定的方向追。
     if s.enemy and abs(s.enemy[0]-480) >= 280:
@@ -82,6 +102,12 @@ def pursue(plan, s, t):
 
 def align(plan, s, t, dx, dy):
     if abs(dy) <= 49:
+        # 画面边缘只露半个红圈，追上去要长走。刚躲过一次但仍在放电带内时先不追。
+        at, row = plan.last_lightning_lane
+        live = t-at < _DISCHARGE_WINDOW and abs(s.player[1]-row) < _DISCHARGE_MARGIN
+        if (s.enemy[0] in (0, 959) and abs(dx) > 205 and s.cue != 'weak'
+                and (live or s.cue in ('lightning', 'needle'))):
+            return strike('等身边的雷电消退再追场边首领')
         return None
     if s.cue != 'weak':
         # 红带消失后才放电。双方还在不同排时，不要为追首领立即走回去。
@@ -90,6 +116,9 @@ def align(plan, s, t, dx, dy):
         # 低血量时，在外侧短打，等同排雷针再次放电。
         low_hp = plan.last_hp is not None and plan.last_hp <= 50
         wait, margin = (4.5, 50) if low_hp else (2.2, 60)
+        # 红带刚消失时，超过补躲范围也不能立刻追回放电中心。
+        if t-at < _DISCHARGE_WINDOW:
+            margin = _DISCHARGE_MARGIN
         if t-at < wait and abs(gap) >= margin and gap*dy < 0 and abs(s.enemy[1]-row) < 48:
             return strike('暂留在放电红带外侧', '一技能', '二技能', '普攻')
     # 被雷球推到场边后，两人可能只差一排却隔着半个场地。短滑常被技能后摇吃掉。

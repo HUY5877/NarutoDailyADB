@@ -1153,9 +1153,13 @@ def _lightning_edge_boss(hsv, player=None, *, left=False):
             return 904 + int(x+w//2), row
         # 首领快出画时黄心和大半电光都被裁掉。只能沿同排追，且要确认红圈紧贴边界，电光连到脚边。
         mid = row - 252
-        if (player and abs(player[1]-row) <= 49 and x >= 8 and x+w == edge.shape[1]
-                and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240
-                and cv2.countNonZero(blue[-55:]) >= 140):
+        if (not player or abs(player[1]-row) > 49 or x+w != edge.shape[1]
+                or cv2.countNonZero(blue[-55:]) < 140):
+            continue
+        # 左边露出半圈时，贴边处是黄心而非红弧。只在人物离边缘足够远时认作目标。
+        if left and player[0] > 205 and w >= 35 and cv2.countNonZero(warm[:, -16:]) >= 120:
+            return 0, row
+        if x >= 8 and cv2.countNonZero(red[mid-9:mid+10, -16:]) >= 240:
             return (0 if left else hsv.shape[1]-1), row
     return None
 
@@ -1321,13 +1325,27 @@ def _faint_lightning_lane(field):
         return 220 + int(band[0] + band[-1])
 
 
+def _bottom_lightning_lane(hsv):
+    # 最下排放电横穿首领血条。忽略血条和边框，只在上下都露出宽红带、
+    # 两侧外沿相距约 48 像素时补回预警。这里使用半尺寸画面。
+    red = cv2.inRange(hsv[210:, :375], (0, 118, 85), (12, 255, 255))
+    rows = (red > 0).sum(axis=1)
+    rows[35:46] = 0
+    band = np.flatnonzero(rows >= 160)
+    if (len(band) >= 11 and band[0] < 35 and 46 <= band[-1] < len(rows)-1
+            and 21 <= band[-1]-band[0] <= 25):
+        return 420 + int(band[0] + band[-1])
+
+
 def _fire_lane(hsv, player=None, *, lightning=False):
     field = hsv[110:231, :375]
     red = cv2.inRange(field, (0, 145, 95), (8, 255, 255))
     rows = (red > 0).sum(axis=1)
     danger = np.flatnonzero(rows >= 132)
     if len(danger) < 7:
-        return _faint_lightning_lane(field) if lightning else None
+        if lightning:
+            return _faint_lightning_lane(field) or _bottom_lightning_lane(hsv)
+        return None
     # 雷霆的放电预警是一条平直窄带。天道等忍者的奥义能染红大半屏幕。
     if lightning and (danger[-1]-danger[0] > 30 or np.count_nonzero(rows > 75) > 36):
         return None
