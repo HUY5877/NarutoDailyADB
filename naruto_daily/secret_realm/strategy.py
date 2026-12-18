@@ -589,6 +589,10 @@ class Strategy:
             player = s.player or (self.last_position if t-self.position_at < 1.4 else None)
             if player and t-self.last_move > 1.6:
                 dx, dy = s.barrier[0]-player[0], s.barrier[1]-player[1]
+                # 替身后镜头也跟着移动。只有旧脚环时，先朝冰墙短走，复查落点再追。
+                if (abs(dx) > 160 and self.position_at <= self.last_escape and self.ice_at_feet
+                        and abs(self.ice_at_feet[0]-s.barrier[0]) > 160):
+                    return walk('替身后冰墙位置变化，先短走复查', _direction(dx), 0, 150)
                 if abs(dx) > 160 or abs(dy) > 46:
                     return walk('优先接近结界偶忍', _direction(dx) if abs(dx) > 90 else 0,
                                 _direction(dy) if abs(dy) > 46 else 0,

@@ -206,6 +206,30 @@ def test_fire_pickup_can_retreat_once_when_the_camera_is_moving(danger):
     assert plan.decide(state, 3.1).move != (-1, 1, 560)
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+def test_ice_rechecks_a_long_pursuit_when_the_camera_has_panned_during_substitution(side):
+    plan = Strategy('罡体秘境')
+    plan.last_move = 54.1
+    before = Scene(player=(480-side*244, 460), barrier=(480+side*92, 400))
+    assert plan.decide(before, 55.05).keys
+    plan.last_escape = 55.53
+    wall = (480+side*292, 400)
+    assert plan.decide(Scene(barrier=wall), 56.02).move == (side, 0, 150)
+    assert plan.decide(Scene(barrier=wall, player=(wall[0]-side*74, 400)), 56.6).keys
+
+
+@pytest.mark.parametrize('previous,escape,feet', [
+    (572, False, None), (612, True, None), (572, True, (236, 460)),
+])
+def test_ice_keeps_a_long_pursuit_with_a_stable_camera_or_confirmed_position(previous, escape, feet):
+    plan = Strategy('罡体秘境')
+    plan.last_move = 54.1
+    assert plan.decide(Scene(player=(236, 460), barrier=(previous, 400)), 55.05).keys
+    if escape:
+        plan.last_escape = 55.53
+    assert plan.decide(Scene(barrier=(772, 400), player=feet), 56.02).move == (1, -1, 880)
+
+
 @pytest.mark.parametrize('previous,age,escape,side', [
     (537, .72, False, 1), (688, .72, False, -1), (537, 1.4, False, -1), (537, .72, True, -1),
 ])
