@@ -872,6 +872,32 @@ def _faint_bolt_row(hsv, x, y):
     return None
 
 
+def _ring_away_from_bolt(hsv, row):
+    # 放电线盖住了圆弧的一部分。遮掉电流，按脚环轮廓找另一排的角色。
+    top = 237
+    cyan = cv2.inRange(hsv[top:538], (84, 70, 138), (101, 255, 255))
+    cyan[max(0, row-top-11):row-top+13] = 0
+    rim = _skill_foot_rim()
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, rim, cv2.TM_CCOEFF_NORMED))
+    if score < .30:
+        return None
+    arc = cyan[y:y+43, x:x+123] & rim
+    # 第二条电弧也能拼出宽下沿，还要看到往上弯过中线的一段。
+    if (cv2.countNonZero(arc[5:18]) < 12 or cv2.countNonZero(arc[28:, 30:93]) < 90
+            or cv2.countNonZero(arc[:, :30]) + cv2.countNonZero(arc[:, 93:]) < 250):
+        return None
+    # 放射状的技能光可能在两侧都伸出脚环。只有一边被照亮时仍可辨认。
+    band = cyan[y+13:y+40]
+    if (np.count_nonzero(band[:, max(0, x-30):x+3]) >= 60
+            and np.count_nonzero(band[:, x+119:x+152]) >= 60):
+        return None
+    x, y = x+61, top+y+21
+    feet = hsv[y-10:y+23, x-52:x+53]
+    if abs(y-row) > 26 and cv2.countNonZero(cv2.inRange(feet, (85, 140, 155), (100, 255, 255))) >= 200:
+        return x, y
+    return None
+
+
 def _lightning_position(hsv, player):
     # 地走的亮线能穿过技能键，看起来像脚环。只保留它的高度供受击时纵向闪避。
     feet = _lightning_player(hsv, player)
@@ -901,7 +927,10 @@ def _lightning_position(hsv, player):
     body = hsv[y-128:y-34, max(0, x-47):x+48]
     if cv2.countNonZero(cv2.inRange(body, (100, 144, 220), (109, 255, 255))) >= 500:
         return feet, None
-    return _saturated_ring(hsv, None, bolt_y=row), row
+    player = _saturated_ring(hsv, None, bolt_y=row)
+    if not player and (faint or flat):
+        player = _ring_away_from_bolt(hsv, row)
+    return player, row
 
 
 def _lightning_player(hsv, player):

@@ -1376,3 +1376,35 @@ def test_lightning_ring_split_by_skill_button_requires_both_arcs_and_no_bolt(cas
     if case == 'line':
         hsv[326:335, 10:701] = (109, 155, 240)
     assert _lightning_split_ring(hsv) == ((858, 326) if case == 'both' else None)
+
+
+@pytest.mark.parametrize('x', [110, 242, 760])
+@pytest.mark.parametrize('case', ['ring', 'faint', 'ball', 'line', 'side', 'base', 'near', 'second_bolt', 'rays', 'one_ray'])
+def test_lightning_rechecks_another_lane_for_an_arc_away_from_the_bolt(x, case):
+    from naruto_daily.secret_realm.vision import _ring_away_from_bolt
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[425:440, :840] = (107, 194, 214)
+    y = 410 if case == 'near' else 356
+    color = (92, 97, 242) if case == 'faint' else (92, 168, 201)
+    axes = (38, 38) if case == 'ball' else (54, 19)
+    if case == 'line':
+        hsv[y+13:y+20, x-55:x+53] = color
+    else:
+        cv2.ellipse(hsv, (x, y), axes, 0, 0, 360, color, 5)
+    if case == 'second_bolt':
+        hsv[y-25:y+3, x-62:x+63] = 0
+    if case in ('rays', 'one_ray'):
+        hsv[y-4:y+5, x-90:x-65] = color
+        if case == 'rays':
+            hsv[y-4:y+5, x+65:x+90] = color
+    if case == 'side':
+        hsv[y+6:y+25, x-33:x+34] = 0
+    if case == 'base':
+        hsv[y-25:y+23, x-61:x-30] = 0
+        hsv[y-25:y+23, x+30:x+61] = 0
+    point = _ring_away_from_bolt(hsv, 432)
+    if case in ('ring', 'one_ray'):
+        assert point == pytest.approx((x, y), abs=2)
+    else:
+        assert point is None
