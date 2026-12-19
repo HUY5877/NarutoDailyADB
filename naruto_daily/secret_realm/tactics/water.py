@@ -53,14 +53,27 @@ def _upper_wave_near(plan, s, t):
 def _lower_wave_near(plan, s, player, t):
     # 从最下排上移需要一秒多。同侧泡群连续靠近时提前躲，避免等到贴脸才走。
     gap = player[0] - s.bubbles_x
-    at, previous = plan.lower_wave
-    if t-plan.last_bubble_dodge <= 3.5:
-        # 刚起身时上移可能只走几十像素。首波右侧气泡仍逼近且脚环还在下排，补走一次。
-        # 保留首次躲避的读数，补走后 last_move 改变，同一波不会连续补走。
-        return (t <= 35 and s.player is not None and player[1] >= 400 and s.upper_bubbles_x is None
-                and at == plan.last_bubble_dodge == plan.last_move and at > plan.last_escape
-                and t-at > 1 and -300 < gap < 0 and gap-previous >= 6)
-    plan.lower_wave = t, gap
+    at, previous, x = plan.lower_wave
+    dodge = plan.last_bubble_dodge
+    if t-dodge <= 3.5:
+        # 补走时保留旧读数。补走后 at < dodge，同一波不会再补走。
+        if (not s.player or s.upper_bubbles_x is not None or dodge != plan.last_move
+                or dodge <= plan.last_escape or t-dodge <= 1 or at < dodge):
+            return False
+        if t <= 35:
+            # 首波右侧气泡靠近时，看起身后还在不在下排。
+            return at == dodge and player[1] >= 400 and -300 < gap < 0 and gap-previous >= 6
+        # 后半场两排都会来泡。上移被打断后，必须再次看清泡群正从首领方向逼近。
+        if dodge <= 35 or player[1] < 390 or plan.upper_wave[0] > dodge or s.cue == 'water_jet':
+            return False
+        if (at > dodge and 0 < t-at < .5 and abs(player[0]-x) < 35
+                and previous*gap > 0 and 25 <= abs(previous)-abs(gap) < 100
+                and s.enemy and s.enemy[1] >= 365 and abs(gap) < 280
+                and gap*(s.bubbles_x-s.enemy[0]) > 0):
+            return True
+        plan.lower_wave = t, gap, player[0]
+        return False
+    plan.lower_wave = t, gap, player[0]
     if (player[1] >= 400 and s.upper_bubbles_x is None and t-at < .4
             and at > max(plan.last_move, plan.last_escape) and previous*gap > 0
             and abs(previous)-abs(gap) >= 6):
@@ -76,7 +89,7 @@ def align(plan, s, t, dx, dy):
             return strike('躲过上排气泡后暂留在下方攻击')
         if dy > 0 and s.enemy[1] >= 365:
             # 首波从右边来。水柱打断上移时，首领还在下方，直接追过去会撞回同一波气泡。
-            at, gap = plan.lower_wave
+            at, gap, _ = plan.lower_wave
             recent = t-plan.last_bubble_dodge < 2.4
             if (recent and t <= 35 and s.player[1] > 360 and s.upper_bubbles_x is None
                     and at == plan.last_bubble_dodge == plan.last_move and at > plan.last_escape

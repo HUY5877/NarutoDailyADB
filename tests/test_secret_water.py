@@ -422,6 +422,55 @@ def test_water_does_not_retry_across_a_move_or_substitution(step):
     assert '补走' not in plan.decide(Scene(player=(275, 409), bubbles_x=482), 28.9).reason
 
 
+@pytest.mark.parametrize('case', [
+    'approaching', 'from_right', 'opposite_side', 'retreating', 'jump', 'crossed', 'earlier_upper',
+    'upper', 'water_jet', 'hidden_feet', 'high_feet', 'old', 'moved', 'substitute',
+    'farther_than_boss', 'no_boss', 'boss_above', 'too_soon', 'trapped',
+])
+def test_water_rechecks_an_interrupted_late_dodge_before_chasing(case):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    assert plan.decide(Scene(player=(654, 400), bubbles_x=420), 39.02).move == (0, -1, 810)
+    at = 39.62 if case == 'too_soon' else 41.938
+    scan = Scene(player=(554 if case == 'jump' else 654, 400),
+                 upper_bubbles_x=790 if case == 'earlier_upper' else None,
+                 bubbles_x={'opposite_side': 913, 'from_right': 913,
+                            'retreating': 480, 'jump': 295}.get(case, 395))
+    assert '补走' not in plan.decide(scan, at).reason
+    if case == 'moved':
+        plan.last_move = at+.1
+    if case == 'substitute':
+        plan.last_escape = at+.1
+    boss = {'from_right': (940, 410), 'farther_than_boss': (530, 408), 'no_boss': None, 'boss_above': (350, 310)}
+    live = Scene(player=None if case == 'hidden_feet' else (654, 344 if case == 'high_feet' else 398),
+                 enemy=boss.get(case, (350, 408)),
+                 bubbles_x=853 if case in ('crossed', 'from_right') else 455,
+                 upper_bubbles_x=740 if case == 'upper' else None, trapped=case == 'trapped',
+                 cue='water_jet' if case == 'water_jet' else None)
+    now = at + {'too_soon': .3, 'old': .54}.get(case, .469)
+    cmd = plan.decide(live, now)
+    if case in ('approaching', 'from_right'):
+        assert '补走' in cmd.reason and cmd.move == (0, -1, 792)
+        assert plan.last_bubble_dodge == now
+        assert '补走' not in plan.decide(scan, now+1.2).reason
+        assert '补走' not in plan.decide(live, now+1.53).reason
+    else:
+        assert '补走' not in cmd.reason
+
+
+def test_water_rechecks_the_lower_row_after_a_misplaced_ring():
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.last_enemy = plan.progress_at = 70.
+    plan.decide(Scene(player=(82, 336)), 71.8)
+    assert plan.decide(Scene(bubbles_x=272), 72.11).move == (0, -1, 600)
+    plan.decide(Scene(player=(694, 412), bubbles_x=360, enemy=(110, 494)), 73.59)
+    approaching = Scene(player=(694, 412), bubbles_x=447, enemy=(150, 494))
+    assert plan.decide(approaching, 73.891).move == (0, -1, 918)
+    chase = Scene(player=(692, 412), enemy=(354, 456))
+    assert not plan.decide(chase, 74.813).move
+
+
 def test_water_does_not_repeat_the_early_escape_when_both_rows_can_arrive():
     plan = Strategy('水牢秘境')
     assert plan.decide(Scene(player=(268, 449), bubbles_x=534), 34).move[:2] == (0, -1)

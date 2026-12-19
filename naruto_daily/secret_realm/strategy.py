@@ -27,7 +27,7 @@ class Strategy:
         self.last_move_horizontal = False
         self.last_bubble_dodge = -100.
         self.last_upper_dodge = -100.
-        self.lower_wave = (-100., 0)
+        self.lower_wave = (-100., 0, 0)
         self.upper_wave = (-100., 0, 0)
         self.last_escape = -100.
         self.last_enemy = self.last_attack = -100.
