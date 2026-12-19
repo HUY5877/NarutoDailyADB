@@ -6,6 +6,84 @@ from tools import secret_realm_time as timing
 HEADER = '忍者,战力,地图,结果,出战到回房秒\n'
 
 
+@pytest.mark.parametrize('repeat', [0, .25, .5, .95, 1])
+def test_chance_of_drawing_the_same_map_affects_time_and_the_loss_limit(repeat):
+    maps = {'落岩': timing.Results(1, 0, 150), '水牢': timing.Results(1, 1, 90)}
+    total = timing.combine(maps.values())
+    target = timing.Goal(repeat=repeat).choose(maps, ['落岩'], total)
+    # 第一场遇到落岩并重抽落岩才会输。已退一次时第二局直接抽图。
+    first_loss = repeat / 2
+    assert timing.finish_chance(total, target, wins=1, limit=1) == pytest.approx(1 - first_loss / 2)
+    assert timing.finish_chance(total, target, wins=1, limit=2) == pytest.approx(1 - first_loss**2)
+    assert timing.expected_exits(total, target, wins=1, limit=2) == pytest.approx(.5 + .5 * first_loss)
+    assert timing.break_even(total, target) == pytest.approx((1 - repeat) * 300)
+    assert maps['落岩'].redraw is None
+
+
+def test_multiple_reroll_targets_are_weighted_by_the_original_draw():
+    maps = {'落岩': timing.Results(2, 0, 300), '水牢': timing.Results(1, 1, 90),
+            '罡体': timing.Results(1, 1, 180)}
+    total = timing.combine(maps.values())
+    target = timing.Goal(repeat=.25).choose(maps, ['落岩', '罡体'], total)
+    # 退出落岩后有 3/4 赢，退出罡体后有 1/2 赢。两种退出发生的比例为 2 比 1。
+    assert target.redraw.win_rate == pytest.approx(2/3)
+    assert target.redraw.seconds == pytest.approx((138.75*2 + 142.5)/3)
+    assert timing.finish_chance(total, target, wins=1, defeat_limit=1) == pytest.approx(.75)
+
+
+def test_repeating_the_original_map_only_adds_the_cost_of_quitting():
+    maps = {'落岩': timing.Results(8, 3, 933), '水牢': timing.Results(2, 2, 105)}
+    total = timing.combine(maps.values())
+    goal = timing.Goal(repeat=1)
+    target = goal.choose(maps, ['落岩'], total)
+    assert timing.savings(total, target, 20) == pytest.approx(-20 * timing.expected_exits(total, target))
+    assert goal.chance(total, target) == pytest.approx(goal.chance(total))
+    assert timing.round_time_limits(total, target, 5, 20) is None
+    assert timing.best_choices(maps, 20, goal)[0][0] == ()
+
+
+def test_single_map_threshold_includes_repeat_chance():
+    goal = timing.Goal(repeat=.75)
+    other = timing.Results(4, 3, 420)
+    maps = {'罡体': other, '落岩': timing.Results(4, 2, 540)}
+    total = timing.combine(maps.values())
+    target = goal.choose(maps, ['落岩'], total)
+    a, b = timing.round_time_limits(total, target, 5, 15)
+    for wins, seconds in ((2, a), (4, b)):
+        maps['落岩'] = timing.Results(4, wins, (seconds + 5)*4)
+        total = timing.combine(maps.values())
+        assert timing.savings(total, goal.choose(maps, ['落岩'], total), 15) == pytest.approx(0)
+
+
+def test_repeat_changes_the_recommendation_for_the_same_input(tmp_path, capsys):
+    data = tmp_path / '样本.csv'
+    data.write_text(HEADER + ('蝎,600,落岩,胜,160\n蝎,600,水牢,胜,40\n' * 2), encoding='utf8')
+    args = [str(data), '--gap', '0', '--reroll', '20', '--best', '--holdout', '2', '--wins', '1']
+    timing.main(args + ['--repeat', '0'])
+    out = capsys.readouterr().out
+    assert '换落岩，约 50.0 秒' in out and '仍换落岩约 50.0 秒' in out
+    timing.main(args + ['--repeat', '.9'])
+    out = capsys.readouterr().out
+    assert '抽回原图的概率为 90.0%' in out
+    assert '按首胜用时选，保留全打' in out and '多 4.0 秒' in out
+
+
+@pytest.mark.parametrize('bad', ['1.3', '-0.1', 'nan', 'inf'])
+def test_invalid_repeat_probability(bad, capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['missing.csv', '--gap', '5', '--repeat', bad])
+    assert '--repeat 需要' in capsys.readouterr().err
+
+
+def test_holdout_recomputes_the_distribution_after_quitting():
+    # 后半段 3/4 都是耗时的落岩。退出后一定换到另一种，首局退一次就打下一种。
+    maps = {'水牢': timing.Results(1, 1, 40), '落岩': timing.Results(3, 3, 480)}
+    goal = timing.Goal(1, repeat=0)
+    note = timing.check_pick(maps, ('落岩', '水牢'), 0, 20, goal)
+    assert '仍换落岩、水牢约 90.0 秒，省 40.0 秒' in note
+    assert '没有名单外' in timing.check_pick({'落岩': maps['落岩']}, ('落岩',), 0, 20, goal)
+
+
 def test_round_time_limits_move_with_the_win_rate_and_exclude_the_last_gap():
     other = timing.Results(4, 3, 420)
     target = timing.Results(4, 2, 540)
