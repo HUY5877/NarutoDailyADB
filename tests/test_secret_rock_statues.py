@@ -172,6 +172,36 @@ def test_rock_keeps_chasing_a_visible_stone_even_when_meteors_are_near(age, read
     assert plan.decide(visible, 90).move == (1, 0, ms)
 
 
+@pytest.mark.parametrize('wave,hp,age,ms', [
+    (3, 49, 16.45, 160), (2, 60, 15.6, 160), (2, 60, 15.5, 921),
+    (1, 49, 16.45, 921), (3, 61, 16.45, 921), (3, None, 16.45, 921),
+    (3, 49, 20.5, 921),
+])
+def test_rock_allows_time_to_finish_a_long_chase_before_meteors(wave, hp, age, ms):
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen = 90-age, 89
+    plan.stone_prompt_at, plan.stone_waves = 86-age, wave
+    plan.last_hp = hp
+    visible = Scene(player=(302, 445), statues=((709, 445),), substitute=True, hp=hp)
+    assert plan.decide(visible, 90).move == (1, 0, ms)
+
+
+@pytest.mark.parametrize('wave,age,tail,previous,escape', [
+    (3, 17.77, 44, 0, True), (2, 16.5, 35, 0, True), (2, 20.5, 39, 0, False),
+    (3, 16.4, 38, 0, False), (1, 18, 39, 0, False), (2, 18, 34, 0, False),
+    (3, 18, 54, 0, False), (3, 18, 39, 89, False),
+])
+def test_rock_accepts_one_missed_hit_only_in_a_later_meteor_wave(wave, age, tail, previous, escape):
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_seen, plan.stone_waves = 90-age, 89, wave
+    plan.last_hp, plan.last_escape = 49, previous
+    scene = Scene(statues=((284, 396),), hit_from=tail, substitute=True)
+    assert (plan.decide(scene, 90).keys == ('替身',)) == escape
+    if escape:
+        assert plan.decide(scene, 90.2).keys == ()
+        assert plan.last_hp == 49
+
+
 def test_rock_short_detour_leaves_time_to_escape_the_first_meteor():
     plan = Strategy('落岩秘境')
     plan.stone_started, plan.stone_seen, plan.stone_prompt_at = 72, 89, 68

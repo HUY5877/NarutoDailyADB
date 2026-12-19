@@ -75,10 +75,15 @@ def react(plan, s, t):
     # 石像出土后一直没打中首领，陨石连击可能让血条连续几帧不可读。
     # 只在白条末端与之前的血量吻合时抢按，不占用读到真实掉血后的替身机会。
     if s.hp is None:
-        if (s.hit_from is not None and plan.last_hp is not None and abs(plan.last_hp-s.hit_from) <= 4
+        if (s.hit_from is not None and plan.last_hp is not None
                 and _can_escape_meteors(plan, s, t) and t-plan.last_impact > .4):
-            plan.last_impact = plan.last_dodge = t
-            return strike('陨石命中血条闪白，提前替身', '替身')
+            # 长走可能漏掉第一击。后续陨石连击时，允许白条末端比上次读数低一击，不能反过来。
+            gap = plan.last_hp - s.hit_from
+            missed_hit = (plan.stone_waves >= 2 and 16.5 <= t-plan.stone_started < 20.5
+                          and t-plan.last_escape > 1.25 and 4 < gap <= 14)
+            if abs(gap) <= 4 or missed_hit:
+                plan.last_impact = plan.last_dodge = t
+                return strike('陨石命中血条闪白，提前替身', '替身')
         if t-plan.last_impact < .4:
             return Command('复查受击后替身状态')
     # 陨石约每半秒命中一次。替身仍亮时等血条恢复可读，再掉血才补按。
@@ -426,9 +431,13 @@ def _statues(plan, s, t):
             approach = _chase_stone(plan, s, player, dx, dy, t)
             if approach:
                 # 陨石快落地时石像可能还在。长走期间无法按替身，只走一步就复查血条。
-                if (approach.move and approach.move[2] > 300 and t-plan.stone_started < 20.5
-                        and _can_escape_meteors(plan, s, t, start=16.5)):
-                    return walk('陨石将落，短走一步复查血条', *approach.move[:2], 160)
+                if approach.move and approach.move[2] > 300 and t-plan.stone_started < 20.5:
+                    start = 16.5
+                    # 后续波次血量偏低时，走完才进入危险时段也要提前缩短这一步。
+                    if plan.stone_waves >= 2 and plan.last_hp is not None and plan.last_hp <= 60:
+                        start -= approach.move[2] / 1000
+                    if _can_escape_meteors(plan, s, t, start=start):
+                        return walk('陨石将落，短走一步复查血条', *approach.move[:2], 160)
                 return approach
         if not player or (abs(target[0]-player[0]) <= 230 and abs(target[1]-player[1]) <= 55):
             if plan.stone_waves >= 2:
