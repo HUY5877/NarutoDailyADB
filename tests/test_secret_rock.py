@@ -540,6 +540,34 @@ def test_rock_keeps_normal_substitution_outside_the_single_hit_window(state, hit
     assert plan.decide(scene, 31.2).keys == ('替身',)
 
 
+@pytest.mark.parametrize('flash', [False, True])
+@pytest.mark.parametrize('side', [-1, 1])
+def test_rock_rechecks_both_hidden_positions_after_substitution(flash, side):
+    plan = Strategy('落岩秘境')
+    stone = (480+side*320, 410)
+    for t in (76, 84, 92, 94.8):
+        plan.decide(Scene(hp=38, statues=(stone,)), t)
+    hit = Scene(player=(480, 410), substitute=True, hp=None if flash else 27,
+                hit_from=38 if flash else None)
+    assert plan.decide(hit, 95.4).keys == ('替身',)
+    # 替身已进入冷却。不能沿用换位前的距离连续走两次，或把这两次算作撞柱。
+    for t in (95.6, 96.65):
+        cmd = plan.decide(Scene(hp=27), t)
+        assert cmd.move is None and cmd.keys == ('二技能', '一技能', '普攻')
+    # 重新看见石像和落点后，按新方向接近。
+    fresh = Scene(hp=27, player=(480, 410), statues=((480-side*320, 410),))
+    assert plan.decide(fresh, 96.8).move[0] == -side
+
+
+def test_rock_does_not_delay_chase_when_a_new_position_is_available():
+    plan = Strategy('落岩秘境')
+    for t in (76, 84, 92, 94.8):
+        plan.decide(Scene(hp=38, statues=((160, 410),)), t)
+    hit = Scene(player=(480, 410), substitute=True, hp=27)
+    assert plan.decide(hit, 95.4).keys == ('替身',)
+    assert plan.decide(Scene(hp=27, player=(590, 410)), 95.6).move == (-1, 0, 650)
+
+
 @pytest.mark.parametrize('at,hp,available,retry', [
     (71.4, 60, True, True), (71.4, 71, True, False),
     (71.4, 60, False, False), (76.0, 60, True, False),

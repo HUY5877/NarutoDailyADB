@@ -459,6 +459,9 @@ def _statues(plan, s, t):
     elif player and can_move and t-plan.stone_seen < 3.5 and plan.rock_target:
         dx = plan.rock_target[0] - player[0]
         if abs(dx) > 200:
+            # 替身会换位。按键已暗，人物和石像却都只有替身前的坐标，先短打等新画面。
+            if not s.substitute and max(plan.position_at, plan.rock_at) <= max(plan.last_escape, plan.last_impact):
+                return strike('替身后复查落点和石像', '二技能', '一技能', '普攻')
             # 石像破碎后，首领可能在镜头的另一侧重现。两帧箭头都指向反面时，
             # 不再按石像的旧坐标绕路。刚闪白或正在挨陨石时仍保留原来的处理。
             if (s.player and not s.cue and s.arrow and plan.arrow == s.arrow and dx*s.arrow < 0
