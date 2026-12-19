@@ -25,22 +25,25 @@ def _discharge(plan, s, t):
         return row
 
 
+def _recent_lower_lane(plan, s, t, window):
+    # 横向追击不换排，可以沿用起步时的站位。换排、替身或看见新位置后就作废。
+    return (not s.player and s.bolt_y is None and plan.last_position
+            and plan.last_position[1] >= 420 and t-plan.position_at < window
+            and plan.position_at > plan.last_escape
+            and (plan.last_move < plan.position_at
+                 or plan.last_move == plan.position_at and plan.last_move_horizontal))
+
+
 def react(plan, s, t):
     lane = _discharge(plan, s, t)
     if s.cue == 'lightning' and t - plan.last_dodge > 2.2:
         # 只在按键附近沿用刚才的下排位置。场内的斜雷线也能短暂形成假脚环。
-        if (not s.player and s.bolt_y is None and plan.last_position
-                and plan.last_position[0] >= 680 and plan.last_position[1] >= 420
-                and plan.position_at > plan.last_escape and t-plan.position_at < 1.3
-                and (plan.last_move < plan.position_at
-                     or plan.last_move == plan.position_at and plan.last_move_horizontal)):
+        if _recent_lower_lane(plan, s, t, 1.3) and plan.last_position[0] >= 680:
             s = replace(s, player=plan.last_position)
         return plan._dodge(s, t, '落雷只剩一两秒，避开原位置')
     if s.cue == 'needle' and t - plan.last_dodge > 10:
         # 第一轮雷针常遮住脚环。满血且刚才还在下排时向上躲，避免走到底边再反复换排。
-        if (t < 6 and not s.player and s.hp == 100 and plan.last_position
-                and plan.last_position[1] >= 420 and plan.last_move < plan.position_at
-                and t-plan.position_at < 1.6):
+        if t < 6 and s.hp == 100 and _recent_lower_lane(plan, s, t, 1.6):
             s = replace(s, player=plan.last_position)
         return plan._dodge(s, t, '纵向避雷针')
     # 电球把人击退时，等血量中位数下降再按替身，可能先走完一段追击才出招。

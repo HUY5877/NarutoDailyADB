@@ -238,6 +238,30 @@ def test_first_needle_uses_recent_lower_lane_only_until_moving_or_taking_damage(
 
 
 @pytest.mark.parametrize('case,dy', [
+    ('horizontal', -1), ('vertical', 1), ('later_move', 1), ('escaped', 1),
+    ('hurt', 1), ('no_hp', 1), ('bolt', 1), ('feet', 1), ('late', 1),
+])
+def test_first_needle_after_chasing_from_the_lower_row(case, dy):
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    chase = Scene(player=(222, 444), enemy=(654, 416), hp=100)
+    assert plan.decide(chase, 4.375).move == (1, 0, 915)
+    if case == 'vertical':
+        plan.last_move_horizontal = False
+    elif case == 'later_move':
+        plan.last_move = 4.875
+    elif case == 'escaped':
+        plan.last_escape = 5.
+    s = Scene(cue='needle', hp={'hurt': 99, 'no_hp': None}.get(case, 100),
+              bolt_y=310 if case == 'bolt' else None,
+              player=(350, 310) if case == 'feet' else None)
+    now = 5.99 if case == 'late' else 5.625
+    assert plan.decide(s, now).move == (0, dy, 485)
+    assert plan.position_at == (now if case == 'feet' else 4.375)
+    assert plan.last_dodge == now
+
+
+@pytest.mark.parametrize('case,dy', [
     ('vertical', -1), ('below', 1), ('countdown', -1), ('waiting', 0), ('edge', 0),
     ('hidden_feet', 0), ('old_lane', 0), ('near_edge', 0), ('weak', 0),
     ('escape', 0), ('being_hit', 0), ('combo', 0),
