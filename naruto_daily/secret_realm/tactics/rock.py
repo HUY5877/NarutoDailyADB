@@ -470,7 +470,15 @@ def _statues(plan, s, t):
         # 石像碎掉后横幅可能还在。已经看见首领时，别按旧的搜索方向离开它。
         if s.enemy and not player and t-plan.stone_seen < 2:
             return strike('石像旁重新看见首领，短打复查位置', '二技能', '一技能', '普攻')
-        return walk('石像暂时不可见，回到场内', plan._inward(player), 0, 650)
+        direction = plan._inward(player)
+        # 换位后石像已离开画面，搜索时不要背着连续两帧的场外箭头走。
+        # 石像刚闪白、已经受击或快落陨石时沿用原来的处理。
+        if (not s.enemy and s.cue == 'statues' and plan.arrow == s.arrow == -direction
+                and plan.stone_seen >= plan.stone_prompt_at and t-plan.stone_seen > STONE_FLASH_SECONDS
+                and 6 <= t-plan.stone_started < 15 and t >= plan.under_attack_until
+                and s.hp is not None and s.hp >= max(plan.health)):
+            return walk('沿场外箭头寻找剩余石像', s.arrow, 0, 650)
+        return walk('石像暂时不可见，回到场内', direction, 0, 650)
     return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
 
 

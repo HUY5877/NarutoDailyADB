@@ -1026,6 +1026,29 @@ def test_rock_pursues_offscreen_boss_once_before_statues_only_after_two_arrows(
         assert not plan.decide(scene, at+1.5).move
 
 
+@pytest.mark.parametrize('x, first, second, age, hp, direction', [
+    (645, 1, 1, 13, 90, 1), (235, -1, -1, 9, 90, -1),
+    (645, None, 1, 13, 90, -1), (645, -1, 1, 13, 90, -1), (645, 1, None, 13, 90, -1),
+    (645, 1, 1, 5.9, 90, -1), (645, 1, 1, 15, 90, -1),
+    (645, 1, 1, 13, 76, -1), (645, 1, 1, 13, None, -1),
+])
+def test_rock_search_uses_repeated_arrow_after_statues_vanish(x, first, second, age, hp, direction):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues', hp=90), 20)
+    plan.decide(Scene(cue='statues', player=(x, 432), statues=((x+20, 439),), hp=90), 24)
+    t = 24 + age
+    for now in range(26, int(t), 2):
+        plan.decide(Scene(cue='statues', player=(x, 432), hp=90), now)
+    # 距上次移动未满 3.5 秒时不搜索。下一帧再决定走哪边。
+    plan.last_move = t - 3.6
+    scene = Scene(cue='statues', player=(x, 432), arrow=first, hp=90)
+    assert not plan.decide(scene, t-.2).move
+    check = Scene(cue='statues', player=(x, 432), arrow=second, hp=hp)
+    assert plan.decide(check, t).move == (direction, 0, 650)
+    assert not plan.decide(check, t+1).move
+
+
 def test_rock_saves_ultimate_for_first_statue_only_when_early_damage_is_low():
     plan = Strategy('落岩秘境')
     plan.opening = 2
