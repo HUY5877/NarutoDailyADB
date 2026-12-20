@@ -83,6 +83,7 @@ class Strategy:
         self.stone_waves = 0
         self.stone_chase = (-100., 0)
         self.stone_turn = None
+        self.stone_arrow = (None, -100., -100.)
         self.checking_rock_escape = False
         self.summoner_still = False
         self.reserve_ultimate = False

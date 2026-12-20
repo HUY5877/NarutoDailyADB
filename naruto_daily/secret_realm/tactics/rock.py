@@ -8,6 +8,10 @@ STONE_FLASH_SECONDS = 1.5
 
 
 def observe(plan, scene, now):
+    if scene.arrow:
+        # 陨石遮住箭头时会漏读一帧。记住同方向最近两次出现的时间，换向就重新计。
+        side, last, _ = plan.stone_arrow
+        plan.stone_arrow = scene.arrow, now, last if scene.arrow == side else -100.
     if scene.ultimate_points is not None:
         plan.three_points_at = now if scene.ultimate_points == 3 else -100.
     if scene.cue:
@@ -481,6 +485,14 @@ def _statues(plan, s, t):
                 and 6 <= t-plan.stone_started < 15 and t >= plan.under_attack_until
                 and s.hp is not None and s.hp >= max(plan.health)):
             return walk('沿场外箭头寻找剩余石像', s.arrow, 0, 650)
+        # 替身后脚环还没露出时，左右轮流搜索可能继续顶墙。只信换位后两次新读数。
+        side, _, first = plan.stone_arrow
+        escape = max(plan.last_escape, plan.last_impact)
+        if (not player and not s.enemy and s.cue == 'statues' and not s.substitute
+                and plan.stone_seen >= plan.stone_prompt_at and t-plan.stone_seen > STONE_FLASH_SECONDS
+                and t-plan.stone_started >= 15 and t-escape < 3
+                and side == -direction and first > escape and t-first <= .4):
+            return walk('替身后按场外箭头找回石像', side, 0, 650)
         return walk('石像暂时不可见，回到场内', direction, 0, 650)
     return strike('用范围技能覆盖相邻石像', '二技能', '一技能', '普攻')
 

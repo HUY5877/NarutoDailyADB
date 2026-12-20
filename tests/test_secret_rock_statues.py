@@ -1049,6 +1049,38 @@ def test_rock_search_uses_repeated_arrow_after_statues_vanish(x, first, second, 
     assert not plan.decide(check, t+1).move
 
 
+@pytest.mark.parametrize('side, arrows, gap, escape, feet, expected', [
+    (1, (1, 1, None), .16, 1.2, None, 1),
+    (-1, (-1, None, -1), .16, 1.2, None, -1),
+    (1, (None, 1, 1), .16, .33, None, 1),
+    (1, (None, 1, None), .16, 1.2, None, -1),
+    (1, (1, -1, 1), .16, 1.2, None, -1),
+    (1, (1, 1, -1), .16, 1.2, None, -1),
+    (1, (1, 1, None), .23, 1.2, None, -1),
+    (1, (1, 1, None), .16, .25, None, -1),
+    (1, (1, 1, None), .16, 3., None, -1),
+    (1, (1, 1, None), .16, 1.2, (619, 432), -1),
+])
+def test_rock_blind_search_after_substitute_requires_two_fresh_arrows(
+        side, arrows, gap, escape, feet, expected):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.decide(Scene(cue='statues', hp=90), 20)
+    plan.decide(Scene(cue='statues', player=(470, 432), statues=((490, 439),), hp=90), 24)
+    for now in range(26, 43, 2):
+        plan.decide(Scene(cue='statues', hp=90), now)
+    # 陨石命中，替身键已暗。原本左右交替的搜索会背离首领。
+    plan.last_move = 40
+    plan.last_impact = 43.6 - escape
+    plan.explore = int(side < 0)
+    for i, arrow in enumerate(arrows[:2]):
+        scene = Scene(cue='statues', hp=79, arrow=arrow)
+        assert not plan.decide(scene, 43.6 - (2-i)*gap).move
+    check = Scene(cue='statues', hp=79, arrow=arrows[2], player=feet)
+    assert plan.decide(check, 43.6).move == (expected, 0, 650)
+    assert not plan.decide(check, 44.6).move
+
+
 def test_rock_saves_ultimate_for_first_statue_only_when_early_damage_is_low():
     plan = Strategy('落岩秘境')
     plan.opening = 2
