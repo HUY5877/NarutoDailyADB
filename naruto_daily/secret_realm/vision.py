@@ -2075,14 +2075,16 @@ def observe(screen, gray, realm):
             pickup = armor
         elif realm in ('罡体秘境', '毒风秘境'):
             pickup = ground_scroll(gray, mirrored=realm == '罡体秘境')
-    if poison and wall is None and player:
+    danger = _fire_lane(mini) if poison else None
+    # 毒风后半场的紫线也可能被读成墙。红带遮住脚环时，保留原来的躲避判断。
+    if poison and player and (wall is None or (
+            outside is None and bars and bars <= 7 and danger is None)):
         # 两排卷轴的蓝光像脚环。整卷被挡住时仍可排除蓝光，再找真正的青色下弧。
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
         if near_scroll or (poison_bar and poison_scroll_glow(gray, hsv, player)):
             player = _saturated_ring(hsv, None)
     if poison and enemy and _poison_wind(hsv, player, enemy):
         enemy = None
-    danger = None
     fire_center_x = None
     fire_exit_left = False
     if fire:
@@ -2098,8 +2100,8 @@ def observe(screen, gray, realm):
         if (available and not enemy and origin and not boss_bar and fire_center_x is None
                 and (danger is None or danger < 345)):
             fire_exit_left = _fire_left_exit(screen, origin)
-    elif poison or realm == '雷霆秘境':
-        danger = _fire_lane(mini, lightning=not poison)
+    elif realm == '雷霆秘境':
+        danger = _fire_lane(mini, lightning=True)
     arrow = _enemy_arrow(hsv)
     if poison and enemy and _poison_arrow_glare(hsv, enemy):
         enemy = None

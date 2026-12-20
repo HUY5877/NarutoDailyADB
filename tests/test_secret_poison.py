@@ -456,8 +456,9 @@ def test_poison_does_not_chase_a_target_into_the_tornado_warning(player, enemy, 
     assert plan.decide(Scene(**state), 115).move[1] == (1 if enemy[1] > player[1] else -1)
 
 
+@pytest.mark.parametrize('edge, bars', [(None, None), (4, 2), (919, 6)])
 @pytest.mark.parametrize('feet', [None, (770, 365), (181, 324)])
-def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
+def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet, edge, bars):
     from naruto_daily.secret_realm.hud import _templates
 
     hsv = np.zeros((540, 960, 3), np.uint8)
@@ -468,9 +469,13 @@ def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
     screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
     icon = _templates()['caster_drop']
     h, w = icon.shape
+    if edge is not None:
+        screen[80:456, edge:edge+7] = (214, 70, 190)
+        screen[462:535, 120:218] = PATCHES[f'bar{bars}'][:, :, None]
     x, y = 169-w//2, 385-h//2
     screen[y:y+h, x:x+w] = icon[:, :, None]
     seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert (seen.wall, seen.outside, seen.bars) == (edge, None, bars)
     assert seen.pickup == (169, 430)
     if feet:
         assert seen.player == pytest.approx(feet, abs=6)
@@ -478,10 +483,34 @@ def test_poison_scroll_glow_does_not_hide_feet_by_the_controls(feet):
         assert seen.player is None
 
 
+@pytest.mark.parametrize('edge,bars', [(4, 2), (919, 6), (950, 1)])
+def test_poison_does_not_cancel_lane_dodge_when_scroll_overlaps_warning(edge, bars):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    hsv[365:425, 240:710] = (4, 222, 197)
+    cv2.ellipse(hsv, (126, 332), (44, 15), 0, 0, 360, (100, 94, 211), 6)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[80:456, edge:edge+7] = (214, 70, 190)
+    screen[462:535, 120:218] = PATCHES[f'bar{bars}'][:, :, None]
+    icon = _templates()['caster_drop']
+    h, w = icon.shape
+    x, y = 173-w//2, 251-h//2
+    screen[y:y+h, x:x+w] = icon[:, :, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert (seen.wall, seen.outside, seen.bars) == (edge, None, bars)
+    assert seen.danger == pytest.approx(394, abs=3)
+    assert seen.pickup == (173, 296)
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    assert plan.decide(seen, 138).move == (0, -1, 610)
+
+
+@pytest.mark.parametrize('wall_bars', [None, 6, 13])
 @pytest.mark.parametrize('feet, original', [
     (None, (122, 338)), ((700, 400), (122, 338)), ((260, 472), (260, 472)),
 ])
-def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet, original):
+def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet, original, wall_bars):
     from naruto_daily.secret_realm.hud import _templates
 
     hsv = np.zeros((540, 960, 3), np.uint8)
@@ -490,13 +519,21 @@ def test_poison_does_not_follow_glow_when_only_the_scroll_center_is_visible(feet
     if feet:
         cv2.ellipse(hsv, feet, (48, 14), 0, 0, 180, (93, 215, 234), 7)
     screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if wall_bars:
+        screen[80:456, 914:921] = (214, 70, 190)
+        screen[462:535, 120:218] = PATCHES[f'bar{wall_bars}'][:, :, None]
     # 单凭淡蓝色不能排除脚环，确认卷心后才改找另一处。
     before = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    if wall_bars:
+        assert (before.wall, before.outside, before.bars) == (914, None, wall_bars)
     assert before.player == pytest.approx(original, abs=4)
     screen[307:330, 149:172] = _templates()['caster_drop'][5:28, 6:29, None]
     seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
     assert seen.pickup is None and seen.drop is None
-    if feet:
+    if wall_bars == 13:
+        # 第一阶段有真脚环贴着卷心，不能因为墙只露了一条边就排除人物。
+        assert seen.player == before.player
+    elif feet:
         assert seen.player == pytest.approx(feet, abs=6)
     else:
         assert seen.player is None
