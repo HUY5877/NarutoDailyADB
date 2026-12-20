@@ -133,6 +133,72 @@ def test_memory_recovery_requires_another_ticket_read_before_deploy(monkeypatch)
     assert not any(event[0] == 'tap' for event in scenario.events)
 
 
+@pytest.mark.parametrize('late, again', [
+    ((8192, 1377), (8192, 734)), ((511, 4096), (490, 4096)), ((8192, 1377), None),
+])
+def test_windows_pressure_during_ticket_check_blocks_the_tap(monkeypatch, late, again):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    samples = iter([(8192, 2290), late, again])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    monkeypatch.setattr(memory, 'clear_frame_cache', lambda: scenario.events.append(('clear',)))
+    with pytest.raises(handler.NonRetryableVisualError, match='Windows.*未点击出战'):
+        handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher, sleep=lambda _: None)
+    assert scenario.events.count(('tickets',)) == 2
+    assert scenario.events[-1] == ('clear',)
+    assert not any(e[0] == 'tap' for e in scenario.events)
+
+
+def test_recovery_at_last_room_frame_requires_new_ticket_count(monkeypatch):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([1, 1, 0])
+    samples = iter([(8192, 2290), (8192, 1377), (512, 1536)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                       sleep=lambda _: None) == 0
+    assert scenario.events.count(('tickets',)) == 3
+    assert not any(e[0] == 'tap' for e in scenario.events)
+
+
+def test_last_memory_check_repeats_until_room_is_fresh(monkeypatch):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([1, 1, 1, 0])
+
+    def current_button(*args):
+        return (1700, 930) if scenario.events.count(('tickets',)) == 2 else (1787, 920)
+
+    monkeypatch.setattr(handler, 'room_button', current_button)
+    samples = iter([(8192, 2290), (8192, 1377), (512, 1536), (512, 1536)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                       sleep=lambda _: None) == 1
+    tap = ('tap', 1787, 920)
+    assert scenario.events.count(tap) == 1
+    before = scenario.events[:scenario.events.index(tap)]
+    assert before.count(('tickets',)) == 3
+    assert ('tap', 1700, 930) not in scenario.events
+    assert before[-2:] == [('tickets',), ('screenshot', ROOM)]
+    assert list(samples) == []
+
+
+def test_repeated_memory_waits_in_room_are_bounded(monkeypatch):
+    from naruto_daily.secret_realm import memory
+    scenario = Scenario([SUCCESS])
+    install(monkeypatch, scenario)
+    scenario.ticket_values = iter([1] * 4)
+    samples = iter([(8192, 2290)] + [(8192, 1377), (8192, 1630)] * 3)
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    with pytest.raises(handler.NonRetryableVisualError, match='内存.*未点击出战'):
+        handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher, sleep=lambda _: None)
+    assert scenario.events.count(('tickets',)) == 4
+    assert not any(e[0] == 'tap' for e in scenario.events)
+
+
 def test_round_timing_includes_failed_attempts_but_counts_only_confirmed_rewards(monkeypatch):
     scenario = Scenario([(BattlePreparation.READY, {'failure'}, handler.DEFEAT), SUCCESS])
     install(monkeypatch, scenario)

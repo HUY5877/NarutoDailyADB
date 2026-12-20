@@ -22,7 +22,7 @@ from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
 from .result_fallback import LOCAL_PRIORITY, SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
 from .ninja_selection import find_ninja_selection_return
-from .memory import check_memory
+from .memory import check_memory, wait_for_windows_memory
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -226,7 +226,7 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
 
 def confirm_deploy(images, model, action, state):
     """两次正数读数相同，且最新画面仍在房间、券数无冲突，才给出点击坐标。"""
-    for _ in range(3):
+    for attempt in range(3):
         images.sleep(action['pre_click_wait_seconds'])
         latest = wait_for_tickets(images, model, action)
         if latest.tickets == 0:
@@ -241,6 +241,11 @@ def confirm_deploy(images, model, action, state):
                 return RoomState(0, center)
             if count is not None and count != latest.tickets:
                 raise NonRetryableVisualError('出战前挑战券数量已变化，未点击出战')
+            # 再次读券可能耗时数秒。等过内存恢复后，丢弃旧画面的出战坐标。
+            if wait_for_windows_memory(images.sleep):
+                if attempt == 2:
+                    raise NonRetryableVisualError('等待内存恢复后已到房间复查上限，未点击出战')
+                continue
             return RoomState(latest.tickets, center)
         LOGGER.warning('两次读券不一致（%d → %d），不出战，重新核对', state.tickets, latest.tickets)
         state = latest

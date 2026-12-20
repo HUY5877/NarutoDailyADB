@@ -29,25 +29,26 @@ def _windows_memory_mib() -> tuple[int, int] | None:
     return physical // (1024 ** 2), commit // (1024 ** 2)
 
 
-def _check_windows_memory(sleep, fighting):
+def wait_for_windows_memory(sleep, *, fighting=False) -> bool:
+    """若等过内存恢复，返回 True，提醒调用方重新核对画面。"""
     # 即使还有空闲物理内存，系统提交量接近上限时也可能无法分配新位图。
     min_ram, min_commit = (256, 512) if fighting else (512, 1536)
     sample = _windows_memory_mib()
     if sample is None or (sample[0] >= min_ram and sample[1] >= min_commit):
-        return
+        return False
     clear_frame_cache()
     LOGGER.warning('Windows 物理可用 %d MiB，提交余量 %d MiB，已清理截图缓存，暂停输入复查', *sample)
     sleep(1 if fighting else 2)
     again = _windows_memory_mib()
     if again and again[0] >= min_ram and again[1] >= min_commit:
-        return
+        return True
     detail = '物理可用 %d MiB，提交余量 %d MiB' % again if again else '复查未能确认恢复'
     action = '已停止战斗输入，未退出游戏' if fighting else '未点击出战'
     raise NonRetryableVisualError(f'Windows 内存不足，{detail}，{action}。请释放电脑内存后重试')
 
 
 def check_memory(client, sleep, *, fighting=False):
-    _check_windows_memory(sleep, fighting)
+    wait_for_windows_memory(sleep, fighting=fighting)
     read = getattr(client, 'android_memory_mib', None)
     if read is None:
         return
