@@ -787,6 +787,12 @@
         }
       }
     ],
+    "ten_tails": [
+      {
+        "type": "handle_ten_tails",
+        "match_wait_seconds": 360
+      }
+    ],
     "secret_realm": [
       {
         "type": "enter_secret_realm",

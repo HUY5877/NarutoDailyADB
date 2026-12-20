@@ -83,6 +83,26 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 旧配置可以不包含 `squad_assault`。使用新版配置时，也可运行 `python -m naruto_daily.cli run squad_assault --config config.example.json` 单独执行。
 
+### 十尾人柱力团队副本
+
+团本默认关闭。开启后排在小队突袭之后、秘境探险之前。仅支持 1920×1080 横屏，使用当前忍者。旧配置要先从示例配置复制 `tasks.ten_tails`。运行前确认 `adb_path` 和设备序列号指向目标模拟器。
+
+| 用途 | 命令 |
+| --- | --- |
+| 在完整日常中加入团本 | `python -m naruto_daily.cli run all --ten-tails --config config.example.json` |
+| 在登录后的日常中加入团本 | `python -m naruto_daily.cli run login --ten-tails --config config.example.json` |
+| 单独打一次有奖励的团本 | `python -m naruto_daily.cli run ten_tails --config config.example.json` |
+| 仅在游戏提示无奖励时练习 | `python -m naruto_daily.cli run ten_tails --practice --config config.example.json` |
+
+扫码服务在 `userOptions` 中传 `"teamRaidMode": "ten_tails"` 即可开启。省略或设为 `"skip"` 保持原日常。此选项独立于 `secretRealmMode`，不影响决斗场周胜。可在命令末尾加 `--dry-run` 检查动作顺序。
+
+1. 日常和单独挑战最多开一轮。确认十尾人柱力、剩余挑战券及消耗 1 张的提示后才会扣券。已开启的任务可以续打。未看到可用券或提示无奖励时返回主界面。练习只接受无奖励提示，遇到扣券提示会取消。
+2. 自建 1700 万战力的公开自强队，点「成员补充 → 匹配成员」。确认是团长且 6 人到齐才开始。准备时掉人会继续补人。匹配等待上限由 `match_wait_seconds` 配置，示例为 360 秒，可选 30 到 600 秒。超时只解散本轮创建且未开战的队伍。已消耗的券能否返还由游戏决定。
+3. 进入前至少要剩下匹配等待时间加 18 分钟。战斗与结算共用日常原有的 50 分钟总时限。战斗期间按小地图黄框判断当前位置，按当前阶段选门，识别十字奉火时停手尝试靠近卷轴。通关后日常尝试领取挑战任务奖励，返回主界面后继续执行。
+4. 识别使用包内的二值界面标记。找不到关键弹窗或无法确认结算时会报告错误。脚本不会自动购买、邀请好友或进别人的招募房。
+
+### 其他主界面操作
+
 `main_menu_tap` 用 `main_menu` 指定入口，按固定坐标点击。旧配置中的 `multimodal` 字段仍可加载。回到主界面时由普通多模态模型确认页面。
 
 - 点击一级装备入口后，普通多模态模型看截图，判断二级菜单是否展开。确认后点击二级「装备」的固定坐标，随后由装备升级流程读取装备总览。第一次没看到菜单就原位补点一级入口一次，再次没看到就停止。

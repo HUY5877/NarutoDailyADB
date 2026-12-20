@@ -1,0 +1,275 @@
+"""只读游戏画面。识别坐标为 1440×810，触控坐标为 1920×1080。"""
+from functools import cached_property, lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from naruto_daily.common.visual import VisualError, _decode_png
+
+# markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
+# 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
+# ring、glow、scroll_gold、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
+ORIGINS = {
+    'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
+    'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
+    'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
+    'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
+    'cost': (530, 362), 'confirm': (539, 484), 'cancel': (804, 483),
+    'no_reward': (474, 334), 'exit_team': (604, 349), 'title': (24, 23),
+    'create': (516, 641), 'setup': (666, 165), 'target': (686, 257),
+    'normal': (685, 334), 'power': (686, 415), 'accept': (674, 593),
+    'option': (744, 510), 'start': (1282, 719), 'more': (963, 759),
+    'match': (961, 510), 'matching': (646, 35), 'exit': (1282, 719),
+    'full': (925, 19), 'six': (714, 93), 'prepare': (562, 148),
+    'ready': (676, 652), 'ninja_confirm': (433, 319), 'proceed': (540, 485),
+    'skip': (1241, 48), 'victory': (491, 32), 'clear_time': (608, 136),
+    'back': (53, 737), 'mission': (439, 147), 'ten': (572, 148),
+    'claim': (802, 292), 'claim_dialog': (441, 318), 'collect': (499, 483),
+    'completed': (560, 356), 'first': (616, 84), 'second': (616, 84),
+    'third': (616, 84), 'map': (1113, 84), 'revive': (645, 118),
+    'guide': (1316, 514), 'split': (1162, 12), 'warning': (544, 171),
+    'scroll': (365, 508), 'room_id': (48, 15), 'public': (586, 492),
+    'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
+    'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
+    'leader': (466, 433), 'scroll_gold': (984, 467), 'red_cross': (817, 684),
+}
+
+# 阶段 -> 小地图左上角、格子间距、列数、行数
+GRIDS = {1: (1011, 123, 65, 3, 2), 2: (1017, 119, 62, 3, 4), 3: (889, 118, 62, 5, 5)}
+
+
+@lru_cache(maxsize=1)
+def markers():
+    with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
+        return dict(data)
+
+
+class Frame:
+    def __init__(self, bgr):
+        self.bgr = bgr
+        self.mask = np.uint8(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) > 137)
+
+    @classmethod
+    def capture(cls, client):
+        image = _decode_png(client.screenshot())
+        if image.shape[:2] != (1080, 1920):
+            raise VisualError('十尾人柱力仅支持 1920×1080 横屏，已停止操作')
+        return cls(cv2.resize(image, (1440, 810), interpolation=cv2.INTER_AREA))
+
+    @cached_property
+    def hsv(self):
+        return cv2.cvtColor(self.bgr, cv2.COLOR_BGR2HSV)
+
+    def locate(self, name, region=None):
+        marker = markers()[name]
+        h, w = marker.shape
+        if region is None:
+            x, y = ORIGINS[name]
+            region = x - 6, y - 6, x + w + 6, y + h + 6
+        x, y, x2, y2 = region
+        scores = cv2.matchTemplate(self.mask[y:y2, x:x2], marker, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+        return score, (x + dx + w // 2, y + dy + h // 2)
+
+    def has(self, name, minimum=.80):
+        return self.locate(name)[0] >= minimum
+
+    def find(self, name, region, minimum=.80):
+        score, point = self.locate(name, region)
+        return point if score >= minimum else None
+
+    def orange_x(self, x, y):
+        area = self.hsv[y - 23:y + 22, x - 31:x + 31]
+        return cv2.countNonZero(cv2.inRange(area, (0, 175, 166), (18, 255, 255))) > 370
+
+    @cached_property
+    def ninja(self):
+        return self.find('ninja', (30, 160, 1390, 600), .76)
+
+    @cached_property
+    def hall(self):
+        if self.orange_x(1393, 38):
+            return self.find('hall', (680, 130, 1440, 490), .74)
+
+    @cached_property
+    def page(self):
+        """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
+        if self.has('confirm') and self.has('cancel'):
+            if self.has('question', .89) and self.has('cost', .92):
+                return 'cost'
+            if self.has('no_reward', .89):
+                return 'free'
+            if self.has('exit_team', .89):
+                return 'leave'
+            if self.has('disband', .89):
+                return 'disband'
+            return None
+        if self.has('claim_dialog', .89) and self.has('collect'):
+            return 'collect'
+        if self.has('mission') and self.has('ten'):
+            return 'missions'
+        if self.has('completed'):
+            return 'completed'
+        if self.has('menu') and self.has('back') and self.orange_x(1345, 46):
+            if self.has('selected') and self.has('story') and self.has('challenge'):
+                return 'ten'
+            return 'menu'
+        if self.has('title') and self.has('create') and self.has('back'):
+            return 'teams'
+        if self.has('setup') and self.has('target') and self.has('normal'):
+            return 'settings'
+        if self.has('room_id'):
+            if self.has('start') and self.has('more'):
+                return 'host'
+            if self.has('exit'):
+                return 'member'
+        if self.hall:
+            return 'hall'
+        if self.ninja or (self.has('home_fixed') and self.has('rewards', .7)):
+            return 'home'
+
+    @property
+    def victory(self):
+        return self.has('victory') and self.has('clear_time') and self.has('back')
+
+    @property
+    def public_team(self):
+        box = self.hsv[489:529, 542:584]
+        return cv2.countNonZero(cv2.inRange(box, (35, 60, 120), (90, 255, 255))) > 90
+
+    @property
+    def power_list(self):
+        return not self.has('public') and not self.has('accept') and self.mask[468:608, 685:889].mean() > .82
+
+    def power_value(self, *, dropdown):
+        """列表和选中栏字号不同。两个位置都要同时读到 1700 万和开头的 17。"""
+        name = 'option' if dropdown else 'power'
+        region = (705, 455, 880, 757) if dropdown else None
+        score, (cx, cy) = self.locate(name, region)
+        if score < (.885 if dropdown else .92):
+            return None
+        value = markers()[name]
+        h, w = value.shape
+        x, y = cx - w // 2, cy - h // 2
+        prefix = value[:, :round(w * .35)]
+        area = self.mask[y:y + h, x:x + prefix.shape[1]]
+        if cv2.matchTemplate(area, prefix, cv2.TM_CCOEFF_NORMED)[0, 0] >= .85:
+            return cx, cy
+
+    @property
+    def stage(self):
+        if not self.has('map', .68) or not self.has('revive', .67):
+            return None
+        # 「第几阶段」只相差一两横，战斗特效遮字时等下一帧。
+        scores = sorted((self.locate(name)[0], stage)
+                        for stage, name in enumerate(('first', 'second', 'third'), 1))
+        best, stage = scores[-1]
+        return stage if best >= .78 and best - scores[-2][0] > .05 else None
+
+    def tile(self, stage):
+        x, y, step, cols, rows = GRIDS[stage]
+        roi = self.hsv[y:y + rows * step + 3, x:x + cols * step + 3]
+        gold = cv2.inRange(roi, (21, 65, 166), (39, 255, 255))
+        scores = []
+        for row in range(rows):
+            for col in range(cols):
+                left, top = col * step, row * step
+                cell = gold[top:top + step + 3, left:left + step + 3]
+                border = cv2.countNonZero(cell) - cv2.countNonZero(cell[8:-8, 8:-8])
+                scores.append((border, (col, row)))
+        scores.sort(reverse=True)
+        best, position = scores[0]
+        # 阶段一、二首领房的橙框会盖住一部分黄色边缘。
+        minimum = 125 if stage < 3 and position == (1, 0) else 250
+        return position if best > minimum and best > 1.2 * scores[1][0] else None
+
+    @property
+    def attack_button(self):
+        area = self.bgr[603:740, 1214:1359]
+        return cv2.countNonZero(cv2.inRange(area, (0, 121, 176), (142, 234, 255))) > 1420
+
+    def defeated(self, *, split=False):
+        area = self.hsv[19:80, 1284:1345] if split else self.hsv[684:755, 817:887]
+        red = cv2.inRange(area, (0, 140, 140), (9, 255, 255))
+        if split:
+            return 300 < cv2.countNonZero(red) < 2700
+        # 底部血条旁的红色技能特效不能当作头像上的击败标记。
+        score = cv2.matchTemplate(red, markers()['red_cross'], cv2.TM_CCOEFF_NORMED)
+        return score[0, 0] > .58
+
+    @cached_property
+    def feet(self):
+        if not self.attack_button:
+            # 静止时光圈会隐去。自建队始终在 1 号位，只取头顶编号，不保存昵称。
+            badge = self.find('leader', (0, 134, 1330, 500), .61)
+            if badge:
+                return badge[0] + 138, badge[1] + 341
+        # 自己的脚下是亮蓝圈，队友为暗蓝色。两种缩放分别匹配，避开小地图。
+        blue = cv2.inRange(self.hsv[430:805], (87, 49, 177), (111, 255, 255))
+        candidates = []
+        for name in ('ring', 'glow'):
+            shape = markers()[name]
+            h, w = shape.shape
+            result = cv2.matchTemplate(blue, shape, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(result)
+            candidates.append((score, (x + w // 2, 430 + y + h // 2)))
+        score, point = max(candidates)
+        return point if score > .41 else None
+
+    def clipped_ring_on_right(self):
+        # 分裂体房最右侧只剩半个光圈。避开右门和技能按钮，检查画面最后一小条。
+        blue = cv2.inRange(self.hsv[450:630, 1398:], (87, 49, 177), (111, 255, 255))
+        return 300 < cv2.countNonZero(blue) < 1000
+
+    def doors(self, stage):
+        # 箭头的朝向是地图方向，门本身可能在人物左边。返回脚底应到达的位置。
+        green = cv2.inRange(self.hsv[245:625], (35, 70, 143), (84, 255, 255))
+        green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((4, 4), np.uint8))
+        doors = {}
+        for x, y, w, h, area in cv2.connectedComponentsWithStats(green)[2][1:]:
+            if not (14 <= w < 44 and 15 <= h <= 45 and area >= 120):
+                continue
+            px, py = int(x + w // 2), int(y + h // 2) + 245
+            if stage == 3 and 516 < py < 561:
+                doors['down'] = px, 784
+            elif 560 <= py <= 590 and px > 910:
+                doors['right'] = px + 119, 649
+            elif 560 <= py <= 590 and px < 490:
+                doors['left'] = px - 119, 649
+            elif stage == 1 and 342 < py < 386:
+                doors['up'] = px, 586
+            elif stage == 2 and 275 < py < 352 and not 1008 < px < 1210:
+                doors['up'] = px, 568 if self.attack_button else 518
+        return doors
+
+    def hand_present(self, col):
+        # 被击败的手在营地小地图上变成暗色空格。
+        left = 1016 + col * 65
+        cell = self.hsv[206:242, left:left + 51, 2]
+        return np.count_nonzero(cell > 96) > 400
+
+    def scrolls(self):
+        marker = markers()['scroll']
+        scene = self.mask[378:760, 48:1390]
+        scores = np.maximum(*[cv2.matchTemplate(scene, template, cv2.TM_CCOEFF_NORMED)
+                              for template in (marker, cv2.flip(marker, 1))])
+        # 爆发特效会冲淡轮廓，另外检查黄色卷轴和下方的橙色光晕。
+        gold = cv2.inRange(self.hsv[375:763, 47:1391], (10, 110, 165), (34, 255, 255))
+        colored = markers()['scroll_gold']
+        colors = np.maximum(*[cv2.matchTemplate(gold, template, cv2.TM_CCOEFF_NORMED)
+                              for template in (colored, cv2.flip(colored, 1))])
+        scores = np.maximum(scores, colors)
+        points = []
+        for _ in range(6):
+            _, score, _, (x, y) = cv2.minMaxLoc(scores)
+            if score < .50:
+                break
+            if cv2.countNonZero(gold[y + 17:y + 77, x:x + 49]) > 610:
+                points.append((x + 71, y + 443))
+            scores[max(0, y - 49):y + 49, max(0, x - 45):x + 45] = 0
+        return points
+
+    def near_blue_door(self, x, y):
+        area = self.hsv[max(0, y - 164):y + 15, max(0, x - 95):x + 95]
+        return cv2.countNonZero(cv2.inRange(area, (90, 50, 170), (115, 255, 255))) > 2000

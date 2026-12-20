@@ -109,7 +109,10 @@ import numpy as np
 installed_root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(installed_root))
 from naruto_daily.login_service import qr_navigation
+from naruto_daily.ten_tails.vision import markers, ORIGINS
 
+assert set(markers()) == set(ORIGINS)
+assert all(mask.dtype == np.uint8 and mask.ndim == 2 for mask in markers().values())
 assert Path(qr_navigation.__file__).resolve().is_relative_to(installed_root)
 names = ('qq_android', 'start_game', 'switch_account', 'add_account',
          'game_back', 'other_login', 'qr_heading', 'scan_login',

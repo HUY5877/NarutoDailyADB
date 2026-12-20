@@ -1,0 +1,125 @@
+"""实战按画面逐步推进。切图、阵亡及结算期间停止出招。"""
+import logging
+
+from naruto_daily.common.execution import check_execution
+from naruto_daily.common.visual import VisualError
+from .navigation import JOYSTICK, cover, direction, travel
+
+LOGGER = logging.getLogger('naruto_daily')
+SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
+
+
+class Battle:
+    def __init__(self, raid):
+        self.raid = raid
+        self.client = raid.client
+        self.clock = raid.clock
+        self.stage = None
+        self.pos = self.previous = None
+        self.way = None
+        self.attempt = 0
+        self.cover_until = 0
+        self.cover_start = 0
+        self.cover_moves = 0
+
+    def move(self, command):
+        check_execution()
+        self.client.swipe(*JOYSTICK, *command)
+
+    def fight(self, frame, tap):
+        now = self.clock()
+        if self.stage == 3:
+            if frame.find('warning', (460, 140, 972, 241)):
+                if now >= self.cover_until:
+                    LOGGER.info('十字奉火倒计时，暂停攻击寻找附近卷轴')
+                    self.cover_start = now
+                    self.cover_moves = 0
+                # 倒计时之后还有「爆发预备」。持续可见时延后恢复，不能重新计一轮。
+                self.cover_until = max(self.cover_start + 16.5, now + 1.8)
+                if now - self.cover_start < 9 and self.cover_moves < 3:
+                    command = cover(frame)
+                    if command:
+                        self.cover_moves += 1
+                        self.move(command)
+                self.raid.pause(.38)
+                return
+            if now < self.cover_until:
+                self.raid.pause(.3)
+                return
+        if self.attempt == 0:
+            if self.stage == 1 and self.pos == (0, 1):
+                self.move((48, 820, 820))
+            elif self.stage == 1:
+                self.move((600, 787, 850))
+            elif self.stage == 2 and self.pos == (1, 0):
+                self.move((600, 744, 1500))
+            elif self.stage == 3:
+                self.move((612, 797, 1270))
+            self.attempt += 1
+            return
+        # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。
+        if tap is None:
+            for point in SKILLS:
+                check_execution()
+                self.client.tap(*point)
+        else:
+            end = now + .86
+            while self.clock() < end:
+                check_execution()
+                tap()
+                self.raid.pause(.035)
+
+    def step(self, frame, stage, pos, tap):
+        if (stage, pos) != (self.stage, self.pos):
+            self.previous = self.pos if self.stage == stage else None
+            self.stage, self.pos = stage, pos
+            self.way = None
+            self.cover_until = 0
+            LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
+            self.raid.pause(.4)
+            return
+        way = direction(frame, stage, pos)
+        if way == 'wait':
+            # 箭头闪烁时保留上次的移动次数，不能重放出生点的大步移动。
+            self.raid.pause(.45)
+            return
+        if way != self.way:
+            self.way = way
+            self.attempt = 0
+        if way == 'fight' and not frame.attack_button:
+            self.raid.pause(.45)
+        elif way == 'fight':
+            self.fight(frame, tap)
+        else:
+            command = travel(frame, stage, pos, self.previous, way, self.attempt)
+            self.move(command)
+            self.attempt += 1
+            if self.attempt == 4:
+                LOGGER.info('十尾人柱力仍在原格，根据脚下光圈和门的位置继续修正')
+            self.raid.pause(1.6)
+
+    def run(self):
+        last_seen = self.clock()
+        with self.client.battle_taps(SKILLS) as tap:
+            while self.clock() - last_seen < 90:
+                f = self.raid.frame()
+                if f.victory:
+                    LOGGER.info('已确认通关十尾人柱力')
+                    return
+                stage = f.stage
+                if self.stage and stage and stage < self.stage:
+                    self.raid.pause(.3)
+                    continue
+                if not stage:
+                    if f.has('skip', .89):
+                        self.raid.tap(1285, 68)
+                    else:
+                        self.raid.pause(.35)
+                    continue
+                pos = f.tile(stage)
+                if pos is None or not (f.attack_button or f.has('guide', .63) or f.has('members', .70)):
+                    self.raid.pause(.3)
+                    continue
+                last_seen = self.clock()
+                self.step(f, stage, pos, tap)
+        raise VisualError('十尾人柱力长时间没有可操作的战斗画面，未确认通关')

@@ -112,7 +112,7 @@ class DailySession:
                 raise ConfigError('缺少决斗场周胜 tasks.arena_weekly 入口动作，请更新配置文件')
             actions = [*self._login_actions, *deepcopy(entry)]
         else:
-            actions = build_all(selected_settings)
+            actions = build_all(selected_settings, ten_tails=self.user_options.get('teamRaidMode') == 'ten_tails')
         self._daily_actions = actions[len(self._login_actions):]
         main_actions = [action for action in self._login_actions if action["type"] == "return_to_main"]
         if not main_actions:

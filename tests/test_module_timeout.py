@@ -156,7 +156,7 @@ def test_arena_weekly_does_not_capture_during_its_planned_forty_minutes(monkeypa
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('name', ['enter_secret_realm', 'handle_secret_realm', 'arena_weekly'])
+@pytest.mark.parametrize('name', ['enter_secret_realm', 'handle_secret_realm', 'handle_ten_tails', 'arena_weekly'])
 def test_excluded_module_keeps_its_nested_return_timer(monkeypatch, name):
     async def scenario():
         monitor, clock, storage, calls, _ = monitor_for(monkeypatch)

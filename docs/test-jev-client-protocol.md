@@ -84,13 +84,15 @@ PostgreSQL 复用同一主机、端口和账号，仅 URL 中的数据库名不�
   "expiresAt": "创建后有效期内的带时区 ISO 8601 时间",
   "objectKey": "login-test-jev/同一个 UUID/qr.png",
   "loginType": "android_qq",
-  "userOptions": {"equipmentStamina": true, "secretRealmMode": "all"}
+  "userOptions": {"equipmentStamina": true, "secretRealmMode": "all", "teamRaidMode": "skip"}
 }
 ```
 
 示例使用当前测试 OSS 前缀，实际 `objectKey` 必须精确等于 `${OSS_KEY_PREFIX}/${taskId}/qr.png`。时间和 UUID 是占位符，实际值须符合既有校验。刷新命令格式为 `{taskId, requestId, requestedAt}`，TTL 600 秒；子进程只读取当前任务的刷新 key，上传成功后由父进程确认和删除。会话、摘要、日志、刷新幂等和保留规则沿用原协议。
 
 浏览器通过自己的网站后端访问状态和二维码，不接收 Redis、数据库、OSS 或 Cloudflare 凭据。测试站的 JWT 和 Cookie 独立配置，测试账号须在测试站重新注册。
+
+启用「十尾人柱力」时，同一对象传 `"teamRaidMode":"ten_tails"`。设为 `"skip"` 或不传则跳过，旧任务不会自动扣券。只在日常线路生效，位置为小队突袭之后、秘境探险之前。该选项与秘境开关独立。执行会使用当前忍者，有奖励时可能消耗 1 张团本挑战券。请先更新任务执行端再发送新字段，队列不接受练习模式。
 
 客户端 `test` 分支可在同一 `userOptions` 对象增加 `"mainTask":"arena_weekly"` 选择决斗场周胜，`daily` 或省略该字段继续原日常。周胜沿用相同扫码流程，清弹窗后按固定坐标点击主界面设置按钮，不依赖该按钮模板；确认进入设置页后再点击高级设置，在两列选项之间的空白区域向上滑动 10 次滚到底部（`scroll_swipes` 可配置为 1 到 20 次）；定位“决斗场只匹配玩家”，仅在已勾选时点击取消，并重新截图确认未勾选。随后调用现有回主界面模块，确认回到主界面后先向右滑动主场景 5 次回到最左端，再从左向右搜索，最多向左滑动 15 次。每个搜索位置只调用一次常规生成模型，根据当前截图定位决斗场入口。模型确认入口并返回有效坐标时，通过 ADB 直接点击。未确认入口或未返回有效坐标时，继续向左滑动搜索。进入后通过 OpenCV 点击“忍术对战”图标并确认“好友切磋”可见，再调用原六区战斗模块，首次调用起独立执行 40 分钟。到时执行子进程终止，任务正常记录 `completed` 并释放实例；登录和决斗场入口准备不占用战斗的 40 分钟。
 

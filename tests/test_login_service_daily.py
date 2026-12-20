@@ -92,6 +92,31 @@ def session_for(tmp_path, *, change=None, matcher=None, subprocess_runner=None, 
     return session, clock, calls
 
 
+@pytest.mark.parametrize('options, expected', [
+    ({}, False),
+    ({'teamRaidMode': 'skip'}, False),
+    ({'teamRaidMode': 'ten_tails'}, True),
+    ({'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True),
+    ({'mainTask': 'arena_weekly', 'teamRaidMode': 'ten_tails'}, False),
+])
+def test_daily_session_selects_ten_tails_only_for_opted_in_daily(tmp_path, options, expected):
+    def configure(payload):
+        example = json.loads((PROJECT_ROOT / 'config.example.json').read_text(encoding='utf-8'))
+        for name in ('squad_assault', 'ten_tails', 'secret_realm', 'arena_weekly'):
+            payload['tasks'][name] = example['tasks'][name]
+
+    session, _, calls = session_for(tmp_path, change=configure, user_options=options)
+    actions = [a['type'] for a in session._daily_actions]
+    assert actions.count('handle_ten_tails') == int(expected)
+    if expected:
+        assert actions.index('handle_ten_tails') > actions.index('handle_squad_assault')
+        if options.get('secretRealmMode') == 'skip':
+            assert 'enter_secret_realm' not in actions
+        else:
+            assert actions.index('handle_ten_tails') < actions.index('enter_secret_realm')
+    assert not calls
+
+
 def test_scan_settings_need_no_saved_account_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("LOGIN_ACCOUNT_NAME", raising=False)
     path = config_file(tmp_path)

@@ -24,6 +24,7 @@ from .abundance import handle_abundance
 from .secret_realm import handle_secret_realm
 from .survival_challenge import handle_survival_challenge
 from .squad_assault import handle_squad_assault
+from .ten_tails import handle_ten_tails
 from .ichiraku import handle_ichiraku_takeout
 from .equipment import handle_equipment_upgrade
 from .arena import enter_arena, prepare_arena_matchmaking
@@ -41,6 +42,7 @@ ACTION_NAMES = {
     "handle_abundance": "挑战丰饶之间并执行通用战斗",
     "handle_survival_challenge": "执行生存挑战扫荡并按重置次数循环",
     "handle_squad_assault": "取消四倍奖励并循环匹配小队突袭",
+    "handle_ten_tails": "十尾人柱力团队副本",
     "wait": "等待",
     "popup_cleanup": "循环清理弹窗",
     "handle_login_return": "检查并领取回归礼包",
@@ -178,6 +180,8 @@ class ActionRunner:
                         self.client, action, template_matcher=self.template_matcher,
                         asset_root=self.asset_root, sleep=self.sleep,
                     )
+                elif action_type == "handle_ten_tails":
+                    handle_ten_tails(self.client, action, sleep=self.sleep)
                 elif action_type == "enter_secret_realm":
                     entered = enter_secret_realm(self.client, action, template_matcher=self.template_matcher,
                                                  asset_root=self.asset_root, sleep=self.sleep)

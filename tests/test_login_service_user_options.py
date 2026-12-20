@@ -28,6 +28,8 @@ INVALID_OPTIONS = [
     {'secretRealmMode': None}, {'secretRealmMode': True}, {'secretRealmMode': False},
     {'secretRealmMode': 0}, {'secretRealmMode': []}, {'secretRealmMode': {}},
     {'secretRealmMode': 'ONCE'}, {'secretRealmMode': ''}, {'secretRealmMode': 'other'},
+    {'teamRaidMode': None}, {'teamRaidMode': True}, {'teamRaidMode': []},
+    {'teamRaidMode': 'practice'}, {'teamRaidMode': 'all'},
     {'secretRealmMode': 'once', 'secretRealmOnce': False},
     {'secretRealmMode': 'all', 'secretRealmOnce': True},
     {'secretRealmMode': 'skip', 'secretRealmOnce': True},
@@ -77,6 +79,13 @@ def test_legacy_tasks_default_to_equipment_stamina_enabled(parse, options):
 
 
 @pytest.mark.parametrize("parse", [parse_queue, parse_http])
+@pytest.mark.parametrize("mode", ["ten_tails", "skip"])
+def test_team_raid_mode_survives_submission(parse, mode):
+    record = parse(queue_body() | {"userOptions": {"teamRaidMode": mode, "secretRealmMode": "skip"}})
+    assert record.user_options == {"equipmentStamina": True, "secretRealmMode": "skip", "teamRaidMode": mode}
+
+
+@pytest.mark.parametrize("parse", [parse_queue, parse_http])
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
 def test_explicit_options_are_preserved_without_sharing_input_or_records(parse, enabled, mode):
@@ -116,8 +125,9 @@ def test_http_submission_rejects_invalid_options(value):
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mode):
-    options = {"equipmentStamina": enabled, 'secretRealmMode': mode}
+@pytest.mark.parametrize('raid', [{}, {'teamRaidMode': 'ten_tails'}])
+def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mode, raid):
+    options = {"equipmentStamina": enabled, 'secretRealmMode': mode, **raid}
     record = parse_queue(queue_body() | {"userOptions": options})
     config = ServiceConfig(ldplayer_console_path=Path("unused-dnconsole.exe"))
     # The runtime never starts: injected storage and child transport keep this
@@ -140,10 +150,12 @@ def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mo
     assert message["userOptions"] == options
     assert 'secretRealmOnce' not in message
     assert 'secretRealmMode' not in message
+    assert 'teamRaidMode' not in message
 
 
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-def test_redis_claim_and_requeue_keep_complete_user_options(mode):
+@pytest.mark.parametrize('raid', [{}, {'teamRaidMode': 'ten_tails'}])
+def test_redis_claim_and_requeue_keep_complete_user_options(mode, raid):
     fakeredis = pytest.importorskip("fakeredis.aioredis")
     pytest.importorskip("lupa")
 
@@ -153,7 +165,7 @@ def test_redis_claim_and_requeue_keep_complete_user_options(mode):
             config = ServiceConfig(redis_url="redis://unused.invalid", redis_queue_key="test:options:tasks")
             queue = RedisTaskQueue(config, client=client)
             next_worker = RedisTaskQueue(config, client=client)
-            options = {"equipmentStamina": False, 'secretRealmMode': mode}
+            options = {"equipmentStamina": False, 'secretRealmMode': mode, **raid}
             body = queue_body() | {"userOptions": options}
             session = {
                 "id": body["id"], "status": "queued", "createdAt": body["createdAt"],

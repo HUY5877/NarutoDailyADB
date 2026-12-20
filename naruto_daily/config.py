@@ -32,8 +32,9 @@ class Settings:
 
 
 ROOT_KEYS = {"adb_path", "serial", "screen", "tasks"}
-TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "secret_realm", "arena_weekly"}
+TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "ten_tails", "secret_realm", "arena_weekly"}
 ACTION_KEYS = {
+    "handle_ten_tails": {"type", "match_wait_seconds"},
     "prepare_arena_matchmaking": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
         "scroll_swipes", "settings_button", "advanced_tab", "players_only_label",
@@ -321,6 +322,12 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         # 兼容旧配置；装备流程已全部使用模型判断，不再依赖这四个模板。
         optional_keys = optional_keys | {"one_click_sweep", "start_sweep", "sweep_done", "advance"}
     _require_exact_keys(action, ACTION_KEYS[action_type], context, optional_keys)
+    if action_type == "handle_ten_tails":
+        if (width, height) != (1920, 1080):
+            raise ConfigError(f"{context} 的十尾人柱力只支持 1920×1080")
+        if type(action["match_wait_seconds"]) is not int or not 30 <= action["match_wait_seconds"] <= 600:
+            raise ConfigError(f"{context}.match_wait_seconds 必须为 30 到 600 之间的整数")
+        return
     if action_type == "prepare_arena_matchmaking":
         if (width, height) != (1920, 1080):
             raise ConfigError(f"{context} 的决斗场匹配设置只支持 1920×1080 安卓画面")
@@ -814,13 +821,17 @@ def load_settings(path: Path) -> Settings:
     tasks = payload["tasks"]
     if not isinstance(tasks, dict):
         raise ConfigError("tasks 必须是对象")
-    _require_exact_keys(tasks, TASK_NAMES, "tasks", optional={"secret_realm", "survival_challenge", "squad_assault", "ichiraku_takeout", "equipment_upgrade", "arena_weekly"})
+    _require_exact_keys(tasks, TASK_NAMES, "tasks", optional={"secret_realm", "survival_challenge", "squad_assault", "ichiraku_takeout", "equipment_upgrade", "arena_weekly", "ten_tails"})
     validated: dict[str, list[dict[str, Any]]] = {}
     for task_name, actions in tasks.items():
         if not isinstance(actions, list):
             raise ConfigError(f"任务 {task_name} 必须是列表")
         normalized_actions = [_normalize_action(action, task_name) for action in actions]
+        if task_name == 'ten_tails' and [a['type'] for a in normalized_actions] != ['handle_ten_tails']:
+            raise ConfigError('tasks.ten_tails 必须只包含一次 handle_ten_tails')
         for index, action in enumerate(normalized_actions):
+            if action['type'] == 'handle_ten_tails' and task_name != 'ten_tails':
+                raise ConfigError('handle_ten_tails 只能放在 tasks.ten_tails 中')
             _validate_action(action, width, height, f"{task_name}[{index}]")
         validated[task_name] = normalized_actions
     serial = payload["serial"]

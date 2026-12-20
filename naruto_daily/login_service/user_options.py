@@ -4,12 +4,14 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 
 SecretRealmMode = Literal['once', 'all', 'skip']
+TeamRaidMode = Literal['ten_tails', 'skip']
 MainTask = Literal['daily', 'arena_weekly']
 ARENA_WEEKLY_SECONDS = 40 * 60
 
 
 class UserOptions(TypedDict):
     mainTask: NotRequired[MainTask]
+    teamRaidMode: NotRequired[TeamRaidMode]
     equipmentStamina: bool
     secretRealmMode: SecretRealmMode
 
@@ -21,7 +23,8 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     """Normalize legacy omissions, preserving explicit false and rejecting bad data."""
     if value is _MISSING:
         value = {}
-    if not isinstance(value, dict) or set(value) - {"mainTask", "equipmentStamina", "secretRealmMode", "secretRealmOnce"}:
+    if not isinstance(value, dict) or set(value) - {
+            "mainTask", "equipmentStamina", "secretRealmMode", "secretRealmOnce", "teamRaidMode"}:
         raise ValueError("Invalid user options")
     if 'mainTask' in value and (not isinstance(value['mainTask'], str) or value['mainTask'] not in ('daily', 'arena_weekly')):
         raise ValueError('Invalid main task')
@@ -38,6 +41,10 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     if 'secretRealmMode' in value and 'secretRealmOnce' in value and secret_realm_mode != legacy_mode:
         raise ValueError('Conflicting secret realm options')
     result: UserOptions = {"equipmentStamina": equipment_stamina, 'secretRealmMode': cast(SecretRealmMode, secret_realm_mode)}
+    if 'teamRaidMode' in value:
+        if value['teamRaidMode'] not in ('ten_tails', 'skip'):
+            raise ValueError('Invalid team raid mode')
+        result['teamRaidMode'] = value['teamRaidMode']
     if 'mainTask' in value:
         result['mainTask'] = cast(MainTask, value['mainTask'])
     return result
