@@ -73,6 +73,9 @@ class Raid:
         for _ in range(5):
             if frame.page == 'home':
                 return
+            if frame.page == 'covered_home':
+                LOGGER.info('十尾人柱力已返回主页，有遮挡，保留弹窗')
+                return
             if frame.page in ('ten', 'menu', 'teams'):
                 self.tap(125, 766, delay=1.2)
             elif frame.page == 'hall':
@@ -81,7 +84,7 @@ class Raid:
                 self.tap(1150, 620, delay=1.2)
             else:
                 break
-            frame = self.wait(*ENTRY, 'teams')
+            frame = self.wait(*ENTRY, 'teams', 'covered_home')
         raise VisualError('十尾人柱力结束后未能确认返回主界面')
 
     def enter(self, frame, practice, *, retry=False):

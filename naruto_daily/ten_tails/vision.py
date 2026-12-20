@@ -141,6 +141,12 @@ class Frame:
             return 'hall'
         if self.ninja or (self.has('home_fixed') and self.has('rewards', .7)):
             return 'home'
+        # 节日活动可能在退出大厅时遮住主页。只认暗下来的「忍者挑战」，不能点穿弹层。
+        if cv2.countNonZero(self.mask) < self.mask.size * .03:
+            gray = cv2.cvtColor(self.bgr[160:600, 30:1390], cv2.COLOR_BGR2GRAY)
+            scores = cv2.matchTemplate(np.uint8(gray > 35), markers()['ninja'], cv2.TM_CCOEFF_NORMED)
+            if scores.max() >= .83:
+                return 'covered_home'
 
     @property
     def victory(self):

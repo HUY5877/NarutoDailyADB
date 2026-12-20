@@ -640,6 +640,26 @@ def test_ninja_partial_label_needs_a_verified_home():
         assert bool(Frame(image).ninja) is expected
 
 
+def test_overlay_on_home_after_victory_is_not_another_raid_failure(caplog):
+    covered = Frame(picture('ninja').bgr // 4)
+    assert covered.page == 'covered_home' and covered.ninja is None
+    device = Device(picture('victory', 'clear_time', 'back'), hall(), covered)
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert device.raid().finish(practice=True) == 'cleared'
+    assert '保留弹窗' in caplog.text
+    assert device.taps == [(173, 1021), (1857, 51)]
+
+
+def test_dim_home_is_not_an_actionable_entry_and_dark_screen_is_not_home():
+    covered = Frame(picture('ninja').bgr // 4)
+    assert picture().page is None
+    assert Frame(hall().bgr // 4).page is None
+    device = Device(*[covered] * 30)
+    with pytest.raises(VisualError, match='停止点击'):
+        device.raid().run(360, practice=True)
+    assert not device.taps and not device.moves
+
+
 @pytest.mark.parametrize('setting', [None, True, -1, .5, '2'])
 def test_invalid_retry_count_rejected(tmp_path, setting):
     payload = json.loads((ROOT / 'config.example.json').read_text(encoding='utf8'))
