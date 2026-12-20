@@ -1,6 +1,7 @@
 """用去掉玩家信息的界面字样拼图，所有输入只记到假设备。"""
 from contextlib import contextmanager
 import json
+import logging
 from pathlib import Path
 
 import cv2
@@ -468,6 +469,38 @@ def test_match_timeout_then_success_in_new_room():
     assert device.raid().run(0, practice=True) == 'cleared'
     assert device.taps.count((953, 817)) == 2
     assert device.taps.count((1832, 51)) == 1
+
+
+def test_single_raid_action_reports_retry_and_five_steps_to_web(monkeypatch, caplog):
+    from naruto_daily.login_service.log_events import ProtocolLogHandler
+    from naruto_daily.runner import ActionRunner
+
+    final = picture('victory', 'clear_time', 'back')
+    device = Device(
+        menu('one'), dialog('no_reward'), lobby(), public_settings(),
+        host('matching'), host('matching'), dialog('disband'), hall(), picture('ninja'),
+        picture('ninja'), hall(), menu('one'), dialog('no_reward'), lobby(), public_settings(),
+        host('full', 'six'), picture('skip'), combat(1, (0, 1)), combat(1, (1, 1)),
+        combat(2, (1, 3)), combat(3, (4, 4)), final, final, hall(), picture('ninja'),
+    )
+    monkeypatch.setattr(Raid, 'frame', lambda self: device.frame())
+    runner = ActionRunner(device, sleep=device.sleep)
+    with caplog.at_level(logging.INFO, logger='naruto_daily'), execution_scope(
+        3000, clock=lambda: device.time, sleep=device.sleep,
+    ):
+        result = runner.run([{'type': 'handle_ten_tails', 'match_wait_seconds': 1, 'practice': True}])
+    assert result.action_count == 1
+    events = []
+    handler = ProtocolLogHandler(events.append)
+    for record in caplog.records:
+        handler.handle(record)
+    progress = [e for e in events if 'actionIndex' in e]
+    assert {e['actionTotal'] for e in progress} == {5}
+    retry = next(i for i, e in enumerate(progress) if '第 1/2 次重试' in e['message'])
+    assert any(e['actionIndex'] == 1 and '正在匹配' in e['message'] for e in progress[:retry])
+    assert progress[retry]['actionIndex'] == 0
+    assert [e['actionIndex'] for e in progress if e['actionIndex'] >= 2] == [2, 3, 4, 5]
+    assert '已确认通关' in progress[-1]['message']
 
 
 @pytest.mark.parametrize('active', [False, True])

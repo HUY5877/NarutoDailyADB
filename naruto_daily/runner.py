@@ -82,9 +82,11 @@ class ActionRunner:
             return self._run(actions)
 
     def _run(self, actions: Sequence[dict]) -> RunSummary:
+        # 团本只有一个入口动作，公开进度由组队、三阶段和结算分别上报。
+        raid = len(actions) == 1 and actions[0].get('type') == 'handle_ten_tails'
         LOGGER.info(
             "开始执行，共 %d 个动作", len(actions),
-            extra={"action_index": 0, "action_total": len(actions)},
+            extra=None if raid else {"action_index": 0, "action_total": len(actions)},
         )
         action_count = len(actions)
         skip_action_type: str | None = None
@@ -97,7 +99,7 @@ class ActionRunner:
                 raise ValueError(f"不支持的动作类型：{action_type!r}")
             LOGGER.info(
                 "动作 %d/%d：%s", index, len(actions), ACTION_NAMES[action_type],
-                extra={"action_index": index, "action_total": len(actions)},
+                extra=None if raid else {"action_index": index, "action_total": len(actions)},
             )
             if self.dry_run:
                 LOGGER.info("模拟运行，不发送输入")
@@ -231,6 +233,6 @@ class ActionRunner:
         check_execution()
         LOGGER.info(
             "执行结束：%d 个动作", action_count,
-            extra={"action_index": action_count, "action_total": action_count},
+            extra=None if raid else {"action_index": action_count, "action_total": action_count},
         )
         return RunSummary(action_count)

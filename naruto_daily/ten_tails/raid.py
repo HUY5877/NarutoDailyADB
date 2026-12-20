@@ -17,6 +17,11 @@ class Raid:
         self.clock = clock
         self.sleep = sleep
 
+    @staticmethod
+    def progress(step, message, *args):
+        """沿用扫码任务的进度字段。0 为进入，1 为组队，2 至 4 为战斗，5 为结算。"""
+        LOGGER.info(message, *args, extra={'action_index': step, 'action_total': 5})
+
     def pause(self, seconds):
         execution_sleep(seconds, self.sleep)
 
@@ -87,7 +92,7 @@ class Raid:
             self.return_home(frame)
             raise VisualError('未确认十尾人柱力仍在挑战中，停止重试，避免再次消耗挑战券')
         if not practice and not active and not ticket:
-            LOGGER.info('十尾人柱力未确认有剩余挑战券，跳过')
+            self.progress(0, '十尾人柱力未确认有剩余挑战券，跳过')
             self.return_home(frame)
             return None
         self.tap(1270, 675)
@@ -95,11 +100,11 @@ class Raid:
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
             if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
-                LOGGER.info('十尾人柱力%s，取消并返回', '不允许本次扣券' if paid else '今日已无奖励')
+                self.progress(0, '十尾人柱力%s，取消并返回', '不允许本次扣券' if paid else '今日已无奖励')
                 self.tap(850, 510)
                 self.return_home(self.wait('ten', 'menu'))
                 return None
-            LOGGER.info('十尾人柱力%s', '确认消耗一张挑战券' if paid else '确认无奖励练习')
+            self.progress(0, '十尾人柱力%s', '确认消耗一张挑战券' if paid else '确认无奖励练习')
             self.tap(585, 510, delay=1.2)
             return self.wait('missions', 'teams')
         if practice or not active:
@@ -108,7 +113,7 @@ class Raid:
                 next_frame = self.dismiss_missions()
             self.return_home(next_frame)
             return None
-        LOGGER.info('十尾人柱力继续已开启的挑战')
+        self.progress(0, '十尾人柱力继续已开启的挑战')
         return next_frame
 
     def dismiss_missions(self):
@@ -140,7 +145,7 @@ class Raid:
                 frame = self.wait('completed', 'hall', 'home')
         if frame.page not in ('completed', 'hall', 'home'):
             raise VisualError('十尾人柱力未确认挑战任务奖励，停止操作')
-        LOGGER.info('十尾人柱力挑战任务已结算')
+        self.progress(5, '十尾人柱力挑战任务已结算')
         self.return_home(frame)
 
     def create(self):
@@ -162,7 +167,7 @@ class Raid:
             elif not frame.power_value(dropdown=False):
                 self.tap(880, 431)
             elif frame.has('public') and frame.public_team and frame.has('accept'):
-                LOGGER.info('十尾人柱力创建 1700 万公开自强队')
+                self.progress(1, '十尾人柱力创建 1700 万公开自强队')
                 self.tap(715, 613, delay=1.2)
                 return True
             else:
@@ -230,12 +235,12 @@ class Raid:
                     return False
                 if full:
                     started = True
-                    LOGGER.info('十尾人柱力团长位已满六人，开始挑战')
+                    self.progress(1, '十尾人柱力团长位已满六人，开始挑战')
                     self.tap(1326, 744, delay=1)
                 # 横幅会遮住「匹配中」下沿。宁可等下一帧，也不能反复展开邀请菜单。
                 elif f.has('matching', .68):
                     if not matching:
-                        LOGGER.info('十尾人柱力正在匹配成员')
+                        self.progress(1, '十尾人柱力正在匹配成员')
                     matching = True
                     self.pause(.8)
                 elif f.has('match'):
@@ -282,10 +287,12 @@ class Raid:
             if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
                 if attempt:
                     raise VisualError('团本剩余时间不足，不再开新房间')
-                LOGGER.info('剩余时间不足，跳过十尾人柱力')
+                self.progress(0, '剩余时间不足，跳过十尾人柱力')
                 return 'skipped'
             if attempt:
-                LOGGER.info('十尾人柱力第 %d/%d 次重试，重新建队匹配', attempt, max_retries)
+                self.progress(0, '十尾人柱力第 %d/%d 次重试，重新建队匹配', attempt, max_retries)
+            else:
+                self.progress(0, '正在进入团队副本「十尾人柱力」')
             frame = self.select(self.wait(*ENTRY))
             frame = self.enter(frame, practice, retry=attempt > 0)
             if frame is None:

@@ -72,6 +72,8 @@ class Battle:
 
     def step(self, frame, stage, pos, tap):
         if (stage, pos) != (self.stage, self.pos):
+            if stage != self.stage:
+                self.raid.progress(stage + 1, '十尾人柱力进入第 %d 阶段', stage)
             self.previous = self.pos if self.stage == stage else None
             self.stage, self.pos = stage, pos
             self.way = None
@@ -106,7 +108,7 @@ class Battle:
             while self.clock() - last_seen < 90:
                 f = self.raid.frame()
                 if f.victory:
-                    LOGGER.info('已确认通关十尾人柱力')
+                    self.raid.progress(5, '已确认通关十尾人柱力')
                     return f
                 stage = f.stage
                 # 失败结算可能盖在战斗界面上。也有直接回到大厅的情况，连续两帧核实。
