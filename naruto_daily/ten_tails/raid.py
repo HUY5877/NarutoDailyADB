@@ -237,8 +237,7 @@ class Raid:
                     started = True
                     self.progress(1, '十尾人柱力团长位已满六人，开始挑战')
                     self.tap(1326, 744, delay=1)
-                # 横幅会遮住「匹配中」下沿。宁可等下一帧，也不能反复展开邀请菜单。
-                elif f.has('matching', .68):
+                elif f.matching:
                     if not matching:
                         self.progress(1, '十尾人柱力正在匹配成员')
                     matching = True

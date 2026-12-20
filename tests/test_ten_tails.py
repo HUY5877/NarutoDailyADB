@@ -137,6 +137,19 @@ def test_full_room_requires_leader_and_both_full_markers_and_recovers_drop():
     assert device.taps == [(1768, 992), (947, 900), (780, 683)] * 2
 
 
+def test_match_banner_preserves_matching_until_it_really_stops():
+    image = host('matching').bgr
+    x, y = ORIGINS['matching']
+    h, w = markers()['matching'].shape
+    image[y + h // 2:y + h, x:x + w] = (30, 40, 130)
+    banner = Frame(image)
+    assert not banner.has('matching', .68)
+    device = Device(host('matching'), banner, host(), host('match'), host('matching'),
+                    host('full', 'six'), picture('skip'))
+    assert device.raid().match(360)
+    assert device.taps == [(1360, 993), (1363, 700), (1768, 992)]
+
+
 def test_match_timeout_only_disbands_own_unstarted_room_even_with_open_dropdown():
     device = Device(host('matching'), host(), dialog('disband'), hall(), picture('ninja'))
     assert not device.raid().match(0)
@@ -270,6 +283,18 @@ def test_first_camp_side_portal_is_higher_than_standard_door(way, arrow, feet):
     assert not frame.doors(2)
     _, y, duration = travel(frame, 1, pos, None, way, 1)
     assert y < 650 and 450 < duration < 800
+
+
+@pytest.mark.parametrize('pos,way,x', [((0, 1), 'right', 1380), ((2, 1), 'left', 80)])
+def test_defeated_hand_walks_directly_to_lit_exit_once_before_fine_adjustment(pos, way, x):
+    frame = combat(1, pos, dead=True)
+    assert travel(frame, 1, pos, None, way, 1)[2] < 1000
+    frame.bgr[500:600, x - 25:x + 25] = (255, 185, 25)
+    lit = Frame(frame.bgr)
+    dx, dy, duration = travel(lit, 1, pos, None, way, 1)
+    assert (dx > 328) == (way == 'right')
+    assert abs(dy - 826) < 20 and duration > 1800
+    assert travel(lit, 1, pos, None, way, 2)[2] < 1000
 
 
 def test_second_stage_uses_different_layouts_and_checks_for_split_enemy():
@@ -426,23 +451,26 @@ def failure():
     return Frame(image)
 
 
-def test_wipe_rebuilds_once_resumes_paid_raid_and_claims_without_another_ticket():
+@pytest.mark.parametrize('losses', [1, 2])
+def test_wipe_rebuilds_and_resumes_paid_raid_without_another_ticket(losses):
     lost = failure()
     assert lost.failure
     final = picture('victory', 'clear_time', 'back')
+    retry = (
+        public_settings(), host('full', 'six'), picture('skip'), combat(3, (4, 4)), lost, lost,
+        hall(), picture('ninja'), picture('ninja'), hall(),
+        menu('active', 'one'), picture('mission', 'ten'), lobby(),
+    )
     device = Device(
-        menu('two'), dialog('question', 'cost'), lobby(), public_settings(),
-        host('full', 'six'), picture('skip'), combat(3, (4, 4)), lost, lost,
-        hall(), picture('ninja'),
-        picture('ninja'), hall(), menu('active', 'one'), picture('mission', 'ten'), lobby(),
+        menu('two'), dialog('question', 'cost'), lobby(), *(retry * losses),
         public_settings(), host('full', 'six'), picture('skip'), combat(1, (0, 1)), final, final,
         hall(), menu('active', 'one'), picture('mission', 'ten', 'claim'),
         picture('claim_dialog', 'collect'), picture('completed'), hall(), picture('ninja'),
     )
     assert device.raid().run(360, practice=False) == 'cleared'
-    assert device.taps.count((953, 817)) == 2
+    assert device.taps.count((953, 817)) == losses + 1
     assert device.taps.count((780, 680)) == 2  # 消耗一次，奖励确认一次
-    assert device.taps.count((1440, 533)) == 1
+    assert device.taps.count((1440, 533)) == losses
     assert not device.connected
 
 

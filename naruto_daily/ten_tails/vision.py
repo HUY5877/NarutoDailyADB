@@ -159,6 +159,18 @@ class Frame:
         return cv2.countNonZero(cv2.inRange(box, (35, 60, 120), (90, 255, 255))) > 90
 
     @property
+    def matching(self):
+        if self.has('matching', .68):
+            return True
+        # 跨服公告会盖住「匹配中」的下半行，上半行仍能完整看见。
+        x, y = ORIGINS['matching']
+        label = markers()['matching']
+        top = label[:len(label) // 2]
+        h, w = top.shape
+        region = self.mask[y - 6:y + h + 6, x - 6:x + w + 6]
+        return cv2.matchTemplate(region, top, cv2.TM_CCOEFF_NORMED).max() >= .82
+
+    @property
     def power_list(self):
         return not self.has('public') and not self.has('accept') and self.mask[468:608, 685:889].mean() > .82
 

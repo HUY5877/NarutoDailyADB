@@ -46,6 +46,11 @@ def travel(frame, stage, pos, previous, way, attempt):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
         return (65 if way == 'left' else 590), 834, 470
+    if stage == 1 and pos[0] != 1 and attempt == 1:
+        # 手被击败后的动画会吃掉第一段移动。蓝门已亮时继续直走，别在半路上下探门。
+        right = way == 'right'
+        if frame.near_blue_door(1380 if right else 80, 650):
+            return (636 if right else 30), 817, 2200
     if stage == 1 and way == 'up' and frame.feet:
         gate = frame.doors(stage)['up']
         if frame.feet[1] < 720 or frame.feet[0] > gate[0]:
