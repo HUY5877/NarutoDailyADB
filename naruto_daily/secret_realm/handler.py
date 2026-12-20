@@ -283,6 +283,13 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
     def verify_room(png):
         return room_button(images, png, action) is not None
 
+    def finish_at_zero():
+        if completed:
+            LOGGER.info('秘境挑战券已用完，共结束 %d 场战斗，直接结束本次任务', completed)
+        else:
+            LOGGER.info('秘境房间显示 0 张挑战券，本次未出战。若凌晨 5 点刷新时一直停在秘境，可回主城后重新进入核对')
+        return completed
+
     def report_first_success():
         nonlocal first_success_reported
         if not first_success_reported:
@@ -296,15 +303,13 @@ def handle_secret_realm(client, action, *, template_matcher=find_template_in_png
         LOGGER.info('[秘境探险 第%d轮] 读取剩余挑战券；大于0则复查后出战，等战斗结束回房间；为0则直接结束本次任务', completed+1)
         state = wait_for_tickets(images, model, action)
         if state.tickets == 0:
-            LOGGER.info('秘境挑战券已用完，共结束 %d 场战斗，直接结束本次任务', completed)
-            return completed
+            return finish_at_zero()
         check_memory(client, images.sleep)
         # 第一次读券保留 ADB 核验。房间复查和加载用独立的截图通道，进战斗后重新核对地图。
         with capture(verify_room) if capture else nullcontext():
             confirmed = confirm_deploy(images, model, action, state)
             if confirmed.tickets == 0:
-                LOGGER.info('出战前复查挑战券已为0，直接结束本次任务')
-                return completed
+                return finish_at_zero()
             if last_tickets is not None:
                 delta = last_tickets - confirmed.tickets
                 unchanged = unchanged + 1 if delta <= 0 else 0

@@ -95,6 +95,8 @@ def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_
         dict(secret_action(), **waits), {"type": "return_to_main"}, {"type": "wait", "seconds": 99}])
     assert client.taps == [(1443, 791), (1787, 920), (1787, 920)]
     assert len(battles) == 2 and returned == [] and len(calls) == 5
+    assert '共结束 2 场战斗' in caplog.text
+    assert '本次未出战' not in caplog.text
     assert summary.action_count == 1
     final = caplog.records[-1]
     assert final.getMessage() == '执行结束：1 个动作'
@@ -117,13 +119,14 @@ def test_zero_tickets_never_deploys_or_starts_battle(monkeypatch):
 
 
 @pytest.mark.parametrize('counts', [[0], [1, 0]], ids=['initial-zero', 'pre-deploy-zero'])
-def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts):
+def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts, caplog):
     from naruto_daily import runner
     from naruto_daily.secret_realm import handler
 
     client = SecretClient()
     waits = []
     calls = fake_model(monkeypatch, counts)
+    caplog.set_level('INFO', logger='naruto_daily')
 
     def unexpected(*args, **kwargs):
         raise AssertionError('确认零券后不能出战、调用回主界面或继续后续动作')
@@ -139,6 +142,9 @@ def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts):
     assert client.taps == [(1443, 791)]
     assert len(calls) == len(counts)
     assert 99 not in waits
+    assert '显示 0 张挑战券，本次未出战' in caplog.text
+    assert '秘境挑战券已用完' not in caplog.text
+    assert not any(getattr(r, 'secret_realm_completed', False) for r in caplog.records)
 
 
 def test_failed_battle_does_not_repeat_deploy(monkeypatch):

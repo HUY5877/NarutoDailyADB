@@ -231,7 +231,7 @@ def test_resume_requires_unobstructed_room_with_both_label_and_button(frame, mon
         handler.handle_secret_realm(Device(), action(), asset_root=ROOT, resume_room=True)
 
 
-def test_resume_room_at_zero_does_not_navigate_or_deploy(monkeypatch):
+def test_resume_room_at_zero_does_not_navigate_or_deploy(monkeypatch, caplog):
     room = encode(zero_room())
 
     class Device:
@@ -240,7 +240,10 @@ def test_resume_room_at_zero_does_not_navigate_or_deploy(monkeypatch):
 
     monkeypatch.setattr(handler, '_enter_room', lambda *a, **kw: pytest.fail('不应建房'))
     monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: None)
+    caplog.set_level('INFO', logger='naruto_daily')
     assert handler.handle_secret_realm(Device(), action(), asset_root=ROOT, resume_room=True) == 0
+    assert '本次未出战' in caplog.text
+    assert '回主城后重新进入核对' in caplog.text
 
 
 def test_confirmed_zero_needs_no_model_and_overrules_an_old_positive(monkeypatch):
