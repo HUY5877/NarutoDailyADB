@@ -90,6 +90,11 @@ def travel(frame, stage, pos, previous, way, attempt):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
+    if stage == 2 and way == 'left' and target and target[0] < 72 and not feet:
+        bottom = frame.left_ring_bottom()
+        if bottom is not None:
+            # 已在左门正下方，斜着走会沿屏幕边缘上下振荡。
+            return 328, 570, 510 if bottom >= 760 else 275
     if target and feet:
         dx, dy = target[0] - feet[0], target[1] - feet[1]
         if way == 'right':

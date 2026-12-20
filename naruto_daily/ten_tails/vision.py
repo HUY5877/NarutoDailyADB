@@ -254,6 +254,13 @@ class Frame:
         blue = cv2.inRange(self.hsv[450:630, 1398:], (87, 49, 177), (111, 255, 255))
         return 300 < cv2.countNonZero(blue) < 1000
 
+    def left_ring_bottom(self):
+        # 左门的蓝光止于 y=700 左右。角色贴边时只剩半圈，用下沿判断离门多远。
+        blue = cv2.inRange(self.hsv[700:, :112], (87, 49, 177), (111, 255, 255))
+        rows = np.flatnonzero(np.count_nonzero(blue, axis=1) >= 10)
+        if len(rows) >= 10:
+            return 700 + int(rows[-1])
+
     def doors(self, stage):
         # 箭头的朝向是地图方向，门本身可能在人物左边。返回脚底应到达的位置。
         green = cv2.inRange(self.hsv[245:625], (35, 70, 143), (84, 255, 255))

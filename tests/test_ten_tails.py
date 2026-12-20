@@ -325,6 +325,30 @@ def test_second_stage_uses_different_layouts_and_checks_for_split_enemy():
     assert travel(normal, 2, pos, (1, 2), 'up', 0)[0] > 328
 
 
+@pytest.mark.parametrize('bottom,ms', [(809, 510), (722, 275)])
+def test_second_stage_clipped_ring_below_left_door_moves_straight_up(bottom, ms):
+    pos = (2, 2)
+    image = combat(2, pos).bgr
+    image[565:585, 145:165] = (30, 240, 30)
+    image[520:700, :80] = (255, 175, 65)
+    image[bottom - 15:bottom + 1, :74] = (255, 175, 65)
+    frame = Frame(image)
+    assert frame.feet is None
+    assert frame.left_ring_bottom() == bottom
+    for attempt in (1, 2):
+        assert travel(frame, 2, pos, (1, 2), 'left', attempt) == (328, 570, ms)
+
+
+def test_left_door_alone_and_scattered_blue_pixels_do_not_trigger_upward_move():
+    image = combat(2, (2, 2)).bgr
+    image[565:585, 145:165] = (30, 240, 30)
+    image[520:700, :80] = (255, 175, 65)
+    image[700:, :8] = (255, 175, 65)
+    frame = Frame(image)
+    assert frame.left_ring_bottom() is None
+    assert travel(frame, 2, (2, 2), (1, 2), 'left', 1)[0] < 328
+
+
 def test_second_stage_recovers_when_ring_is_cut_off_at_right_edge():
     pos = (1, 2)
     image = combat(2, pos).bgr
