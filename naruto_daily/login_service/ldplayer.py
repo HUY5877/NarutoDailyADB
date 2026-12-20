@@ -29,6 +29,8 @@ _SIZE = re.compile(r"(\d+)x(\d+)")
 _CAPTURE_PACKAGES = frozenset({"com.huy.authcapture", "com.tencent.tim"})
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024
+_LIST2_MAX_RETRIES = 3
+_LIST2_RETRY_INTERVAL = 1.5
 _WINDOWS_ACCESS_VIOLATION = 0xC0000005
 _logger = logging.LoggerAdapter(logging.getLogger(__name__), {"backend_only": True})
 
@@ -290,16 +292,20 @@ class LDPlayerManager:
                 handle.close()
 
     def _list(self, deadline: float) -> list[_ListedInstance]:
-        for attempt in range(3):
+        # 实例启动时控制台可能暂时不可用。这里只重试只读查询。
+        for attempt in range(_LIST2_MAX_RETRIES + 1):
             try:
                 output = self._run([self.console_path, "list2"], deadline, "instance listing")
                 break
-            except _ConsoleCrash:
-                if attempt == 2:
+            except LDPlayerError as error:
+                if attempt == _LIST2_MAX_RETRIES or deadline - time.time() <= _LIST2_RETRY_INTERVAL:
                     raise
-                delay = min(.5 * (attempt + 1), self._remaining(deadline))
-                _logger.warning("雷电 list2 异常退出（0xC0000005），%.2f 秒后重试（第 %d/2 次）", delay, attempt + 1)
-                time.sleep(delay)
+                _logger.warning(
+                    "雷电 list2 查询失败，%.1f 秒后重试（%d/%d）：%s",
+                    _LIST2_RETRY_INTERVAL, attempt + 1, _LIST2_MAX_RETRIES, error,
+                )
+                time.sleep(_LIST2_RETRY_INTERVAL)
+
         rows: list[_ListedInstance] = []
         try:
             for fields in csv.reader(io.StringIO(self._decode(output))):

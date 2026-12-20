@@ -381,40 +381,45 @@ def test_pool_close_preserves_binding_on_unusable_listing(stopped_pool, monkeypa
     assert service._state_path.read_bytes() == before
 
 
-def test_list_retries_only_console_access_violations(stopped_pool, monkeypatch, caplog):
+def test_list2_retries_mixed_errors_within_the_same_budget(stopped_pool, monkeypatch, caplog):
     service, _, fake, clock = stopped_pool
-    codes = iter([3221225477, -1073741819, 0, 1])
+    codes = iter([3221225477, -1073741819, 1, 0])
 
     def run(args, **kwargs):
-        assert args[1] == "list2"
+        assert args[1:] == ["list2"]
         code = next(codes)
         return command_result(kwargs, b"PRIVATE", b"TOKEN", code) if code else fake(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
     start = clock.time()
     assert service._list(start + 10)[0].name == "phone"
-    assert clock.time() - start == pytest.approx(1.5)
-    with pytest.raises(LDPlayerError, match="exit code 1"):
-        service._list(start + 10)
-    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
+    assert clock.time() - start == pytest.approx(4.5)
+    assert len(caplog.records) == 3
     assert all(record.backend_only for record in caplog.records)
+    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
 
 
-@pytest.mark.parametrize("budget, calls, reason", [(.2, 1, "deadline"), (10, 3, "3221225477")])
-def test_list_crash_stops_at_deadline_or_retry_limit(stopped_pool, monkeypatch, budget, calls, reason):
+@pytest.mark.parametrize("fail_first", [True, False])
+def test_pool_rereads_only_the_listing_when_crash_and_missing_slot_coincide(stopped_pool, monkeypatch, fail_first):
     service, _, _, clock = stopped_pool
-    commands = []
+    before = service._state_path.read_bytes()
+    responses = [(b"", 1), (b"", 0)]
+    if not fail_first:
+        responses.reverse()
+    responses.append((row(0, "phone", 1).encode(), 0))
+    timeouts = []
 
-    def crash(args, **kwargs):
-        commands.append(args[1])
-        return command_result(kwargs, returncode=3221225477)
+    def run(args, **kwargs):
+        assert args[1:] == ["list2"]
+        timeouts.append(kwargs["timeout"])
+        data, code = responses.pop(0)
+        return command_result(kwargs, data, returncode=code)
 
-    monkeypatch.setattr(subprocess, "run", crash)
-    deadline = clock.time() + budget
-    with pytest.raises(LDPlayerError, match=reason):
-        service._list(deadline)
-    assert commands == ["list2"] * calls
-    assert clock.time() <= deadline
+    monkeypatch.setattr(subprocess, "run", run)
+    slot, = service.pool_status()
+    assert slot["taskId"] == TASK_ID
+    assert timeouts == pytest.approx([20, 18.5 if fail_first else 19.8, 18.3])
+    assert service._state_path.read_bytes() == before
 
 
 @pytest.mark.parametrize("outcome, launches", [
@@ -472,6 +477,52 @@ def test_launch_game_requires_serial_before_any_force_stop_or_runapp(tmp_path, m
     assert fake.calls[calls_before:] == [(fake.console, "list2")]
 
 
+@pytest.mark.parametrize("failures", [1, 3])
+def test_start_retries_crashed_list2_without_relaunching(tmp_path, monkeypatch, failures):
+    fake = FakeLDPlayer(tmp_path / "ldconsole.exe")
+    service = manager(tmp_path, monkeypatch, fake)
+    instance = service.allocate(TASK_ID, time.time() + 10)
+    clock = Clock()
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.time", clock)
+    polls = []
+
+    def crash_after_launch(args, **kwargs):
+        result = fake(args, **kwargs)
+        if args[1] == "list2" and fake.instances[NAME][1]:
+            polls.append(clock.time())
+            if len(polls) <= failures:
+                result.returncode = 3221225477
+        return result
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", crash_after_launch)
+    assert service.start(instance, clock.time() + 10) == "emulator-5570"
+    assert fake.calls.count((fake.console, "launch", "--name", NAME)) == 1
+    assert len(polls) == failures + 1
+    assert all(1 <= later - earlier <= 2 for earlier, later in zip(polls, polls[1:]))
+
+
+@pytest.mark.parametrize("budget, attempts", [(10, 4), (3, 2), (1.5, 1), (0.5, 1)])
+def test_list2_stops_at_retry_limit_or_deadline(tmp_path, monkeypatch, caplog, budget, attempts):
+    service = LDPlayerManager(tmp_path / "ldconsole.exe", "template", tmp_path / "state")
+    clock = Clock()
+    timeouts = []
+
+    def crash(args, **kwargs):
+        assert args[1] == "list2"
+        timeouts.append(kwargs["timeout"])
+        return command_result(kwargs, b"PRIVATE", b"TOKEN", 3221225477)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.time", clock)
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", crash)
+    started = clock.time()
+    with pytest.raises(LDPlayerError, match="exit code 3221225477"):
+        service._list(started + budget)
+
+    assert len(timeouts) == attempts
+    assert timeouts[-1] == pytest.approx(started + budget - clock.time())
+    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
+
+
 def test_list2_starting_state_two_is_busy_until_adb_reports_ready(tmp_path, monkeypatch):
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
 
@@ -519,6 +570,7 @@ def test_list2_rejects_unknown_runtime_state(tmp_path, monkeypatch):
 
     with pytest.raises(LDPlayerError, match="invalid instance information"):
         service.reset_pool()
+    assert fake.calls == [(fake.console, "list2")]
 
 
 def test_pool_status_reports_each_slot_and_ignores_released_history(tmp_path, monkeypatch):
