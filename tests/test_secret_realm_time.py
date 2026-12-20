@@ -464,3 +464,70 @@ def test_reject_bad_goal_before_reading_file(arg, value, capsys):
     with pytest.raises(SystemExit):
         timing.main(['unused.csv', '--gap', '4', arg, value])
     assert arg in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('limit', [1, 2, 3, 10])
+def test_all_play_counts_each_restart_before_reaching_the_goal(limit):
+    total = timing.Results(4, 1, 240)
+    risk = .75 ** limit
+    # 同一胜前可能反复停手，不能只乘一次中断概率。
+    assert timing.expected_stops(total, wins=3, defeat_limit=limit) == pytest.approx(3 * risk / (1 - risk))
+    assert timing.expected_stops(timing.Results(5, 5, 500), wins=2, defeat_limit=limit) == 0
+
+
+@pytest.mark.parametrize('repeat', [0, .25, .5, 1])
+def test_expected_stops_after_spending_the_last_exit(repeat):
+    maps = {'落岩': timing.Results(1, 0, 145), '水牢': timing.Results(1, 1, 85)}
+    total = timing.combine(maps.values())
+    target = timing.Goal(repeat=repeat).choose(maps, ['落岩'], total)
+    # 首局重抽落岩，第二局又落岩才会停。此后只能全打，到首胜还会再停 1/3 次。
+    assert timing.expected_stops(total, target, wins=1, limit=1) == pytest.approx(repeat / 4 * (1 + 1/3))
+    assert timing.expected_stops(total, target, wins=1, limit=0) == pytest.approx(1/3)
+
+
+def test_restart_preserves_unused_exits_and_does_not_reset_the_goal():
+    # 只有水牢能赢。换掉胜局又遇到另一图时必败，先耗完三次才有机会取胜。
+    maps = {'落岩': timing.Results(1, 0, 120), '水牢': timing.Results(1, 1, 60)}
+    total = timing.combine(maps.values())
+    goal = timing.Goal(wins=2, defeat_limit=1, repeat=0, resume_wait=15)
+    target = goal.choose(maps, ['水牢'], total)
+    # 每次退出前平均一败，退出后再败。之后每胜前平均一败。
+    assert timing.expected_stops(total, target, wins=2, defeat_limit=1) == pytest.approx(3 * 2 + 2)
+    assert goal.gain(total, target, 20) == pytest.approx(timing.savings(total, target, 20, wins=2) - 6 * 15)
+
+
+def test_extra_wait_updates_timing_thresholds_and_held_out_pick():
+    maps = {'落岩': timing.Results(1, 0, 145), '水牢': timing.Results(1, 1, 85)}
+    total = timing.combine(maps.values())
+    goal = timing.Goal(wins=1, repeat=0, resume_wait=30)
+    target = goal.choose(maps, ['落岩'], total)
+    assert goal.wait_saved_per_exit(total, target) == pytest.approx(20)
+    assert timing.round_time_limits(total, target, 0, 20, goal=goal) == pytest.approx((0, 105))
+    note = timing.check_pick(maps, ['落岩'], 0, 20, goal)
+    assert '全打首胜约 240.0 秒' in note and '仍换落岩约 95.0 秒，省 145.0 秒' in note
+
+
+def test_wait_can_change_the_fastest_pick_without_changing_the_chance():
+    maps = {'水牢': timing.Results(10, 7, 500), '落岩': timing.Results(10, 10, 1250),
+            '毒风': timing.Results(10, 9, 890)}
+    total = timing.combine(maps.values())
+    usual, steady = timing.best_choices(maps, 10)
+    after, _ = timing.best_choices(maps, 10, timing.Goal(resume_wait=600))
+    assert usual[0] == ('落岩',) and after == steady
+    assert after[0] == () and after[2] == timing.finish_chance(total)
+
+
+def test_log_duration_excludes_hypothetical_resume_wait(tmp_path, capsys):
+    path = tmp_path / '单刷.log'
+    path.write_text(FAIL + '\n' + WIN, encoding='utf8')
+    timing.main([str(path), '--log', '--resume-wait', '30'])
+    out = capsys.readouterr().out
+    assert '每次连败停手另等 30 秒' in out and '最后回房共 146.0 秒' in out
+    assert '全打五胜约 788.0 秒' in out and '一次跑完约 23.7%' in out
+
+
+@pytest.mark.parametrize('bad', ['-3', 'inf', 'nan'])
+def test_resume_wait_must_be_nonnegative_and_finite(bad, capsys):
+    with pytest.raises(SystemExit):
+        timing.main(['不读取.csv', '--log', '--resume-wait', bad])
+    assert '时间必须是有限的非负秒数' in capsys.readouterr().err
