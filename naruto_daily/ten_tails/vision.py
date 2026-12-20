@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from naruto_daily.common.battle_result import failure_banner_visible
 from naruto_daily.common.visual import VisualError, _decode_png
 
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
@@ -12,6 +13,7 @@ from naruto_daily.common.visual import VisualError, _decode_png
 # ring、glow、scroll_gold、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
+    'hall_left': (649, 187),
     'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
     'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
@@ -85,12 +87,23 @@ class Frame:
 
     @cached_property
     def ninja(self):
-        return self.find('ninja', (30, 160, 1390, 600), .76)
+        score, point = self.locate('ninja', (30, 160, 1390, 600))
+        if score >= .76:
+            return point
+        # 待机动画可能遮住「挑战」两个字。仅在已核实的主页复查同一位置的「忍者」。
+        if score >= .48 and self.has('home_fixed') and self.has('rewards', .7):
+            x, y = point
+            label = markers()['ninja']
+            top = label[:len(label) // 2]
+            x0, y0 = x - label.shape[1] // 2, y - len(top)
+            region = self.mask[y0:y, x0:x0 + label.shape[1]]
+            if cv2.matchTemplate(region, top, cv2.TM_CCOEFF_NORMED)[0, 0] >= .85:
+                return x, y - len(top) // 2
 
     @cached_property
     def hall(self):
         if self.orange_x(1393, 38):
-            return self.find('hall', (680, 130, 1440, 490), .74)
+            return self.find('hall', (0, 130, 1440, 490), .74)
 
     @cached_property
     def page(self):
@@ -124,7 +137,7 @@ class Frame:
                 return 'host'
             if self.has('exit'):
                 return 'member'
-        if self.hall:
+        if self.hall or (self.orange_x(1393, 38) and self.find('hall_left', (0, 145, 950, 367), .78)):
             return 'hall'
         if self.ninja or (self.has('home_fixed') and self.has('rewards', .7)):
             return 'home'
@@ -132,6 +145,13 @@ class Frame:
     @property
     def victory(self):
         return self.has('victory') and self.has('clear_time') and self.has('back')
+
+    @property
+    def failure(self):
+        # 个人阵亡不代表全团失败。排除挑战确认弹窗和正在展开的通关动画。
+        if self.has('confirm') or self.has('victory', .65) or self.has('clear_time', .65):
+            return False
+        return failure_banner_visible(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY))
 
     @property
     def public_team(self):
@@ -233,6 +253,10 @@ class Frame:
             px, py = int(x + w // 2), int(y + h // 2) + 245
             if stage == 3 and 516 < py < 561:
                 doors['down'] = px, 784
+            elif stage == 1 and 500 <= py <= 535 and (px > 910 or px < 490):
+                # 营地去另一只手的侧门比普通房间高，站在屏幕边缘时也要往上走。
+                side = 'right' if px > 910 else 'left'
+                doors[side] = (px + 119 if side == 'right' else px - 119), 596
             elif 560 <= py <= 590 and px > 910:
                 doors['right'] = px + 119, 649
             elif 560 <= py <= 590 and px < 490:

@@ -34,7 +34,7 @@ class Settings:
 ROOT_KEYS = {"adb_path", "serial", "screen", "tasks"}
 TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "ten_tails", "secret_realm", "arena_weekly"}
 ACTION_KEYS = {
-    "handle_ten_tails": {"type", "match_wait_seconds"},
+    "handle_ten_tails": {"type", "match_wait_seconds", "max_retries"},
     "prepare_arena_matchmaking": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
         "scroll_swipes", "settings_button", "advanced_tab", "players_only_label",
@@ -318,6 +318,8 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         optional_keys = optional_keys | {"ninja_result_confirm"}
     if action_type == "handle_squad_assault":
         optional_keys = {"limit_marker", "reward_one", "reward_two", "reward_suffix"}
+    if action_type == 'handle_ten_tails':
+        optional_keys = {'max_retries'}
     if action_type == "handle_equipment_upgrade":
         # 兼容旧配置；装备流程已全部使用模型判断，不再依赖这四个模板。
         optional_keys = optional_keys | {"one_click_sweep", "start_sweep", "sweep_done", "advance"}
@@ -327,6 +329,9 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
             raise ConfigError(f"{context} 的十尾人柱力只支持 1920×1080")
         if type(action["match_wait_seconds"]) is not int or not 30 <= action["match_wait_seconds"] <= 600:
             raise ConfigError(f"{context}.match_wait_seconds 必须为 30 到 600 之间的整数")
+        retries = action.get('max_retries', 2)
+        if type(retries) is not int or retries < 0:
+            raise ConfigError(f"{context}.max_retries 必须为非负整数")
         return
     if action_type == "prepare_arena_matchmaking":
         if (width, height) != (1920, 1080):
@@ -827,12 +832,12 @@ def load_settings(path: Path) -> Settings:
         if not isinstance(actions, list):
             raise ConfigError(f"任务 {task_name} 必须是列表")
         normalized_actions = [_normalize_action(action, task_name) for action in actions]
-        if task_name == 'ten_tails' and [a['type'] for a in normalized_actions] != ['handle_ten_tails']:
+        if task_name == 'ten_tails' and len(normalized_actions) != 1:
             raise ConfigError('tasks.ten_tails 必须只包含一次 handle_ten_tails')
         for index, action in enumerate(normalized_actions):
-            if action['type'] == 'handle_ten_tails' and task_name != 'ten_tails':
-                raise ConfigError('handle_ten_tails 只能放在 tasks.ten_tails 中')
             _validate_action(action, width, height, f"{task_name}[{index}]")
+            if (action['type'] == 'handle_ten_tails') != (task_name == 'ten_tails'):
+                raise ConfigError('tasks.ten_tails 和 handle_ten_tails 必须配套使用，团本只能单独运行')
         validated[task_name] = normalized_actions
     serial = payload["serial"]
     if serial is not None and (not isinstance(serial, str) or not serial.strip()):

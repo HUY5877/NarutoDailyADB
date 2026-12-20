@@ -787,12 +787,6 @@
         }
       }
     ],
-    "ten_tails": [
-      {
-        "type": "handle_ten_tails",
-        "match_wait_seconds": 360
-      }
-    ],
     "secret_realm": [
       {
         "type": "enter_secret_realm",
@@ -1341,6 +1335,13 @@
           "bottom": 300,
           "threshold": 0.9
         }
+      }
+    ],
+    "ten_tails": [
+      {
+        "type": "handle_ten_tails",
+        "match_wait_seconds": 360,
+        "max_retries": 2
       }
     ],
     "arena_weekly": [

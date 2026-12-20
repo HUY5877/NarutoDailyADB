@@ -95,25 +95,25 @@ class DailySession:
             for target in action['targets']
             if Path(target['template']).name == 'announcement_close.png'
         ), None)
-        selected_settings = self.settings
-        skipped_tasks = {}
-        weekly = self.user_options.get('mainTask') == 'arena_weekly'
-        if not weekly and not self.user_options["equipmentStamina"]:
-            skipped_tasks['equipment_upgrade'] = []
-            LOGGER.info("已按用户设置跳过装备栏体力刷取（扫荡、合成、装备和进阶）")
-        if not weekly and self.user_options['secretRealmMode'] == 'skip':
-            skipped_tasks['secret_realm'] = []
-            LOGGER.info('已按用户设置跳过整个秘境探险线路，继续其余日常')
-        if skipped_tasks:
-            selected_settings = replace(self.settings, tasks={**self.settings.tasks, **skipped_tasks})
-        if weekly:
-            entry = self.settings.tasks.get('arena_weekly')
-            if not entry:
-                raise ConfigError('缺少决斗场周胜 tasks.arena_weekly 入口动作，请更新配置文件')
-            actions = [*self._login_actions, *deepcopy(entry)]
+        main_task = self.user_options.get('mainTask', 'daily')
+        if main_task == 'daily':
+            tasks = self.settings.tasks.copy()
+            if not self.user_options['equipmentStamina']:
+                tasks['equipment_upgrade'] = []
+                LOGGER.info("已按用户设置跳过装备栏体力刷取（扫荡、合成、装备和进阶）")
+            if self.user_options['secretRealmMode'] == 'skip':
+                tasks['secret_realm'] = []
+                LOGGER.info('已按用户设置跳过整个秘境探险线路，继续其余日常')
+            actions = build_all(replace(self.settings, tasks=tasks))
+            self._daily_actions = actions[len(self._login_actions):]
         else:
-            actions = build_all(selected_settings, ten_tails=self.user_options.get('teamRaidMode') == 'ten_tails')
-        self._daily_actions = actions[len(self._login_actions):]
+            # 周胜、团本只共用登录收尾，各自独立执行。配置缺失时不能回退到日常。
+            task, title = (('ten_tails', '团队副本') if main_task == 'team_raid'
+                           else ('arena_weekly', '决斗场周胜'))
+            entry = self.settings.tasks.get(task)
+            if not entry:
+                raise ConfigError(f'缺少{title} tasks.{task} 入口动作，请更新配置文件')
+            self._daily_actions = deepcopy(entry)
         main_actions = [action for action in self._login_actions if action["type"] == "return_to_main"]
         if not main_actions:
             raise ConfigError("扫码登录收尾必须包含 return_to_main 以确认进入主界面")

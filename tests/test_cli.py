@@ -50,20 +50,20 @@ def test_practice_only_applies_to_standalone_command(monkeypatch):
         assert action.get('practice', False) is practice
     assert len(actions) == 2
     assert main(['run', 'all', '--practice', '--config', config]) == 2
-    assert main(['run', 'ten_tails', '--ten-tails', '--config', config]) == 2
     assert not client.inputs
 
 
 @pytest.mark.parametrize('task', ['all', 'login'])
-def test_daily_raid_dry_run_is_opt_in_and_injects_no_input(task, caplog):
+def test_daily_cannot_include_team_raid(task, caplog):
     client = FakeClient(['emulator-5554'], size=(1920, 1080))
     config = str(Path(__file__).parents[1] / 'config.example.json')
-    for extra in [[], ['--ten-tails']]:
-        caplog.clear()
-        with caplog.at_level('INFO', logger='naruto_daily'):
-            assert main(['run', task, '--config', config, '--dry-run', *extra],
-                        client_factory=lambda *a, **kw: client, sleep=lambda _: None) == 0
-        assert caplog.text.count('十尾人柱力团队副本') == int(bool(extra))
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert main(['run', task, '--config', config, '--dry-run'],
+                    client_factory=lambda *a, **kw: client, sleep=lambda _: None) == 0
+    assert '十尾人柱力团队副本' not in caplog.text
+    with pytest.raises(SystemExit) as error:
+        main(['run', task, '--config', config, '--ten-tails'])
+    assert error.value.code == 2
     assert not client.inputs
 
 

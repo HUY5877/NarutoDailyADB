@@ -84,7 +84,7 @@ PostgreSQL 复用同一主机、端口和账号，仅 URL 中的数据库名不�
   "expiresAt": "创建后有效期内的带时区 ISO 8601 时间",
   "objectKey": "login-test-jev/同一个 UUID/qr.png",
   "loginType": "android_qq",
-  "userOptions": {"equipmentStamina": true, "secretRealmMode": "all", "teamRaidMode": "skip"}
+  "userOptions": {"equipmentStamina": true, "secretRealmMode": "all"}
 }
 ```
 
@@ -92,7 +92,17 @@ PostgreSQL 复用同一主机、端口和账号，仅 URL 中的数据库名不�
 
 浏览器通过自己的网站后端访问状态和二维码，不接收 Redis、数据库、OSS 或 Cloudflare 凭据。测试站的 JWT 和 Cookie 独立配置，测试账号须在测试站重新注册。
 
-启用「十尾人柱力」时，同一对象传 `"teamRaidMode":"ten_tails"`。设为 `"skip"` 或不传则跳过，旧任务不会自动扣券。只在日常线路生效，位置为小队突袭之后、秘境探险之前。该选项与秘境开关独立。执行会使用当前忍者，有奖励时可能消耗 1 张团本挑战券。请先更新任务执行端再发送新字段，队列不接受练习模式。
+主任务由 `userOptions.mainTask` 单选。省略时执行原来的日常。
+
+| 任务 | 提交的 userOptions | 扫码登录收尾后执行 |
+| --- | --- | --- |
+| 日常 | `{"mainTask":"daily"}` | 按装备、秘境等日常设置执行 |
+| 决斗场周胜 | `{"mainTask":"arena_weekly"}` | 只执行周胜 |
+| 团队副本 | `{"mainTask":"team_raid","teamRaidMode":"ten_tails"}` | 只执行十尾人柱力 |
+
+只在选择 `team_raid` 时发送 `teamRaidMode`。目前该字段只能是 `ten_tails`，省略时也选十尾人柱力。切回日常或周胜要移除该字段。团队副本不会执行装备或秘境设置。不能通过队列选择练习、其他团本或指定重试次数。
+
+执行端须先更新代码及 `tasks.ten_tails` 配置。首次开启可能消耗 1 张挑战券，重试只能续打。默认失败后最多重试 2 次，匹配等待和重试共享同一截止时间。沿用 `running_daily`、`daily_failed`、`daily_timeout` 等执行状态和错误码。展示任务名称时读取 `mainTask`，不能只看状态码。
 
 客户端 `test` 分支可在同一 `userOptions` 对象增加 `"mainTask":"arena_weekly"` 选择决斗场周胜，`daily` 或省略该字段继续原日常。周胜沿用相同扫码流程，清弹窗后按固定坐标点击主界面设置按钮，不依赖该按钮模板；确认进入设置页后再点击高级设置，在两列选项之间的空白区域向上滑动 10 次滚到底部（`scroll_swipes` 可配置为 1 到 20 次）；定位“决斗场只匹配玩家”，仅在已勾选时点击取消，并重新截图确认未勾选。随后调用现有回主界面模块，确认回到主界面后先向右滑动主场景 5 次回到最左端，再从左向右搜索，最多向左滑动 15 次。每个搜索位置只调用一次常规生成模型，根据当前截图定位决斗场入口。模型确认入口并返回有效坐标时，通过 ADB 直接点击。未确认入口或未返回有效坐标时，继续向左滑动搜索。进入后通过 OpenCV 点击“忍术对战”图标并确认“好友切磋”可见，再调用原六区战斗模块，首次调用起独立执行 40 分钟。到时执行子进程终止，任务正常记录 `completed` 并释放实例；登录和决斗场入口准备不占用战斗的 40 分钟。
 

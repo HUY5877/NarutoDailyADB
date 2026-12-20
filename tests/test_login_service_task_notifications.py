@@ -85,6 +85,7 @@ async def drain_notifications(runtime):
     (None, '日常任务全部搞定啦！辛苦啦～'),
     ('daily', '日常任务全部搞定啦！辛苦啦～'),
     ('arena_weekly', '决斗场周胜任务结束啦！辛苦啦～'),
+    ('team_raid', '团队副本「十尾人柱力」任务已结束，请查看任务记录。'),
 ])
 def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path, main_task, expected):
     # Catches dropping mainTask between the finished task and the QQ payload.
@@ -110,6 +111,19 @@ def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path,
             assert messages[-1] == f'雪花，{expected}'
         finally:
             await runtime.stop()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('code', ['daily_failed', 'daily_timeout'])
+def test_raid_failure_message_never_reports_daily_or_secret_realm(monkeypatch, code):
+    async def scenario():
+        transport = QQTransport(token_response(), {'id': 'result-message'})
+        _, notifier = make_notifier(monkeypatch, transport)
+        await notifier.notify_task_finished('task', '测试', status='failed', main_task='team_raid',
+                                            secret_realm_completed=True, error_code=code)
+        message = request_json(transport.requests[-1][0])['content']
+        assert '十尾人柱力' in message and '日常' not in message and '秘境' not in message
+        await notifier.close()
     asyncio.run(scenario())
 
 

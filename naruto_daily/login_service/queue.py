@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 
 from . import models
 from .models import HttpError, ISO_PATTERN, STATUSES, TaskRecord, UUID_PATTERN, parse_queue_task
+from .user_options import task_message
 
 if TYPE_CHECKING:
     from .config import ServiceConfig
@@ -614,7 +615,7 @@ return session.userId
         code = record.daily_error_code or ''
         if code not in SAFE_DRIVER_ERRORS and code not in {'protocol_error', 'instance_cleanup_failed'}:
             code = ''
-        error = SAFE_DRIVER_ERRORS.get(code, '')
+        error = task_message(record.user_options.get('mainTask', 'daily'), code, SAFE_DRIVER_ERRORS.get(code, ''))
         changed = await self._call(
             'eval', _EXECUTION_SCRIPT, 3, self._run_key(record),
             f'{self.config.redis_queue_key}:refresh:{record.id}', self.config.redis_queue_key,
@@ -629,7 +630,8 @@ return session.userId
         changed = await self.set_execution_status(record, 'interrupted' if record.interruption_code else 'failed')
         if changed:
             record.status = 'failed'
-            record.error = SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR)
+            record.error = task_message(record.user_options.get('mainTask', 'daily'), record.daily_error_code,
+                                        SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR))
             record._queue_payload = None
         return changed
 
@@ -642,7 +644,7 @@ return session.userId
             safe_error = error if error in allowed_errors else SAFE_TASK_ERROR
         code = record.daily_error_code if record.daily_error_code in SAFE_DRIVER_ERRORS else ''
         if status == "failed" and code:
-            safe_error = SAFE_DRIVER_ERRORS[code]
+            safe_error = task_message(record.user_options.get('mainTask', 'daily'), code, SAFE_DRIVER_ERRORS[code])
         changed = await self._call(
             "eval", _STATUS_SCRIPT, 1, self._run_key(record),
             *self._run_args(record), 'waiting_scan' if status == 'qr_ready' else status, safe_error,

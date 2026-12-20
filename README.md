@@ -85,21 +85,23 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 ### 十尾人柱力团队副本
 
-团本默认关闭。开启后排在小队突袭之后、秘境探险之前。仅支持 1920×1080 横屏，使用当前忍者。旧配置要先从示例配置复制 `tasks.ten_tails`。运行前确认 `adb_path` 和设备序列号指向目标模拟器。
+团队副本、日常任务和决斗场周胜三选一。团队副本目前只开放十尾人柱力。扫码后清理弹窗并回到主页，随后只执行团本。命令行的 `run all` 和 `run login` 均不会打团本。
+
+扫码任务使用 `"userOptions": {"mainTask": "team_raid", "teamRaidMode": "ten_tails"}`。选了团队副本但省略 `teamRaidMode` 时自动选十尾人柱力。给日常或周胜附加 `teamRaidMode` 会被拒绝。扫码服务不接受练习模式。
+
+本地运行前确认已登录，`adb_path` 和设备指向要操作的模拟器。只支持 1920×1080 横屏，使用当前忍者。旧配置需要从示例复制 `tasks.ten_tails`。
 
 | 用途 | 命令 |
 | --- | --- |
-| 在完整日常中加入团本 | `python -m naruto_daily.cli run all --ten-tails --config config.example.json` |
-| 在登录后的日常中加入团本 | `python -m naruto_daily.cli run login --ten-tails --config config.example.json` |
-| 单独打一次有奖励的团本 | `python -m naruto_daily.cli run ten_tails --config config.example.json` |
-| 仅在游戏提示无奖励时练习 | `python -m naruto_daily.cli run ten_tails --practice --config config.example.json` |
+| 正式挑战或续打 | `python -m naruto_daily.cli run ten_tails --config config.example.json` |
+| 无奖励练习 | `python -m naruto_daily.cli run ten_tails --practice --config config.example.json` |
+| 只检查任务，不发送游戏输入 | `python -m naruto_daily.cli run ten_tails --dry-run --config config.example.json` |
 
-扫码服务在 `userOptions` 中传 `"teamRaidMode": "ten_tails"` 即可开启。省略或设为 `"skip"` 保持原日常。此选项独立于 `secretRealmMode`，不影响决斗场周胜。可在命令末尾加 `--dry-run` 检查动作顺序。
-
-1. 日常和单独挑战最多开一轮。确认十尾人柱力、剩余挑战券及消耗 1 张的提示后才会扣券。已开启的任务可以续打。未看到可用券或提示无奖励时返回主界面。练习只接受无奖励提示，遇到扣券提示会取消。
-2. 自建 1700 万战力的公开自强队，点「成员补充 → 匹配成员」。确认是团长且 6 人到齐才开始。准备时掉人会继续补人。匹配等待上限由 `match_wait_seconds` 配置，示例为 360 秒，可选 30 到 600 秒。超时只解散本轮创建且未开战的队伍。已消耗的券能否返还由游戏决定。
-3. 进入前至少要剩下匹配等待时间加 18 分钟。战斗与结算共用日常原有的 50 分钟总时限。战斗期间按小地图黄框判断当前位置，按当前阶段选门，识别十字奉火时停手尝试靠近卷轴。通关后日常尝试领取挑战任务奖励，返回主界面后继续执行。
-4. 识别使用包内的二值界面标记。找不到关键弹窗或无法确认结算时会报告错误。脚本不会自动购买、邀请好友或进别人的招募房。
+1. 正式任务首次挑战核对副本、剩余挑战券和扣 1 张券的提示。已经开启的挑战直接续打。无可用券且没有未完成的挑战，或游戏提示无奖励时，返回主页。练习只接受无奖励提示。
+2. 自建 1700 万战力的公开自强队，选择「成员补充 → 匹配成员」。队员离开会继续补人。确认是团长且 6 人到齐才开打。不会主动加入招募房、邀请好友或购买道具。
+3. 战斗中按小地图和门上的箭头移动。个人阵亡回营地后继续赶路。出现十字奉火提示时暂停攻击，尝试靠近卷轴。确认通关后正式任务领取挑战奖励，返回主页结束。
+4. 建队未成功、匹配超时、变成队员、确认整队失败或提前回到大厅时，安全退出原房再建队。只解散自己创建的非战斗中队伍。正式重试必须看到正在挑战的标记，绝不再次确认扣券。通关后的领奖异常不重开，陌生弹窗也不会直接确认。
+5. 每次匹配上限 `match_wait_seconds` 为 30 到 600 秒，示例为 360 秒。`max_retries` 为额外重试次数，默认 2，即最多尝试 3 次。设为 0 可关闭重试。每次开团前需至少剩下匹配时间加 18 分钟。所有尝试共享任务截止时间。重试用尽或无法安全继续时报告失败，已消耗的券能否返还由游戏决定。
 
 ### 其他主界面操作
 

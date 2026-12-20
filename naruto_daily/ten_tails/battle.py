@@ -30,7 +30,8 @@ class Battle:
         now = self.clock()
         if self.stage == 3:
             if frame.find('warning', (460, 140, 972, 241)):
-                if now >= self.cover_until:
+                # 爆发动画会把连续两次截图隔开数秒，尾声的同一条提示不能再停一轮。
+                if not self.cover_until or now > self.cover_until + 3:
                     LOGGER.info('十字奉火倒计时，暂停攻击寻找附近卷轴')
                     self.cover_start = now
                     self.cover_moves = 0
@@ -100,13 +101,29 @@ class Battle:
 
     def run(self):
         last_seen = self.clock()
+        last_exit = None
         with self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
                 f = self.raid.frame()
                 if f.victory:
                     LOGGER.info('已确认通关十尾人柱力')
-                    return
+                    return f
                 stage = f.stage
+                # 失败结算可能盖在战斗界面上。也有直接回到大厅的情况，连续两帧核实。
+                exit_page = None
+                if f.failure:
+                    exit_page = 'failure'
+                elif not stage and self.clock() - last_seen >= 2:
+                    if f.page in ('home', 'hall', 'menu', 'ten', 'teams', 'missions'):
+                        exit_page = f.page
+                    elif self.stage and f.page in ('host', 'member'):
+                        exit_page = f.page
+                if exit_page and exit_page == last_exit:
+                    return f
+                last_exit = exit_page
+                if exit_page:
+                    self.raid.pause(.6)
+                    continue
                 if self.stage and stage and stage < self.stage:
                     self.raid.pause(.3)
                     continue

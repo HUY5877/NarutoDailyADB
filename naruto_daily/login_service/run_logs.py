@@ -13,6 +13,7 @@ from typing import Callable
 
 from .models import TaskRecord
 from .queue import SAFE_DRIVER_ERRORS, SAFE_REJECTION_ERRORS
+from .user_options import task_message
 
 
 logger = logging.getLogger(__name__)
@@ -219,6 +220,8 @@ class RedisRunReporter:
             SAFE_RUN_ERRORS.get(error_code, STAGE_MESSAGES[state["status"]])
             if state["status"] in {"failed", "interrupted"} else STAGE_MESSAGES[state["status"]]
         )
+        default_message = task_message(record.user_options.get('mainTask', 'daily'),
+                                       error_code or state['status'], default_message)
         event = {
             "time": timestamp or now, "level": level,
             "message": sanitize_log_message(message or default_message),

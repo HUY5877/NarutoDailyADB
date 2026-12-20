@@ -1,7 +1,7 @@
-"""团本在现有日常时限内执行一轮，结束后交还主界面。"""
+"""团本独立运行，重试沿用同一个执行截止时间。"""
 import time
 
-from naruto_daily.common.execution import current_execution, execution_scope
+from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, current_execution, execution_scope
 
 
 def handle_ten_tails(client, action, *, sleep=time.sleep):
@@ -9,5 +9,8 @@ def handle_ten_tails(client, action, *, sleep=time.sleep):
 
     active = current_execution()
     clock = active.clock if active else time.monotonic
-    with execution_scope(clock() + 40 * 60, clock=clock, sleep=sleep):
-        return Raid(client, clock, sleep).run(action['match_wait_seconds'], practice=action.get('practice', False))
+    with execution_scope(clock() + DAILY_TIMEOUT_SECONDS, clock=clock, sleep=sleep):
+        return Raid(client, clock, sleep).run(
+            action['match_wait_seconds'], practice=action.get('practice', False),
+            max_retries=action.get('max_retries', 2),
+        )

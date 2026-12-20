@@ -18,6 +18,7 @@ SERVICE_TEMPLATES = {
     "qq_ios", "wechat_android", "wechat_ios", "wechat_qr_instruction", "wechat_qr_cancel",
 }
 PACKAGED_TEMPLATES = {
+    "battle_failure": "secret_poison_failure.png",
     **SHARED_TEMPLATES,
     **{name: f"login_{name}.png" for name in SERVICE_TEMPLATES},
     "announcement_close": "announcement_close.png",
@@ -110,6 +111,14 @@ installed_root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(installed_root))
 from naruto_daily.login_service import qr_navigation
 from naruto_daily.ten_tails.vision import markers, ORIGINS
+from naruto_daily.common.battle_result import failure_banner_visible
+
+gray = np.zeros((675, 1200), np.uint8)
+failure = cv2.imdecode(np.frombuffer(
+    (installed_root / 'naruto_daily/assets/secret_poison_failure.png').read_bytes(), np.uint8), 0)
+h, w = failure.shape
+gray[150:150 + h, 400:400 + w] = failure
+assert failure_banner_visible(gray)
 
 assert set(markers()) == set(ORIGINS)
 assert all(mask.dtype == np.uint8 and mask.ndim == 2 for mask in markers().values())

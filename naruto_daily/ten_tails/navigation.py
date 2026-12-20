@@ -79,7 +79,11 @@ def travel(frame, stage, pos, previous, way, attempt):
                 return 635, 859, 2540
             return 640, 832, 4100
 
-    target = frame.doors(stage).get(way)
+    doors = frame.doors(stage)
+    target = doors.get(way)
+    if stage == 3 and pos == (3, 3) and way == 'down' and not target and 'left' in doors:
+        # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
+        return 620, 875, 1700
     feet = frame.feet
     if target and feet:
         dx, dy = target[0] - feet[0], target[1] - feet[1]

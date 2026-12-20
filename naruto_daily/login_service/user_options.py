@@ -4,14 +4,28 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 
 SecretRealmMode = Literal['once', 'all', 'skip']
-TeamRaidMode = Literal['ten_tails', 'skip']
-MainTask = Literal['daily', 'arena_weekly']
+MainTask = Literal['daily', 'arena_weekly', 'team_raid']
 ARENA_WEEKLY_SECONDS = 40 * 60
+
+# 复用扫码服务已有的执行状态码。展示给用户时标明实际选择的任务。
+_RAID_MESSAGES = {
+    'running_daily': '登录成功，开始执行团队副本「十尾人柱力」',
+    'completed': '团队副本「十尾人柱力」任务已结束，请查看任务记录。',
+    'daily_failed': '团队副本「十尾人柱力」执行失败，请查看任务记录。',
+    'daily_timeout': '团队副本「十尾人柱力」已达到执行时限，任务已停止。',
+    'login_finish_timeout': '团队副本登录收尾超时，任务已停止。',
+}
+
+
+def task_message(main_task: MainTask, code: str | None, default: str) -> str:
+    if main_task == 'team_raid' and code in _RAID_MESSAGES:
+        return _RAID_MESSAGES[code]
+    return default
 
 
 class UserOptions(TypedDict):
     mainTask: NotRequired[MainTask]
-    teamRaidMode: NotRequired[TeamRaidMode]
+    teamRaidMode: NotRequired[Literal['ten_tails']]
     equipmentStamina: bool
     secretRealmMode: SecretRealmMode
 
@@ -26,8 +40,11 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     if not isinstance(value, dict) or set(value) - {
             "mainTask", "equipmentStamina", "secretRealmMode", "secretRealmOnce", "teamRaidMode"}:
         raise ValueError("Invalid user options")
-    if 'mainTask' in value and (not isinstance(value['mainTask'], str) or value['mainTask'] not in ('daily', 'arena_weekly')):
+    main_task = value.get('mainTask', 'daily')
+    if main_task not in ('daily', 'arena_weekly', 'team_raid'):
         raise ValueError('Invalid main task')
+    if 'teamRaidMode' in value and (main_task != 'team_raid' or value['teamRaidMode'] != 'ten_tails'):
+        raise ValueError('Invalid team raid mode')
     equipment_stamina = value.get("equipmentStamina", True)
     if type(equipment_stamina) is not bool:
         raise ValueError("Invalid equipment stamina option")
@@ -41,10 +58,8 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     if 'secretRealmMode' in value and 'secretRealmOnce' in value and secret_realm_mode != legacy_mode:
         raise ValueError('Conflicting secret realm options')
     result: UserOptions = {"equipmentStamina": equipment_stamina, 'secretRealmMode': cast(SecretRealmMode, secret_realm_mode)}
-    if 'teamRaidMode' in value:
-        if value['teamRaidMode'] not in ('ten_tails', 'skip'):
-            raise ValueError('Invalid team raid mode')
-        result['teamRaidMode'] = value['teamRaidMode']
+    if main_task == 'team_raid':
+        result['teamRaidMode'] = 'ten_tails'
     if 'mainTask' in value:
         result['mainTask'] = cast(MainTask, value['mainTask'])
     return result

@@ -23,7 +23,6 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--config", type=Path, required=True)
     run = subparsers.add_parser("run", help="执行一个已配置任务")
     run.add_argument("task", choices=(*TASK_ORDER, "ten_tails", "all"))
-    run.add_argument("--ten-tails", action="store_true", help="在 all 或 login 的秘境前打一次有奖励的十尾人柱力")
     run.add_argument("--practice", action="store_true", help="仅限单独运行 ten_tails，只接受无奖励挑战")
     run.add_argument("--config", type=Path, required=True)
     run.add_argument("--dry-run", action="store_true")
@@ -61,11 +60,8 @@ def main(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args = _parser().parse_args(argv)
     try:
-        if args.command == 'run':
-            if args.practice and args.task != 'ten_tails':
-                raise TaskError('--practice 只能用于单独运行 ten_tails')
-            if args.ten_tails and args.task not in ('login', 'all'):
-                raise TaskError('--ten-tails 只能用于 login 或 all')
+        if args.command == 'run' and args.practice and args.task != 'ten_tails':
+            raise TaskError('--practice 只能用于单独运行 ten_tails')
         settings = load_settings(args.config)
         if args.command == 'run' and not args.dry_run and args.task != 'ten_tails':
             from naruto_daily.llm.gateway import initialize_gateway
@@ -80,8 +76,7 @@ def main(
         if args.command == "check":
             print(f"ADB 设备已就绪，分辨率 {settings.screen_width}x{settings.screen_height}")
             return 0
-        actions = (build_all(settings, ten_tails=args.ten_tails) if args.task == 'all'
-                   else build_task(settings, args.task, ten_tails=args.ten_tails))
+        actions = build_all(settings) if args.task == 'all' else build_task(settings, args.task)
         if args.practice:
             actions[0]['practice'] = True
         if args.task == "all" and not args.dry_run:

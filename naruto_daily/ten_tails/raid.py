@@ -7,7 +7,7 @@ from .vision import Frame
 
 LOGGER = logging.getLogger('naruto_daily')
 ENTRY = ('home', 'hall', 'menu', 'ten')
-# 三阶段各有倒计时。预留匹配时间以外的实战和结算时间，避免日常快超时时开团。
+# 各次重试共用一个截止时间，预留匹配以外的实战和结算时间。
 MIN_BATTLE_SECONDS = 18 * 60
 
 
@@ -49,6 +49,13 @@ class Raid:
             self.tap(*frame.ninja, delay=1.6)
             frame = self.wait('hall')
         if frame.page == 'hall':
+            if not frame.hall:
+                # 解散后有时出生在大厅左侧，只有秘境的牌子。向右走后重新定位团本。
+                self.client.swipe(328, 826, 617, 828, 1150)
+                self.pause(1.2)
+                frame = self.wait('hall')
+                if not frame.hall:
+                    raise VisualError('忍者挑战大厅未找到团队副本入口')
             self.tap(*frame.hall)
             frame = self.wait('menu', 'ten')
         if frame.page == 'menu':
@@ -57,7 +64,7 @@ class Raid:
         return frame
 
     def return_home(self, frame):
-        # 先逐层返回，确认已到主界面才将设备交给后面的秘境。
+        # 重建队伍前回到已知入口，避免沿用上次房间里的状态。
         for _ in range(5):
             if frame.page == 'home':
                 return
@@ -72,10 +79,13 @@ class Raid:
             frame = self.wait(*ENTRY, 'teams')
         raise VisualError('十尾人柱力结束后未能确认返回主界面')
 
-    def enter(self, frame, practice):
-        """练习只接受明确无奖励的弹窗，日常只接受有券开启或续打。"""
+    def enter(self, frame, practice, *, retry=False):
+        """仅首次正式挑战可扣券。练习每次都要确认无奖励，正式重试只能续打。"""
         active = frame.has('active')
         ticket = frame.has('tickets') and (frame.has('one', .90) or frame.has('two', .90))
+        if retry and not practice and not active:
+            self.return_home(frame)
+            raise VisualError('未确认十尾人柱力仍在挑战中，停止重试，避免再次消耗挑战券')
         if not practice and not active and not ticket:
             LOGGER.info('十尾人柱力未确认有剩余挑战券，跳过')
             self.return_home(frame)
@@ -84,8 +94,8 @@ class Raid:
         next_frame = self.wait('cost', 'free', 'missions', 'teams')
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
-            if (paid and (practice or active or not ticket)) or (not paid and not practice):
-                LOGGER.info('十尾人柱力%s，取消并返回', '练习不消耗挑战券' if paid else '今日已无奖励')
+            if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
+                LOGGER.info('十尾人柱力%s，取消并返回', '不允许本次扣券' if paid else '今日已无奖励')
                 self.tap(850, 510)
                 self.return_home(self.wait('ten', 'menu'))
                 return None
@@ -165,14 +175,14 @@ class Raid:
 
     def leave(self, frame):
         if frame.page == 'host' and frame.orange_x(1374, 38):
-            # 只会在本次创建且尚未开战的房间执行。成员补充菜单展开时第一次只收起菜单。
+            # 仅处理本任务自建且战斗未开始或已结束的房间。第一次点击可能只收起菜单。
             for _ in range(2):
                 self.tap(1374, 38, delay=1)
                 frame = self.wait('disband', 'host')
                 if frame.page == 'disband':
                     break
             if frame.page != 'disband':
-                raise VisualError('未能确认解散本次创建的未开战团队')
+                raise VisualError('未能确认解散本次创建的团队')
         elif frame.page == 'member':
             self.tap(1326, 744)
             self.wait('leave')
@@ -185,11 +195,22 @@ class Raid:
         end = self.clock() + seconds
         started = False
         matching = False
+        last_return = None
         last_seen = self.clock()
         while self.clock() - last_seen < 65:
             f = self.frame()
             if started and (f.stage or f.has('skip')):
                 return True
+            # 建队或等待开团时，服务器也可能直接将房间关闭。连续两帧核实已退回。
+            if f.page in (*ENTRY, 'teams', 'missions'):
+                if last_return == f.page and self.clock() - last_seen >= 2:
+                    LOGGER.warning('十尾人柱力开团前已退回大厅，重新组队')
+                    self.recover(f)
+                    return False
+                last_return = f.page
+                self.pause(.6)
+                continue
+            last_return = None
             if started and f.has('prepare') and f.has('ready'):
                 self.tap(710, 675)
             elif (started and f.has('proceed') and f.has('cancel')
@@ -226,27 +247,23 @@ class Raid:
                 self.pause(.4)
         raise VisualError('十尾人柱力开团后未能确认准备或战斗画面')
 
-    def run(self, seconds, *, practice):
-        if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
-            LOGGER.info('日常剩余时间不足，跳过十尾人柱力')
-            return 'skipped'
-        frame = self.select(self.wait(*ENTRY))
-        frame = self.enter(frame, practice)
-        if frame is None:
-            return 'skipped'
+    def recover(self, frame):
+        """战斗已结束或已退回大厅，离开原房。未确认的界面不点按钮。"""
+        if frame.failure:
+            LOGGER.warning('十尾人柱力识别到失败结算')
+            if frame.has('back'):
+                self.tap(130, 766, delay=1.5)
+            else:
+                self.tap(1080, 400, delay=1.5)
+            frame = self.wait(*ENTRY, 'teams', 'missions', 'host', 'member', timeout=30)
+        if frame.page in ('host', 'member'):
+            self.leave(frame)
+            return
         if frame.page == 'missions':
-            # 最后一行是通关奖励。前两阶段可能已单独领取。
-            if not practice and frame.find('claim', (782, 545, 916, 625), .88):
-                self.collect(frame)
-                return 'claimed'
             frame = self.dismiss_missions()
-        if frame.page != 'teams':
-            raise VisualError('未进入十尾人柱力组队大厅')
-        from .battle import Battle
+        self.return_home(frame)
 
-        if not self.create() or not self.match(seconds):
-            return 'unmatched'
-        Battle(self).run()
+    def finish(self, practice):
         self.pause(2.5)
         if not self.frame().victory:
             raise VisualError('未能再次确认十尾人柱力通关结算')
@@ -257,3 +274,39 @@ class Raid:
         else:
             self.collect(frame)
         return 'cleared'
+
+    def run(self, seconds, *, practice, max_retries=2):
+        from .battle import Battle
+
+        for attempt in range(max_retries + 1):
+            if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
+                if attempt:
+                    raise VisualError('团本剩余时间不足，不再开新房间')
+                LOGGER.info('剩余时间不足，跳过十尾人柱力')
+                return 'skipped'
+            if attempt:
+                LOGGER.info('十尾人柱力第 %d/%d 次重试，重新建队匹配', attempt, max_retries)
+            frame = self.select(self.wait(*ENTRY))
+            frame = self.enter(frame, practice, retry=attempt > 0)
+            if frame is None:
+                if attempt:
+                    raise VisualError('十尾人柱力没有可安全继续的挑战，已停止重试')
+                return 'skipped'
+            if frame.page == 'missions':
+                # 最后一行是通关奖励。前两阶段可能已单独领取。
+                if not practice and frame.find('claim', (782, 545, 916, 625), .88):
+                    self.collect(frame)
+                    return 'claimed'
+                frame = self.dismiss_missions()
+            if frame.page != 'teams':
+                raise VisualError('未进入十尾人柱力组队大厅')
+            if not self.create() or not self.match(seconds):
+                reason = '组队未成功'
+            else:
+                result = Battle(self).run()
+                if result.victory:
+                    return self.finish(practice)
+                reason = '战斗失败或提前退回大厅'
+                self.recover(result)
+            LOGGER.warning('十尾人柱力第 %d 次尝试%s', attempt + 1, reason)
+        raise VisualError(f'十尾人柱力{reason}，已达到 {max_retries} 次重试上限')
