@@ -454,7 +454,7 @@ def test_reset_pool_missing_instance_preserves_original_state(tmp_path, monkeypa
         service.reset_pool()
 
     assert state_path(tmp_path).read_bytes() == original
-    assert fake.calls == [(fake.console, "list2")]
+    assert fake.calls == [(fake.console, "list2")] * 2
 
 
 def test_reset_pool_rejects_clone_manager_without_device_operations(tmp_path, monkeypatch):

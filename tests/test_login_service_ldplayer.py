@@ -310,6 +310,77 @@ def stopped_pool(tmp_path, monkeypatch):
     return service, instance, fake, clock
 
 
+def pool_list_responses(monkeypatch, *outputs):
+    responses = iter(outputs)
+    calls = []
+
+    def run(args, **kwargs):
+        assert args[1:] == ["list2"]
+        calls.append(kwargs["timeout"])
+        return command_result(kwargs, next(responses).encode("utf-8"))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("first", ["", row(3, "outside", 1)])
+def test_pool_rereads_missing_slot_without_changing_owner(stopped_pool, monkeypatch, first):
+    service, _, _, clock = stopped_pool
+    calls = pool_list_responses(monkeypatch, first, row(0, "phone", 1))
+    before = service._state_path.read_bytes()
+    started = clock.time()
+    slot, = service.pool_status()
+    assert slot["index"] == 0 and slot["taskId"] == TASK_ID
+    assert service._state_path.read_bytes() == before
+    assert clock.time() - started == pytest.approx(.2)
+    assert calls == pytest.approx([20, 19.8])
+
+
+def test_pool_reset_uses_only_the_second_complete_listing(tmp_path, monkeypatch):
+    service = pool_manager(tmp_path, monkeypatch, FakeLDPlayer(tmp_path / "ldconsole.exe"))
+    fresh = "\n".join([row(3, "outside"), row(2, "second"), row(0, "current")])
+    calls = pool_list_responses(monkeypatch, row(0, "old"), fresh)
+    service.reset_pool()
+    slots = json.loads(service._state_path.read_bytes())["bindings"]
+    assert {k: v["name"] for k, v in slots.items()} == {"0": "current", "2": "second"}
+    assert len(calls) == 2
+
+
+def test_pool_cannot_combine_two_partial_listings(tmp_path, monkeypatch):
+    service = pool_manager(tmp_path, monkeypatch, FakeLDPlayer(tmp_path / "ldconsole.exe"))
+    calls = pool_list_responses(monkeypatch, row(0, "first"), row(2, "second"))
+    with pytest.raises(LDPlayerError, match="pool instance is unavailable"):
+        service.reset_pool()
+    assert len(calls) == 2 and not service._state_path.exists()
+
+
+def test_pool_incomplete_listing_respects_deadline(stopped_pool, monkeypatch):
+    service, _, _, clock = stopped_pool
+    calls = pool_list_responses(monkeypatch, "")
+    service.command_timeout = .08
+    start = clock.time()
+    with pytest.raises(LDPlayerError, match="deadline"):
+        service.pool_status()
+    assert clock.time() == pytest.approx(start + .08, rel=0, abs=.0001)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("responses, error", [
+    (["", ""], "pool instance is unavailable"),
+    (["", row(0, "another", 1)], "renamed"),
+    ([row(0, "phone", 1) + "\n" + row(0, "phone", 0)], "duplicate pool index"),
+    ([row(0, "phone", 3)], "invalid instance information"),
+])
+def test_pool_close_preserves_binding_on_unusable_listing(stopped_pool, monkeypatch, responses, error):
+    service, _, _, _ = stopped_pool
+    before = service._state_path.read_bytes()
+    calls = pool_list_responses(monkeypatch, *responses)
+    with pytest.raises(LDPlayerError, match=error):
+        service.close(TASK_ID)
+    assert len(calls) == len(responses)
+    assert service._state_path.read_bytes() == before
+
+
 def test_list_retries_only_console_access_violations(stopped_pool, monkeypatch, caplog):
     service, _, fake, clock = stopped_pool
     codes = iter([3221225477, -1073741819, 0, 1])

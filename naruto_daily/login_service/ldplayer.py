@@ -381,20 +381,32 @@ class LDPlayerManager:
                 pass
             raise LDPlayerError("Could not save LDPlayer binding state; check the state directory.") from None
 
+    def _pool_rows(self, deadline: float) -> dict[int, _ListedInstance]:
+        # list2 有时以成功状态退出，却漏报仍在运行的实例。只接受同一次返回的完整名单。
+        for attempt in range(2):
+            if attempt:
+                time.sleep(min(.2, self._remaining(deadline)))
+            rows = {}
+            for row in self._list(deadline):
+                if row.index not in self.pool_indices:
+                    continue
+                if row.index in rows:
+                    raise LDPlayerError("LDPlayer returned a duplicate pool index; check this machine's instances.")
+                rows[row.index] = row
+            if len(rows) == len(self.pool_indices):
+                return rows
+        raise LDPlayerError("Configured LDPlayer pool instance is unavailable; check this machine's pool indices.")
+
     def reset_pool(self) -> None:
         """Rebuild idle slots for an explicitly started worker, ignoring old task state."""
         if not self.pool_indices:
             raise LDPlayerError("Only a configured LDPlayer fixed pool can be reset.")
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
-            rows_by_index = {row.index: row for row in self._list(deadline)}
+            rows = self._pool_rows(deadline)
             bindings: dict[str, dict[str, Any]] = {}
             for index in self.pool_indices:
-                row = rows_by_index.get(index)
-                if row is None:
-                    raise LDPlayerError(
-                        "Configured LDPlayer pool instance is unavailable; check this machine's pool indices."
-                    )
+                row = rows[index]
                 bindings[str(index)] = {
                     "name": row.name, "serial": None, "taskId": None, "state": "idle",
                 }
@@ -460,16 +472,13 @@ class LDPlayerManager:
             raise LDPlayerError("LDPlayer pool is not initialized; restart the login worker to register its instances.")
         return slots
 
-    def _pool_state(self, deadline: float) -> tuple[dict[str, dict[str, Any]], list[_ListedInstance]]:
+    def _pool_state(self, deadline: float) -> tuple[dict[str, dict[str, Any]], dict[int, _ListedInstance]]:
         """Reconcile real instances for device operations, preserving active owners."""
         slots, version = self._read_pool_slots()
-        rows = self._list(deadline)
-        rows_by_index = {row.index: row for row in rows}
+        rows = self._pool_rows(deadline)
         configured: dict[str, dict[str, Any]] = {}
         for index in self.pool_indices:
-            row = rows_by_index.get(index)
-            if row is None:
-                raise LDPlayerError("Configured LDPlayer pool instance is unavailable; check this machine's pool indices.")
+            row = rows[index]
             key = str(index)
             binding = slots.get(key)
             if binding is not None and binding["state"] != "idle":
@@ -622,12 +631,9 @@ class LDPlayerManager:
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
             bindings, rows = self._pool_state(deadline)
-            rows_by_index = {row.index: row for row in rows}
             status: list[dict[str, object]] = []
             for index in self.pool_indices:
-                row = rows_by_index.get(index)
-                if row is None:
-                    raise LDPlayerError("Configured LDPlayer pool instance is unavailable.")
+                row = rows[index]
                 binding = bindings[str(index)]
                 status.append({
                     "name": row.name,
@@ -664,8 +670,7 @@ class LDPlayerManager:
                     or binding["state"] not in {"reserved", "qr_ready"}
                     or binding["name"] != instance.name):
                 raise LDPlayerError("LDPlayer pool instance owner no longer holds this slot.")
-            row = next(candidate for candidate in rows if candidate.index == instance.index)
-            return key, bindings, row, "pool"
+            return key, bindings, rows[instance.index], "pool"
         bindings = self._load_state()
         if instance.task_id is not None:
             raise LDPlayerError("LDPlayer pool instance owner no longer holds this slot.")
@@ -1033,7 +1038,7 @@ class LDPlayerManager:
                 if binding is None:
                     return
                 index = int(key)
-                current = next(row for row in rows if row.index == index)
+                current = rows[index]
                 if current.running:
                     self._close_pool_instance(current, deadline)
                 binding["state"] = "idle"
