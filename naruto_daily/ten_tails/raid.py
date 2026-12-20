@@ -234,9 +234,11 @@ class Raid:
                     self.leave(f)
                     return False
                 if full:
+                    # 菜单展开时，第一次点击只会收起菜单。每轮满员只通知一次。
+                    if not started or last_matching is not None:
+                        self.progress(1, '十尾人柱力队伍已满六人，开始准备')
                     started = True
                     last_matching = None
-                    self.progress(1, '十尾人柱力团长位已满六人，开始挑战')
                     self.tap(1326, 744, delay=1)
                 elif f.matching:
                     if last_matching is None:

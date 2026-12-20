@@ -158,6 +158,14 @@ def test_match_restarts_when_status_stays_absent():
     assert device.taps == [(1360, 993), (1363, 700), (1768, 992)]
 
 
+def test_closing_the_open_menu_before_start_only_reports_one_full_team(caplog):
+    device = Device(host('full', 'six'), host('full', 'six'), picture('skip'))
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert device.raid().match(180)
+    assert device.taps == [(1768, 992)] * 2
+    assert caplog.text.count('队伍已满六人') == 1
+
+
 def test_match_timeout_only_disbands_own_unstarted_room_even_with_open_dropdown():
     device = Device(host('matching'), host(), dialog('disband'), hall(), picture('ninja'))
     assert not device.raid().match(0)
