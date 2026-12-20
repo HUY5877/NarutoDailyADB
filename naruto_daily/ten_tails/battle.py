@@ -55,7 +55,8 @@ class Battle:
             elif self.stage == 2 and self.pos == (1, 0):
                 self.move((600, 744, 1500))
             elif self.stage == 3:
-                self.move((612, 797, 1270))
+                # 从上方房间返回时出生在右门旁，向右会立刻走回原房。
+                self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
         # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。

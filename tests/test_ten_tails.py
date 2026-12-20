@@ -413,6 +413,15 @@ def test_flickering_arrow_does_not_repeat_initial_movement():
     assert direction(empty_hand, 1, (2, 1)) == 'left'
 
 
+@pytest.mark.parametrize('origin,dx', [((3, 4), 612), ((4, 3), 44)])
+def test_boss_entry_moves_away_from_the_door_then_attacks(origin, dx):
+    boss = combat(3, (4, 4))
+    device = Device(combat(3, origin), boss, boss, boss, picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert device.moves == [(328, 826, dx, 797, 1270)]
+    assert device.skills > 0
+
+
 def test_continuous_warning_does_not_start_another_long_pause():
     device = Device()
     battle = Battle(device.raid())
