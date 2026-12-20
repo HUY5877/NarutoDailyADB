@@ -29,6 +29,8 @@ _SIZE = re.compile(r"(\d+)x(\d+)")
 _CAPTURE_PACKAGES = frozenset({"com.huy.authcapture", "com.tencent.tim"})
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024
+_LIST2_MAX_RETRIES = 3
+_LIST2_RETRY_INTERVAL = 1.5
 
 
 def _binding_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -231,7 +233,21 @@ class LDPlayerManager:
                 handle.close()
 
     def _list(self, deadline: float) -> list[_ListedInstance]:
-        output = self._run([self.console_path, "list2"], deadline, "instance listing")
+        # ldconsole can crash while an instance starts. Retry only the read-only query.
+        for attempt in range(_LIST2_MAX_RETRIES + 1):
+            try:
+                output = self._run([self.console_path, "list2"], deadline, "instance listing")
+                break
+            except LDPlayerError as error:
+                if attempt == _LIST2_MAX_RETRIES or deadline - time.time() <= _LIST2_RETRY_INTERVAL:
+                    raise
+                logging.getLogger(__name__).warning(
+                    "雷电 list2 查询失败，%.1f 秒后重试（%d/%d）：%s",
+                    _LIST2_RETRY_INTERVAL, attempt + 1, _LIST2_MAX_RETRIES, error,
+                    extra={"backend_only": True},
+                )
+                time.sleep(_LIST2_RETRY_INTERVAL)
+
         rows: list[_ListedInstance] = []
         try:
             for fields in csv.reader(io.StringIO(self._decode(output))):

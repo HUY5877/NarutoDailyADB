@@ -312,6 +312,52 @@ def test_launch_game_requires_serial_before_any_force_stop_or_runapp(tmp_path, m
     assert fake.calls[calls_before:] == [(fake.console, "list2")]
 
 
+@pytest.mark.parametrize("failures", [1, 3])
+def test_start_retries_crashed_list2_without_relaunching(tmp_path, monkeypatch, failures):
+    fake = FakeLDPlayer(tmp_path / "ldconsole.exe")
+    service = manager(tmp_path, monkeypatch, fake)
+    instance = service.allocate(TASK_ID, time.time() + 10)
+    clock = Clock()
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.time", clock)
+    polls = []
+
+    def crash_after_launch(args, **kwargs):
+        result = fake(args, **kwargs)
+        if args[1] == "list2" and fake.instances[NAME][1]:
+            polls.append(clock.time())
+            if len(polls) <= failures:
+                result.returncode = 3221225477
+        return result
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", crash_after_launch)
+    assert service.start(instance, clock.time() + 10) == "emulator-5570"
+    assert fake.calls.count((fake.console, "launch", "--name", NAME)) == 1
+    assert len(polls) == failures + 1
+    assert all(1 <= later - earlier <= 2 for earlier, later in zip(polls, polls[1:]))
+
+
+@pytest.mark.parametrize("budget, attempts", [(10, 4), (0.5, 1)])
+def test_list2_stops_at_retry_limit_or_deadline(tmp_path, monkeypatch, caplog, budget, attempts):
+    service = LDPlayerManager(tmp_path / "ldconsole.exe", "template", tmp_path / "state")
+    clock = Clock()
+    timeouts = []
+
+    def crash(args, **kwargs):
+        assert args[1] == "list2"
+        timeouts.append(kwargs["timeout"])
+        return command_result(kwargs, b"PRIVATE", b"TOKEN", 3221225477)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.time", clock)
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", crash)
+    started = clock.time()
+    with pytest.raises(LDPlayerError, match="exit code 3221225477"):
+        service._list(started + budget)
+
+    assert len(timeouts) == attempts
+    assert timeouts[-1] == pytest.approx(started + budget - clock.time())
+    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
+
+
 def test_list2_starting_state_two_is_busy_until_adb_reports_ready(tmp_path, monkeypatch):
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
 
@@ -359,6 +405,7 @@ def test_list2_rejects_unknown_runtime_state(tmp_path, monkeypatch):
 
     with pytest.raises(LDPlayerError, match="invalid instance information"):
         service.reset_pool()
+    assert fake.calls == [(fake.console, "list2")]
 
 
 def test_pool_status_reports_each_slot_and_ignores_released_history(tmp_path, monkeypatch):
