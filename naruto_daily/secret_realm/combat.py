@@ -219,10 +219,14 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         # 首领倒下后可能还会显示技能键。红叉只用于停手，胜负仍看结算。
         if scene.boss_cross:
             boss_wait_until = taken + 4
+        elif scene.boss_cross_pending and not boss_wait_until:
+            # 黄条可能还在缩短，先看一秒。雷光遮住读数时沿用空槽的四秒。
+            # 从读完第一张图开始算，后续未确认的红叉不续时。
+            boss_wait_until = clock() + (1 if scene.bar_percent else 4)
         # 砂尘会遮住空槽，紧接着整条面板消失。短时间内须重新看见首领有血才恢复。
         if taken < boss_wait_until and not scene.bar_percent:
             resume_frames = 3
-        if resume_frames:
+        if resume_frames or (scene.boss_cross_pending and taken < boss_wait_until):
             return 'hold', '等待服务器结算', taken
         return 'play', scene, taken
 
