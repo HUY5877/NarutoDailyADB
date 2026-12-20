@@ -673,7 +673,7 @@ def growing_failure(percent, *, dark=True, offset=0):
     return png(cv2.resize(image, (1920, 1080), interpolation=cv2.INTER_NEAREST))
 
 
-@pytest.mark.parametrize('percent', [9, 11, 16, 19, 24, 25, 34, 49, 67, 76, 85])
+@pytest.mark.parametrize('percent', [9, 11, 16, 19, 24, 25, 28, 33, 34, 38, 42, 43, 49, 58, 67, 76, 85])
 def test_growing_failure_stops_input_before_confirmed_settlement(percent):
     frame = growing_failure(percent)
     assert failure_animation_pending(gray_frame(frame))
@@ -685,7 +685,7 @@ def test_growing_failure_stops_input_before_confirmed_settlement(percent):
     assert [i for i, *_ in device.sent] == [4]
 
 
-@pytest.mark.parametrize('percent', [11, 67])
+@pytest.mark.parametrize('percent', [11, 33, 42, 67])
 def test_growing_failure_requires_dimmed_controls_and_centered_text(percent):
     assert not failure_animation_pending(None)
     assert not failure_animation_pending(np.zeros((540, 960), np.uint8))
@@ -693,7 +693,7 @@ def test_growing_failure_requires_dimmed_controls_and_centered_text(percent):
     assert not failure_animation_pending(gray_frame(growing_failure(percent, offset=50)))
 
 
-@pytest.mark.parametrize('percent', [11, 67])
+@pytest.mark.parametrize('percent', [11, 38, 43, 67])
 def test_false_failure_hint_allows_resuming_only_after_battle_is_reconfirmed(percent):
     active = battle_frame('烈炎秘境')
     device = Device(*([active]*4), growing_failure(percent), active, active, active, battle_frame('烈炎秘境', victory=True))

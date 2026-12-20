@@ -48,8 +48,8 @@ def _growing_failure_words():
         return ()
     # 笔画模板宽度以 1200 为基准，战斗观察图宽 960。放大时字样下沿基本不动。
     words = []
-    # 首帧的「失败」有时只有十几像素宽。小字相差一两个像素就会错过笔画。
-    for percent in (*range(25, 101, 5), *range(9, 25)):
+    # 字样放大到一半时，相差几个像素仍会错过笔画。每隔 1% 取样，只在暂停键变暗后匹配。
+    for percent in range(9, 101):
         scale = percent / 100
         word = cv2.resize(templates[0], None, fx=.8*scale, fy=.8*scale, interpolation=cv2.INTER_AREA)
         h, w = word.shape
