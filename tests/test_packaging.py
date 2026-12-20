@@ -33,7 +33,8 @@ def copy_build_project(tmp_path):
         shutil.copy2(project_root / filename, build_root / filename)
     shutil.copytree(
         project_root / "naruto_daily", build_root / "naruto_daily",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env"),
+        # 本地模型缓存不属于发行包，避免每次验证团本资源都复制数 GB 的权重。
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env", ".data"),
     )
     shutil.copytree(project_root / "assets", build_root / "assets")
     return build_root
