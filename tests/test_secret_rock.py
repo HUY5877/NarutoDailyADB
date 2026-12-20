@@ -441,6 +441,47 @@ def test_rock_delays_armor_for_a_ready_meteor_escape(age, ready, enemy, progress
         assert plan.decide(Scene(scroll=True, substitute=False), now+.3).keys == ('特殊秘卷',)
 
 
+@pytest.mark.parametrize('width,gap,feature,expected', [
+    (9, 0, '', 13), (6, 0, '', 9), (11, 0, '', 15),
+    (5, 0, '', None), (12, 0, '', None), (9, 1, '', None),
+    (9, 0, '空槽', None), (9, 0, '单点', None), (9, 0, '断红', None),
+    (9, 0, '断白', None), (9, 0, '亮尾', None), (9, 0, '冷却', None),
+    (9, 0, '其他地图', None), (0, 0, '', None),
+])
+def test_rock_last_red_column_can_anchor_a_flash_but_not_read_health(width, gap, feature, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    strip = hsv[30:34, 55:133]
+    strip[:] = (175, 150, 42)
+    strip[:, 0] = (8, 225, 250)
+    strip[:, 1+gap:1+gap+width] = (4, 30, 232)
+    if feature == '空槽':
+        strip[:, 0] = 0
+    if feature == '单点':
+        strip[1:, 0] = 0
+    if feature == '断红':
+        strip[:, 11] = (8, 225, 250)
+    if feature == '断白':
+        strip[:, 4] = 0
+    if feature == '亮尾':
+        strip[:, 40:42] = (115, 150, 255)
+    if feature != '冷却':
+        hsv[461:499, 633:668] = (23, 164, 157)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    realm = '烈炎秘境' if feature == '其他地图' else '落岩秘境'
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), realm)
+    assert seen.hp is None
+    assert seen.hit_from == expected
+    if expected == 13:
+        plan = Strategy(realm)
+        plan.decide(Scene(hp=13, statues=((662, 440),)), 92)
+        plan.decide(Scene(hp=13), 110.85)
+        plan.decide(Scene(hp=13), 111)
+        assert plan.decide(seen, 111.14).keys == ('替身',)
+        wait = plan.decide(seen, 111.29)
+        assert not wait.keys and not wait.move
+        assert plan.last_hp == 13
+
+
 @pytest.mark.parametrize('realm,width,gap,feature,expected', [
     ('落岩', 8, 0, '', 38),
     ('落岩', 6, 2, '', 38),

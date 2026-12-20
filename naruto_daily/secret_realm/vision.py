@@ -1539,7 +1539,7 @@ def _red_length(strip):
     red = cv2.inRange(strip, (2, 130, 94), (17, 255, 255))
     filled = np.count_nonzero(red, axis=0) >= 2
     length = int(filled.sum())
-    return length if length >= 2 and filled[:length].all() else 0
+    return length if filled[:length].all() else 0
 
 
 def _rock_hit_from(hsv):
@@ -1552,6 +1552,9 @@ def _rock_hit_from(hsv):
     xs = np.flatnonzero(np.count_nonzero(pale, axis=0) >= 2)
     if not 6 <= len(xs) <= 11 or not length <= xs[0] <= length+2:
         return None
+    # 残血只剩一列红色时，白色拖尾必须紧贴这一列，才能估计受击前的血量。
+    if length == 1 and xs[0] != 1:
+        return None
     end = int(xs[-1])+1
     if end-xs[0] != len(xs) or np.count_nonzero(strip[:, end:, 2] > 146) > 4:
         return None
@@ -1561,7 +1564,7 @@ def _rock_hit_from(hsv):
 def _player_hp(hsv):
     strip = hsv[30:34, 55:133]
     length = _red_length(strip)
-    if not length:
+    if length < 2:
         return None
     # 查克拉点亮时的橙光会和残血连成一条，甚至把 5% 读成 53%。
     # 血条下沿本应是暗边，整段被照亮时等下一帧。
