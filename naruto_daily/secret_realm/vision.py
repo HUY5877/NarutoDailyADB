@@ -1369,6 +1369,18 @@ def _fire_skill_burst(mini, player):
     return np.count_nonzero(width > 8) >= 90
 
 
+def _fire_pillar(hsv, player, enemy):
+    # 技能键会遮住火柱中段，看起来也像脚下的黄心。跨场追击前查亮光是否一直延伸到按键下方。
+    if not player or not enemy or enemy[0] - player[0] < 370:
+        return False
+    x, y = enemy[0]//2, enemy[1]//2
+    if x < 365 or y > 165:
+        return False
+    bright = cv2.inRange(hsv[y-54:y+71, x-45:x+46], (12, 126, 224), (34, 255, 255))
+    rows = np.count_nonzero(bright, axis=1)
+    return cv2.countNonZero(bright[78:108]) >= 400 and np.count_nonzero(rows > 12) >= 90
+
+
 def _fire_boss(hsv):
     # 地火和首领身上的火焰也会形成红弧。瞄准脚底偏白的黄心，确认外圈发亮、下方已经是地面。
     yellow = cv2.inRange(hsv, (17, 80, 225), (35, 177, 255))
@@ -1953,6 +1965,8 @@ def observe(screen, gray, realm):
             player = None
     fire = realm == '烈炎秘境'
     enemy = _fire_boss(mini) if fire else _ring(mini, False, min_red=_MIN_RED_PIXELS.get(realm))
+    if fire and _fire_pillar(mini, player, enemy):
+        enemy = None
     bars, bar_offset = locate_boss_bar(gray)
     statues = ()
     gaara = False

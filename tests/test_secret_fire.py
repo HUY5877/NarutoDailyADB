@@ -22,6 +22,47 @@ def test_fire_closes_the_vertical_gap_before_attacking_outside_the_circle(row, m
         assert '普攻' in cmd.keys
 
 
+def fire_pillar_frame(x=762, y=316, player_x=282, side='both'):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    if player_x:
+        cv2.ellipse(screen, (player_x, 282), (53, 18), 0, 0, 360, (235, 219, 22), 6)
+    # 火柱穿过技能键两侧。中间一段被按键挡住，只剩右上方的亮斑。
+    if side in ('both', 'high'):
+        screen[y-104:y-23, x-36:x+32] = (8, 167, 255)
+    if side in ('both', 'low'):
+        screen[y+48:y+136, x-52:x+22] = (8, 167, 255)
+    cv2.ellipse(screen, (x, y), (49, 15), 0, 0, 360, (25, 55, 250), -1)
+    cv2.ellipse(screen, (x, y), (19, 9), 0, 0, 360, (110, 213, 254), -1)
+    return screen
+
+
+@pytest.mark.parametrize('x,y', [(762, 316), (742, 322), (842, 264), (880, 264)])
+def test_fire_ignores_a_distant_pillar_behind_skill_buttons(x, y):
+    screen = fire_pillar_frame(x=x, y=y)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+    assert scene.player and not scene.enemy
+    plan = Strategy('烈炎秘境')
+    plan.opening = 2
+    plan.last_move = 8
+    action = plan.decide(scene, 11)
+    assert action.move is None and '普攻' in action.keys
+
+
+@pytest.mark.parametrize('x,y,player_x,side', [
+    (762, 316, 282, 'high'),
+    (762, 316, 282, 'low'),
+    (762, 316, 282, 'none'),
+    (762, 316, 490, 'both'),
+    (762, 316, None, 'both'),
+    (622, 316, 188, 'both'),
+    (760, 440, 282, 'both'),
+])
+def test_fire_keeps_a_nearby_boss_or_an_isolated_ring(x, y, player_x, side):
+    screen = fire_pillar_frame(x=x, y=y, player_x=player_x, side=side)
+    scene = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+    assert scene.enemy and abs(scene.enemy[0]-x) <= 10 and abs(scene.enemy[1]-y) <= 6
+
+
 def fire_skill_frame(effect='rays', see_boss=True):
     screen = np.zeros((540, 960, 3), np.uint8)
     if see_boss:
