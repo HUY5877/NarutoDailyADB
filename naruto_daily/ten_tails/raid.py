@@ -199,7 +199,7 @@ class Raid:
     def match(self, seconds):
         end = self.clock() + seconds
         started = False
-        matching = False
+        last_matching = None
         last_return = None
         last_seen = self.clock()
         while self.clock() - last_seen < 65:
@@ -235,17 +235,21 @@ class Raid:
                     return False
                 if full:
                     started = True
+                    last_matching = None
                     self.progress(1, '十尾人柱力团长位已满六人，开始挑战')
                     self.tap(1326, 744, delay=1)
                 elif f.matching:
-                    if not matching:
-                        self.progress(1, '十尾人柱力正在匹配成员')
-                    matching = True
+                    if last_matching is None:
+                        self.progress(1, '十尾人柱力准备中断，继续匹配补位' if started else '十尾人柱力正在匹配成员')
+                    last_matching = self.clock()
+                    self.pause(.8)
+                elif last_matching is not None and self.clock() - last_matching < 3.5:
+                    # 公告刚弹出时会短暂遮住整行。仍优先处理满员、身份变化和超时。
                     self.pause(.8)
                 elif f.has('match'):
                     self.tap(1022, 525, delay=1)
                 else:
-                    matching = False
+                    last_matching = None
                     self.tap(1020, 745, delay=1.25)
             else:
                 self.pause(.4)

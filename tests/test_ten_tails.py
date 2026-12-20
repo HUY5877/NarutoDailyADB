@@ -128,12 +128,14 @@ def test_low_daily_budget_does_not_open_room_or_push_deadline():
     assert not device.taps
 
 
-def test_full_room_requires_leader_and_both_full_markers_and_recovers_drop():
+def test_full_room_requires_leader_and_both_full_markers_and_recovers_drop(caplog):
     device = Device(host('matching', 'six'), host('matching', 'full'), host('full', 'six'),
                     picture('prepare', 'ready'), picture('ninja_stable', 'proceed', 'cancel'),
                     host('matching'), host('full', 'six'), picture('prepare', 'ready'),
                     picture('ninja_confirm', 'proceed', 'cancel'), picture('skip'))
-    assert device.raid().match(180)
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert device.raid().match(180)
+    assert caplog.text.count('准备中断，继续匹配补位') == 1
     assert device.taps == [(1768, 992), (947, 900), (780, 683)] * 2
 
 
@@ -144,7 +146,13 @@ def test_match_banner_preserves_matching_until_it_really_stops():
     image[y + h // 2:y + h, x:x + w] = (30, 40, 130)
     banner = Frame(image)
     assert not banner.has('matching', .68)
-    device = Device(host('matching'), banner, host(), host('match'), host('matching'),
+    device = Device(host('matching'), banner, host(), host('matching'), host('full', 'six'), picture('skip'))
+    assert device.raid().match(360)
+    assert device.taps == [(1768, 992)]
+
+
+def test_match_restarts_when_status_stays_absent():
+    device = Device(host('matching'), *[host()] * 4, host('match'), host('matching'),
                     host('full', 'six'), picture('skip'))
     assert device.raid().match(360)
     assert device.taps == [(1360, 993), (1363, 700), (1768, 992)]
