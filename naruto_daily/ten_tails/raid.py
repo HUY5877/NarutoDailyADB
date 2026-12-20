@@ -264,7 +264,9 @@ class Raid:
         """战斗已结束或已退回大厅，离开原房。未确认的界面不点按钮。"""
         if frame.failure:
             LOGGER.warning('十尾人柱力识别到失败结算')
-            if frame.has('back'):
+            if frame.timeout_confirm:
+                self.tap(*frame.timeout_confirm, delay=1.5)
+            elif frame.has('back'):
                 self.tap(130, 766, delay=1.5)
             else:
                 self.tap(1080, 400, delay=1.5)

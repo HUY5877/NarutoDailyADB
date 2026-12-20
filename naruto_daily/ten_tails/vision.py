@@ -35,6 +35,7 @@ ORIGINS = {
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
     'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
     'leader': (466, 433), 'scroll_gold': (984, 467), 'red_cross': (817, 684),
+    'raid_timeout': (497, 338), 'squad_damage': (62, 348),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
@@ -152,10 +153,21 @@ class Frame:
     def victory(self):
         return self.has('victory') and self.has('clear_time') and self.has('back')
 
+    @cached_property
+    def timeout_confirm(self):
+        # 「团队副本时间结束，挑战失败」为单按钮弹窗，其他阶段交接也可能有居中的确定键。
+        if self.has('raid_timeout', .86):
+            return self.find('confirm', (660, 475, 782, 544), .86)
+
     @property
     def failure(self):
         # 个人阵亡不代表全团失败。排除挑战确认弹窗和正在展开的通关动画。
         if self.has('confirm') or self.has('victory', .65) or self.has('clear_time', .65):
+            return False
+        if self.timeout_confirm:
+            return True
+        # 三人小队倒计时归零也会显示「失败」，左侧还有小队伤害占比，全团仍可继续。
+        if self.has('squad_damage', .75):
             return False
         return failure_banner_visible(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY))
 

@@ -490,14 +490,46 @@ def lobby():
     return picture('title', 'create', 'back')
 
 
-def failure():
+def failure(*extra):
     # 共用的「失败」横幅叠在仍带小地图的战斗画面上。
-    image = combat(3, (4, 4)).bgr
+    image = combat(3, (4, 4), *extra).bgr
     marker = cv2.imdecode(np.frombuffer((ROOT / 'assets/secret_poison_failure.png').read_bytes(), np.uint8), 1)
     marker = cv2.resize(marker, None, fx=1.2, fy=1.2)
     h, w = marker.shape[:2]
     image[235:235 + h, 507:507 + w] = marker
     return Frame(image)
+
+
+def timeout_dialog(*extra):
+    image = picture(*extra).bgr
+    button = markers()['confirm']
+    h, w = button.shape
+    image[484:484 + h, 672:672 + w] = button[:, :, None] * 255
+    return Frame(image)
+
+
+def test_raid_timeout_requires_exact_message_and_center_button():
+    assert not timeout_dialog().failure
+    assert not timeout_dialog('completed').failure
+    assert not picture('raid_timeout').failure
+    assert not dialog('raid_timeout').failure
+    assert not failure('squad_damage').failure
+
+
+def test_raid_timeout_recovers_from_original_room_and_rematches():
+    lost = timeout_dialog('raid_timeout')
+    final = picture('victory', 'clear_time', 'back')
+    entry = (menu('one'), dialog('no_reward'), lobby(), public_settings(), host('full', 'six'),
+             picture('skip'), combat(3, (4, 4)))
+    device = Device(
+        *entry, lost, lost, host('matching'), dialog('disband'), hall(), picture('ninja'),
+        picture('ninja'), hall(), *entry, final, final, hall(), picture('ninja'),
+    )
+    assert device.raid().run(360, practice=True, max_retries=1) == 'cleared'
+    assert device.taps.count((961, 679)) == 1
+    assert device.taps.count((1832, 51)) == 1
+    assert device.taps.count((953, 817)) == 2
+    assert (1440, 533) not in device.taps
 
 
 @pytest.mark.parametrize('losses', [1, 2])
