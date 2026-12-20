@@ -64,6 +64,7 @@ class Scene:
     ultimate_points: int | None = None  # 毒风和落岩的奥义点，画面不清时不计数
     other_barrier: Point | None = None  # 罡体脚环被挡时，同排另一座仍可见的冰墙
     yin_white_feet: bool = False  # 要进黑圈，脚下却仍有白炎
+    boss_cross: bool = False  # 最后一管已空且首领头像出现红叉，只用于暂停操作
 
 
 def yin_yang(hsv):
@@ -1622,6 +1623,25 @@ def _bar_percent(hsv, bars, offset=(0, 0)):
     return round(float(filled.mean()) * 100)
 
 
+def _boss_cross(hsv, offset):
+    """首领头像上红叉的两端和斜笔。随血条移动，排除右侧也整片变红的特效。"""
+    dx, dy = offset
+    icon = hsv[456+dy:496+dy, 540+dx:592+dx]
+    red = cv2.inRange(icon, (0, 175, 171), (8, 255, 255))
+    red |= cv2.inRange(icon, (174, 175, 171), (179, 255, 255))
+    crossed = (cv2.countNonZero(red[3:15, 4:18]) >= 70
+               and cv2.countNonZero(red[9:19, 36:47]) >= 50
+               and cv2.countNonZero(red[22:30, 20:29]) >= 30
+               and cv2.countNonZero(red[31:39, 9:20]) >= 12
+               and cv2.countNonZero(red[19:27, 41:51]) < 12)
+    if not crossed:
+        return False
+    # 最后一管清空后仍会透出场地颜色。只看灰暗的空槽，残留黄条或亮色拖尾时继续观察。
+    band = hsv[499+dy:502+dy, 184+dx:550+dx]
+    yellow = cv2.inRange(band, (18, 150, 145), (24, 255, 255))
+    return not cv2.countNonZero(yellow) and float((band[:, :, 2] < 130).mean()) >= .96
+
+
 def _water_tendo_x(hsv):
     # 右下血条和替身键会盖住脚环。用橙发、护额和深色衣领复核天道在下排。
     hair = cv2.inRange(hsv[274:380, 474:734], (6, 151, 173), (22, 255, 255))
@@ -2056,6 +2076,9 @@ def observe(screen, gray, realm):
         enemy = _ice_boss_at_skills(hsv) or _ice_boss_on_floor(mini)
     # 最后一管短于半条时，长血条检查会落空。倍率和右侧黄条都清晰才补查毒风真身。
     bar_percent = _bar_percent(hsv, bars, bar_offset)
+    boss_cross = bars == 1 and bar_percent in (None, 0) and _boss_cross(hsv, bar_offset)
+    if boss_cross:
+        bar_percent = 0
     poison_bar = poison and (boss_bar or (bars == 1 and bar_percent is not None and bar_percent > 0))
     if poison_bar and wall is None:
         if not player or player[1] < 250:
@@ -2179,6 +2202,7 @@ def observe(screen, gray, realm):
         player=player, enemy=enemy, cue=cue, wall=wall, outside=outside, hp=hp, hit_from=hit_from,
         drop=caster_drop(gray) if poison else None, wall_top=wall_top, bars=bars,
         bar_percent=bar_percent,
+        boss_cross=boss_cross,
         pain_tendo=pain_tendo,
         ultimate_points=(4 if ultimate_ready else _blue_points(hsv)) if track_points else None,
         gaara=gaara, ultimate_ready=ultimate_ready, ultimate_casting=poison and ultimate_ready and _ultimate_casting(hsv),

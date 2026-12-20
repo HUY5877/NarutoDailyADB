@@ -560,6 +560,131 @@ def test_pending_result_keeps_inputs_off_even_if_the_battle_hud_reappears(end):
     assert [i for i, *_ in device.sent] == [4]
 
 
+def _cross_frame(*, offset=(0, 0), shape='cross', hp=0):
+    image = cv2.imdecode(np.frombuffer(battle_frame('烈炎秘境'), np.uint8), cv2.IMREAD_COLOR)
+    mini = cv2.resize(image, (960, 540), interpolation=cv2.INTER_AREA)
+    dx, dy = offset
+    icon = mini[456+dy:496+dy, 540+dx:592+dx]
+    red = (23, 43, 246)
+    if shape == 'flash':
+        icon[:] = red
+    elif shape != 'empty':
+        cv2.line(icon, (41, 12), (10, 37), red, 7)
+        if shape == 'cross':
+            cv2.line(icon, (10, 9), (37, 36), red, 9)
+    if hp:
+        mini[499+dy:502+dy, 550+dx-hp:550+dx] = (0, 177, 254)
+    return png(cv2.resize(mini, (1920, 1080), interpolation=cv2.INTER_NEAREST))
+
+
+@pytest.mark.parametrize('bars,shape,hp,expected', [
+    (1, 'cross', 0, True), (2, 'cross', 0, False), (None, 'cross', 0, False),
+    (1, 'cross', 4, False), (1, 'empty', 0, False), (1, 'slash', 0, False),
+    (1, 'flash', 0, False),
+])
+@pytest.mark.parametrize('offset', [(0, 0), (4, -7)])
+def test_boss_cross_requires_empty_final_bar_and_two_strokes(monkeypatch, bars, shape, hp, expected, offset):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (bars, offset))
+    frame = _cross_frame(offset=offset, shape=shape, hp=hp)
+    screen = cv2.imdecode(np.frombuffer(frame, np.uint8), cv2.IMREAD_COLOR)
+    scene = vision.observe(cv2.resize(screen, (960, 540)), gray_frame(frame), '烈炎秘境')
+    assert scene.boss_cross is expected
+
+
+@pytest.mark.parametrize('end', [VICTORY, DEFEAT])
+def test_boss_cross_only_stops_input_and_waits_for_result(monkeypatch, end):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, (0, 0)))
+    active = battle_frame('烈炎秘境')
+    last = fixture('yinyang_battle') if end == DEFEAT else battle_frame('烈炎秘境', victory=True)
+    device = Device(*([active]*4), _cross_frame(), _cross_frame(), active, active, last)
+    assert play(device).end_target == end
+    assert [i for i, *_ in device.sent] == [4]
+
+
+@pytest.mark.parametrize('stop', ['pause_menu', 'exit_dialog', 'leave_team_dialog', 'deploy_warning'])
+@pytest.mark.parametrize('cross', [False, True])
+@pytest.mark.parametrize('after', [1, 3])
+def test_dialog_interrupts_consecutive_frames_before_resuming(monkeypatch, stop, cross, after):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, (0, 0)))
+    active = _cross_frame(shape='empty', hp=40)
+    waiting = _cross_frame() if cross else battle_frame('烈炎秘境', pending=True)
+    device = Device(*([active]*4), waiting, active, active, fixture(stop),
+                    *([active]*after), battle_frame('烈炎秘境', victory=True))
+    assert play(device).end_target == VICTORY
+    assert [i for i, *_ in device.sent] == ([4] if after == 1 else [4, 11])
+
+
+def test_boss_cross_needs_three_clear_frames_after_last_sighting(monkeypatch):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, (0, 0)))
+    active = _cross_frame(shape='empty', hp=40)
+    device = Device(*([active]*4), _cross_frame(), active, _cross_frame(),
+                    active, active, active, battle_frame('烈炎秘境', victory=True))
+    assert play(device).end_target == VICTORY
+    assert [i for i, *_ in device.sent] == [4, 10]
+
+
+def test_missing_boss_panel_after_red_cross_cannot_restart_attacks(monkeypatch):
+    from naruto_daily.secret_realm import vision
+
+    active = battle_frame('烈炎秘境')
+    states = iter([None, None, None, 1, None, None, None, None])
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (next(states), (0, 0)))
+    device = Device(*([active]*4), _cross_frame(), *([active]*4), battle_frame('烈炎秘境', victory=True))
+    assert play(device).end_target == VICTORY
+    assert [i for i, *_ in device.sent] == [4]
+
+
+def test_missing_boss_panel_cannot_leave_combat_suspended_forever(monkeypatch):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, (0, 0)))
+    active = battle_frame('烈炎秘境')
+    device = Device(*([active]*4), _cross_frame(), *([active]*9), battle_frame('烈炎秘境', victory=True))
+    assert play(device).end_target == VICTORY
+    assert [i for i, *_ in device.sent] == [4, 13, 14]
+
+
+def test_fast_frames_after_cross_catch_result_before_movement_resumes(monkeypatch):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, (0, 0)))
+    active = battle_frame('烈炎秘境')
+    device = Device(*([active]*4), _cross_frame(), *([active]*16),
+                    battle_frame('烈炎秘境', victory=True), latency=.02)
+    assert play(device).end_target == VICTORY
+    assert all(i < 5 for i, *_ in device.sent)
+
+
+@pytest.mark.parametrize('brightness,remains,expected', [
+    (116, 0, True), (129, 0, True), (130, 0, False), (210, 0, False),
+    (116, 4, False), (116, 1, False), (20, 1, False),
+])
+def test_red_cross_needs_an_empty_slot_even_when_sand_changes_the_background(
+        monkeypatch, brightness, remains, expected):
+    from naruto_daily.secret_realm import vision
+
+    offset = (4, -7)
+    monkeypatch.setattr(vision, 'locate_boss_bar', lambda _: (1, offset))
+    image = cv2.imdecode(np.frombuffer(_cross_frame(offset=offset), np.uint8), cv2.IMREAD_COLOR)
+    mini = cv2.resize(image, (960, 540), interpolation=cv2.INTER_AREA)
+    slot = mini[492:495, 188:554]
+    slot[:] = brightness
+    if remains:
+        slot[:, -remains:] = (0, 177, 254)
+    reading = vision.observe(mini, gray_frame(png(image)), '烈炎秘境')
+    assert reading.boss_cross is expected
+    if expected:
+        assert reading.bar_percent == 0
+
+
 def test_victory_or_dialog_while_recognizing_name_is_reobserved():
     device = Device(battle_frame(), fixture('pause_menu'), battle_frame(victory=True))
     def slow(_):
