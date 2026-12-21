@@ -1353,6 +1353,29 @@ def _lightning_boss_below_attack(hsv):
     return None
 
 
+def _weak_lightning_boss(hsv):
+    # 首领虚弱跪地时没有电光。白头巾和腰带之间是深蓝衣服，底下仍能看到一段红圈。
+    lower = hsv[361:482, 48:912]
+    white = cv2.inRange(lower, (0, 0, 130), (180, 73, 255))
+    cloth = [(int(x+w//2)+48, int(y+h//2)+361)
+             for x, y, w, h, area in cv2.connectedComponentsWithStats(white)[2][1:]
+             if 90 <= area <= 680 and 14 <= w <= 38 and 11 <= h <= 33]
+    for x1, y1 in cloth:
+        for x2, y2 in cloth:
+            if not (54 <= abs(x2-x1) <= 78 and 17 <= y2-y1 <= 36 and 437 <= y2 <= 458):
+                continue
+            x, y = (x1+x2)//2, y2+40
+            torso = hsv[y2-34:y2+8, x-18:x+18]
+            if cv2.countNonZero(cv2.inRange(torso, (105, 38, 23), (134, 210, 109))) < 780:
+                continue
+            feet = hsv[y-19:min(y+3, 494), x-52:x+53]
+            red = (cv2.inRange(feet, (0, 105, 151), (11, 255, 255))
+                   | cv2.inRange(feet, (173, 105, 151), (179, 255, 255)))
+            if cv2.countNonZero(red) >= 95:
+                return x, y
+    return None
+
+
 def _lightning_bottom_boss(hsv):
     # 下沿的首领名字会盖住红圈中心。只在字样上方找两段红弧，核对黄心和身上电光。
     strip = hsv[463:485, 370:543]
@@ -2170,8 +2193,11 @@ def observe(screen, gray, realm):
         # 红带能遮住左箭头的尖端。右边也有箭头时，不能当作只有右侧有目标。
         if arrow == 1:
             arrow = None
-    if realm == '雷霆秘境' and boss_bar and not (arrow or enemy or cue or danger):
-        arrow = _lightning_edge_hint(hsv, player)
+    if realm == '雷霆秘境' and boss_bar and not (arrow or enemy or danger):
+        if cue == 'weak' and player and player[1] >= 275:
+            enemy = _weak_lightning_boss(hsv)
+        elif not cue:
+            arrow = _lightning_edge_hint(hsv, player)
     if poison_bar and not enemy and not arrow and danger is None:
         if player and wall is None:
             enemy = _poison_boss_at_skills(hsv)

@@ -960,6 +960,62 @@ def test_lightning_leaves_aligned_players_to_the_normal_ring_check():
     assert scene.enemy and scene.player is None
 
 
+def _kneeling_boss(*, absent='', side=1, x=442, ring_y=412):
+    from naruto_daily.secret_realm.hud import _templates
+
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    gray = blank()
+    if absent != '提示':
+        tag = _templates()['weak']
+        h, w = tag.shape
+        gray[105:105+h, 250:250+w] = tag
+    if absent != '血条':
+        hsv[498:505, 185:536] = (4, 210, 233)
+    if absent != '脚环':
+        cv2.ellipse(hsv, (266, ring_y), (52, 18), 0, 0, 360, (94, 195, 250), 5)
+    if absent != '头巾':
+        cv2.ellipse(hsv, (x-31*side, 424), (12, 9), 0, 0, 360, (0, 0, 190), -1)
+    if absent != '腰带':
+        cv2.ellipse(hsv, (x+31*side, 450), (13, 9), 0, 0, 360, (0, 0, 216), -1)
+    if absent != '衣服':
+        hsv[411:459, x-18:x+18] = (117, 93, 61)
+    if absent != '红圈':
+        hsv[478:488, x-44:x-19] = (5, 185, 174)
+    return observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '雷霆秘境')
+
+
+@pytest.mark.parametrize('side, x', [(1, 442), (-1, 741)])
+def test_weak_lightning_boss_below_nameplate(side, x):
+    scene = _kneeling_boss(side=side, x=x)
+    assert scene.cue == 'weak'
+    assert scene.player == pytest.approx((266, 412), abs=3)
+    assert scene.enemy == pytest.approx((x, 490), abs=3)
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    assert plan.decide(scene, 60.7).move[:2] == (int(x > 500), 1)
+
+
+@pytest.mark.parametrize('absent', ['提示', '血条', '脚环', '头巾', '腰带', '衣服', '红圈'])
+def test_weak_lightning_boss_needs_both_visible_bands_and_ring(absent):
+    assert _kneeling_boss(absent=absent).enemy is None
+
+
+@pytest.mark.parametrize('block', ['_fire_lane', '_enemy_arrow'])
+def test_weak_lightning_boss_cannot_override_lane_or_arrow(monkeypatch, block):
+    from naruto_daily.secret_realm import vision
+
+    monkeypatch.setattr(vision, block, lambda *args, **kwargs: 413 if block == '_fire_lane' else 1)
+    assert _kneeling_boss().enemy is None
+
+
+def test_weak_lightning_boss_in_reach_keeps_attacking():
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    scene = _kneeling_boss(ring_y=456, x=371)
+    assert scene.enemy and scene.player
+    assert plan.decide(scene, 60.7).move is None
+
+
 def _thunder_clipped_ring(x, *, enemy=(356, 382), bar=True):
     hsv = np.zeros((540, 960, 3), np.uint8)
     hsv[:, :, 2] = 70
