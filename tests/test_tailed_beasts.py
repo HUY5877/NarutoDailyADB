@@ -104,3 +104,31 @@ def test_host_hit_before_opening_or_an_interrupted_fight():
     assert HostBattle().step(f, .8, (438, 31)) is None
     assert HostBattle().step(f, 26, (438, 160)) is None
     assert HostBattle().step(f, 26, None) is None
+
+
+@pytest.mark.parametrize('side,expected', [
+    (0, (566, 665, 1290)), (1390, (114, 649, 1570)),
+])
+def test_statue_knockback_requires_stalled_damage_and_same_edge(side, expected):
+    f = scene('masked_man')
+    f.bgr[750:783, side:side+45] = (245, 180, 24)
+    fight = StatueBattle()
+    assert fight.step(f, 3, (471, 35)) is None
+    assert fight.step(f, 9, (471, 42)) is None  # 伤害还在上升
+    assert fight.step(f, 14, None) is None
+    assert fight.step(f, 15, (471, 41)) is None
+    assert fight.step(f, 16, (471, 41)) == expected
+    assert fight.step(f, 17, (471, 41)) is None
+    assert fight.step(f, 20, (471, 45)) is None
+
+
+def test_statue_ignore_both_edges_opposite_sides_and_unconfirmed_target():
+    fight = StatueBattle()
+    left, right, both, other = (scene('masked_man'), scene('masked_man'),
+                                scene('masked_man'), scene('six_hosts'))
+    for frame in (left, both, other):
+        frame.bgr[760:797, 18:64] = (255, 194, 17)
+    for frame in (right, both):
+        frame.bgr[760:797, 1370:1410] = (255, 194, 17)
+    for t, frame in enumerate([left, right, both, both, other, other, left, right, left]):
+        assert fight.step(frame, t * 3, (487, 36)) is None

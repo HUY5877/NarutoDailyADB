@@ -85,6 +85,19 @@ class HostBattle:
         return move
 
 
+def _corner(frame):
+    """击退后脚下的蓝圈只剩一侧。两边同时亮或整片特效时不判断。"""
+    def area(strip):
+        return cv2.countNonZero(cv2.inRange(strip, (86, 40, 168), (113, 255, 255)))
+
+    bottom = frame.hsv[738:]
+    left, right = area(bottom[:, :114]), area(bottom[:, -115:])
+    if 235 < left < 5000 and right < 180:
+        return 'left'
+    if 235 < right < 5000 and left < 180:
+        return 'right'
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -95,13 +108,21 @@ class StatueBattle:
         self.moves = 0
         self.side = 1
         self.next_move = 0
+        self.last_width = 0
+        self.last_progress = 0
+        self.corner = None
         self.pursuit = Pursuit()
 
     def step(self, frame, elapsed, damage):
         """返回摇杆终点和持续毫秒数，'wait' 表示等待开场，None 表示正常出招。"""
+        previous = self.corner
+        self.corner = None
         if damage is None:
             self.zeros = 0
         elif damage[1] > 0:
+            if not self.hit or damage[1] > self.last_width:
+                self.last_progress = elapsed
+            self.last_width = damage[1]
             self.hit = True
             self.zeros = 0
         elif not self.hit:
@@ -115,6 +136,11 @@ class StatueBattle:
             move = (336, 557, 685)
         else:
             move = self.pursuit.follow(frame, elapsed)
+            if not move and self.hit and damage and damage[1] and final_stage(frame):
+                self.corner = _corner(frame)
+                if self.corner and self.corner == previous and elapsed - self.last_progress >= 5:
+                    self.last_progress = elapsed
+                    move = (566, 665, 1290) if self.corner == 'left' else (114, 649, 1570)
             if not move and self.zeros >= 3 and elapsed > 3.3:
                 feet = frame.feet
                 if (feet and feet[1] > 680) or self.moves % 3 == 2:
