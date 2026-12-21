@@ -178,6 +178,7 @@ class Raid:
         last_queue = None
         last_seen = self.clock()
         returned = None
+        returned_at = None
         while self.clock() - last_seen < 65:
             now = self.clock()
             page = frame.page
@@ -188,11 +189,12 @@ class Raid:
                 raise VisualError('匹配后成为团长，已停止，未开团或解散团队')
             if page in (*ENTRY, 'missions'):
                 # 匹配成功也会闪过忍者大厅，等转场结束后再判定被移出。
-                if returned == page and now - last_seen >= 3:
+                if returned != page:
+                    returned, returned_at = page, now
+                elif now - returned_at >= 3:
                     room.block()
                     self.recover(frame)
                     return False
-                returned = page
             else:
                 returned = None
             if page == 'teams':

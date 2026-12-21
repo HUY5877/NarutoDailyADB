@@ -5,8 +5,10 @@ from .room_names import names_image, read_promotion
 
 
 def same_room(a, b):
-    # 同一房号在进场淡入、准备中断时，实测 2178 个像素中有 6 到 9 个变化。
-    return a == b or (a is not None and b is not None and (a ^ b).bit_count() <= 12)
+    # 淡入时每个数字边缘都有少量变化。逐位比较，不能把只差一位的房号合并。
+    if a is None or b is None:
+        return a is b
+    return all((x ^ y).bit_count() <= 9 for x, y in zip(a, b))
 
 
 class RoomWait:

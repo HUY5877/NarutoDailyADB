@@ -191,6 +191,18 @@ def test_leave_after_three_interrupted_preparations_only_in_same_room():
                            + [(1768, 992), (780, 680), (1289, 885), (947, 900)])
 
 
+def test_room_number_follows_moving_header_and_allows_noise_across_digits():
+    image = member(code=1).bgr
+    image[23:27, 153:242:12] = 0
+    image[:56] = np.roll(image[:56], -1, axis=0)
+    shifted = Frame(image)
+    assert shifted.page == 'member'
+    device = Device(lobby(), member('ad_watch', code=1), dialog('exit_team'), lobby(),
+                    shifted, dialog('exit_team'), lobby(), member(code=2), picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885)]
+
+
 def test_new_room_does_not_inherit_previous_preparations():
     first, second = member(code=1), member(code=2)
     ready = picture('prepare', 'ready')
@@ -291,9 +303,23 @@ def test_promoted_member_never_starts_or_disbands_a_team():
 
 
 def test_removed_member_recovers_only_after_hall_is_stable():
-    device = Device(lobby(), member(), *[hall()] * 5, picture('ninja'))
+    device = Device(lobby(), member(), *[hall()] * 6, picture('ninja'))
     assert not device.raid().match(180)
     assert device.taps == [(1289, 885), (1857, 51)]
+
+
+def test_match_loading_before_first_hall_frame_does_not_count_as_time_in_hall():
+    device = Device(lobby(), hall(), hall(), member(), picture('prepare', 'ready'), picture('skip'))
+    raid = device.raid()
+
+    def delayed_frame():
+        if device.taps == [(1289, 885)]:
+            device.sleep(1)
+        return device.frame()
+
+    raid.frame = delayed_frame
+    assert raid.match(180)
+    assert device.taps == [(1289, 885), (947, 900)]
 
 
 def test_leaving_requires_a_verified_exit_dialog():

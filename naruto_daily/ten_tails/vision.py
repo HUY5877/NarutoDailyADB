@@ -149,10 +149,12 @@ class Frame:
 
     @cached_property
     def room_code(self):
-        # 仅取左上角队伍编号的笔画，用于本次任务内避开刚退出的房间。
-        digits = self.mask[22:44, 151:250]
+        # 转场时整行会平移。按「团队ID」的实际中心定位右侧八位数字。
+        _, (x, y) = self.locate('room_id')
+        digits = self.mask[y - 8:y + 14, x + 58:x + 157]
         if np.count_nonzero(digits) > 140:
-            return int.from_bytes(np.packbits(digits).tobytes(), 'big')
+            return tuple(int.from_bytes(np.packbits(part).tobytes(), 'big')
+                         for part in np.array_split(digits, 8, axis=1))
 
     @property
     def advertising(self):
