@@ -141,7 +141,7 @@ def live_frames(raid):
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
                 if (verify_action and not reader.was_black
-                        and frame.page in ('cost', 'free', 'leave', 'missions', 'collect')):
+                        and frame.page in ('cost', 'free', 'leave', 'expired_room', 'missions', 'collect')):
                     return Frame.capture(client)
             return frame
 

@@ -130,7 +130,7 @@ class Battle:
                 elif not stage and self.clock() - last_seen >= 2:
                     if f.page in ('home', 'hall', 'menu', 'ten', 'teams', 'missions'):
                         exit_page = f.page
-                    elif self.stage and f.page in ('host', 'member'):
+                    elif self.stage and f.page in ('host', 'member', 'expired_room'):
                         exit_page = f.page
                 if exit_page and exit_page == last_exit:
                     return f

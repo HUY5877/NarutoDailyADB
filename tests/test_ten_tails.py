@@ -1198,6 +1198,34 @@ def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
     assert device.time >= 24
 
 
+@pytest.mark.parametrize('saw_host', [True, False])
+def test_short_failure_banner_and_auto_release_can_still_rematch(saw_host):
+    entry = (menu('one'), dialog('no_reward'), lobby(), member('six'), picture('skip'), combat(3, (4, 4)))
+    expired = timeout_dialog('room_expired')
+    final = picture('victory', 'clear_time', 'back')
+    # 失败字样只闪一帧。转场后可能看到团长页，也可能只剩自动解散通知。
+    wait = [host(), host()] if saw_host else [expired]
+    device = Device(*entry, picture('raid_defeat', 'raid_expired'), *[picture()] * 3,
+                    *wait, expired, expired, hall(), picture('ninja'), picture('ninja'), hall(),
+                    *entry, final, final, hall(), picture('ninja'))
+    assert device.raid().run(240, practice=True, max_retries=1) == 'cleared'
+    assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((960, 679)) == 1
+    assert (1768, 992) not in device.taps
+    assert not device.connected
+
+
+def test_recovered_host_in_different_room_never_triggers_a_confirmation():
+    device = Device()
+    raid = device.raid()
+    raid.last_room = member(code=1).room_code
+    promoted = host()
+    promoted.room_code = member(code=2).room_code
+    with pytest.raises(VisualError, match='房间已变更'):
+        raid.recover(promoted)
+    assert not device.taps
+
+
 @pytest.mark.parametrize('changed', [dialog('disband'), member(), dialog('exit_team'), timeout_dialog()])
 def test_stale_auto_release_is_not_confirmation_for_another_dialog(changed):
     device = Device(changed)

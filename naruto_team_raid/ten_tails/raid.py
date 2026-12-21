@@ -317,9 +317,10 @@ class Raid:
             else:
                 self.tap(1080, 400, delay=1.5)
             frame = self.wait(*ENTRY, 'teams', 'missions', 'host', 'member', 'expired_room', timeout=30)
-            if frame.page in ('host', 'expired_room'):
-                frame = self.wait_room_closed(frame)
-        if frame.page in ('host', 'member'):
+        # 失败动画有时只出现一帧，战斗循环会直接返回复核过的房间或自动解散通知。
+        if frame.page in ('host', 'expired_room'):
+            frame = self.wait_room_closed(frame)
+        if frame.page == 'member':
             frame = self.leave(frame)
         if frame.page == 'missions':
             frame = self.dismiss_missions()

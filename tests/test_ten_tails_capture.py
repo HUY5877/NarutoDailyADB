@@ -279,7 +279,7 @@ def test_raid_reuses_reader_for_menu_match_battle_and_settlement(monkeypatch):
     assert events[-1] == 'adb'
 
 
-@pytest.mark.parametrize('page', ['cost', 'free', 'leave', 'missions', 'collect'])
+@pytest.mark.parametrize('page', ['cost', 'free', 'leave', 'expired_room', 'missions', 'collect'])
 def test_dialog_rechecked_with_adb_uses_latest_page_and_releases_reader(monkeypatch, page):
     native = SimpleNamespace(failed=False, was_black=False)
     client = AdbClient(Path('adb.exe'))
