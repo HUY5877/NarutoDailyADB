@@ -41,6 +41,7 @@ ORIGINS = {
     'raid_timeout': (497, 338), 'squad_damage': (62, 348),
     'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
     'twelve': (706, 94), 'zero_damage': (169, 482), 'ad_title_search': (425, 16),
+    'kinkaku_beast': (692, 6), 'kinkaku': (638, 7), 'ginkaku': (731, 7),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
