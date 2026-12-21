@@ -1,5 +1,7 @@
 """轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
-from .vision import BOSS_ROOM, CAMP, CELLS
+from math import hypot
+
+from .vision import BOSS_ROOM, CAMP, CELLS, player_ring, portal
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
 SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
@@ -52,3 +54,71 @@ def direction(phase, pos, targets, *, visited=(), cleared=(), head_to_boss=False
         return 'right' if x < goal[0] else 'left'
     if y != goal[1]:
         return 'down' if y < goal[1] else 'up'
+
+
+def _steer(dx, dy, limit):
+    if abs(dy) < 18:
+        dy = 0
+    if abs(dx) < 25:
+        dx = 0
+    dy *= 2.45
+    distance = max(1, hypot(dx, dy))
+    return (round(328 + 256 * dx / distance), min(1065, round(826 + 256 * dy / distance)),
+            round(max(195, min(limit, distance * 1.54 + 104))))
+
+
+def _horizontal(way, attempt, feet, gate, attack):
+    score, _, y = gate
+    sign = 1 if way == 'right' else -1
+    if not feet:
+        height, duration = ((821, 3130), (811, 2740), (858, 1730), (724, 900), (942, 1100))[attempt % 5]
+        return 328 + sign * 300, height, duration
+    x, foot_y = feet
+    if way == 'right' and x > 1350 and attack:
+        if foot_y > 612:
+            return 535, 595, min(1165, (foot_y - 555) * 5)
+        if foot_y < 505:
+            return 559, 989, 526
+        return 621, 823, 1070
+    remaining = 1440 - x if sign == 1 else x
+    if remaining > 240:
+        dy = (560 if score < .54 else y + 65) - foot_y
+        return _steer(sign * min(1560, remaining + 480), dy, 3100)
+    if score > .73 and abs(y + 61 - foot_y) > 34:
+        return _steer(sign * 51, y + 61 - foot_y, 605)
+    height, duration = ((817, 953), (670, 640), (975, 780), (548, 573), (818, 1520))[attempt % 5]
+    return 328 + sign * 298, height, duration
+
+
+def _vertical(way, attempt, feet, gate, attack):
+    score, x, _ = gate
+    if attack and way == 'down' and score < .88:
+        if feet and feet[0] < 830:
+            return 578, 893, 1194
+        return (577, 906, 782) if attempt % 4 == 3 else (328, 1065, 855)
+    sign = 1 if way == 'down' else -1
+    # 刚从侧门进房，横箭头有时也能匹配上箭头。先离门，再重新定位，避免走回上一格。
+    if feet and (score < .74 or x < 220 or x > 1220):
+        if feet[0] < 481:
+            return 580, 826 + sign * 40, 1520
+        if feet[0] > 980:
+            return 75, 826 + sign * 40, 1510
+    if score >= .73 and feet:
+        dx, dy = x - feet[0], (456 if way == 'up' else 792) - feet[1]
+        if abs(dx) < 126 and abs(dy) < 112:
+            return 328, 531 if way == 'up' else 1069, 560
+        return _steer(dx, dy, 2250)
+    if score >= .73:
+        if abs(x - 720) < 150:
+            return 328, 826 + sign * 239, 720
+        return 556 if x > 720 else 95, 826 + sign * 140, 548
+    dx, dy, duration = ((81, 121, 1320), (38, 66, 1610), (580, 71, 2302), (617, 90, 1530))[attempt % 4]
+    return dx, 826 + sign * dy, duration
+
+
+def travel(frame, way, attempt):
+    """每次只走一段。重新读小地图后，同一方向仍未过门时才增加尝试次数。"""
+    if way not in ('up', 'down', 'left', 'right'):
+        return None
+    steer = _horizontal if way in ('left', 'right') else _vertical
+    return steer(way, attempt, player_ring(frame), portal(frame, way), frame.attack_button)

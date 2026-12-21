@@ -3,9 +3,10 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.limbo.navigation import direction, return_from_lower_room
+from naruto_team_raid.limbo.navigation import direction, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, lower_room_feet, stage, targets, victory,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, lower_room_feet, player_ring, portal, stage, targets,
+    victory,
 )
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.vision import ORIGINS, Frame, markers
@@ -130,3 +131,59 @@ def test_clear_zetsu_then_approach_boss_through_camp():
     assert direction(3, (3, 2), []) == 'up'
     for phase, tile in [(3, BOSS_ROOM), (2, BOSS_ROOM), (1, (0, 1)), (3, (0, 1)), (3, None)]:
         assert direction(phase, tile, []) is None
+
+
+@pytest.mark.parametrize('way,location,size', [
+    ('left', (75, 402), (101, 100)), ('right', (1220, 428), (87, 141)),
+    ('up', (697, 405), (144, 93)), ('down', (637, 681), (127, 94)),
+])
+@pytest.mark.parametrize('scale', [1, .8])
+def test_door_detection_uses_direction_and_zoom(way, location, size, scale):
+    frame = scene()
+    ref = cv2.resize(markers()['limbo_gate_' + way] * 8, size)
+    arrow = cv2.resize(ref, None, fx=scale, fy=scale)
+    x, y = location
+    h, w = arrow.shape
+    frame.bgr[y:y + h, x:x + w, 2] = arrow
+    score, ax, ay = portal(frame, way)
+    assert score > .98
+    assert (ax, ay) == (x + w // 2, y + h // 2)
+
+
+@pytest.mark.parametrize('x,side', [(365, 1), (1118, -1)])
+def test_new_side_room_search_moves_away_from_door_before_going_up(x, side):
+    frame = scene()
+    cv2.ellipse(frame.bgr, (x, 468), (98, 32), 0, 0, 360, (230, 180, 30), 8)
+    frame.attack_button = False
+    feet = player_ring(frame)
+    assert abs(feet[0] - x) < 3 and abs(feet[1] - 468) < 3
+    end_x, end_y, ms = travel(frame, 'up', 0)
+    assert (end_x - 328) * side > 220
+    assert end_y < 826 and 1000 <= ms <= 1700
+    assert travel(frame, 'fight', 1) is None
+
+
+def test_side_arrow_does_not_send_player_back_and_real_upper_door_still_works(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    frame = scene()
+    frame.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (338, 470))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.76, 181, 457))
+    assert travel(frame, 'up', 0)[0] > 328
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.98, 302, 435))
+    assert travel(frame, 'up', 0) == (328, 531, 560)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1131, 484))
+    assert travel(frame, 'up', 0)[0] < 328
+
+
+def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    frame = scene()
+    frame.attack_button = True
+    assert travel(frame, 'right', 0) == (628, 821, 3130)
+    assert travel(frame, 'left', 0) == (28, 821, 3130)
+    for y, expected in [(690, 595), (465, 989), (555, 823)]:
+        monkeypatch.setattr(navigation, 'player_ring', lambda _, row=y: (1391, row))
+        assert travel(frame, 'right', 1)[1] == expected

@@ -1,5 +1,8 @@
 """轮墓边狱。仅识别阶段、小地图位置、机会用尽和通关，不在这里操作模拟器。"""
 import cv2
+import numpy as np
+
+from ..vision import markers
 
 CELLS = tuple((x, y) for x in range(1, 4) for y in range(3))
 CAMP = (3, 1)
@@ -80,3 +83,44 @@ def lower_room_feet(frame, member):
     if match.max() > score - .10:
         return None
     return x + 60 + member.map_name.shape[1] // 2 - 33, y + 198 + 241
+
+
+# 入口箭头的亮度会随背景和光效变化。模板只保留红蓝差值的低分辨率轮廓。
+_GATE_WINDOWS = {
+    'up': (0, 330, 1440, 570), 'down': (0, 638, 1440, 810),
+    'left': (0, 302, 598, 660), 'right': (850, 302, 1440, 660),
+}
+_GATE_SIZE = {'left': (101, 100), 'right': (87, 141), 'up': (144, 93), 'down': (127, 94)}
+
+
+def portal(frame, way):
+    """返回相似度和箭头中心。人物脚底通常落在水平箭头下方约 60 像素。"""
+    x, y, right, bottom = _GATE_WINDOWS[way]
+    area = frame.bgr[y:bottom, x:right]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    full = cv2.resize(markers()['limbo_gate_' + way] * 8, _GATE_SIZE[way])
+    candidates = []
+    for scale in (1, .8):
+        label = cv2.resize(full, None, fx=scale, fy=scale)
+        scores = cv2.matchTemplate(light, label, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+        candidates.append((round(score, 2), x + dx + label.shape[1] // 2, y + dy + label.shape[0] // 2))
+    return max(candidates)
+
+
+def player_ring(frame):
+    """优先找脚下较大的亮蓝色圈。技能区只在贴最右边时保留一条窄边。"""
+    blue = cv2.inRange(frame.hsv[410:], (86, 60, 163), (114, 255, 255))
+    if frame.attack_button:
+        rows = np.nonzero(blue[:, 1362:1410])[0]
+        if rows.size > 147 and rows.max() - rows.min() < 122:
+            return 1391, 410 + int((rows.max() + rows.min()) // 2)
+        blue[:175, 1195:] = 0
+        blue[135:, 970:] = 0
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (43, 19))
+    blue = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, kernel)
+    rings = []
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if 68 <= w <= 284 and 15 <= h <= 125 and area >= 540:
+            rings.append((area, (int(x + w // 2), int(410 + y + h // 2))))
+    return max(rings)[1] if rings else frame.feet
