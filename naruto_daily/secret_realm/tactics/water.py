@@ -1,5 +1,21 @@
 """水牢秘境。水牢解控、躲两排气泡和追击本体。"""
+from dataclasses import replace
+
 from .actions import Command, strike, walk
+
+
+def observe(plan, s, t):
+    # 下沿的脚环会被血条遮住。气泡和水光偶尔会在远处拼出蓝圈，别立刻向下折返。
+    if s.trapped or s.cue or s.pickup or s.bubbles_x is not None:
+        return s
+    prev = plan.last_position
+    turning_down = s.upper_bubbles_x is not None or (s.enemy and s.enemy[1] >= 440)
+    if (turning_down and s.player and prev and prev[1] >= 475
+            and t >= plan.under_attack_until and t-max(plan.last_escape, plan.last_move) > .6
+            and 0 < t-plan.position_at <= .45
+            and prev[1]-s.player[1] >= 100 and abs(prev[0]-s.player[0]) >= 180):
+        return replace(s, player=None)
+    return s
 
 
 def react(plan, s, t):
@@ -114,6 +130,8 @@ def align(plan, s, t, dx, dy):
 
 
 def search(plan, s, t):
+    if not s.player and s.upper_bubbles_x is not None and not s.arrow:
+        return strike('复查上排气泡旁的脚环')
     # 开场特效会同时盖住两边脚环，刚打中时不要盲目向左走。
     if (11 <= t <= 13.5
             and not (s.player or s.enemy or s.arrow) and t-plan.progress_at < 4

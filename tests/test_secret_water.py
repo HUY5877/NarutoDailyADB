@@ -56,6 +56,68 @@ def test_water_does_not_move_into_a_wave_while_trying_to_escape_the_last_hit():
     assert plan.decide(Scene(player=scene.player, bubbles_x=215), 121.2).move[1] == -1
 
 
+@pytest.mark.parametrize('old,age,now,enemy,upper', [
+    ((710, 524), .14, (316, 380), (348, 474), None),
+    ((412, 502), .391, (68, 340), (240, 482), None),
+    ((266, 502), .25, (614, 324), None, 413),
+    ((856, 524), .265, (76, 274), None, 116),
+])
+def test_water_rechecks_a_jump_from_the_bottom_before_going_down(old, age, now, enemy, upper):
+    plan = Strategy('水牢秘境')
+    plan.opening = 1
+    plan.last_position, plan.position_at = old, 90 - age
+    scene = Scene(player=now, enemy=enemy, upper_bubbles_x=upper)
+    cmd = plan.decide(scene, 90)
+    assert cmd.keys and cmd.move is None
+    assert plan.last_position == old
+    assert plan.position_at == 90 - age
+    plan.decide(scene, 90.5)
+    assert plan.last_position == now
+
+
+@pytest.mark.parametrize('old,age,history,current', [
+    ((710, 524), .46, {}, {}),
+    ((710, 524), 0, {}, {}),
+    ((710, 474), .14, {}, {}),
+    ((495, 524), .14, {}, {}),
+    ((710, 479), .14, {}, {}),
+    ((710, 524), .14, {'last_move': 89.5}, {}),
+    ((710, 524), .14, {'last_escape': 89.5}, {}),
+    ((710, 524), .14, {'under_attack_until': 90.1}, {}),
+    ((710, 524), .14, {}, {'bubbles_x': 331}),
+    ((710, 524), .14, {}, {'cue': 'water_jet'}),
+    ((710, 524), .14, {}, {'pickup': (316, 426)}),
+    ((710, 524), .14, {}, {'enemy': (348, 396)}),
+    ((710, 524), .14, {}, {'enemy': None}),
+])
+def test_water_keeps_known_movements_and_lower_wave_positions(old, age, history, current):
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = old, 90 - age
+    for field, value in history.items():
+        setattr(plan, field, value)
+    scene = Scene(**({'player': (316, 380), 'enemy': (348, 474)} | current))
+    plan.decide(scene, 90)
+    assert plan.last_position == scene.player
+    assert plan.position_at == 90
+
+
+def test_water_recheck_still_allows_escape_and_a_confirmed_change_of_row():
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = (710, 524), 89.84
+    trapped = Scene(player=(316, 380), enemy=(348, 474), trapped=True, substitute=True)
+    assert plan.decide(trapped, 90).keys == ('替身',)
+    assert plan.last_position == trapped.player
+    assert plan.decide(Scene(player=(316, 380), enemy=(348, 474)), 91.6).move == (0, 1, 624)
+
+
+def test_water_rechecks_only_the_suspect_position_and_does_not_delay_a_scroll():
+    plan = Strategy('水牢秘境')
+    plan.last_position, plan.position_at = (710, 524), 89.84
+    scene = Scene(player=(316, 380), enemy=(348, 474), scroll=True)
+    assert plan.decide(scene, 90).keys == ('特殊秘卷',)
+    assert plan.last_position == (710, 524)
+
+
 @pytest.mark.parametrize('name, trapped', [('yellow', True), ('blue', True), ('damage', False), ('spray', False)])
 def test_water_prison_accepts_two_shapes_with_no_visible_feet(name, trapped):
     from naruto_daily.secret_realm.vision import _bubble

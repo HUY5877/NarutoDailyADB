@@ -128,6 +128,8 @@ class Strategy:
             self.last_cue, self.cue_at = scene.cue, now
         if self.realm == '烈炎秘境':
             scene = fire.observe(self, scene, now)
+        elif self.realm == '水牢秘境':
+            scene = water.observe(self, scene, now)
         if scene.enemy:
             self.last_enemy = now
         if scene.player:
