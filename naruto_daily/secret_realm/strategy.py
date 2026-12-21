@@ -69,6 +69,7 @@ class Strategy:
         self.pursue_until = 0.
         self.defeated = set()
         self.dueling_boss = False
+        self.poison_edge = None
         self.wall_trial = None
         self.wall_gains = self.charge_rounds = 0
         self.charge_at = self.aim_at = None

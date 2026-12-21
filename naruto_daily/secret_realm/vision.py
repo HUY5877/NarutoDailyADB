@@ -352,6 +352,31 @@ def _poison_foot_at_skills(hsv, enemy=None):
     return fallback
 
 
+def _poison_at_lower_buttons(hsv, enemy):
+    # 普攻和一技能遮住下排的脚环，只露出一小段青色下弧。核对剧毒结界横线和同排的首领。
+    if not 62 <= enemy[0] <= 500 or enemy[1] < 400:
+        return False
+    # 剧毒结界生效时，血条旁有一道横贯画面上方的紫线。
+    line = cv2.inRange(hsv[37:44, 210:750], (125, 95, 126), (165, 255, 255))
+    if (line > 0).sum(axis=1).max() < 350:
+        return False
+    x, y = enemy
+    legs = cv2.inRange(hsv[y-83:y-4, x-26:x+27], (99, 27, 27), (153, 255, 215))
+    if cv2.countNonZero(legs) < .115*legs.size:
+        return False
+    cyan = cv2.inRange(hsv[432:504, 779:819], (85, 79, 133), (105, 255, 255))
+    if not 70 <= cv2.countNonZero(cyan) <= 225:
+        return False
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(cyan)[2][1:]:
+        if not (14 <= w <= 32 and 5 <= h <= 12 and n >= max(68, .5*w*h)):
+            continue
+        cx, cy = 779 + int(x+w//2), 432 + int(y+h) - 20
+        if not 789 <= cx <= 805 or abs(cy-enemy[1]) > 45:
+            continue
+        return True
+    return False
+
+
 def _poison_right_half_ring(hsv):
     # 二技能遮住左半环时，右半环仍有清楚的上下弧。卷轴底光也像半环，再核对深蓝衣摆。
     cyan = cv2.inRange(hsv[318:414, 760:899], (85, 130, 149), (99, 255, 255))
@@ -2220,6 +2245,10 @@ def observe(screen, gray, realm):
         enemy = _poison_caster_at_buttons(hsv)
         if enemy:
             cue = 'poison_cast'
+    if (poison_bar and bars and bars <= 7 and wall is None and enemy
+            and not (player or cue or danger or arrow or available or pickup)
+            and _poison_at_lower_buttons(hsv, enemy)):
+        cue = 'poison_edge'
     water = realm == '水牢秘境' and not trapped
     if water and not cue and player and player[1] <= 480 and _water_jet(hsv, player):
         cue = 'water_jet'

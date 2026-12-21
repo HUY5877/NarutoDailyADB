@@ -987,6 +987,65 @@ def test_poison_keeps_a_boss_with_a_separate_yellow_core_beside_the_pointer(row)
     assert scene.enemy == pytest.approx((60, row), abs=3)
 
 
+@pytest.mark.parametrize('missing', [
+    '', '结界', '短线', '裤脚', '脚环', '闪光', '窄光点', '不同排', '未读到管数', '前期', '目标太近',
+])
+def test_poison_identifies_a_lower_button_gap_only_during_venom(missing):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    if missing != '结界':
+        hsv[39:42, 210:530 if missing == '短线' else 750] = (148, 174, 152)
+    x = 630 if missing == '目标太近' else 300
+    y = 396 if missing == '不同排' else 454
+    if missing != '裤脚':
+        hsv[y-65:y-11, x-8:x+14] = (121, 74, 57)
+    cv2.ellipse(hsv, (x, y), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+    cv2.ellipse(hsv, (x, y), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    if missing != '脚环':
+        hsv[470:478, 787:798 if missing == '窄光点' else 806] = (94, 144, 195)
+    if missing == '闪光':
+        hsv[440:473, 793:814] = (94, 144, 195)
+    hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if missing != '未读到管数':
+        screen[462:535, 120:218] = PATCHES['bar12' if missing == '前期' else 'bar6'][:, :, None]
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert (seen.cue == 'poison_edge') is (not missing)
+    if not missing:
+        assert seen.player is None and seen.enemy == pytest.approx((300, 454), abs=4)
+
+
+@pytest.mark.parametrize('change', [
+    '持续', '单帧', '换目标', '不同排', '间隔太久', '刚移动', '刚替身', '刚打中', '被连击', '有预警', '有卷', '有箭头',
+])
+def test_poison_needs_two_close_observations_before_a_short_step(change):
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    plan.progress_at = 91 if change == '刚打中' else 83
+    plan.last_move = 91 if change == '刚移动' else 85
+    if change == '刚替身':
+        plan.last_escape = 91
+    if change == '被连击':
+        plan.under_attack_until = 99
+    target = Scene(cue='poison_edge', enemy=(250, 452))
+    assert plan.decide(target, 94).move != (-1, 0, 520)
+    if change == '单帧':
+        plan.decide(Scene(enemy=target.enemy), 94.1)
+    second = Scene(cue=target.cue, enemy=(335 if change == '换目标' else 255, 401 if change == '不同排' else 455),
+                   danger=442 if change == '有预警' else None, scroll=change == '有卷',
+                   arrow=-1 if change == '有箭头' else None)
+    cmd = plan.decide(second, 94.5 if change == '间隔太久' else 94.23)
+    if change == '持续':
+        assert cmd.move == (-1, 0, 520)
+        assert not plan.decide(target, 94.92).move
+        assert plan.last_position is None
+    else:
+        assert cmd.move != (-1, 0, 520)
+        if change == '被连击':
+            assert plan.last_dodge == 94
+        if change == '有卷':
+            assert cmd.keys == ('特殊秘卷',)
+
+
 def _casting_at_right(missing=None):
     hsv = np.zeros((540, 960, 3), np.uint8)
     if missing != 'left':

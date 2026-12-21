@@ -16,6 +16,16 @@ def react(plan, s, t):
         if plan.wall_since is not None:
             plan.wall_since = None
             return walk('已清施术者，回到首领身边', -side, 0, 1240)
+        # 结界持续扣血时，按键之间的脚环只能确认在右下角。两次认到同排远处的真身才短走。
+        previous = plan.poison_edge
+        plan.poison_edge = None
+        if (s.cue == 'poison_edge' and s.enemy and not (s.danger or s.scroll or s.arrow)
+                and t-max(plan.last_move, plan.last_escape, plan.progress_at) > 5
+                and t-plan.pending_hit_at > .45 and t >= plan.under_attack_until):
+            plan.poison_edge = (t, s.enemy)
+            if (previous and t-previous[0] <= .35 and abs(previous[1][0]-s.enemy[0]) <= 55
+                    and abs(previous[1][1]-s.enemy[1]) <= 45):
+                return walk('剧毒结界下沿同排接近首领', -1, 0, 520)
         # 分身也有场外箭头。首领在右边举手放毒时，跟着左右闪烁的箭头会离真身越来越远。
         if (s.cue == 'poison_cast' and s.player and s.enemy and not (s.danger or s.scroll)
                 and t-plan.last_move > 1.5 and t-plan.progress_at > 1.55 and t >= plan.under_attack_until):
