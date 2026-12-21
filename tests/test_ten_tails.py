@@ -982,6 +982,22 @@ def test_obscured_entrance_can_clear_or_stay_hidden():
     assert len(device.moves) == 2 and not device.taps
 
 
+def test_night_home_needs_both_currency_and_rewards_when_ninja_is_hidden():
+    image = picture('home_fixed', 'rewards').bgr
+    x, y = ORIGINS['home_fixed']
+    h, w = markers()['home_fixed'].shape
+    core = image[y+9:y+48, x+8:x+43].copy()
+    image[y:y+h, x:x+w] = 0
+    assert Frame(image).page is None
+    image[y+9:y+48, x+8:x+43] = core
+    night = Frame(image)
+    assert not night.has('home_fixed')
+    assert night.page == 'home' and night.ninja is None
+    image[390:470, 1320:] = 0
+    assert Frame(image).page is None
+    assert Frame(image // 4).page is None
+
+
 def test_ninja_partial_label_needs_a_verified_home():
     for names, expected in [(('home_fixed', 'rewards'), True), ((), False)]:
         image = picture('ninja', *names).bgr

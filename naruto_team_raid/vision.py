@@ -144,12 +144,25 @@ class Frame:
         return cv2.countNonZero(cv2.inRange(area, (0, 175, 166), (18, 255, 255))) > 370
 
     @cached_property
+    def home_bar(self):
+        if not self.has('rewards', .7):
+            return False
+        if self.has('home_fixed'):
+            return True
+        # 夜景和烟花会改变货币图标周边的亮度。保留图标中央的斜纹，仍需右侧奖励标识。
+        x, y = ORIGINS['home_fixed']
+        icon = markers()['home_fixed']
+        h, w = icon.shape
+        region = self.mask[y:y+h, x:x+w]
+        return cv2.matchTemplate(region, icon[9:48, 8:43], cv2.TM_CCOEFF_NORMED).max() > .90
+
+    @cached_property
     def ninja(self):
         score, point = self.locate('ninja', (30, 160, 1390, 600))
         if score >= .76:
             return point
         # 待机动画可能遮住「挑战」两个字。仅在已核实的主页复查同一位置的「忍者」。
-        if score >= .48 and self.has('home_fixed') and self.has('rewards', .7):
+        if score >= .48 and self.home_bar:
             x, y = point
             label = markers()['ninja']
             top = label[:len(label) // 2]
@@ -242,7 +255,7 @@ class Frame:
                 return 'hall'
             if self.has('hall_gear', .76) and self.find('hall_detail', (0, 52, 1440, 138), .72):
                 return 'hall'
-        if self.ninja or (self.has('home_fixed') and self.has('rewards', .7)):
+        if self.ninja or self.home_bar:
             return 'home'
         # 节日活动可能在退出大厅时遮住主页。只认暗下来的「忍者挑战」，不能点穿弹层。
         if cv2.countNonZero(self.mask) < self.mask.size * .03:
