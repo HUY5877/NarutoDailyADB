@@ -120,6 +120,41 @@ def test_poison_ignores_an_incomplete_gauge_or_a_gap_between_bright_points(block
     assert observe(pic, blank(), '毒风秘境').ultimate_points is None
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('lane,y', [(-1, 236), (-1, 266), (1, 430)])
+def test_poison_does_not_blindly_push_past_the_same_lane(side, lane, y):
+    plan = Strategy('毒风秘境')
+    x = 480-side*120
+    wall = dict(wall=480, outside=side, bars=13)
+    if lane == 1:
+        wall['drop'] = -1
+    target = 292 if lane == -1 else 393
+    assert plan.decide(Scene(**wall, player=(x, target)), 8).move[0] == side
+    far = Scene(**wall, player=(x, y))
+    assert plan.decide(far, 11).keys
+    # 旋风和技能特效都可能短暂盖住脚环。看不清时先原地打，重新看清后按新位置调整。
+    assert plan.decide(Scene(**wall), 11.15).keys
+    assert plan.decide(far, 11.32).keys
+    assert plan.decide(far, 11.48).move[:2] == (0, -lane)
+
+
+@pytest.mark.parametrize('reason', ['late', 'changed', 'short', 'turned', 'escaped'])
+def test_poison_keeps_a_real_lane_change_or_correct_direction(reason):
+    plan = Strategy('毒风秘境')
+    wall = dict(wall=575, outside=-1, bars=13)
+    plan.decide(Scene(**wall, player=(694, 292)), 7)
+    y = 335 if reason == 'short' else 266
+    plan.decide(Scene(**wall, player=(694, y)), 11)
+    if reason == 'changed':
+        wall['drop'] = -1
+    if reason == 'turned':
+        plan.last_move = 11.05
+    if reason == 'escaped':
+        plan.last_escape = 11.05
+    cmd = plan.decide(Scene(**wall), 11.5 if reason == 'late' else 11.15)
+    assert cmd.move == (0, 1 if reason == 'changed' else -1, 470)
+
+
 def _try_wall(plan, side=-1):
     wall = dict(wall=480, outside=side, bars=13, player=(480-side*126, 292), ultimate_points=2)
     plan.facing = -side
@@ -615,6 +650,51 @@ def test_poison_matches_a_clipped_scroll_only_at_the_edge(x, cyan, found):
     if cyan:
         hsv[232:255, x:x+17] = (92, 123, 211)
     assert poison_scroll_glow(gray, hsv, (58, 284)) is found
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('effect', ['edge', 'stack', 'feet', 'warning', 'early', 'lower', 'no_icon'])
+def test_poison_checks_the_other_half_of_the_ring_beside_a_scroll(side, effect):
+    from naruto_daily.secret_realm.hud import _templates
+
+    # 末段卷轴的青光只有半圈，原判定会按这个位置向右下或左下走 336 毫秒。
+    x, y = 348, {'stack': 262, 'lower': 360}.get(effect, 320)
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    start, stop = (0, 88) if side > 0 else (90, 180)
+    if effect == 'feet':
+        start, stop = 0, 180
+    cv2.ellipse(hsv, (x, y), (44, 15), 0, start, stop, (100, 94, 211), 7)
+    hsv[494:506, 185:537] = (10, 233, 212)
+    if effect == 'warning':
+        hsv[268:327, 425:912] = (4, 222, 197)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    bars = 13 if effect == 'early' else 2
+    screen[462:535, 120:218] = PATCHES[f'bar{bars}'][:, :, None]
+    if effect != 'no_icon':
+        icon = _templates()['caster_drop']
+        cx, cy = x+side*68, y+3
+        if effect == 'stack':
+            icon = icon[5:28, 6:29]
+            cx, cy = x+side*36, y+56
+        h, w = icon.shape
+        left, top = cx-w//2, cy-h//2
+        screen[top:top+h, left:left+w] = icon[:, :, None]
+
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+    assert seen.bars == bars
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss = True
+    plan.bars, plan.last_move, plan.opening = bars, 203, 1
+    action = plan.decide(seen, 206)
+    if effect in ('edge', 'stack'):
+        assert seen.player is None
+        assert action.move is None and action.keys
+    else:
+        assert seen.player == pytest.approx((x, y), abs=3)
+        if effect == 'warning':
+            assert action.move == (0, 1, 610)
+        elif effect == 'feet':
+            assert action.move == (side, 1, 336)
 
 
 def test_poison_faded_scroll_requires_cyan_at_the_matching_core():

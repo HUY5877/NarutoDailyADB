@@ -194,6 +194,23 @@ def poison_scroll_glow(gray, hsv, player):
     return cv2.countNonZero(cv2.inRange(core, (81, 70, 80), (101, 255, 255))) >= 125
 
 
+def poison_scroll_edge(gray, hsv, player):
+    """上排卷轴的蓝光能照亮脚环的一侧。另一侧还有蓝弧时保留原站位。"""
+    x, y = player
+    if y > 330:
+        return False
+    # 卷轴叠在一起时，蓝光可能比卷心高一层，或者在卷心横向约 70 像素处。
+    left = max(0, x-96)
+    icon = _templates()['caster_drop'][5:28, 6:29]
+    region = gray[y-31:y+92, left:x+97]
+    _, score, _, (u, _) = cv2.minMaxLoc(cv2.matchTemplate(region, icon, cv2.TM_CCOEFF_NORMED))
+    dx = left+u+icon.shape[1]//2-x
+    if score < .82 or abs(dx) < 20:
+        return False
+    side = hsv[y-5:y+25, max(0, x-56):x-8] if dx > 0 else hsv[y-5:y+25, x+9:x+57]
+    return side.shape[1] == 48 and cv2.countNonZero(cv2.inRange(side, (84, 54, 151), (115, 255, 255))) < 12
+
+
 def pain_tendo_visible(gray):
     # 技能键遮住脚环时，用角色栏核对画面上的衣服、发色。
     return _score(gray[8:31, 60:120], _templates()['pain_tendo']) >= .86
@@ -230,9 +247,34 @@ def armor_drop(gray, hsv):
     if score < .66:
         return None
     cx, cy = x + icon.shape[1]//2, y + 152 + icon.shape[0]//2 + 36
-    base = hsv[cy-18:cy+22, max(0, cx-40):cx+40]
-    blue = cv2.inRange(base, (111, 91, 123), (135, 255, 255))
-    return (cx, cy) if cv2.countNonZero(blue) > 590 else None
+    return (cx, cy) if _armor_base(hsv, cx, cy) > 590 else None
+
+
+def _armor_base(hsv, x, y):
+    base = hsv[y-18:y+22, max(0, x-40):x+40]
+    return cv2.countNonZero(cv2.inRange(base, (111, 91, 123), (135, 255, 255)))
+
+
+def armor_edge_glow(gray, hsv, player):
+    """场边的霸体瓶常只露出半个问号。核对剩下的瓶身和蓝色底座。"""
+    x, y = player
+    width = gray.shape[1]
+    if 50 < x < width-50 or not 365 <= y <= 475:
+        return False
+    icon = _templates()['armor_drop']
+    half = icon.shape[1]//2
+    # 瓶身靠画面边缘时，比起外侧更容易看清朝向场内的一半。
+    if x <= 50:
+        crop, left, center = icon[:, -11:], 0, 11-half
+    else:
+        crop, left, center = icon[:, :11], width-61, half
+    patch = gray[y-76:y+51, left:left+61]
+    _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(patch, crop, cv2.TM_CCOEFF_NORMED))
+    cx = left+u+center
+    if score < .58 or abs(cx-x) > 42:
+        return False
+    cy = y-76+v+icon.shape[0]//2+36
+    return _armor_base(hsv, cx, cy) >= 490
 
 
 def caster_drop(gray):

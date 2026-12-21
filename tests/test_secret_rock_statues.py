@@ -28,7 +28,56 @@ def test_rock_rejects_the_narrow_lower_edge_of_a_statue_hit(with_feet):
         assert seen.player is None
 
 
-def _seated_boss_scene(x, case='both'):
+def _side_bottle(x, with_mark=True, with_base=True):
+    from naruto_daily.secret_realm.hud import _templates
+
+    gray = blank()
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    icon = _templates()['armor_drop']
+    h, w = icon.shape
+    left, right = x-w//2, x+w//2
+    if with_mark:
+        gray[392:392+h, max(0, left):min(960, right)] = icon[:, max(0, -left):min(w, 960-left)]
+    if with_base:
+        hsv[440:464, max(0, x-36):x+36] = (119, 180, 240)
+    return gray, hsv
+
+
+@pytest.mark.parametrize('x', [2, 958])
+@pytest.mark.parametrize('case', ['bottle', 'no_label', 'no_base', 'ice', 'above', 'inside', 'other_side'])
+def test_rock_checks_the_partial_bottle_before_following_a_blue_ring(x, case):
+    from naruto_daily.secret_realm.hud import armor_drop, armor_edge_glow
+
+    gray, hsv = _side_bottle(x, case != 'no_label', case != 'no_base')
+    if case == 'ice':
+        hsv[:, :, 0] = 96
+    assert armor_drop(gray, hsv) is None
+    feet = {'above': (x, 320), 'inside': (480, 420), 'other_side': (960-x, 420)}
+    assert armor_edge_glow(gray, hsv, feet.get(case, (x, 420))) == (case == 'bottle')
+
+
+@pytest.mark.parametrize('x', [2, 958])
+@pytest.mark.parametrize('base', [False, True])
+def test_rock_does_not_chase_the_near_edge_bottle(monkeypatch, x, base):
+    from naruto_daily.secret_realm import vision
+
+    gray, hsv = _side_bottle(x, with_base=base)
+    # 问号只露一侧时，蓝光也可能被当成普通脚环。
+    monkeypatch.setattr(vision, '_cyan_ring', lambda *args: (x, 420))
+    seen = observe(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), gray, '落岩秘境')
+    assert seen.player == (None if base else (x, 420))
+    assert not seen.pickup
+
+
+@pytest.mark.parametrize('x', [33, 551, 927])
+def test_rock_still_finds_a_complete_bottle(x):
+    from naruto_daily.secret_realm.hud import armor_drop
+
+    gray, hsv = _side_bottle(x)
+    assert armor_drop(gray, hsv) == (x, 452)
+
+
+def _seated_boss_scene(x, case='both', offset=0, row=339):
     from naruto_daily.secret_realm.hud import _templates
 
     gray = blank()
@@ -40,13 +89,20 @@ def _seated_boss_scene(x, case='both'):
         gray[331:379, 345:377] = _templates()['stone']
 
     hsv = np.zeros((540, 960, 3), np.uint8)
+    x += offset
     dim = (96, 83, 118)
-    cv2.ellipse(hsv, (x, 339), (55, 19), 0, 0, 360, dim, 6)
+    cv2.ellipse(hsv, (x, row), (55, 19), 0, 0, 360, dim, 6)
     hsv[:, x-29:x+29] = 0  # 下排首领遮住了青色脚环中间
     if case == 'right':
         hsv[:, :x] = 0
-    elif case == 'left':
+    elif case in ('left', 'cut_top', 'cut_bottom', 'glare'):
         hsv[:, x:] = 0
+        if case == 'cut_top':
+            hsv[:334] = 0
+        elif case == 'cut_bottom':
+            hsv[345:] = 0
+        elif case == 'glare':
+            hsv[290:305, x:x+70] = dim
     elif case == 'ray':
         hsv[334:342, x-60:x+60] = dim
     elif case == 'flash':
@@ -71,6 +127,34 @@ def test_rock_uses_both_dim_arcs_to_find_the_player_behind_a_seated_boss(x):
 @pytest.mark.parametrize('case', ['left', 'right', 'ray', 'flash', 'statue', 'no_mask'])
 def test_rock_rejects_unconfirmed_arcs_above_the_boss(case):
     assert _seated_boss_scene(271, case).player is None
+
+
+@pytest.mark.parametrize('x', [104, 302, 555])
+@pytest.mark.parametrize(('side', 'offset'), [('left', -40), ('right', 40)])
+def test_rock_finds_the_outer_arc_beside_a_seated_boss(x, side, offset):
+    scene = _seated_boss_scene(x, side, offset)
+    assert scene.player == pytest.approx((x+offset, 339), abs=3)
+    plan = Strategy('落岩秘境')
+    plan.opening = 3
+    plan.last_move = 105.61
+    assert plan.decide(scene, 106.63).move[:2] == (0, 1)
+    assert not plan.decide(scene, 106.77).move
+
+
+@pytest.mark.parametrize(('side', 'offset'), [
+    ('left', -15), ('right', 15), ('left', 40), ('right', -40),
+    ('cut_top', -40), ('cut_bottom', -40), ('glare', -40),
+])
+def test_rock_rejects_partial_or_misplaced_outer_arcs(side, offset):
+    assert _seated_boss_scene(302, side, offset).player is None
+
+
+@pytest.mark.parametrize(('x', 'side', 'offset', 'row'), [
+    (759, 'right', 40, 339), (855, 'left', -40, 339),
+    (175, 'right', 40, 305), (759, 'right', 40, 322),
+])
+def test_rock_ignores_button_edges_and_high_cast_effects(x, side, offset, row):
+    assert _seated_boss_scene(x, side, offset, row).player is None
 
 
 @pytest.mark.parametrize('x', [99, 862])
@@ -473,6 +557,78 @@ def test_rock_does_not_shift_a_reacquired_target_twice_when_feet_were_hidden():
     # 转身时脚环被替身键挡住。重新露出时看到的 409 就是真身，不能再推到 679。
     plan.decide(Scene(player=(650, 475), statues=((409, 442),)), 50.5)
     assert plan.rock_target == (409, 442)
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('hidden, row', [(False, 380), (True, 449)])
+def test_rock_checks_the_other_side_once_when_the_arrows_disagree_after_a_shuffle(side, hidden, row):
+    plan = Strategy('落岩秘境')
+    plan.stone_started = 57
+    plan.stone_seen = plan.rock_at = 60.4
+    plan.stone_waves = 2
+    plan.last_move = 59.1
+    plan.rock_target = (480-side*135, row)
+    feet = (480+side*175, row)
+    stone = Scene(player=feet, statues=(plan.rock_target,), hp=63, arrow=side)
+    plan.decide(stone, 60.57)
+    frame = Scene(player=feet, hp=63, arrow=side) if hidden else stone
+    step = plan.decide(frame, 60.72)
+    assert step.move[:2] == (side, -1 if row == 449 else 0)
+    # 一轮只按反向箭头找一次。第二轮石像重新开始后还可以再找。
+    assert plan.decide(stone, 63).move[0] == -side
+    plan.stone_started = 87
+    plan.stone_seen = plan.rock_at = 90.4
+    plan.last_move = 89.1
+    plan.decide(stone, 90.57)
+    assert plan.decide(frame, 90.72).move[0] == side
+
+
+@pytest.mark.parametrize('case', [
+    'early', 'meteors', 'absent', 'flipped', 'stale', 'boss', 'all', 'damage', 'health', 'recent', 'detour',
+])
+def test_rock_does_not_leave_a_stone_on_an_unconfirmed_arrow(case):
+    plan = Strategy('落岩秘境')
+    plan.stone_waves = 2
+    plan.stone_started = {'early': 58, 'meteors': 47}.get(case, 53)
+    plan.stone_seen = plan.rock_at = 59.9
+    plan.rock_target = (230, 380)
+    plan.arrow = {'absent': None, 'flipped': -1}.get(case, 1)
+    plan.stone_arrow = (1, 59.4 if case == 'stale' else 59.8, -100)
+    plan.health.extend([68 if case == 'damage' else 65, 65])
+    if case == 'recent':
+        plan.progress_at = 57
+    if case == 'detour':
+        plan.last_detour = 56
+    visible = ((230, 380), (335, 415), (30, 354)) if case == 'all' else ((230, 380),)
+    frame = Scene(player=(600, 380), statues=visible, hp=None if case == 'health' else 65,
+                  enemy=(300, 445) if case == 'boss' else None, arrow=1)
+    assert plan.decide(frame, 60).move[0] == -1
+
+
+@pytest.mark.parametrize('case, keep', [
+    ('flash', True), ('late', False), ('moved', False), ('escape', False),
+    ('impact', False), ('far', False), ('other_row', False),
+])
+def test_rock_rechecks_a_sudden_blue_flash_above_the_summoner(case, keep):
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.stone_waves = 1
+    plan.stone_seen = 23
+    plan.last_position = (264, 365 if case == 'other_row' else 440)
+    plan.position_at = 48.1 if case == 'late' else 48.55
+    if case == 'moved':
+        plan.last_move = 48.57
+    if case == 'escape':
+        plan.last_escape = 48.57
+    if case == 'impact':
+        plan.last_impact = 48.57
+    scene = Scene(cue='statues', player=(520 if case == 'far' else 429, 325), enemy=(311, 444), hp=83)
+    cmd = plan.decide(scene, 48.72)
+    assert plan.last_position == ((264, 440) if keep else scene.player)
+    if keep:
+        assert not cmd.move
+        assert plan.decide(scene, 49.15).move == (0, 1, 700)
+        assert plan.last_position == scene.player
 
 
 @pytest.mark.parametrize('side, row, vertical', [(1, 441, -1), (-1, 380, 0)])

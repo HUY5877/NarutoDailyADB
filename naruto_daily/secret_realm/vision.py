@@ -8,9 +8,9 @@ import cv2
 import numpy as np
 
 from .hud import (
-    armor_drop, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll, gaara_visible, ground_scroll,
-    help_button_visible, left_barrier_visible, locate_boss_bar, pain_tendo_visible, poison_scroll_glow,
-    right_barrier_visible, rock_mask_target, statue_targets, stone_label_visible,
+    armor_drop, armor_edge_glow, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll,
+    gaara_visible, ground_scroll, help_button_visible, left_barrier_visible, locate_boss_bar, pain_tendo_visible,
+    poison_scroll_edge, poison_scroll_glow, right_barrier_visible, rock_mask_target, statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -788,7 +788,7 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False, bolt_y=None):
 
 
 def _rock_ring_above_boss(hsv, boss):
-    # 首领盘坐在下排时，身体会挡住上一排的脚环。只找露在两侧的青弧。
+    # 首领盘坐在下排时，身体会挡住上一排的脚环。检查面具两侧露出的青弧。
     x, y = boss
     if x < 104 or x + 104 >= hsv.shape[1]:
         return None
@@ -805,9 +805,20 @@ def _rock_ring_above_boss(hsv, boss):
     arcs = patch & rim
     left = cv2.countNonZero(arcs[:, :36])
     right = cv2.countNonZero(arcs[:, -36:])
-    if (min(left, right) >= 40 and cv2.countNonZero(patch[:, 36:-36]) <= 38
-            and left+right >= .65*cv2.countNonZero(patch)):
-        return x-104+u+61, y-165+v+21
+    if cv2.countNonZero(patch[:, 36:-36]) > 38:
+        return None
+    foot = x-104+u+61, y-165+v+21
+    if min(left, right) >= 40 and left+right >= .65*cv2.countNonZero(patch):
+        return foot
+    # 与面具错开时，可能只露出外弧。只看相邻一排，排除手里的技能光和屏幕上的技能键。
+    dx = foot[0]-x
+    if abs(dx) < 25 or y-foot[1] > 115:
+        return None
+    edge = foot[0] + (54 if dx > 0 else -54)
+    outer = arcs[:, :36] if dx < 0 else arcs[:, -36:]
+    if (_playfield()[foot[1]//2, edge//2] and cv2.countNonZero(outer) >= .70*cv2.countNonZero(cyan)
+            and all(cv2.countNonZero(part) >= 40 for part in (outer[:15], outer[15:28], outer[28:]))):
+        return foot
 
 
 def _rock_overlapping_player(hsv, enemy):
@@ -2034,6 +2045,8 @@ def observe(screen, gray, realm):
                 player = _gaara_between_buttons(hsv)
         if not player and mask and not (statues or cue):
             player = _rock_ring_above_boss(hsv, mask)
+        if player and armor_edge_glow(gray, hsv, player):
+            player = None
     if realm == '雷霆秘境' and not player:
         if enemy and enemy[1] > 380:
             player = _feet_at_skills(hsv, lightning=True)
@@ -2125,7 +2138,8 @@ def observe(screen, gray, realm):
             outside is None and bars and bars <= 7 and danger is None)):
         # 两排卷轴的蓝光像脚环。整卷被挡住时仍可排除蓝光，再找真正的青色下弧。
         near_scroll = pickup and abs(player[0]-pickup[0]) < 65 and abs(player[1]-pickup[1]) < 150
-        if near_scroll or (poison_bar and poison_scroll_glow(gray, hsv, player)):
+        if (near_scroll or (poison_bar and poison_scroll_glow(gray, hsv, player))
+                or (poison_bar and danger is None and bars and bars <= 7 and poison_scroll_edge(gray, hsv, player))):
             player = _saturated_ring(hsv, None)
     if poison and enemy and _poison_wind(hsv, player, enemy):
         enemy = None

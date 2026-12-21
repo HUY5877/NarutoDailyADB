@@ -27,6 +27,13 @@ def observe(plan, scene, now):
     if (scene.enemy and scene.enemy[1] < 390 and not scene.statues
             and now-plan.stone_seen < .65 and plan.last_attack >= plan.rock_at):
         scene = replace(scene, enemy=None)
+    # 召唤时人物身上的蓝线会被识别成脚环。上一帧还在首领同排，没走动却突然高出一排，先沿用原站位。
+    if (scene.cue == 'statues' and scene.enemy and scene.player and not scene.statues
+            and plan.last_position and now-plan.position_at < .4
+            and plan.position_at > max(plan.last_move, plan.last_escape, plan.last_impact)
+            and abs(scene.enemy[1]-plan.last_position[1]) <= 45 and scene.enemy[1]-scene.player[1] > 95
+            and abs(scene.player[0]-scene.enemy[0]) < 180):
+        scene = replace(scene, player=None)
     if scene.enemy and not scene.statues:
         plan.summoner_still = (
             plan.rock_target is not None and plan.rock_at >= plan.stone_prompt_at
@@ -294,6 +301,14 @@ def _chase_stone(plan, s, player, dx, dy, t):
     vertical = abs(dy) > 55
     horizontal = hidden or abs(dx) > (195 if vertical else 230)
     if horizontal:
+        # 换位后如果真身在画外，能看见的可能只剩分身。两帧箭头都指向反面时，先沿箭头找一次。
+        age = t-plan.stone_started
+        if (s.arrow and plan.arrow == s.arrow and dx*s.arrow < 0 and not s.enemy and len(s.statues) < 3
+                and t-plan.stone_arrow[2] <= .4 and 3.5 <= age < 13 and t-plan.progress_at > 6
+                and plan.last_detour < plan.stone_started and t >= plan.under_attack_until
+                and s.hp is not None and s.hp >= max(plan.health)):
+            plan.last_detour = t
+            return plan._follow_arrow(s, t)
         # 镜头会跟人转，比较走位前后人和石像的相对距离。三像还在换位时先跟住真身。
         at, gap = plan.stone_chase
         stalled = at == plan.last_move and t-at < 2.6 and gap*dx > 0 and abs(dx) > abs(gap)-50

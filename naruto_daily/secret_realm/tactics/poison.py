@@ -88,7 +88,12 @@ def react(plan, s, t):
                 dy = target-s.player[1]
                 return walk('对准墙外施术者', 0, _direction(dy), min(760, max(145, abs(dy)*6+75)))
             if not s.player and plan.lane_step == 1:
-                return walk('换到另一排施术者', 0, plan.lane, 470)
+                # 同一排刚看见脚环越过目标，别再盲推。蓝光也会像脚环，等看清了再修正方向。
+                if (plan.last_position and plan.position_at > max(plan.lane_at, plan.last_move, plan.last_escape)
+                        and t-plan.position_at < .4 and (plan.last_position[1]-target)*plan.lane > 24):
+                    plan.lane_step = 4
+                else:
+                    return walk('换到另一排施术者', 0, plan.lane, 470)
         if s.player and (s.player[0] - s.wall)*outside > 35:
             dx = s.wall + outside*320 - s.player[0]
             if abs(dx) > 55:
