@@ -339,7 +339,9 @@ def main(
                 # Receiving a database row is not game authorization. The same
                 # instance must return to the game through the selected channel.
                 capture_session.prepare_login()
+                phase = "game"
                 manager.launch_game(instance, package, deadline)
+                phase = "login"
                 capture_session.inject(authorization)
             with redirect_stdout(sys.stderr):
                 if on_wait is None or capture_session is not None:

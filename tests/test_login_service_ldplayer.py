@@ -12,6 +12,7 @@ from naruto_daily.login_service.ldplayer import (
     LDPlayerError,
     LDPlayerInstance,
     LDPlayerManager,
+    LDPlayerOwnershipError,
     LDPlayerPoolFull,
 )
 
@@ -100,6 +101,8 @@ class FakeLDPlayer:
                 return command_result(kwargs)
             if command[:2] == (self.console, "runapp"):
                 return command_result(kwargs)
+            if command[0] == self.adb and command[3:5] == ("shell", "pidof"):
+                return command_result(kwargs, b"2178\r\n")
             raise AssertionError(f"unexpected command: {command}")
 
 
@@ -280,6 +283,9 @@ def test_old_pool_instance_object_cannot_control_slot_after_reassignment(tmp_pat
         (fake.adb, "-s", "emulator-5570", "shell", "am", "force-stop", "com.tencent.naruto"),
         (fake.adb, "-s", "emulator-5570", "shell", "am", "force-stop", "com.tencent.mobileqq"),
         (fake.console, "runapp", "--name", "existing-zero", "--packagename", "com.tencent.naruto"),
+        (fake.adb, "-s", "emulator-5570", "shell", "pidof", "com.tencent.naruto"),
+        (fake.console, "list2"),
+        (fake.console, "adb", "--index", "0", "--command", "get-serialno"),
     ]
 
 
@@ -310,6 +316,154 @@ def test_launch_game_requires_serial_before_any_force_stop_or_runapp(tmp_path, m
         service.launch_game(instance, "com.tencent.naruto", time.time() + 10)
 
     assert fake.calls[calls_before:] == [(fake.console, "list2")]
+
+
+@pytest.fixture
+def game_launch(tmp_path, monkeypatch):
+    fake = FakeLDPlayer(tmp_path / "ldconsole.exe")
+    fake.instances = {"existing-zero": [0, 0]}
+    service = pool_manager(tmp_path, monkeypatch, fake, (0,))
+    clock = Clock()
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.time", clock)
+    service.reset_pool()
+    instance = service.allocate(TASK_ID, clock.time() + 10)
+    service.start(instance, clock.time() + 10)
+    fake.calls.clear()
+    return service, instance, fake, clock
+
+
+@pytest.mark.parametrize("appears_at,expected_attempts", [
+    (0, 1), (5, 1), (10, 1), (11, 2), (21, 3), (51, 6), (60, 6), (None, 6),
+])
+def test_game_launch_checks_real_pid_and_retries_each_method_twice(
+        game_launch, monkeypatch, appears_at, expected_attempts):
+    service, instance, fake, clock = game_launch
+    start = clock.time()
+    launches = []
+    package = "com.tencent.KiHan"
+    adb = (fake.adb, "-s", "emulator-5570", "shell")
+    runapp = (fake.console, "runapp", "--name", instance.name, "--packagename", package)
+    fallback = (*adb, "am", "start", "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER", "-p", package)
+
+    def run(args, **kwargs):
+        command = tuple(map(str, args))
+        elapsed = clock.time() - start
+        if command in (runapp, fallback):
+            launches.append((command, elapsed))
+            return command_result(kwargs)  # Both can report success without starting Android.
+        if command == (*adb, "pidof", package):
+            if appears_at is not None and elapsed >= appears_at:
+                return command_result(kwargs, b"5823 5824\r\n")
+            return command_result(kwargs, returncode=1)
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", run)
+    if appears_at is None:
+        with pytest.raises(LDPlayerError, match="游戏启动失败"):
+            service.launch_game(instance, package, start + 600)
+        assert clock.time() - start == 60
+    else:
+        service.launch_game(instance, package, start + 600)
+        assert clock.time() - start == appears_at
+    assert launches == [(command, i * 10) for i, command in
+                        enumerate(([runapp, fallback] * 3)[:expected_attempts])]
+    assert [cmd[-1] for cmd in fake.calls if "force-stop" in cmd] == [package, "com.tencent.mobileqq"]
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout", "invalid_pid", "probe_timeout"])
+def test_game_launch_recovers_from_command_and_probe_errors(game_launch, monkeypatch, caplog, failure):
+    service, instance, fake, clock = game_launch
+    start = clock.time()
+    launches = []
+
+    def run(args, **kwargs):
+        if args[1] == "runapp":
+            launches.append("runapp")
+            if failure == "exit":
+                return command_result(kwargs, b"PRIVATE", b"PRIVATE", 3221225477)
+            if failure == "timeout":
+                clock.sleep(kwargs["timeout"])
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"PRIVATE")
+        if "pidof" in args and "ADB" not in launches:
+            if failure == "probe_timeout":
+                clock.sleep(kwargs["timeout"])
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"PRIVATE")
+            if failure == "invalid_pid":
+                return command_result(kwargs, b"PRIVATE error 123")
+            return command_result(kwargs, returncode=1)
+        if "am" in args and "start" in args:
+            launches.append("ADB")
+            return command_result(kwargs)
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", run)
+    service.launch_game(instance, "com.tencent.KiHan", start + 600)
+    assert launches == ["runapp", "ADB"]
+    # A hanging pidof may consume the final pre-launch check under the lock.
+    assert clock.time() - start == (11 if failure == "probe_timeout" else 10)
+    assert "PRIVATE" not in caplog.text
+
+
+def test_game_launch_exhausts_both_commands_without_leaking_output(game_launch, monkeypatch, caplog):
+    service, instance, fake, clock = game_launch
+    attempts = []
+
+    def run(args, **kwargs):
+        if args[1] == "runapp" or "start" in args:
+            attempts.append("runapp" if args[1] == "runapp" else "ADB")
+            return command_result(kwargs, b"PRIVATE", b"PRIVATE", 1)
+        if "pidof" in args:
+            return command_result(kwargs, b"0\r\n")
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", run)
+    with pytest.raises(LDPlayerError, match="游戏启动失败") as caught:
+        service.launch_game(instance, "com.tencent.KiHan", clock.time() + 600)
+    assert attempts == ["runapp", "ADB"] * 3
+    assert "PRIVATE" not in str(caught.value) + caplog.text
+
+
+def test_game_launch_respects_short_login_deadline(game_launch, monkeypatch):
+    service, instance, fake, clock = game_launch
+    deadline = clock.time() + 2.5
+
+    def run(args, **kwargs):
+        assert 0 < kwargs["timeout"] <= deadline - clock.time()
+        if "pidof" in args:
+            return command_result(kwargs, returncode=1)
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", run)
+    with pytest.raises(LDPlayerError, match="deadline"):
+        service.launch_game(instance, "com.tencent.KiHan", deadline)
+    assert clock.time() == deadline
+    assert sum(cmd[1] == "runapp" for cmd in fake.calls) == 1
+
+
+@pytest.mark.parametrize("changed", ["owner", "serial", "stopped"])
+def test_game_launch_never_retries_on_a_changed_device(game_launch, monkeypatch, changed):
+    service, instance, fake, clock = game_launch
+    start = clock.time()
+
+    def run(args, **kwargs):
+        if "pidof" in args:
+            if clock.time() == start:
+                if changed == "owner":
+                    # A different task can acquire the slot while we wait for the PID.
+                    service.close(TASK_ID)
+                    service.allocate("22222222-2222-4222-8222-222222222222", start + 60)
+                elif changed == "stopped":
+                    fake.instances[instance.name][1] = 0
+            return command_result(kwargs, returncode=1)
+        if changed == "serial" and "get-serialno" in args:
+            return command_result(kwargs, b"emulator-5588")
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", run)
+    with pytest.raises(LDPlayerOwnershipError):
+        service.launch_game(instance, "com.tencent.KiHan", start + 600)
+    assert sum(cmd[1] == "runapp" for cmd in fake.calls) == 1
 
 
 @pytest.mark.parametrize("failures", [1, 3])
