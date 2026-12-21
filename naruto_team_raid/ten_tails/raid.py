@@ -3,6 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
+from ..lobby import open_team_menu
 from ..room import RoomWait, same_room
 from ..vision import Frame, live_frames
 
@@ -57,14 +58,7 @@ class Raid:
             self.tap(*frame.ninja, delay=1.6)
             frame = self.wait('hall')
         if frame.page == 'hall':
-            if not frame.hall:
-                # 退队后有时出生在大厅左侧，只有秘境的牌子。向右走后重新定位团本。
-                self.client.swipe(328, 826, 617, 828, 1150)
-                self.pause(1.2)
-                frame = self.wait('hall')
-                if not frame.hall:
-                    raise VisualError('忍者挑战大厅未找到团队副本入口')
-            self.tap(*frame.hall)
+            open_team_menu(self, frame)
             frame = self.wait('menu', 'ten')
         if frame.page == 'menu':
             self.tap(185, 478)

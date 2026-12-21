@@ -852,6 +852,27 @@ def test_moving_to_raid_entrance_from_left_hall_and_returning_without_moving():
     assert device.taps[-1] == (1857, 51)
 
 
+def test_obscured_entrance_at_right_edge_turns_back_and_reads_sign_again():
+    blocked = picture('hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    blocked[65:115] = np.roll(blocked[65:115], -750, axis=1)
+    right = Frame(blocked)
+    device = Device(right, right, hall(), menu('one'))
+    assert device.raid().select(picture('hall_left', cross=(1393, 38))).page == 'ten'
+    assert device.moves == [(328, 826, 617, 828, 1150), (328, 826, 48, 828, 930)]
+    assert len(device.taps) == 1
+
+
+def test_obscured_entrance_can_clear_or_stay_hidden():
+    blocked = picture('hall_detail', 'hall_gear', cross=(1393, 38))
+    device = Device(blocked, hall(), menu('one'))
+    assert device.raid().select(blocked).page == 'ten'
+    assert len(device.moves) == len(device.taps) == 1
+    device = Device(*[blocked] * 4)
+    with pytest.raises(VisualError, match='未找到团队副本入口'):
+        device.raid().select(blocked)
+    assert len(device.moves) == 2 and not device.taps
+
+
 def test_ninja_partial_label_needs_a_verified_home():
     for names, expected in [(('home_fixed', 'rewards'), True), ((), False)]:
         image = picture('ninja', *names).bgr
