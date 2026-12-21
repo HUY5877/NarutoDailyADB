@@ -30,7 +30,7 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
     "login_qq_ios.png", "login_wechat_android.png", "login_wechat_ios.png", "login_wechat_qr_instruction.png", "login_wechat_qr_cancel.png",
 ]
 "naruto_daily.llm" = ["README.md"]
-"naruto_daily.ten_tails" = ["markers.npz"]
+"naruto_daily.ten_tails" = ["markers.npz", "room_names.ps1"]
 "naruto_daily.llm.agent" = ["README.md"]
 "naruto_daily.login_service" = ["README.md"]
 

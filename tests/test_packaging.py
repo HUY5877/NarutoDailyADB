@@ -122,6 +122,7 @@ gray[150:150 + h, 400:400 + w] = failure
 assert failure_banner_visible(gray)
 
 assert set(markers()) == set(ORIGINS)
+assert (installed_root / 'naruto_daily/ten_tails/room_names.ps1').is_file()
 assert all(mask.dtype == np.uint8 and mask.ndim == 2 for mask in markers().values())
 assert Path(qr_navigation.__file__).resolve().is_relative_to(installed_root)
 names = ('qq_android', 'start_game', 'switch_account', 'add_account',

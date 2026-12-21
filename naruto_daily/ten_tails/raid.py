@@ -3,6 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
+from .room import RoomWait
 from .vision import Frame
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -16,6 +17,8 @@ class Raid:
         self.client = client
         self.clock = clock
         self.sleep = sleep
+        self.avoided = set()
+        self.last_room = None
 
     @staticmethod
     def progress(step, message, *args):
@@ -55,7 +58,7 @@ class Raid:
             frame = self.wait('hall')
         if frame.page == 'hall':
             if not frame.hall:
-                # 解散后有时出生在大厅左侧，只有秘境的牌子。向右走后重新定位团本。
+                # 退队后有时出生在大厅左侧，只有秘境的牌子。向右走后重新定位团本。
                 self.client.swipe(328, 826, 617, 828, 1150)
                 self.pause(1.2)
                 frame = self.wait('hall')
@@ -69,7 +72,7 @@ class Raid:
         return frame
 
     def return_home(self, frame):
-        # 重建队伍前回到已知入口，避免沿用上次房间里的状态。
+        # 重新匹配前回到已知入口，避免沿用上次房间里的状态。
         for _ in range(5):
             if frame.page == 'home':
                 return
@@ -151,114 +154,101 @@ class Raid:
         self.progress(5, '十尾人柱力挑战任务已结算')
         self.return_home(frame)
 
-    def create(self):
-        self.tap(583, 664)
-        frame = self.wait('settings')
-        reverse = False
-        for _ in range(14):
-            if frame.power_list:
-                option = frame.power_value(dropdown=True)
-                if option:
-                    self.tap(*option)
-                else:
-                    # 列表到 3000 万时只剩四行，向下回滚。选中后另核对固定栏里的值。
-                    if frame.mask[694:737, 685:889].mean() < .7:
-                        reverse = True
-                    y1, y2 = (640, 951) if reverse else (951, 640)
-                    self.client.swipe(1053, y1, 1053, y2, 385)
-                    self.pause(.85)
-            elif not frame.power_value(dropdown=False):
-                self.tap(880, 431)
-            elif frame.has('public') and frame.public_team and frame.has('accept'):
-                self.progress(1, '十尾人柱力创建 1700 万公开自强队')
-                self.tap(715, 613, delay=1.2)
-                return True
-            else:
-                break
-            frame = self.wait('settings')
-        self.tap(1140, 415)
-        self.return_home(self.wait('teams'))
-        LOGGER.warning('十尾人柱力未确认公开自强队和 1700 万门槛，未创建队伍')
-        return False
-
     def leave(self, frame):
-        if frame.page == 'host' and frame.orange_x(1374, 38):
-            # 仅处理本任务自建且战斗未开始或已结束的房间。第一次点击可能只收起菜单。
-            for _ in range(2):
-                self.tap(1374, 38, delay=1)
-                frame = self.wait('disband', 'host')
-                if frame.page == 'disband':
-                    break
-            if frame.page != 'disband':
-                raise VisualError('未能确认解散本次创建的团队')
-        elif frame.page == 'member':
-            self.tap(1326, 744)
-            self.wait('leave')
-        else:
-            raise VisualError('未确认退出团队入口')
-        self.tap(585, 510, delay=1.2)
-        self.return_home(self.wait('teams', *ENTRY))
+        if frame.page != 'member':
+            raise VisualError('未确认队员退出入口，不操作团长菜单')
+        self.tap(1326, 744)
+        frame = self.wait('leave', 'teams', *ENTRY)
+        if frame.page == 'leave':
+            self.tap(585, 510, delay=1.2)
+            frame = self.wait('teams', *ENTRY)
+        return frame
 
-    def match(self, seconds):
+    def match(self, seconds, frame=None):
+        """在同一匹配时限内换房。只走大厅匹配和队员准备，不操作团长菜单。"""
         end = self.clock() + seconds
-        started = False
-        last_matching = None
-        last_return = None
+        room = RoomWait(self.avoided)
+        requested = False
+        last_queue = None
         last_seen = self.clock()
+        returned = None
+        if frame is None:
+            frame = self.frame()
         while self.clock() - last_seen < 65:
-            f = self.frame()
-            if started and (f.stage or f.has('skip')):
+            now = self.clock()
+            page = frame.page
+            if requested and (frame.stage or frame.has('skip', .91)):
+                self.last_room = room.code
                 return True
-            # 建队或等待开团时，服务器也可能直接将房间关闭。连续两帧核实已退回。
-            if f.page in (*ENTRY, 'teams', 'missions'):
-                if last_return == f.page and self.clock() - last_seen >= 2:
-                    LOGGER.warning('十尾人柱力开团前已退回大厅，重新组队')
-                    self.recover(f)
+            if page == 'host':
+                raise VisualError('匹配后成为团长，已停止，未开团或解散团队')
+            if page in (*ENTRY, 'missions'):
+                # 匹配成功也会闪过忍者大厅，等转场结束后再判定被移出。
+                if returned == page and now - last_seen >= 3:
+                    room.block()
+                    self.recover(frame)
                     return False
-                last_return = f.page
-                self.pause(.6)
-                continue
-            last_return = None
-            if started and f.has('prepare') and f.has('ready'):
+                returned = page
+            else:
+                returned = None
+            if page == 'teams':
+                last_seen = now
+                if now >= end:
+                    if frame.queued:
+                        self.tap(837, 54)
+                        frame = self.wait('teams', 'member', *ENTRY)
+                        if frame.page == 'member':
+                            continue
+                        if frame.page == 'teams' and frame.queued:
+                            raise VisualError('未确认取消大厅匹配，停止操作')
+                    self.return_home(frame)
+                    return False
+                if frame.queued:
+                    requested = True
+                    last_queue = now
+                elif last_queue is None or now - last_queue >= 3:
+                    self.progress(1, '十尾人柱力正在匹配，等待加入队伍')
+                    self.tap(967, 664)
+                    requested = True
+                    last_queue = now
+                    room = RoomWait(self.avoided)
+            elif page == 'member':
+                last_seen = now
+                requested = True
+                reason = room.check(frame, now)
+                if reason or now >= end:
+                    room.block()
+                    if self.clock() - now >= .25:
+                        # 文字识别期间可能已切换到准备界面。只能点当前房间的退出键。
+                        frame = self.frame()
+                        if frame.page != 'member' or frame.room_code != room.code:
+                            room = RoomWait(self.avoided)
+                            continue
+                    self.progress(1, '十尾人柱力%s，退出当前队伍', reason or '匹配超时')
+                    frame = self.leave(frame)
+                    if frame.page != 'teams':
+                        self.return_home(frame)
+                        return False
+                    last_queue = None
+                    requested = False
+                    continue
+                last_queue = now
+            elif requested and frame.has('prepare') and frame.has('ready'):
+                # 团长已发起准备。如果准备中断，下一次回到房间时重新计时。
+                room.joined = room.full = None
+                self.progress(1, '十尾人柱力团长已开团，确认准备')
                 self.tap(710, 675)
-            elif (started and f.has('proceed') and f.has('cancel')
-                  and (f.has('ninja_stable') or f.has('ninja_confirm'))):
+            elif (requested and frame.has('proceed') and frame.has('cancel')
+                  and (frame.has('ninja_stable') or frame.has('ninja_confirm'))):
                 LOGGER.info('十尾人柱力确认使用当前忍者')
-                self.tap(585, 512)
-            elif f.page == 'member':
-                LOGGER.warning('十尾人柱力队伍身份变为队员，直接退队')
-                self.leave(f)
-                return False
-            elif f.page == 'host':
-                last_seen = self.clock()
-                full = f.has('full') and f.has('six', .91)
-                if self.clock() >= end and (started or not full):
-                    LOGGER.warning('十尾人柱力未在 %d 秒内开团，解散本次创建的队伍', seconds)
-                    self.leave(f)
-                    return False
-                if full:
-                    # 菜单展开时，第一次点击只会收起菜单。每轮满员只通知一次。
-                    if not started or last_matching is not None:
-                        self.progress(1, '十尾人柱力队伍已满六人，开始准备')
-                    started = True
-                    last_matching = None
-                    self.tap(1326, 744, delay=1)
-                elif f.matching:
-                    if last_matching is None:
-                        self.progress(1, '十尾人柱力准备中断，继续匹配补位' if started else '十尾人柱力正在匹配成员')
-                    last_matching = self.clock()
-                    self.pause(.8)
-                elif last_matching is not None and self.clock() - last_matching < 3.5:
-                    # 公告刚弹出时会短暂遮住整行。仍优先处理满员、身份变化和超时。
-                    self.pause(.8)
-                elif f.has('match'):
-                    self.tap(1022, 525, delay=1)
-                else:
-                    last_matching = None
-                    self.tap(1020, 745, delay=1.25)
+                self.tap(585, 512, delay=1.15)
             else:
                 self.pause(.4)
-        raise VisualError('十尾人柱力开团后未能确认准备或战斗画面')
+            del frame
+            if page in ('member', 'teams'):
+                self.pause(.5)
+            frame = self.frame()
+        raise VisualError('十尾人柱力未能确认匹配结果或战斗画面')
 
     def recover(self, frame):
         """战斗已结束或已退回大厅，离开原房。未确认的界面不点按钮。"""
@@ -272,8 +262,7 @@ class Raid:
                 self.tap(1080, 400, delay=1.5)
             frame = self.wait(*ENTRY, 'teams', 'missions', 'host', 'member', timeout=30)
         if frame.page in ('host', 'member'):
-            self.leave(frame)
-            return
+            frame = self.leave(frame)
         if frame.page == 'missions':
             frame = self.dismiss_missions()
         self.return_home(frame)
@@ -300,7 +289,7 @@ class Raid:
                 self.progress(0, '剩余时间不足，跳过十尾人柱力')
                 return 'skipped'
             if attempt:
-                self.progress(0, '十尾人柱力第 %d/%d 次重试，重新建队匹配', attempt, max_retries)
+                self.progress(0, '十尾人柱力第 %d/%d 次重试，重新匹配进房', attempt, max_retries)
             else:
                 self.progress(0, '正在进入团队副本「十尾人柱力」')
             frame = self.select(self.wait(*ENTRY))
@@ -317,14 +306,17 @@ class Raid:
                 frame = self.dismiss_missions()
             if frame.page != 'teams':
                 raise VisualError('未进入十尾人柱力组队大厅')
+            matched = self.match(seconds, frame)
             del frame
-            if not self.create() or not self.match(seconds):
+            if not matched:
                 reason = '组队未成功'
             else:
                 result = Battle(self).run()
                 if result.victory:
                     return self.finish(practice)
                 reason = '战斗失败或提前退回大厅'
+                if self.last_room is not None:
+                    self.avoided.add(self.last_room)
                 self.recover(result)
                 del result
             LOGGER.warning('十尾人柱力第 %d 次尝试%s', attempt + 1, reason)

@@ -20,10 +20,7 @@ ORIGINS = {
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
     'cost': (530, 362), 'confirm': (539, 484), 'cancel': (804, 483),
     'no_reward': (474, 334), 'exit_team': (604, 349), 'title': (24, 23),
-    'create': (516, 641), 'setup': (666, 165), 'target': (686, 257),
-    'normal': (685, 334), 'power': (686, 415), 'accept': (674, 593),
-    'option': (744, 510), 'start': (1282, 719), 'more': (963, 759),
-    'match': (961, 510), 'matching': (646, 35), 'exit': (1282, 719),
+    'start': (1282, 719), 'more': (963, 759), 'exit': (1282, 719),
     'full': (925, 19), 'six': (714, 93), 'prepare': (562, 148),
     'ready': (676, 652), 'ninja_confirm': (433, 319), 'proceed': (540, 485),
     'skip': (1241, 48), 'victory': (491, 32), 'clear_time': (608, 136),
@@ -32,11 +29,13 @@ ORIGINS = {
     'completed': (560, 356), 'first': (616, 84), 'second': (616, 84),
     'third': (616, 84), 'map': (1113, 84), 'revive': (645, 118),
     'guide': (1316, 514), 'split': (1162, 12), 'warning': (544, 171),
-    'scroll': (365, 508), 'room_id': (48, 15), 'public': (586, 492),
+    'scroll': (365, 508), 'room_id': (48, 15),
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
     'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
-    'leader': (466, 433), 'scroll_gold': (984, 467), 'red_cross': (817, 684),
+    'scroll_gold': (984, 467), 'red_cross': (817, 684),
     'raid_timeout': (497, 338), 'squad_damage': (62, 348),
+    'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
+    'twelve': (706, 94),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
@@ -105,7 +104,34 @@ class Frame:
     @cached_property
     def hall(self):
         if self.orange_x(1393, 38):
-            return self.find('hall', (0, 130, 1440, 490), .74)
+            sign = self.find('hall', (0, 130, 1440, 490), .74)
+            if sign:
+                return sign
+            # 被移出团队后，别人的称号会盖住右侧牌子下半截。复查固定位置的「团队」。
+            top = markers()['hall'][:57]
+            if cv2.matchTemplate(self.mask[180:252, 1338:1396], top, cv2.TM_CCOEFF_NORMED).max() > .78:
+                return 1366, 216
+
+    @property
+    def queued(self):
+        # 大厅排队计时器右上的红叉。进场公告能盖住字样，但盖不住叉的上半截。
+        cross = cv2.inRange(self.bgr[24:66, 808:872], (0, 32, 155), (121, 171, 255))
+        return cv2.countNonZero(cross) > 125
+
+    @property
+    def room_code(self):
+        # 仅取左上角队伍编号的笔画，用于本次任务内避开刚退出的房间。
+        digits = self.mask[22:44, 151:250]
+        if np.count_nonzero(digits) > 140:
+            return int.from_bytes(np.packbits(digits).tobytes(), 'big')
+
+    @property
+    def advertising(self):
+        # 只查队名和两排昵称里的「抖音搜」「抖音看」，不扫进场公告和世界消息。
+        for region in ((409, 10, 577, 55), (370, 321, 1230, 368), (370, 600, 1230, 647)):
+            if any(self.find(name, region, .79) for name in ('ad_search', 'ad_watch')):
+                return True
+        return False
 
     @cached_property
     def page(self):
@@ -130,10 +156,8 @@ class Frame:
             if self.has('selected') and self.has('story') and self.has('challenge'):
                 return 'ten'
             return 'menu'
-        if self.has('title') and self.has('create') and self.has('back'):
+        if self.has('title') and self.has('queue_button') and self.has('back'):
             return 'teams'
-        if self.has('setup') and self.has('target') and self.has('normal'):
-            return 'settings'
         if self.has('room_id'):
             if self.has('start') and self.has('more'):
                 return 'host'
@@ -173,42 +197,6 @@ class Frame:
         return failure_banner_visible(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY))
 
     @property
-    def public_team(self):
-        box = self.hsv[489:529, 542:584]
-        return cv2.countNonZero(cv2.inRange(box, (35, 60, 120), (90, 255, 255))) > 90
-
-    @property
-    def matching(self):
-        if self.has('matching', .68):
-            return True
-        # 跨服公告会盖住「匹配中」的下半行，上半行仍能完整看见。
-        x, y = ORIGINS['matching']
-        label = markers()['matching']
-        top = label[:len(label) // 2]
-        h, w = top.shape
-        region = self.mask[y - 6:y + h + 6, x - 6:x + w + 6]
-        return cv2.matchTemplate(region, top, cv2.TM_CCOEFF_NORMED).max() >= .82
-
-    @property
-    def power_list(self):
-        return not self.has('public') and not self.has('accept') and self.mask[468:608, 685:889].mean() > .82
-
-    def power_value(self, *, dropdown):
-        """列表和选中栏字号不同。两个位置都要同时读到 1700 万和开头的 17。"""
-        name = 'option' if dropdown else 'power'
-        region = (705, 455, 880, 757) if dropdown else None
-        score, (cx, cy) = self.locate(name, region)
-        if score < (.885 if dropdown else .92):
-            return None
-        value = markers()[name]
-        h, w = value.shape
-        x, y = cx - w // 2, cy - h // 2
-        prefix = value[:, :round(w * .35)]
-        area = self.mask[y:y + h, x:x + prefix.shape[1]]
-        if cv2.matchTemplate(area, prefix, cv2.TM_CCOEFF_NORMED)[0, 0] >= .85:
-            return cx, cy
-
-    @property
     def stage(self):
         if not self.has('map', .68) or not self.has('revive', .67):
             return None
@@ -235,8 +223,11 @@ class Frame:
         minimum = 125 if stage < 3 and position == (1, 0) else 250
         return position if best > minimum and best > 1.2 * scores[1][0] else None
 
-    @property
+    @cached_property
     def attack_button(self):
+        # 空房中发光的下行箭头也可能落在拳头位置。右侧仍有攻略和成员时不能出招。
+        if self.has('guide', .70) or self.has('members', .75):
+            return False
         area = self.bgr[603:740, 1214:1359]
         return cv2.countNonZero(cv2.inRange(area, (0, 121, 176), (142, 234, 255))) > 1420
 
@@ -251,11 +242,6 @@ class Frame:
 
     @cached_property
     def feet(self):
-        if not self.attack_button:
-            # 静止时光圈会隐去。自建队始终在 1 号位，只取头顶编号，不保存昵称。
-            badge = self.find('leader', (0, 134, 1330, 500), .61)
-            if badge:
-                return badge[0] + 138, badge[1] + 341
         # 自己的脚下是亮蓝圈，队友为暗蓝色。两种缩放分别匹配，避开小地图。
         blue = cv2.inRange(self.hsv[430:805], (87, 49, 177), (111, 255, 255))
         candidates = []
