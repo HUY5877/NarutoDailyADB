@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
+from naruto_team_raid.limbo.battle import BattlePlan, MadaraBattle
 from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
     BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, respawn_feet, player_ring, portal, stage, targets,
@@ -235,3 +236,74 @@ def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypat
     for y, expected in [(690, 595), (465, 989), (555, 823)]:
         monkeypatch.setattr(navigation, 'player_ring', lambda _, row=y: (1391, row))
         assert travel(frame, 'right', 1)[1] == expected
+
+
+def test_limbo_plan_rechecks_room_then_leaves_an_empty_ghost_room():
+    p = BattlePlan()
+    empty = scene()
+    empty.attack_button = True
+    cell, next_target = (1, 2), (3, 2)
+    assert p.step(empty, 2, cell, [next_target], 0) == ('waiting', None)
+    for now in (1, 3):
+        assert p.step(empty, 2, cell, [next_target], now) == ('fight', None)
+    assert p.step(empty, 2, cell, [next_target], 5)[0] == 'right'
+    assert cell in p.cleared
+    assert p.step(empty, 2, (2, 2), [next_target], 6) == ('waiting', None)
+    assert p.step(empty, 2, next_target, [next_target], 8) == ('waiting', None)
+    assert p.step(empty, 2, next_target, [], 10) == ('fight', None)
+    assert p.step(empty, 1, (0, 0), [], 12) == ('waiting', None)
+
+
+def test_limbo_plan_holds_in_camp_until_reentry_even_if_blocking_message_fades():
+    p = BattlePlan()
+    f = scene('limbo_blocked')
+    assert p.step(f, 3, CAMP, [], 0) == ('waiting', None)
+    assert p.step(f, 3, CAMP, [], 1) == ('camp', None)
+    assert p.step(scene(), 3, CAMP, [], 4) == ('camp', None)
+    assert p.step(scene(), 3, None, [], 5) == ('waiting', None)
+    attack = scene()
+    attack.attack_button = True
+    assert p.step(attack, 3, BOSS_ROOM, [], 10) == ('waiting', None)
+    assert p.step(attack, 3, BOSS_ROOM, [], 11) == ('fight', None)
+    assert not p.hold
+
+
+def test_limbo_plan_rejoins_madara_when_camp_name_is_visible():
+    member = RaidMember(np.random.default_rng(3).integers(0, 255, (29, 143), dtype=np.uint8))
+    camp = scene()
+    camp.bgr[310:342, 1260:1417] = member.map_name[:, :, None]
+    p = BattlePlan(member)
+    assert p.step(camp, 3, CAMP, [], 0) == ('waiting', None)
+    assert p.step(camp, 3, CAMP, [], 1) == ('waiting', None)
+    assert p.step(camp, 3, CAMP, [], 3) == ('return', (485, 612, 479))
+
+
+@pytest.mark.parametrize('x,sign', [(36, 1), (1391, -1)])
+def test_madara_recovers_from_a_persistent_edge_only(monkeypatch, x, sign):
+    from naruto_team_raid.limbo import battle
+
+    f = scene()
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (x, 527))
+    boss = MadaraBattle()
+    for now in (0, 1, 5, 6):
+        assert boss.move(f, now) is None
+    assert (boss.move(f, 7)[0] - 328) * sign > 0
+    assert boss.move(f, 8) is None
+    assert boss.move(f, 10) is None
+    assert boss.move(f, 11) is None
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (481, 529))
+    assert boss.move(f, 13) is None
+
+
+def test_madara_follows_arrow_before_falling_back_to_the_center(monkeypatch):
+    from naruto_team_raid.limbo import battle
+    from naruto_team_raid import pursuit
+
+    f = scene()
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (36, 536))
+    boss = MadaraBattle()
+    assert boss.move(f, 0) is None
+    assert boss.move(f, 1) is None
+    monkeypatch.setattr(pursuit, 'enemy_side', lambda _: 'left')
+    assert boss.move(f, 2) is None
+    assert boss.move(f, 3)[0] < 328
