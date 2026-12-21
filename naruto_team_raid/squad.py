@@ -3,11 +3,16 @@ from .gameplay import map_phase
 from .vision import ORIGINS, markers
 
 
+def waiting_for_result(frame):
+    """打完后技能、暂停和倒计时仍在。等待结算字样亮起时停止操作。"""
+    return frame.find('squad_settling', (541, 160, 827, 237), .86) is not None
+
+
 def in_squad_battle(frame):
     """暂停键及倒计时或团队目标必须同时存在，不能仅凭右下角的拳头出招。"""
     if not frame.attack_button or frame.has('confirm') or frame.has('cancel'):
         return False
-    return (frame.has('squad_pause', .45)
+    return (not waiting_for_result(frame) and frame.has('squad_pause', .45)
             and (frame.has('squad_clock', .47) or frame.has('squad_objective', .52)))
 
 

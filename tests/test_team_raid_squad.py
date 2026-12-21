@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.captain import SquadCaptain, _avoid_menu
-from naruto_team_raid.squad import cleared, in_squad_battle, on_team_map
+from naruto_team_raid.squad import cleared, in_squad_battle, on_team_map, waiting_for_result
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -27,6 +27,18 @@ def test_small_team_fight_needs_pause_attack_and_a_battle_clock_or_objective(hin
         assert not in_squad_battle(draw(missing, attack=True))
     for popup in ('confirm', 'cancel'):
         assert not in_squad_battle(draw(*labels, popup, attack=True))
+
+
+@pytest.mark.parametrize('dx', [-8, 0, 11])
+def test_settlement_wait_disables_combat_even_when_all_controls_remain(dx):
+    f = draw('squad_clock', 'squad_pause', 'squad_objective', attack=True)
+    assert in_squad_battle(f) and not waiting_for_result(f)
+    x, y = ORIGINS['squad_settling']
+    mark = markers()['squad_settling']
+    h, w = mark.shape
+    f.mask[y:y+h, x+dx:x+dx+w] = mark
+    assert waiting_for_result(f)
+    assert not in_squad_battle(f) and not cleared(f)
 
 
 def test_map_needs_team_column_and_both_buttons():
