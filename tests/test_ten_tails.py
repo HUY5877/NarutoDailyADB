@@ -568,6 +568,40 @@ def test_third_stage_respawn_near_left_door_moves_right_to_find_lower_portal():
     assert x == 328 and y > 826
 
 
+def with_arrow(frame, side):
+    points = np.array([(0, 0), (58, 36), (0, 73), (13, 36)])
+    if side == 'left':
+        points[:, 0] = 58 - points[:, 0]
+    points += (45 if side == 'left' else 1230, 376)
+    cv2.fillPoly(frame.bgr, [points], (11, 121, 250))
+    return Frame(frame.bgr)
+
+
+@pytest.mark.parametrize('side, dx', [('left', 52), ('right', 603)])
+def test_only_repeated_arrows_in_boss_room_start_a_chase(side, dx):
+    end = picture('victory', 'clear_time', 'back')
+    boss = combat(3, (4, 4))
+    arrow = with_arrow(combat(3, (4, 4)), side)
+    device = Device(boss, boss, arrow, arrow, arrow, arrow, end)
+    assert Battle(device.raid()).run().victory
+    assert device.moves == [(328, 826, 612, 797, 1270), (328, 826, dx, 849, 920)]
+    assert device.skills > 0
+
+
+def test_ambiguous_arrows_and_expired_direction_do_not_trigger_chase():
+    from naruto_team_raid.pursuit import Pursuit
+
+    tracker = Pursuit()
+    left = with_arrow(picture(), 'left')
+    both = with_arrow(with_arrow(picture(), 'right'), 'left')
+    assert tracker.follow(left, 1) is None
+    assert tracker.follow(both, 2) is None
+    assert tracker.follow(left, 3) is None
+    assert tracker.follow(left, 7) is None
+    assert tracker.follow(with_arrow(picture(), 'right'), 8) is None
+    assert tracker.follow(picture(), 9) is None
+
+
 def test_unknown_and_warning_frames_suspend_skill_input():
     fight = combat(3, (4, 4))
     warning = combat(3, (4, 4), 'warning')

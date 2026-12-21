@@ -4,6 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution
 from naruto_daily.common.visual import VisualError
 from .navigation import JOYSTICK, cover, direction, travel
+from ..pursuit import Pursuit
 from ..vision import live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -15,6 +16,7 @@ class Battle:
         self.raid = raid
         self.client = raid.client
         self.clock = raid.clock
+        self.pursuit = Pursuit()
         self.stage = None
         self.pos = self.previous = None
         self.way = None
@@ -60,6 +62,13 @@ class Battle:
                 self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
+        if self.stage == 3 and self.pos == (4, 4):
+            command = self.pursuit.follow(frame, now)
+            if command:
+                LOGGER.info('十尾人柱力首领离开画面，沿箭头向%s追击', '左' if command[0] < JOYSTICK[0] else '右')
+                self.move(command)
+                self.raid.pause(.25)
+                return
         # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。
         if tap is None:
             for point in SKILLS:
@@ -79,6 +88,7 @@ class Battle:
             self.previous = self.pos if self.stage == stage else None
             self.stage, self.pos = stage, pos
             self.way = None
+            self.pursuit = Pursuit()
             self.cover_until = 0
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
