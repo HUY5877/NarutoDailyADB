@@ -46,6 +46,8 @@ ORIGINS = {
     'phase_1': (141, 13), 'phase_2': (141, 13), 'phase_3': (141, 13), 'phase_4': (141, 13),
     'phase_time': (225, 13), 'phase_done': (579, 333), 'phase_ok': (616, 477),
     'gameplay_tab': (33, 384), 'send_message': (799, 732),
+    'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
+    'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数

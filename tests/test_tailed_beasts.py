@@ -1,0 +1,106 @@
+"""尾兽战场的阶段提示、共享复活次数与开局走位。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_team_raid.tailed_beasts.battle import (
+    HostBattle, StatueBattle, boss_notice, final_stage, first_stage, full_revives,
+)
+from naruto_team_raid.vision import Frame, ORIGINS, markers
+
+
+def scene(*labels, shift=0, dark=False, cross=False):
+    image = np.zeros((810, 1440, 3), np.uint8)
+    for name in labels:
+        x, y = ORIGINS[name]
+        mark = markers()[name]
+        if name == 'masked_man':
+            x += shift
+        h, w = mark.shape
+        value = 56 if dark and name == 'masked_man' else 255
+        image[y:y+h, x:x+w] = mark[..., None] * value
+    if cross:
+        red = cv2.resize(markers()['red_cross'], (56, 56)) > 0
+        image[31:87, 28:84][red] = (3, 19, 122)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('shift', (0, 17))
+def test_white_mask_notice_and_live_fight_are_distinct(shift):
+    live = scene('masked_man', shift=shift)
+    assert final_stage(live)
+    assert not boss_notice(live)
+    labels = ('masked_man', 'battle_notice', 'battle_notice_ok')
+    notice = scene(*labels, shift=shift, dark=True)
+    assert boss_notice(notice)
+    assert not final_stage(notice)
+    for absent in labels:
+        assert not boss_notice(scene(*(t for t in labels if t != absent), dark=True))
+    assert not boss_notice(scene(*labels, 'cancel', dark=True))
+
+
+def test_revive_requires_full_count_defeat_and_current_target():
+    labels = ('masked_man', 'squad_revive', 'squad_lives', 'squad_full_lives')
+    assert full_revives(scene(*labels, dark=True, cross=True))
+    for absent in labels:
+        assert not full_revives(scene(*(t for t in labels if t != absent), dark=True, cross=True))
+    assert not full_revives(scene(*labels, dark=True))
+    assert not full_revives(scene(*labels, cross=True))
+    for action in ('cancel', 'confirm'):
+        assert not full_revives(scene(*labels, action, dark=True, cross=True))
+
+
+def test_approach_before_attacking_and_stop_adjusting_on_hit():
+    fight = StatueBattle()
+    f = scene('masked_man')
+    assert fight.step(f, .2, None) == 'wait'
+    assert fight.step(f, 1.3, (438, 0)) == (336, 557, 685)
+    assert fight.step(f, 2, None) is None
+    assert fight.step(f, 3, (482, 0)) is None
+    assert fight.step(f, 4, (482, 0)) is None
+    assert fight.step(f, 5, (482, 0)) is None
+    f.feet = (770, 691)
+    assert fight.step(f, 5.5, (482, 0)) == (336, 557, 636)
+    assert fight.step(f, 7, (438, 154)) is None
+    for second in range(10, 17):
+        assert fight.step(f, second, (438, 0)) is None
+
+
+@pytest.mark.parametrize('x,side', [(315, 1), (1008, -1)])
+def test_after_unknown_damage_wait_for_three_clear_reads(x, side):
+    fight = StatueBattle()
+    f = scene('masked_man')
+    f.feet = (x, 597)
+    assert fight.step(f, 1.3, (438, 0))
+    for t, damage in [(5, (438, 0)), (6, None), (7, (438, 0)), (8, (438, 0))]:
+        assert fight.step(f, t, damage) is None
+    target = fight.step(f, 9, (438, 0))
+    assert (target[0] - 328) * side > 0
+    assert fight.step(f, 10, (438, 0)) is None
+    assert StatueBattle().step(f, 1.5, (438, 133)) is None
+
+
+def test_host_opening_and_stalled_damage_recovers_from_right():
+    frame = scene('six_hosts')
+    assert first_stage(frame)
+    assert not first_stage(scene('masked_man'))
+    assert not final_stage(frame)
+    fight = HostBattle()
+    assert fight.step(frame, 0, None) == 'wait'
+    assert fight.step(frame, 1.2, (438, 0))[0] > 328
+    assert fight.step(frame, 4, (438, 108)) is None
+    assert fight.step(frame, 6, (438, 160)) is None
+    assert fight.step(frame, 13, (438, 160)) is None
+    assert fight.step(frame, 17, None) is None
+    frame.feet = (1336, 460)
+    assert fight.step(frame, 18, (438, 160))[0] < 328
+    assert fight.step(frame, 21, (438, 160)) is None
+    frame.feet = (188, 460)
+    assert fight.step(frame, 28, (438, 160))[0] > 328
+
+
+def test_host_hit_before_opening_or_an_interrupted_fight():
+    f = scene('six_hosts')
+    assert HostBattle().step(f, .8, (438, 31)) is None
+    assert HostBattle().step(f, 26, (438, 160)) is None
+    assert HostBattle().step(f, 26, None) is None
