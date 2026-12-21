@@ -8,6 +8,54 @@ from naruto_daily.secret_realm.vision import Scene, _ring, observe
 from secret_frames import PATCHES, blank
 
 
+@pytest.mark.parametrize('red,white,problem,expected', [
+    (1, 3, '', 5), (1, 2, '', 4), (1, 7, '', 10),
+    (1, 8, '', None), (1, 1, '', None), (0, 3, '', None), (2, 3, '', None),
+    (1, 3, '冷却', None), (1, 3, '断开', None), (1, 4, '缺口', None), (1, 3, '反光', None),
+])
+def test_water_hit_needs_the_last_red_column_and_short_white_tail(red, white, problem, expected):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    strip = hsv[30:34, 55:133]
+    strip[:] = (175, 150, 42)
+    strip[:, :red] = (8, 211, 214)
+    start = red + (problem == '断开')
+    strip[:, start:start+white] = (4, 47, 209)
+    if problem == '缺口':
+        strip[:, 2] = 0
+    if problem == '反光':
+        strip[:, 56:59] = (123, 163, 207)
+    if problem != '冷却':
+        hsv[461:499, 633:668] = (23, 164, 157)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    seen = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '水牢秘境')
+    assert seen.hp is None and seen.hit_from == expected
+
+
+@pytest.mark.parametrize('hp,tail,ready,since,trigger', [
+    (5, 5, True, 10, True), (6, 5, True, 9, True), (5, 6, True, 3.1, True),
+    (4, 6, True, 9, False), (7, 5, True, 9, False), (None, 5, True, 9, False),
+    (5, None, True, 9, False), (5, 5, False, 9, False), (5, 5, True, 3, False),
+])
+def test_water_checks_damage_against_recent_health_before_substituting(hp, tail, ready, since, trigger):
+    plan = Strategy('水牢秘境')
+    for t in (120.7, 120.85, 121):
+        plan.decide(Scene(hp=hp), t)
+    plan.last_escape = 121.25-since
+    scene = Scene(substitute=ready, hit_from=tail, player=(266, 314))
+    assert (plan.decide(scene, 121.25).keys == ('替身',)) is trigger
+    if trigger:
+        assert '替身' not in plan.decide(scene, 121.38).keys
+        assert plan.last_hp == hp
+
+
+def test_water_does_not_move_into_a_wave_while_trying_to_escape_the_last_hit():
+    plan = Strategy('水牢秘境')
+    plan.last_hp = 5
+    scene = Scene(substitute=True, hit_from=5, player=(266, 446), bubbles_x=215)
+    assert plan.decide(scene, 121).keys == ('替身',)
+    assert plan.decide(Scene(player=scene.player, bubbles_x=215), 121.2).move[1] == -1
+
+
 @pytest.mark.parametrize('name, trapped', [('yellow', True), ('blue', True), ('damage', False), ('spray', False)])
 def test_water_prison_accepts_two_shapes_with_no_visible_feet(name, trapped):
     from naruto_daily.secret_realm.vision import _bubble

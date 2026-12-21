@@ -8,6 +8,11 @@ def react(plan, s, t):
             return Command('水牢中等待解控机会')
         plan.last_escape = t
         return strike('被水牢困住，尝试替身解控', '替身')
+    # 残血被分身打中时，下一击可能紧跟着来。先核对受击前的血量。
+    if (s.substitute and s.hit_from is not None and plan.last_hp is not None
+            and abs(s.hit_from-plan.last_hp) <= 1 and t-plan.last_escape > 3):
+        plan.last_escape = plan.last_dodge = t
+        return strike('水牢受击只剩一线血，尝试替身', '替身')
     # 后半场两侧都可能来泡。被抓后人物升空，首领还会回血，要在接触前离开。
     if t > 35 and s.player and s.upper_bubbles_x is not None and _upper_wave_near(plan, s, t):
         if s.bubbles_x is not None and abs(s.player[0]-s.bubbles_x) < 360:

@@ -51,7 +51,7 @@ class Scene:
     fire_center_x: int | None = None
     upper_bubbles_x: int | None = None
     first_skill_soon: bool = False
-    hit_from: int | None = None  # 落岩受击白条的末端，只用于核对受击前的血量
+    hit_from: int | None = None  # 受击白条的末端，只用于核对受击前的血量
     right_barrier: bool = False  # 只露出右侧冰墙的一角，没有足够信息定位结界偶忍
     ultimate_casting: bool = False  # 毒风奥义点仍亮，但已出现奥义动画
     gaara: bool = False
@@ -1590,15 +1590,16 @@ def _red_length(strip):
     return length if filled[:length].all() else 0
 
 
-def _rock_hit_from(hsv):
-    # 陨石刚命中时，红条末端有一段约一成血宽的白色拖尾。右侧仍须是暗槽。
+def _hit_from(hsv, *, water):
+    # 陨石的白条约一成血宽。水牢只看剩一列红色时紧跟的短白条。右侧仍须是暗槽。
     strip = hsv[30:34, 55:133]
     length = _red_length(strip)
-    if not length:
+    if not length or (water and length != 1):
         return None
     pale = cv2.inRange(strip, (0, 0, 145), (180, 87, 255))
     xs = np.flatnonzero(np.count_nonzero(pale, axis=0) >= 2)
-    if not 6 <= len(xs) <= 11 or not length <= xs[0] <= length+2:
+    low, high = (2, 7) if water else (6, 11)
+    if not low <= len(xs) <= high or not length <= xs[0] <= length+2:
         return None
     # 残血只剩一列红色时，白色拖尾必须紧贴这一列，才能估计受击前的血量。
     if length == 1 and xs[0] != 1:
@@ -2235,8 +2236,8 @@ def observe(screen, gray, realm):
     hp = _player_hp(hsv)
     substitute = cv2.countNonZero(log) > 460
     hit_from = None
-    if realm == '落岩秘境' and hp is None and substitute and not enemy:
-        hit_from = _rock_hit_from(hsv)
+    if hp is None and substitute and (water or (realm == '落岩秘境' and not enemy)):
+        hit_from = _hit_from(hsv, water=water)
     pain_tendo = lower is not None and lower >= 730 and not player and pain_tendo_visible(gray)
     # 右侧技能键会挡住上排气泡。须在下方也看到独立气泡才参考天道的位置。
     tendo_x = None
