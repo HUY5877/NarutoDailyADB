@@ -135,6 +135,58 @@ def test_host_opening_and_stalled_damage_recovers_from_right():
     assert fight.step(frame, 28, (438, 160))[0] > 328
 
 
+def host_rings(own, enemy=None):
+    frame = scene('six_hosts')
+    frame.feet = None
+    cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (252, 222, 85), 10)
+    if enemy:
+        cv2.ellipse(frame.bgr, enemy, (94, 34), 0, 0, 360, (58, 131, 243), -1)
+    return frame
+
+
+@pytest.mark.parametrize('own_x,side', [(1308, -1), (990, -1), (150, 1)])
+def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
+    frame = host_rings((own_x, 456))
+    battle = HostBattle()
+    battle.side = -side
+    assert battle.step(frame, 3, (438, 0)) is None
+    assert battle.step(frame, 9, None) is None
+    move = battle.step(frame, 10, (438, 0))
+    assert (move[0] - 328) * side > 0
+    assert battle.step(frame, 12, (438, 0)) is None
+
+
+def test_stalled_host_tracks_visible_target_before_turning_back():
+    battle = HostBattle()
+    battle.side = -1
+    frame = host_rings((680, 456), (1016, 444))
+    assert battle.step(frame, 3, (438, 0)) is None
+    x, y, duration = battle.step(frame, 9, (438, 0))
+    assert x > 328 and y == 826 and 390 < duration < 700
+    frame = host_rings((558, 398), (574, 676))
+    x, y, duration = battle.step(frame, 15, (438, 0))
+    assert abs(x - 328) < 35 and 990 < y < 1080
+
+
+def test_in_reach_stalled_host_attacks_in_place_then_rechecks():
+    frame = host_rings((615, 456), (720, 454))
+    battle = HostBattle()
+    battle.step(frame, 3, (438, 0))
+    assert battle.step(frame, 9, (438, 0)) is None
+    frame = host_rings((645, 456), (414, 454))
+    assert battle.step(frame, 10, (438, 0))[0] < 328
+
+
+def test_stalled_host_ignores_teammate_and_ambiguous_skill_light():
+    f = scene('six_hosts')
+    f.feet = None
+    cv2.ellipse(f.bgr, (1180, 455), (84, 28), 0, 0, 360, (197, 150, 32), 10)
+    cv2.circle(f.bgr, (1290, 610), 81, (250, 225, 50), -1)
+    battle = HostBattle()
+    battle.step(f, 3, (438, 0))
+    assert battle.step(f, 9, (438, 0))[0] > 328
+
+
 def test_host_hit_before_opening_or_an_interrupted_fight():
     f = scene('six_hosts')
     assert HostBattle().step(f, .8, (438, 31)) is None

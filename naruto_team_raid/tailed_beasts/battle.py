@@ -1,5 +1,8 @@
 """尾兽战场各阶段的开场走位、追击及白面具复活窗口。"""
+from math import hypot
+
 import cv2
+import numpy as np
 
 from ..pursuit import Pursuit
 from ..vision import markers
@@ -47,6 +50,43 @@ def full_revives(frame):
     return cv2.matchTemplate(red, cross, cv2.TM_CCOEFF_NORMED).max() > .57
 
 
+# 人柱力战斗的亮蓝圈比小地图房间中的光圈大。蓝色空心环和首领的橙色实心圈都按半分辨率匹配。
+_PLAYER = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
+_HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
+
+
+def _circle(area, template):
+    small = cv2.resize(area, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    h, w = template.shape
+    return score, 2 * x + w, 298 + 2 * y + h
+
+
+def _host_move(frame):
+    """只在伤害停滞时调用。看清敌我圈就靠近，否则只在能确定站位时回场。"""
+    field = frame.hsv[298:759]
+    blue = cv2.inRange(field, (85, 37, 203), (99, 255, 255))
+    score, x, y = _circle(blue, _PLAYER)
+    if score < .39:
+        # 右侧技能遮住半个脚圈，按钮外还会留下亮蓝弧。
+        if score < .29 or x < 1270 or cv2.countNonZero(blue[max(0, y - 334):y - 262, 1372:1420]) < 180:
+            return
+    orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
+    confidence, tx, ty = _circle(orange, _HOST)
+    if confidence >= .63:
+        dx, dy = tx - x, ty - y
+        if abs(dx) < 125 and abs(dy) < 55:
+            return 'attack'
+        # 斜向移动时，画面上的纵向位移约为横向的一半。
+        dy = 0 if abs(dy) < 36 else dy * 2
+        distance = hypot(dx, dy)
+        return (round(328 + 260 * dx / distance), min(1060, round(826 + 260 * dy / distance)),
+                round(min(1100, max(280, distance * 1.58))))
+    if abs(x - 720) > 220:
+        return (52 if x > 720 else 604), 843, 965
+
+
 class HostBattle:
     """首轮人柱力在右侧出场。长时间没有新伤害时先从屏幕边缘回到战斗区。"""
 
@@ -87,15 +127,19 @@ class HostBattle:
         move = self.pursuit.follow(frame, elapsed)
         if self.pursuit.side:
             return
+        stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
+        if not move and damage is not None and stalled:
+            if first_stage(frame):
+                move = _host_move(frame)
+                if move == 'attack':
+                    return
+            if not move:
+                feet = frame.feet
+                if feet and abs(feet[0] - 720) > 220:
+                    self.side = 1 if feet[0] < 720 else -1
+                move = (328 + self.side * 276, 843, 965)
         if move:
             self.side = 1 if move[0] < 328 else -1
-        elif damage is not None and elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5):
-            feet = frame.feet
-            if feet and abs(feet[0] - 720) > 220:
-                self.side = 1 if feet[0] < 720 else -1
-            move = (328 + self.side * 276, 843, 965)
-            self.side = -self.side
-        if move:
             self.last_move = elapsed
         return move
 
