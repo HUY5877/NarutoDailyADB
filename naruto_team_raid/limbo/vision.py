@@ -64,3 +64,19 @@ def cannot_leave_camp(frame):
 
 def victory(frame):
     return frame.has('back') and frame.has('clear_time') and frame.has('limbo_result', .83)
+
+
+def lower_room_feet(frame, member):
+    """复活后蓝圈可能消失。仅在一阶段下方房间用本号名字估计脚下位置。"""
+    if member is None:
+        return None
+    area = cv2.cvtColor(frame.bgr[198:505, 60:1370], cv2.COLOR_BGR2GRAY)
+    match = cv2.matchTemplate(area, member.map_name, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(match)
+    if score < .69:
+        return None
+    # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
+    match[max(0, y-23):y+23, max(0, x-100):x+100] = 0
+    if match.max() > score - .10:
+        return None
+    return x + 60 + member.map_name.shape[1] // 2 - 33, y + 198 + 241

@@ -3,9 +3,11 @@ import cv2
 import numpy as np
 import pytest
 
+from naruto_team_raid.limbo.navigation import direction, return_from_lower_room
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, stage, targets, victory,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, lower_room_feet, stage, targets, victory,
 )
+from naruto_team_raid.member import RaidMember
 from naruto_team_raid.vision import ORIGINS, Frame, markers
 
 
@@ -88,3 +90,43 @@ def test_victory_needs_the_correct_title_time_and_back():
     for missing in labels:
         assert not victory(scene(*(name for name in labels if name != missing)))
     assert not victory(scene('back', 'clear_time', 'victory'))
+
+
+def test_lower_room_uses_current_player_label_if_ring_is_missing():
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    f = scene()
+    assert lower_room_feet(f, player) is None
+    f.bgr[451:483, 369:526] = player.map_name[:, :, None]
+    assert lower_room_feet(f, player) == (414, 692)
+    assert lower_room_feet(f, None) is None
+    f.bgr[280:312, 776:933] = player.map_name[:, :, None]
+    assert lower_room_feet(f, player) is None
+
+
+def test_lower_room_return_requires_current_phase_and_location():
+    assert return_from_lower_room(1, (0, 1), (414, 692), 560) == (399, 580, 920)
+    assert return_from_lower_room(1, (0, 1), (672, 508)) == (68, 760, 530)
+    assert return_from_lower_room(1, (0, 1), (414, 692)) is None
+    assert return_from_lower_room(1, (0, 1), (504, 687)) == (255, 581, 777)
+    assert return_from_lower_room(1, (0, 1), (1009, 522)) == (570, 696, 454)
+    for phase, pos, feet in [(2, (0, 1), (504, 687)), (1, (0, 0), (504, 687)),
+                             (1, (0, 1), None), (1, None, (1009, 522)), (1, (0, 1), (780, 581))]:
+        assert return_from_lower_room(phase, pos, feet) is None
+
+
+def test_explore_when_hidden_and_follow_new_ghost_icons():
+    assert direction(2, (0, 1), []) == 'right'
+    assert direction(2, (1, 1), [], visited={(1, 1)}) == 'right'
+    assert direction(2, (3, 1), [], visited={(1, 1), (2, 1), (3, 1)}) == 'up'
+    targets = [(1, 1), (2, 1), (2, 2)]
+    assert direction(2, (2, 1), targets) == 'left'
+    assert direction(2, (2, 1), targets, cleared={(1, 1)}) == 'down'
+
+
+def test_clear_zetsu_then_approach_boss_through_camp():
+    assert direction(3, CAMP, [(2, 1), (3, 2)]) == 'left'
+    assert direction(3, CAMP, [(2, 1)], head_to_boss=True) == 'right'
+    assert direction(3, (3, 0), []) == 'down'
+    assert direction(3, (3, 2), []) == 'up'
+    for phase, tile in [(3, BOSS_ROOM), (2, BOSS_ROOM), (1, (0, 1)), (3, (0, 1)), (3, None)]:
+        assert direction(phase, tile, []) is None
