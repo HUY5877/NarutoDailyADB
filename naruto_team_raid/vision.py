@@ -235,7 +235,17 @@ class Frame:
 
     @property
     def victory(self):
-        return self.has('victory') and self.has('clear_time') and self.has('back')
+        if not self.has('clear_time') or not self.has('back'):
+            return False
+        if self.has('victory'):
+            return True
+        # 「队伍 X 击败了带土三阶段」可能留在结算页，挡住标题下半部。
+        # 只在金色通告横线存在时，复核「通关十尾人柱力」上半部。
+        gold = cv2.inRange(self.hsv[66:75, 422:1008], (12, 82, 95), (33, 255, 255))
+        if np.count_nonzero(gold, axis=1).max() < 540:
+            return False
+        top = markers()['victory'][:32]
+        return cv2.matchTemplate(self.mask[26:70, 485:977], top, cv2.TM_CCOEFF_NORMED).max() >= .90
 
     @cached_property
     def timeout_confirm(self):

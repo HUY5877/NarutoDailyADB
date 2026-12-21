@@ -35,6 +35,20 @@ def picture(*names, cross=None):
     return Frame(bgr)
 
 
+def test_victory_title_under_last_team_notice():
+    image = picture('victory', 'clear_time', 'back').bgr
+    image[65:118] = 0
+    assert not Frame(image).victory
+    image[69:72, 421:1012] = (26, 143, 205)
+    frame = Frame(image)
+    assert not frame.has('victory')
+    assert frame.victory and not frame.failure
+    for area in (np.s_[22:65], np.s_[130:182], np.s_[730:805]):
+        incomplete = image.copy()
+        incomplete[area] = 0
+        assert not Frame(incomplete).victory
+
+
 def menu(*extra):
     return picture('menu', 'back', 'selected', 'story', 'challenge', 'tickets', *extra, cross=(1345, 46))
 
