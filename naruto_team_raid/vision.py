@@ -40,7 +40,7 @@ ORIGINS = {
     'scroll_gold': (984, 467), 'red_cross': (817, 684),
     'raid_timeout': (497, 338), 'squad_damage': (62, 348),
     'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
-    'twelve': (706, 94), 'zero_damage': (169, 482),
+    'twelve': (706, 94), 'zero_damage': (169, 482), 'ad_title_search': (425, 16),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
@@ -177,7 +177,10 @@ class Frame:
     @property
     def advertising(self):
         # 只查队名和两排昵称，不扫进场公告和世界消息。
-        if _has_ad_label(self.mask[10:55, 409:577]):
+        # 队名为金色，二值化后笔画比白色昵称细。只对完整的“抖音搜”提前退队。
+        title = self.mask[10:55, 409:577]
+        if _has_ad_label(title) or cv2.matchTemplate(
+                title, markers()['ad_title_search'], cv2.TM_CCOEFF_NORMED).max() >= .84:
             return True
         if self.twelve_seats:
             return any(_has_ad_label(self.mask[y:y + 40, 132:1400], small=True) for y in (305, 571))

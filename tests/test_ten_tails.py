@@ -173,6 +173,21 @@ def test_ad_leaves_on_first_frame_and_same_room_is_skipped_even_if_ad_disappears
     assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885), (947, 900)]
 
 
+@pytest.mark.parametrize('size', ['six', 'twelve'])
+def test_gold_team_promotion_leaves_before_ocr(size, monkeypatch):
+    image = member(size).bgr
+    marker = markers()['ad_title_search']
+    h, w = marker.shape
+    color = np.array([0, 195, 242], dtype=np.uint8)
+    image[16:16 + h, 425:475] = marker[:, :50, None] * color
+    assert not Frame(image).advertising
+    image[16:16 + h, 425:425 + w] = marker[:, :, None] * color
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: pytest.fail('不应等待文字识别'))
+    device = Device(lobby(), Frame(image), dialog('exit_team'), lobby(), picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680), (1289, 885)]
+
+
 def test_broadcast_and_one_similar_word_do_not_trigger_an_exit():
     image = member('six').bgr
     ad = markers()['ad_search']
