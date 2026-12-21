@@ -82,8 +82,11 @@ class HostBattle:
                 self.side = -1 if move[0] > 328 else 1
             return move
         if elapsed - self.last_move < 4:
+            self.pursuit.observe(frame, elapsed)
             return
         move = self.pursuit.follow(frame, elapsed)
+        if self.pursuit.side:
+            return
         if move:
             self.side = 1 if move[0] < 328 else -1
         elif damage is not None and elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5):
@@ -170,6 +173,7 @@ class StatueBattle:
         elif not self.hit:
             self.zeros += 1
         if elapsed < self.next_move:
+            self.pursuit.observe(frame, elapsed)
             return
         if not self.hit and not self.opened and elapsed < 3.6:
             if elapsed < 1.14:
@@ -178,6 +182,8 @@ class StatueBattle:
             move = (336, 557, 685)
         else:
             move = self.pursuit.follow(frame, elapsed)
+            if self.pursuit.side:
+                return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
                 self.corner = _corner(frame)
                 if self.corner and self.corner == previous and elapsed - self.last_progress >= 5:

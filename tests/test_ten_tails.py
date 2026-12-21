@@ -677,6 +677,39 @@ def test_ambiguous_arrows_and_expired_direction_do_not_trigger_chase():
     assert tracker.follow(picture(), 9) is None
 
 
+@pytest.mark.parametrize('side, dx', [('left', 52), ('right', 603)])
+def test_bright_arrow_on_orange_ground_is_tracked_while_waiting(side, dx):
+    from naruto_team_raid.pursuit import Pursuit, enemy_side
+
+    ground = picture()
+    ground.bgr[352:477, :] = (23, 77, 136)
+    assert enemy_side(Frame(ground.bgr.copy())) is None
+    arrow = with_arrow(ground, side)
+    chase = Pursuit()
+    assert chase.observe(arrow, 1) is False
+    assert chase.follow(arrow, 1) is None
+    assert chase.follow(arrow, 1.5) == (dx, 849, 920)
+    assert chase.follow(arrow, 4.9) is None
+    assert chase.follow(arrow, 5.6) == (dx, 849, 920)
+    assert chase.follow(arrow, 10) is None
+    assert chase.follow(picture(), 10.7) is None
+
+
+def test_visible_arrow_prevents_searching_in_the_opposite_direction():
+    from naruto_team_raid.shinobi_war.battle import KinkakuBattle
+    from naruto_team_raid.tailed_beasts.battle import HostBattle, StatueBattle
+
+    arrow = with_arrow(picture(), 'right')
+    arrow.feet = (1200, 626)
+    for battle in (KinkakuBattle(), HostBattle(), StatueBattle()):
+        for t in (4, 5):
+            assert battle.step(picture(), t, (438, 0)) is None
+        assert battle.step(arrow, 10.1, (438, 0)) is None
+        assert battle.step(arrow, 11.2, (438, 0)) == (603, 849, 920)
+        assert battle.step(arrow, 14.8, (438, 0)) is None
+        assert battle.step(arrow, 15.5, (438, 0)) == (603, 849, 920)
+
+
 def test_unknown_and_warning_frames_suspend_skill_input():
     fight = combat(3, (4, 4))
     warning = combat(3, (4, 4), 'warning')

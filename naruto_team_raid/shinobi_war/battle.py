@@ -103,6 +103,7 @@ class KinkakuBattle:
             self.zeroes += 1
 
         if elapsed < self.next_move:
+            self.pursuit.observe(frame, elapsed)
             return
         if not self.hit and not self.opened and elapsed < 4:
             move = self._opening(frame, elapsed)
@@ -110,6 +111,8 @@ class KinkakuBattle:
                 return move
         else:
             move = self.pursuit.follow(frame, elapsed)
+            if self.pursuit.side:
+                return
             if not move and self.zeroes >= 3 and elapsed > 3.3:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > 6:

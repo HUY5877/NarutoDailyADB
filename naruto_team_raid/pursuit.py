@@ -8,7 +8,11 @@ cv2.fillPoly(_ARROW, [np.array([(2, 1), (60, 38), (2, 75), (15, 38)])], 255)
 
 def _visible(region):
     orange = cv2.inRange(region, (4, 122, 98), (24, 255, 255))
-    return cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .76
+    if cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .76:
+        return True
+    # 忍界大战崖壁和火光会连上箭头。保留亮橙色部分后仍须完整匹配轮廓。
+    bright = cv2.inRange(region, (4, 143, 165), (24, 255, 255))
+    return cv2.matchTemplate(bright, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .86
 
 
 def enemy_side(frame):
@@ -26,12 +30,16 @@ class Pursuit:
         self.last_seen = 0
         self.next_move = 0
 
-    def follow(self, frame, now):
+    def observe(self, frame, now):
+        """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
         side = enemy_side(frame)
-        confirmed = side is not None and side == self.side and now - self.last_seen < 2.8
+        confirmed = side is not None and side == self.side and 0 < now - self.last_seen < 2.8
         self.side, self.last_seen = side, now
-        if not confirmed or now < self.next_move:
+        return confirmed
+
+    def follow(self, frame, now):
+        if not self.observe(frame, now) or now < self.next_move:
             return None
         self.next_move = now + 4
-        self.side = None
+        side, self.side = self.side, None
         return (52 if side == 'left' else 603), 849, 920
