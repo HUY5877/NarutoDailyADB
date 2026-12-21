@@ -25,6 +25,8 @@ def native_png(reader):
         reader.failed = True
         LOGGER.warning('雷电团本取图中断，已停用该通道')
         return None
+    if reader.was_black:
+        return None
     # 雷电的第一行是屏幕底部。用无损图暂存，识别不受回放 JPG 压缩的影响。
     bgr = np.frombuffer(pixels, np.uint8).reshape(1080, 1920, 3)[::-1]
     ok, png = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])

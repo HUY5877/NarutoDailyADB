@@ -1,11 +1,14 @@
 """只读游戏画面。识别坐标为 1440×810，触控坐标为 1920×1080。"""
+from contextlib import ExitStack, contextmanager
 from functools import cached_property, lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
+from naruto_daily.common.ldplayer_capture import open_frames
 from naruto_daily.common.visual import VisualError
 from .capture import read_screen
 
@@ -46,6 +49,32 @@ GRIDS = {1: (1011, 123, 65, 3, 2), 2: (1017, 119, 62, 3, 4), 3: (889, 118, 62, 5
 def markers():
     with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
         return dict(data)
+
+
+@contextmanager
+def live_frames(raid):
+    """匹配或战斗期间按需取图。自定义客户端继续使用它自己的前台校验。"""
+    client = raid.client
+    if type(client) is not AdbClient:
+        yield raid.frame
+        return
+    with ExitStack() as stack:
+        reader = stack.enter_context(open_frames(client.adb_path, client.serial))
+        worked = False
+
+        def read():
+            nonlocal reader, worked
+            if reader is not None and reader.failed:
+                # 停帧的那次已用 ADB 复核。下次再开通道，首帧都取不到就不反复启动。
+                stack.close()
+                reader = stack.enter_context(open_frames(client.adb_path, client.serial)) if worked else None
+                worked = False
+            frame = Frame.capture(client, reader)
+            if reader is not None and not reader.failed:
+                worked = True
+            return frame
+
+        yield read
 
 
 class Frame:

@@ -13,7 +13,8 @@ import pytest
 from naruto_daily.common import ldplayer_capture as ld, visual
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
-from naruto_daily.ten_tails import battle, capture
+from naruto_daily.ten_tails import capture, vision
+from naruto_daily.ten_tails.raid import Raid
 from naruto_daily.ten_tails.vision import Frame
 
 
@@ -82,7 +83,7 @@ def test_no_e_drive_never_writes_to_working_directory(tmp_path, monkeypatch):
 
 def test_native_capture_is_upright_and_falls_back_to_new_png_once_broken(live):
     images = iter([picture()[::-1].tobytes(), b'short'])
-    reader = SimpleNamespace(capture=lambda timeout: next(images), failed=False, previous=None)
+    reader = SimpleNamespace(capture=lambda timeout: next(images), failed=False, previous=None, was_black=False)
     client = SimpleNamespace(screenshot=lambda: png(255 - picture()))
     assert np.array_equal(capture.read_screen(client, reader), picture())
     assert np.array_equal(capture.read_screen(client, reader), 255 - picture())
@@ -104,7 +105,61 @@ def test_native_timeout_respects_task_deadline_before_fallback(live):
     assert not live.exists()
 
 
-def test_native_only_in_battle_and_released_on_error(live, monkeypatch):
+def test_reopen_a_working_reader_after_one_adb_check_but_do_not_loop_on_startup(live, monkeypatch):
+    raw = picture()[::-1].tobytes()
+    sources = iter([(raw, None), (raw, None), (None,)])
+    events = []
+
+    @contextmanager
+    def open_frames(adb, serial):
+        images = iter(next(sources))
+        events.append('open')
+        try:
+            yield SimpleNamespace(capture=lambda timeout: next(images), failed=False, previous=None, was_black=False)
+        finally:
+            events.append('close')
+
+    monkeypatch.setattr(vision, 'open_frames', open_frames)
+    client = AdbClient(Path('adb.exe'))
+    fallback = png(255 - picture())
+    client.screenshot = lambda: events.append('adb') or fallback
+    with vision.live_frames(SimpleNamespace(client=client)) as read:
+        assert [int(read().bgr[0, 0, 0]) for _ in range(7)] == [10, 245, 10, 245, 245, 245, 245]
+    assert events == ['open', 'adb', 'close', 'open', 'adb', 'close', 'open', 'adb', 'close', 'adb', 'adb']
+    assert not list(live.iterdir())
+
+
+def test_matching_rechecks_black_frame_and_recognizes_battle_without_clicking_twice(live, monkeypatch):
+    events = []
+    screen = np.zeros((810, 1440, 3), np.uint8)
+    x, y = vision.ORIGINS['skip']
+    skip = vision.markers()['skip']
+    h, w = skip.shape
+    screen[y:y + h, x:x + w] = skip[:, :, None] * 255
+    fresh = png(cv2.resize(screen, (1920, 1080), interpolation=cv2.INTER_NEAREST))
+
+    @contextmanager
+    def open_frames(adb, serial):
+        events.append('open')
+        try:
+            yield SimpleNamespace(capture=lambda timeout: bytes(ld.FRAME_SIZE), failed=False,
+                                  previous=None, was_black=True)
+        finally:
+            events.append('close')
+
+    monkeypatch.setattr(vision, 'open_frames', open_frames)
+    client = AdbClient(Path('adb.exe'))
+    client.screenshot = lambda: events.append('adb') or fresh
+    client.tap = lambda *point: events.append(point)
+    lobby = Frame(np.zeros_like(screen))
+    lobby.page = 'teams'
+    now = iter(range(100))
+    assert Raid(client, lambda: next(now), lambda seconds: None).match(15, lobby)
+    assert events == ['open', (1289, 885), 'adb', 'close']
+    assert not list(live.iterdir())
+
+
+def test_native_released_on_error_and_custom_client_keeps_checks(live, monkeypatch):
     events = []
 
     @contextmanager
@@ -112,13 +167,13 @@ def test_native_only_in_battle_and_released_on_error(live, monkeypatch):
         events.append((adb, serial))
         try:
             yield SimpleNamespace(capture=lambda timeout: picture()[::-1].tobytes(),
-                                  failed=False, previous=None)
+                                  failed=False, previous=None, was_black=False)
         finally:
             events.append('closed')
 
-    monkeypatch.setattr(battle, 'open_frames', open_frames)
+    monkeypatch.setattr(vision, 'open_frames', open_frames)
     client = AdbClient(Path('adb.exe'), 'emulator-5554')
-    with pytest.raises(RuntimeError, match='结束'), battle.battle_frames(SimpleNamespace(client=client)) as read:
+    with pytest.raises(RuntimeError, match='结束'), vision.live_frames(SimpleNamespace(client=client)) as read:
         assert read().bgr[0, 0].tolist() == [10, 145, 230]
         raise RuntimeError('结束')
     assert events == [(client.adb_path, client.serial), 'closed']
@@ -129,7 +184,7 @@ def test_native_only_in_battle_and_released_on_error(live, monkeypatch):
             return png(picture())
 
     guarded = GuardedClient(client.adb_path, client.serial)
-    with battle.battle_frames(SimpleNamespace(client=guarded, frame=lambda: Frame.capture(guarded))) as read:
+    with vision.live_frames(SimpleNamespace(client=guarded, frame=lambda: Frame.capture(guarded))) as read:
         read()
     assert events[2:] == ['guard']
 

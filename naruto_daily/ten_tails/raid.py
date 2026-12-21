@@ -4,7 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
 from .room import RoomWait, same_room
-from .vision import Frame
+from .vision import Frame, live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
 ENTRY = ('home', 'hall', 'menu', 'ten')
@@ -166,14 +166,18 @@ class Raid:
 
     def match(self, seconds, frame=None):
         """在同一匹配时限内换房。只走大厅匹配和队员准备，不操作团长菜单。"""
+        if frame is None:
+            frame = self.frame()
+        with live_frames(self) as read:
+            return self._match(seconds, frame, read)
+
+    def _match(self, seconds, frame, read):
         end = self.clock() + seconds
         room = RoomWait(self.avoided)
         requested = False
         last_queue = None
         last_seen = self.clock()
         returned = None
-        if frame is None:
-            frame = self.frame()
         while self.clock() - last_seen < 65:
             now = self.clock()
             page = frame.page
@@ -249,7 +253,7 @@ class Raid:
             del frame
             if page in ('member', 'teams'):
                 self.pause(.5)
-            frame = self.frame()
+            frame = read()
         raise VisualError('十尾人柱力未能确认匹配结果或战斗画面')
 
     def recover(self, frame):
