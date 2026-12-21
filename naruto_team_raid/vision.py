@@ -43,6 +43,9 @@ ORIGINS = {
     'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
     'twelve': (706, 94), 'zero_damage': (169, 482), 'ad_title_search': (425, 16),
     'kinkaku_beast': (692, 6), 'kinkaku': (638, 7), 'ginkaku': (731, 7),
+    'phase_1': (141, 13), 'phase_2': (141, 13), 'phase_3': (141, 13), 'phase_4': (141, 13),
+    'phase_time': (225, 13), 'phase_done': (579, 333), 'phase_ok': (616, 477),
+    'gameplay_tab': (33, 384), 'send_message': (799, 732),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
