@@ -156,6 +156,23 @@ def lobby(*, queued=False):
     return picture('title', 'queue_button', 'back', cross=(837, 54) if queued else None)
 
 
+def test_confirmed_countdown_polls_once_per_second_and_still_rechecks_new_room():
+    device = Device(lobby(), member('twelve'), picture('prepare', 'ready'),
+                    picture(), picture(), picture(), member('ad_watch', code=2),
+                    dialog('exit_team'), lobby(), picture('skip'))
+    raid = device.raid()
+    times = []
+
+    def read():
+        times.append(device.time)
+        return device.frame()
+
+    raid.frame = read
+    assert raid.match(180)
+    assert device.taps == [(1289, 885), (947, 900), (1768, 992), (780, 680), (1289, 885)]
+    assert all(1 <= times[i + 1] - times[i] <= 1.4 for i in (3, 4, 5))
+
+
 def test_match_only_joins_and_prepares_after_team_leader_starts():
     device = Device(lobby(), lobby(queued=True), hall(), member(), member('six'),
                     picture('prepare', 'ready'), picture('ninja_stable', 'proceed', 'cancel'),

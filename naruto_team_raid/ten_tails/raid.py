@@ -266,7 +266,9 @@ class Raid:
                 LOGGER.info('十尾人柱力确认使用当前忍者')
                 self.tap(585, 512, delay=1.15)
             else:
-                self.pause(.4)
+                # 点过准备后，倒计时每秒才变化一次。过密取图会把静止画面误当成停帧。
+                countdown = room.preparations and room.joined is None and page is None
+                self.pause(1 if countdown else .4)
             del frame
             if page in ('member', 'teams'):
                 self.pause(.5)
