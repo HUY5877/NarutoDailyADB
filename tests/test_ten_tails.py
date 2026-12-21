@@ -1088,3 +1088,32 @@ def test_version_prompt_never_triggers_a_retry_tap(name):
     with pytest.raises(VisualError, match='重启更新'):
         device.raid().match(100)
     assert device.taps == [(1289, 885)]
+
+
+@pytest.mark.parametrize('walk_out_first', [True, False])
+def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first):
+    ready = (menu('one'), dialog('no_reward'), lobby())
+    reset = (hall(), picture('ninja'), picture('ninja'), hall())
+    missing = (*ready, member(), dialog('exit_team'), *reset)
+    lost = timeout_dialog('raid_timeout')
+    failed = (*ready, picture('skip'), combat(3, (4, 4)), lost, lost, *reset)
+    final = picture('victory', 'clear_time', 'back')
+    first, second = (missing, failed) if walk_out_first else (failed, missing)
+    device = Device(*first, *second, *ready, picture('skip'), combat(1, (0, 1)),
+                    final, final, hall(), picture('ninja'))
+    assert device.raid().run(1, practice=True, max_retries=1) == 'cleared'
+    assert device.taps.count((1289, 885)) == 3
+    assert device.taps.count((1768, 992)) == 1
+    assert device.taps.count((961, 679)) == 1
+
+
+def test_retry_limits_apply_to_whole_run_and_do_not_reset_on_alternating_failures():
+    from naruto_team_raid.room import RetryBudget
+
+    budget = RetryBudget(2)
+    for matched in (True, False, True, False):
+        budget.record(matched)
+        assert budget.available
+    assert budget.lobby == budget.battle == 2
+    budget.record(True)
+    assert not budget.available

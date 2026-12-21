@@ -4,7 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
 from ..lobby import open_team_menu
-from ..room import RoomWait, same_room
+from ..room import RetryBudget, RoomWait, same_room
 from ..vision import Frame, live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -339,14 +339,18 @@ class Raid:
     def run(self, seconds, *, practice, max_retries=2):
         from .battle import Battle
 
-        for attempt in range(max_retries + 1):
+        budget = RetryBudget(max_retries)
+        attempt = 0
+        matched = False
+        while budget.available:
             if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
                 if attempt:
                     raise VisualError('团本剩余时间不足，不再开新房间')
                 self.progress(0, '剩余时间不足，跳过十尾人柱力')
                 return 'skipped'
             if attempt:
-                self.progress(0, '十尾人柱力第 %d/%d 次重试，重新匹配进房', attempt, max_retries)
+                kind = '战斗' if matched else '组队'
+                self.progress(0, '十尾人柱力%s第 %d/%d 次重试，重新匹配进房', kind, attempt, max_retries)
             else:
                 self.progress(0, '正在进入团队副本「十尾人柱力」')
             frame = self.select(self.wait(*ENTRY))
@@ -376,5 +380,6 @@ class Raid:
                     self.avoided.add(self.last_room)
                 self.recover(result)
                 del result
-            LOGGER.warning('十尾人柱力第 %d 次尝试%s', attempt + 1, reason)
+            attempt = budget.record(matched)
+            LOGGER.warning('十尾人柱力%s，累计组队失败 %d 次、战斗失败 %d 次', reason, budget.lobby, budget.battle)
         raise VisualError(f'十尾人柱力{reason}，已达到 {max_retries} 次重试上限')

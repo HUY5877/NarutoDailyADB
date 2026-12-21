@@ -67,3 +67,23 @@ class RoomWait:
         if self.new_ad(frame):
             return '识别到拉客广告'
         return None
+
+
+class RetryBudget:
+    """进队前被移除、匹配超时与开战后的失败分别计数。两者共用任务截止时间。"""
+
+    def __init__(self, limit):
+        self.limit = limit
+        self.lobby = 0
+        self.battle = 0
+
+    def record(self, matched):
+        if matched:
+            self.battle += 1
+            return self.battle
+        self.lobby += 1
+        return self.lobby
+
+    @property
+    def available(self):
+        return self.lobby <= self.limit and self.battle <= self.limit
