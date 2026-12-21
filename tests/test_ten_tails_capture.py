@@ -129,6 +129,31 @@ def test_reopen_a_working_reader_after_one_adb_check_but_do_not_loop_on_startup(
     assert not list(live.iterdir())
 
 
+def test_native_startup_recovers_after_cooldown_without_blocking_adb(live, monkeypatch):
+    now = [0.]
+    starts = []
+    monkeypatch.setattr(vision, 'monotonic', lambda: now[0])
+
+    @contextmanager
+    def open_frames(adb, serial):
+        starts.append(now[0])
+        data = picture()[::-1].tobytes() if len(starts) > 1 else None
+        yield SimpleNamespace(capture=lambda timeout: data, failed=False, previous=None, was_black=False)
+
+    monkeypatch.setattr(vision, 'open_frames', open_frames)
+    client = AdbClient(Path('adb.exe'))
+    client.screenshot = lambda: png(255 - picture())
+    with vision.live_frames(SimpleNamespace(client=client)) as read:
+        assert read().bgr[0, 0, 0] == 245
+        assert read().bgr[0, 0, 0] == 245
+        now[0] = 14.9
+        assert read().bgr[0, 0, 0] == 245
+        now[0] = 15
+        assert read().bgr[0, 0, 0] == 10
+    assert starts == [0, 15]
+    assert not list(live.iterdir())
+
+
 def test_matching_rechecks_black_frame_and_recognizes_battle_without_clicking_twice(live, monkeypatch):
     events = []
     screen = np.zeros((810, 1440, 3), np.uint8)

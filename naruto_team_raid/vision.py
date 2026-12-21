@@ -2,6 +2,7 @@
 from contextlib import ExitStack, contextmanager
 from functools import cached_property, lru_cache
 from pathlib import Path
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -75,14 +76,19 @@ def live_frames(raid):
     with ExitStack() as stack:
         reader = stack.enter_context(open_frames(client.adb_path, client.serial))
         worked = False
+        retry_at = None
 
         def read():
-            nonlocal reader, worked
+            nonlocal reader, worked, retry_at
             if reader is not None and reader.failed:
-                # 停帧的那次已用 ADB 复核。下次再开通道，首帧都取不到就不反复启动。
+                # 停帧已经用 ADB 复核过。首次取图也失败时先等 15 秒，避免每帧启动一次进程。
                 stack.close()
-                reader = stack.enter_context(open_frames(client.adb_path, client.serial)) if worked else None
+                reader = None
+                retry_at = 0 if worked else monotonic() + 15
                 worked = False
+            if retry_at is not None and monotonic() >= retry_at:
+                reader = stack.enter_context(open_frames(client.adb_path, client.serial))
+                retry_at = None
             frame = Frame.capture(client, reader)
             if reader is not None and not reader.failed:
                 worked = True
