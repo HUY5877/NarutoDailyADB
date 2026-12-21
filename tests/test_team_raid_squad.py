@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from naruto_team_raid.captain import SquadCaptain, _avoid_menu
 from naruto_team_raid.squad import cleared, in_squad_battle, on_team_map
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
@@ -50,3 +51,86 @@ def test_clear_needs_time_and_back_no_challenge_screen():
     assert cleared(draw('clear_time', 'back'))
     for labels in [('clear_time',), ('back',), ('clear_time', 'back', 'challenge')]:
         assert not cleared(draw(*labels))
+
+
+def pain_map(*extra):
+    return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_1',
+                'pain_abilities', 'pain_human', *extra)
+
+
+def test_member_requires_two_positive_flags_then_a_stable_map():
+    captain = SquadCaptain(110, (2, 3))
+    frame = pain_map()
+    for moment, flag in enumerate((True, None, True), 1):
+        assert captain.step(frame, moment, flag) is None
+        assert not captain.is_captain
+    assert captain.step(frame, 4, True) is None
+    assert captain.is_captain
+    assert captain.step(frame, 5, True)[0] == '人间道'
+    assert captain.step(frame, 7, False) is None
+    assert not captain.is_captain
+    assert captain.step(frame, 13, None) is None
+
+
+@pytest.mark.parametrize('name', ['squad_wait_captain', 'squad_not_captain'])
+def test_explicit_lost_permission_overrides_old_position_and_flag(name):
+    captain = SquadCaptain(110, (1, 1))
+    assert captain.step(pain_map(), 1, None) is None
+    assert captain.step(pain_map(name), 2, True) is None
+    assert not captain.is_captain
+    assert captain.step(pain_map(), 3, None) is None
+
+
+def test_loading_twice_and_unconfirmed_squad_cannot_assign_authority():
+    captain = SquadCaptain(130, (2, 3))
+    captain.transition(1)
+    captain.transition()
+    captain.transition(1)
+    assert not captain.is_captain
+    captain.transition(1)
+    assert captain.is_captain
+    captain.transition(2)
+    captain.transition(2)
+    assert not captain.is_captain
+    captain = SquadCaptain(110, None)
+    frame = pain_map()
+    for moment in range(4):
+        captain.transition(1)
+        assert captain.step(frame, moment, True) is None
+    assert not captain.is_captain
+
+
+def test_battle_reentry_requires_fresh_map_and_does_not_keep_cooldown():
+    captain = SquadCaptain(110, (1, 1))
+    frame = pain_map()
+    for moment, f in enumerate((frame, pain_map('confirm'), frame)):
+        assert captain.step(f, moment, None) is None
+    assert captain.step(frame, 3, None)[0] == '人间道'
+    assert captain.step(frame, 4, None) is None
+    captain.battle()
+    assert captain.step(frame, 5, None) is None
+    assert captain.step(frame, 6, None)[0] == '人间道'
+    assert captain.step(frame, 15, None) is None
+    assert captain.step(frame, 16, None)[0] == '人间道'
+
+
+def test_only_entered_asuma_battles_count_and_support_resets_for_a_new_room():
+    captain = SquadCaptain(130, (1, 1))
+    captain.phase = 3
+    for n in (1, 2):
+        captain.last_target = '阿斯玛'
+        captain.battle()
+        captain.battle()
+        assert captain.support == n
+    captain.last_target = '银角'
+    captain.battle()
+    assert not captain.support
+    assert not SquadCaptain(130, (1, 1)).support
+
+
+@pytest.mark.parametrize('point,expected', [
+    ((1257, 346), '避开右侧菜单'), ((1276, 236), '目标'), ((128, 298), '避开左侧菜单'),
+    ((1257, 500, 820), '目标'), ((620, 600), '目标'),
+])
+def test_target_does_not_open_overlay_buttons(point, expected):
+    assert _avoid_menu(('目标', point))[0] == expected
