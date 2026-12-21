@@ -753,7 +753,7 @@ def _ice_streak(hsv, x, y):
     return False
 
 
-def _saturated_ring(hsv, candidate, barrier=None, *, icy=False, bolt_y=None):
+def _saturated_ring(hsv, candidate, *barriers, icy=False, bolt_y=None):
     """找饱和的青色下弧，排除上半部几乎全亮的结界和反光。"""
     top = 240
     cyan = cv2.inRange(hsv[top:], (88, 178, 196), (98, 255, 255))
@@ -767,7 +767,7 @@ def _saturated_ring(hsv, candidate, barrier=None, *, icy=False, bolt_y=None):
     for x, y in points:
         if bolt_y is not None and abs(y-bolt_y) <= 24:
             continue
-        if y < 274 or (barrier and abs(x-barrier[0]) < 70 and abs(y-barrier[1]) < 55):
+        if y < 274 or any(abs(x-bx) < 70 and abs(y-by) < 55 for bx, by in barriers):
             continue
         if (hsv[y-62:y-23, max(0, x-36):x+37, 2] > 215).mean() > .63:
             continue
@@ -1989,7 +1989,9 @@ def observe(screen, gray, realm):
     player = ring
     trapped = False
     if realm == '罡体秘境':
-        feet = _saturated_ring(hsv, player, barrier, icy=True)
+        # 右侧技能键会把冰墙底座截成蓝弧。淡脚环要核对完整轮廓，仍可辨认墙前的玩家。
+        bases = tuple(w for w in barriers if w == barrier or 760 <= w[0] <= 855)
+        feet = _saturated_ring(hsv, player, *bases, icy=True)
         player = feet or _ice_faded_ring(hsv, player, barrier) or _ice_ring_at_bar(hsv, barrier)
         if player and len(barriers) == 2 and abs(player[0]-barriers[1][0]) <= 160:
             barrier = barriers[1]

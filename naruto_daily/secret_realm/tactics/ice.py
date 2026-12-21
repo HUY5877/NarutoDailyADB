@@ -97,13 +97,19 @@ def break_barrier(plan, s, t):
     player = s.player or (plan.last_position if t-plan.position_at < 1.4 else None)
     if player and t-plan.last_move > 1.6:
         # 两座冰墙明暗交替时，最清楚的可能是远处那座。脚环刚消失、近墙仍在
-        # 原处而且没有替身时，沿用刚才的目标，避免横穿到另一端。
+        # 原处且仍然较近、没有替身时，沿用刚才的目标。镜头移动时距离可能超出攻击范围。
         target = s.barrier
         if (not s.player and s.other_barrier and plan.ice_at_feet and plan.position_at > plan.last_escape
                 and abs(s.other_barrier[0]-plan.ice_at_feet[0]) < 100
-                and abs(s.other_barrier[0]-player[0]) <= 160):
+                and abs(s.other_barrier[0]-player[0]) < abs(s.barrier[0]-player[0])):
             target = s.other_barrier
         dx, dy = target[0]-player[0], target[1]-player[1]
+        # 右墙和脚环常被问号键和技能交替盖住。刚在这里出招时，任一帧看清近墙都先短打。
+        near = s.other_barrier or plan.ice_at_feet
+        if (not (s.player or s.enemy or s.arrow) and dx < -320 and abs(dy) <= 46
+                and plan.last_attack >= plan.position_at > max(plan.last_move, plan.last_escape)
+                and near and 760 <= near[0] <= 855 and abs(near[0]-player[0]) <= 160):
+            return strike('近墙旁的脚环被遮住，短打复查', '大招', '二技能', '一技能', '普攻')
         # 替身后镜头也跟着移动。只有旧脚环时，先朝冰墙短走，复查落点再追。
         if (abs(dx) > 160 and plan.position_at <= plan.last_escape and plan.ice_at_feet
                 and abs(plan.ice_at_feet[0]-s.barrier[0]) > 160):
@@ -123,6 +129,13 @@ def break_barrier(plan, s, t):
 
 
 def search(plan, s, t, side):
+    # 还在攻击距离内时，最多向近墙挪一步，别按丢失目标的方向长走。
+    if s.player and s.barrier and not (s.enemy or s.arrow):
+        dx, dy = s.barrier[0]-s.player[0], s.barrier[1]-s.player[1]
+        if abs(dx) <= 160 and abs(dy) <= 46:
+            if abs(dx) > 45:
+                return walk('靠近身边的结界偶忍', _direction(dx), 0, 150)
+            return break_barrier(plan, s, t)
     if s.barrier and not (s.player or s.arrow):
         # 脚环刚被挡住，结界仍在原处时，别按默认方向走远。
         if (plan.ice_at_feet and abs(plan.ice_at_feet[0]-s.barrier[0]) < 100

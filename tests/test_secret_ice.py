@@ -687,6 +687,24 @@ def test_ice_keeps_the_near_wall_if_it_is_still_visible_as_the_feet_disappear(si
     assert not cmd.move and '普攻' in cmd.keys
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('feet,step', [
+    (578, 386),  # 画面移动，刚才的目标稍远了，仍然是近墙
+    (520, 502),
+    (519, 504),  # 同距时选画面中更清楚的一座
+    (492, 450),
+])
+def test_ice_uses_closer_confirmed_wall_during_camera_pan(side, feet, step):
+    def point(x):
+        return (480 + (x-480)*side, 400)
+
+    plan = Strategy('罡体秘境')
+    plan.last_position, plan.position_at = point(feet), 12
+    plan.ice_at_feet = point(728)
+    cmd = plan.decide(Scene(barrier=point(267), other_barrier=point(771)), 12.3)
+    assert cmd.move == (side if feet > 519 else -side, 0, step)
+
+
 @pytest.mark.parametrize('prior,second,age,escape', [
     (None, 775, .2, False), (775, None, .2, False), (660, 775, .2, False),
     (775, 775, 1.5, False), (775, 775, .2, True),
@@ -699,6 +717,168 @@ def test_ice_cannot_reuse_a_wall_after_losing_the_position_or_the_target(prior, 
         plan.last_escape = 12.1
     cmd = plan.decide(Scene(barrier=(279, 400), other_barrier=(second, 400) if second else None), 12+age)
     assert cmd.move and cmd.move[0] == -1
+
+
+@pytest.mark.parametrize('feet', [(692, 422), (688, 402)])
+def test_ice_keeps_a_complete_pale_ring_in_front_of_the_right_wall(feet):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    cv2.ellipse(hsv, feet, (43, 16), 0, 0, 360, (96, 154, 252), 7)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    screen[176:244, 192:362] = PATCHES['barrier']
+    screen[176:217, 688:754] = PATCHES['barrier'][:41, :66]
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player == pytest.approx(feet, abs=4)
+    assert scene.barrier == (774, 400)
+
+
+@pytest.mark.parametrize('feet', [(218, 430), (206, 430), (153, 428)])
+def test_ice_keeps_feet_when_the_second_wall_is_on_the_left(feet):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 136:274] = PATCHES['barrier'][:, 32:]
+    screen[176:244, 600:770] = PATCHES['barrier']
+    cv2.ellipse(screen, feet, (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player == pytest.approx(feet, abs=6)
+    assert scene.barrier == pytest.approx((190, 400), abs=10)
+
+
+@pytest.mark.parametrize('player', [True, False])
+def test_ice_rejects_dim_background_after_the_left_wall_breaks(player):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 136:274] = PATCHES['barrier'][:, 32:] // 2
+    screen[176:244, 600:770] = PATCHES['barrier']
+    if player:
+        cv2.ellipse(screen, (218, 430), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.barrier == (686, 400) and scene.other_barrier is None
+    assert bool(scene.player) is player
+
+
+@pytest.mark.parametrize('x,y', [(796, 408), (782, 415), (810, 402)])
+def test_ice_ignores_the_second_base_when_finding_feet(x, y):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:244, 214:384] = PATCHES['barrier']
+    screen[176:217, 710:776] = PATCHES['barrier'][:41, :66]
+    cv2.ellipse(screen, (x, y), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player is None and scene.other_barrier == (796, 400)
+    cv2.ellipse(screen, (525, 390), (49, 15), 0, 0, 360, (245, 221, 35), 6)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player == pytest.approx((525, 390), abs=6)
+
+
+@pytest.mark.parametrize('feet,wall,top,width,expected', [
+    (694, 796, 176, 66, 796),  # 右边问号挡住半个上缘
+    (719, 796, 176, 66, 796),
+    (690, 853, 176, 66, 357),  # 右墙仍在攻击距离外
+    (732, 853, 176, 66, 853),
+    (696, 796, 178, 66, 796),
+    (696, 796, 173, 66, 300),
+    (696, 796, 181, 66, 300),  # 两座不在同一排
+    (696, 796, 176, 32, 300),  # 只露细边
+    (611, 708, 176, 66, 212),  # 不在问号键下方
+])
+def test_ice_confirms_the_near_wall_behind_help(feet, wall, top, width, expected):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    left = wall - 496 - 86
+    screen[176:244, left:left+170] = PATCHES['barrier']
+    screen[top:top+41, wall-86:wall-86+width] = PATCHES['barrier'][:41, :width]
+    cv2.ellipse(screen, (feet, 418), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player and scene.barrier == (expected, 400)
+
+
+def test_ice_cannot_target_a_corner_without_a_clear_wall():
+    screen = np.zeros((540, 960, 3), np.uint8)
+    screen[176:217, 710:776] = PATCHES['barrier'][:41, :66]
+    cv2.ellipse(screen, (695, 418), (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.player and scene.barrier is None and scene.other_barrier is None
+
+
+@pytest.mark.parametrize('x,y,facing,move', [
+    (705, 400, 1, None), (797, 400, 1, (1, 0, 150)), (797, 400, -1, (1, 0, 150)), (534, 400, 1, (-1, 0, 150)),
+    (533, 400, 1, (-1, 0, 760)), (796, 371, 1, (-1, 0, 760)),
+])
+def test_ice_can_hit_a_visible_wall_before_a_blind_step(x, y, facing, move):
+    plan = Strategy('罡体秘境')
+    plan.facing, plan.progress_at = facing, 93.75
+    cmd = plan.decide(Scene(player=(694, 418), barrier=(x, y)), 96)
+    assert cmd.move == move
+    if not move:
+        assert '普攻' in cmd.keys
+
+
+@pytest.mark.parametrize('cue', [dict(arrow=-1), dict(enemy=(884, 410))])
+def test_ice_does_not_ignore_an_arrow_or_visible_boss_for_a_corner(cue):
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 93.75
+    cmd = plan.decide(Scene(player=(694, 418), barrier=(796, 400), **cue), 96)
+    assert cmd.move and cmd.move[0] == (-1 if 'arrow' in cue else 1)
+
+
+@pytest.mark.parametrize('age,attack,escaped,near,wait', [
+    (1.34, True, False, 792, True), (.34, True, False, 792, True),
+    (.34, False, False, 792, False), (.34, True, True, 792, False),
+    (.34, True, False, 719, False), (.34, True, False, 460, False), (.34, True, False, None, False),
+    (1.5, True, False, 792, False),
+])
+def test_ice_rechecks_a_distant_wall_after_losing_both_feet_and_wall(age, attack, escaped, near, wait):
+    plan = Strategy('罡体秘境')
+    plan.last_position, plan.position_at = (782, 415), 12
+    plan.ice_at_feet = (near, 400) if near else None
+    if attack:
+        plan.last_attack = 12
+    if escaped:
+        plan.last_escape = 12.1
+    cmd = plan.decide(Scene(barrier=(290, 400)), 12+age)
+    if wait:
+        assert not cmd.move and '普攻' in cmd.keys
+    else:
+        assert cmd.move and cmd.move[0] == -1
+
+
+@pytest.mark.parametrize('attack,escape,clear,close', [
+    (True, False, True, True), (True, False, False, False),
+    (False, False, True, False), (True, True, True, False),
+])
+def test_ice_rechecks_when_the_near_wall_reappears_as_the_feet_vanish(attack, escape, clear, close):
+    plan = Strategy('罡体秘境')
+    plan.last_position, plan.position_at = (772, 407), 12
+    plan.ice_at_feet = (279, 400)
+    if attack:
+        plan.last_attack = 12
+    if escape:
+        plan.last_escape = 12.2
+    scene = Scene(barrier=(280, 400), other_barrier=(775, 400) if clear else None)
+    cmd = plan.decide(scene, 12.32)
+    if close:
+        assert not cmd.move and '普攻' in cmd.keys
+    else:
+        assert cmd.move and cmd.move[0] == -1
+
+
+def test_ice_holds_a_near_attack_until_the_wall_comes_back_into_view():
+    plan = Strategy('罡体秘境')
+    assert not plan.decide(Scene(player=(782, 415), barrier=(793, 400)), 97.77).move
+    assert not plan.decide(Scene(barrier=(290, 400), other_barrier=(773, 399)), 98.97).move
+    assert not plan.decide(Scene(barrier=(290, 400)), 99.11).move
+    assert plan.decide(Scene(player=(694, 416), barrier=(290, 401)), 99.52).move == (-1, 0, 808)
+
+
+@pytest.mark.parametrize('cue', [dict(), dict(arrow=1), dict(enemy=(462, 396))])
+def test_ice_chases_the_remaining_wall_when_the_left_wall_breaks(cue):
+    plan = Strategy('罡体秘境')
+    plan.facing = -1
+    assert not plan.decide(Scene(player=(260, 408), barrier=(181, 400)), 30).move
+    assert plan.decide(Scene(barrier=(676, 400), **cue), 30.15).move == (1, 0, 832)
+
+
+@pytest.mark.parametrize('cue', [dict(arrow=-1), dict(enemy=(470, 395))])
+def test_ice_recheck_never_blocks_new_direction_evidence(cue):
+    plan = Strategy('罡体秘境')
+    assert not plan.decide(Scene(player=(782, 415), barrier=(793, 400)), 30).move
+    assert plan.decide(Scene(barrier=(290, 400), **cue), 30.15).move == (-1, 0, 880)
 
 
 def test_ice_can_also_prefer_the_right_barrier_but_needs_one_clear_match():

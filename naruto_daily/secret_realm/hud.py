@@ -388,7 +388,21 @@ def barrier_targets(screen):
         return (first,)
     _, score, _, (dx, dy) = cv2.minMaxLoc(scores[top:y+3, left:other+16])
     if score >= .68:
-        return first, (left + dx + 68, top + dy + 115 + 207)
+        bx, by = left + dx + 68, top + dy + 115 + 207
+        # 左墙破碎后，远处的冰面也能匹配上缘。弱匹配必须能看到墙顶的亮蓝色。
+        if bx < first[0] and score < .83:
+            cap_top = screen[by-198:by-166, bx-46:bx+46]
+            if cv2.countNonZero(cv2.inRange(cap_top, (230, 160, 30), (255, 255, 217))) < 90:
+                return (first,)
+        return first, (bx, by)
+    # 右墙被问号键和攻击特效挡住时，先用完整左墙定位，再核对右墙左上角的高度。
+    if 760 <= other + 68 <= 855 and abs(first[1]-400) <= 5:
+        corner = cyan[y-6:y+30, left:other+63]
+        edges = (cv2.matchTemplate(corner, cap[:24, :48], cv2.TM_CCOEFF_NORMED)
+                 for cap in _templates()['barrier'])
+        _, score, _, (_, dy) = cv2.minMaxLoc(np.maximum(*edges))
+        if score >= .87 and abs(dy-6) <= 2:
+            return first, (other + 68, first[1])
     return (first,)
 
 
