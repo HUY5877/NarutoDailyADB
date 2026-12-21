@@ -112,17 +112,20 @@ def _has_ad_label(area, *, small=False):
 
 @contextmanager
 def live_frames(raid):
-    """匹配或战斗期间按需取图。自定义客户端继续使用它自己的前台校验。"""
+    """同一局复用截图通道，每次读取新画面。自定义客户端保留自己的前台校验。"""
     client = raid.client
     if type(client) is not AdbClient:
         yield raid.frame
+        return
+    if getattr(raid, '_read_frame', None) is not None:
+        yield raid._read_frame
         return
     with ExitStack() as stack:
         reader = stack.enter_context(open_frames(client.adb_path, client.serial))
         worked = False
         retry_at = None
 
-        def read():
+        def read(*, verify_action=False):
             nonlocal reader, worked, retry_at
             if reader is not None and reader.failed:
                 # 停帧已经用 ADB 复核过。首次取图也失败时先等 15 秒，避免每帧启动一次进程。
@@ -136,9 +139,17 @@ def live_frames(raid):
             frame = Frame.capture(client, reader)
             if reader is not None and not reader.failed:
                 worked = True
+                # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
+                if (verify_action and not reader.was_black
+                        and frame.page in ('cost', 'free', 'leave', 'missions', 'collect')):
+                    return Frame.capture(client)
             return frame
 
-        yield read
+        raid._read_frame = read
+        try:
+            yield read
+        finally:
+            raid._read_frame = None
 
 
 class Frame:

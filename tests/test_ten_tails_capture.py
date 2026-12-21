@@ -1,5 +1,5 @@
 """团本取图只使用单帧和假设备，测试不会接入雷电。"""
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from mmap import mmap
 from pathlib import Path
 import subprocess
@@ -239,3 +239,73 @@ def test_no_full_image_retained_or_replayed_by_reader(monkeypatch, frames, expec
         if expected is None:
             assert reader.failed and reader.capture(1) is None
     assert child.poll() is not None and not reader.reader.is_alive()
+
+
+def test_raid_reuses_reader_for_menu_match_battle_and_settlement(monkeypatch):
+    events = []
+    native = SimpleNamespace(failed=False, was_black=False)
+
+    @contextmanager
+    def open_frames(adb, serial):
+        events.append('open')
+        try:
+            yield native
+        finally:
+            events.append('close')
+
+    def scene(page=None, *, victory=False, stage=None):
+        return SimpleNamespace(page=page, stage=stage, victory=victory, has=lambda *a: False)
+
+    lobby = scene('teams')
+    lobby.queued = False
+    frames = iter([scene('ten'), lobby, scene(stage=3), scene(victory=True),
+                   scene(victory=True), scene('home'), scene('home')])
+
+    def capture(client, reader=None):
+        events.append('native' if reader is native else 'adb')
+        return next(frames)
+
+    monkeypatch.setattr(vision, 'open_frames', open_frames)
+    monkeypatch.setattr(Frame, 'capture', staticmethod(capture))
+    client = AdbClient(Path('adb.exe'))
+    client.tap = lambda *point: events.append(point)
+    client.battle_taps = lambda _: nullcontext(None)
+    raid = Raid(client, lambda: 0, lambda _: None)
+    raid.enter = lambda frame, practice, retry: raid.frame()
+    assert raid.run(60, practice=True) == 'cleared'
+    assert events == ['open', 'native', 'native', (1289, 885), 'native',
+                      'native', 'native', (173, 1021), 'native', 'close']
+    assert raid.frame().page == 'home'
+    assert events[-1] == 'adb'
+
+
+@pytest.mark.parametrize('page', ['cost', 'free', 'leave', 'missions', 'collect'])
+def test_dialog_rechecked_with_adb_uses_latest_page_and_releases_reader(monkeypatch, page):
+    native = SimpleNamespace(failed=False, was_black=False)
+    client = AdbClient(Path('adb.exe'))
+    raid = Raid(client, lambda: 0, lambda _: None)
+    reads = []
+
+    def capture(client, reader=None):
+        reads.append(reader)
+        return SimpleNamespace(page=page if reader is native else 'host')
+
+    monkeypatch.setattr(Frame, 'capture', staticmethod(capture))
+    monkeypatch.setattr(vision, 'open_frames', lambda adb, serial: nullcontext(native))
+    with pytest.raises(RuntimeError, match='暂停'), vision.live_frames(raid):
+        assert raid.frame().page == 'host'
+        raise RuntimeError('暂停')
+    assert reads == [native, None]
+    assert raid._read_frame is None
+
+
+def test_no_native_reader_uses_only_one_adb_capture_per_confirmation(monkeypatch):
+    reads = []
+    client = AdbClient(Path('adb.exe'))
+    raid = Raid(client, lambda: 0, lambda _: None)
+    monkeypatch.setattr(vision, 'open_frames', lambda adb, serial: nullcontext(None))
+    monkeypatch.setattr(Frame, 'capture', staticmethod(
+        lambda client, reader=None: reads.append(reader) or SimpleNamespace(page='free')))
+    with vision.live_frames(raid):
+        assert raid.frame().page == 'free'
+    assert reads == [None]

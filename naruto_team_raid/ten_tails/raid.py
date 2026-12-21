@@ -22,6 +22,7 @@ class Raid:
         self.member = None
         self.avoided = set()
         self.last_room = None
+        self._read_frame = None
 
     @staticmethod
     def progress(step, message, *args):
@@ -33,6 +34,8 @@ class Raid:
 
     def frame(self):
         check_execution()
+        if self._read_frame is not None:
+            return self._read_frame(verify_action=True)
         return Frame.capture(self.client)
 
     def tap(self, x, y, delay=.75):
@@ -341,6 +344,11 @@ class Raid:
         return 'cleared'
 
     def run(self, seconds, *, practice, max_retries=2):
+        # 进本、换房和结算也需要多次复核画面，和战斗共用同一个按需取图通道。
+        with live_frames(self):
+            return self._run(seconds, practice, max_retries)
+
+    def _run(self, seconds, practice, max_retries):
         from .battle import Battle
 
         budget = RetryBudget(max_retries)
