@@ -118,7 +118,7 @@ class Frame:
         cross = cv2.inRange(self.bgr[24:66, 808:872], (0, 32, 155), (121, 171, 255))
         return cv2.countNonZero(cross) > 125
 
-    @property
+    @cached_property
     def room_code(self):
         # 仅取左上角队伍编号的笔画，用于本次任务内避开刚退出的房间。
         digits = self.mask[22:44, 151:250]

@@ -170,6 +170,35 @@ def test_broadcast_and_one_similar_word_do_not_trigger_an_exit():
     assert Frame(image).advertising
 
 
+def test_small_changes_in_room_number_do_not_let_a_blocked_room_back_in():
+    first = member('ad_watch', code=0)
+    same = member(code=0).bgr
+    same[23:32, 152] = 0
+    other = member(code=3)
+    device = Device(lobby(), first, dialog('exit_team'), lobby(),
+                    Frame(same), dialog('exit_team'), lobby(), other, picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885)]
+
+
+def test_leave_after_three_interrupted_preparations_only_in_same_room():
+    first = member('twelve', code=1)
+    ready = picture('prepare', 'ready')
+    device = Device(lobby(), first, ready, ready, first, ready, first, ready, first,
+                    dialog('exit_team'), lobby(), member(code=2), ready, picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == ([(1289, 885)] + [(947, 900)] * 4
+                           + [(1768, 992), (780, 680), (1289, 885), (947, 900)])
+
+
+def test_new_room_does_not_inherit_previous_preparations():
+    first, second = member(code=1), member(code=2)
+    ready = picture('prepare', 'ready')
+    device = Device(lobby(), first, ready, first, ready, first, ready, second, ready, picture('skip'))
+    assert device.raid().match(180)
+    assert (1768, 992) not in device.taps
+
+
 @pytest.mark.parametrize('extra,seconds', [(('six',), 15), (('twelve',), 15), (('full',), 15), ((), 30)])
 def test_stalled_room_is_replaced_inside_the_same_queue_budget(extra, seconds):
     waiting = member(*extra)
@@ -226,6 +255,20 @@ def test_slow_text_check_rechecks_room_before_exit(monkeypatch):
     monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion', read)
     assert device.raid().match(180)
     assert device.taps == [(1289, 885), (947, 900)]
+
+
+def test_similar_ink_count_in_a_different_name_prompts_a_new_read(monkeypatch):
+    calls = []
+    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion',
+                        lambda page: calls.append(page.shape) or len(calls) == 2)
+    room = RoomWait(set())
+    image = member().bgr
+    image[331:350, 725:746] = 220
+    assert room.check(Frame(image), 0) is None
+    image[331:350, 725:746] = 0
+    image[331:350, 785:806] = 220
+    assert room.check(Frame(image), 1) == '识别到拉客广告'
+    assert len(calls) == 2
 
 
 def test_expired_game_queue_restarts_without_pressing_create():

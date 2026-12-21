@@ -3,7 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
-from .room import RoomWait
+from .room import RoomWait, same_room
 from .vision import Frame
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -215,13 +215,16 @@ class Raid:
             elif page == 'member':
                 last_seen = now
                 requested = True
+                if (room.code is not None and frame.room_code is not None
+                        and not same_room(room.code, frame.room_code)):
+                    room = RoomWait(self.avoided)
                 reason = room.check(frame, now)
                 if reason or now >= end:
                     room.block()
                     if self.clock() - now >= .25:
                         # 文字识别期间可能已切换到准备界面。只能点当前房间的退出键。
                         frame = self.frame()
-                        if frame.page != 'member' or frame.room_code != room.code:
+                        if frame.page != 'member' or not same_room(frame.room_code, room.code):
                             room = RoomWait(self.avoided)
                             continue
                     self.progress(1, '十尾人柱力%s，退出当前队伍', reason or '匹配超时')
@@ -234,8 +237,7 @@ class Raid:
                     continue
                 last_queue = now
             elif requested and frame.has('prepare') and frame.has('ready'):
-                # 团长已发起准备。如果准备中断，下一次回到房间时重新计时。
-                room.joined = room.full = None
+                room.prepare()
                 self.progress(1, '十尾人柱力团长已开团，确认准备')
                 self.tap(710, 675)
             elif (requested and frame.has('proceed') and frame.has('cancel')
