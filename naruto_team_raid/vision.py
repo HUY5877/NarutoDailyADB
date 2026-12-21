@@ -15,7 +15,7 @@ from .capture import read_screen
 
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
-# ring、glow、scroll_gold、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
+# ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
@@ -38,7 +38,7 @@ ORIGINS = {
     'scroll': (365, 508), 'room_id': (48, 15),
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
     'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
-    'scroll_gold': (984, 467), 'red_cross': (817, 684),
+    'scroll_gold': (984, 467), 'scroll_paper': (102, 679), 'red_cross': (817, 684),
     'raid_defeat': (498, 128), 'raid_expired': (561, 369),
     'raid_timeout': (497, 338), 'squad_damage': (62, 348),
     'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
@@ -451,6 +451,21 @@ class Frame:
         cell = self.hsv[206:242, left:left + 51, 2]
         return np.count_nonzero(cell > 96) > 400
 
+    def cover_feet(self):
+        # 十字奉火时队友也有深蓝色圆环，只有本号的脚圈还会留下明亮的青色弧线。
+        if self.feet:
+            x, y = self.feet
+            area = self.hsv[y - 32:y + 33, max(0, x - 72):x + 73]
+            if cv2.countNonZero(cv2.inRange(area, (85, 39, 224), (99, 255, 255))) >= 100:
+                return self.feet
+
+    def _scroll_paper(self, x, y):
+        # 火焰、伤害数字和方向箭头都有可能命中金色轮廓，再核对卷轴中间的白色纸面。
+        paper = cv2.inRange(self.hsv[y - 72:y - 4, x - 34:x + 34], (0, 0, 152), (179, 84, 255))
+        shape = markers()['scroll_paper']
+        return any(cv2.matchTemplate(paper, template, cv2.TM_CCOEFF_NORMED).max() >= .45
+                   for template in (shape, cv2.flip(shape, 1)))
+
     def scrolls(self):
         marker = markers()['scroll']
         scene = self.mask[378:760, 48:1390]
@@ -467,7 +482,7 @@ class Frame:
             _, score, _, (x, y) = cv2.minMaxLoc(scores)
             if score < .50:
                 break
-            if cv2.countNonZero(gold[y + 17:y + 77, x:x + 49]) > 610:
+            if cv2.countNonZero(gold[y + 17:y + 77, x:x + 49]) > 610 and self._scroll_paper(x + 71, y + 443):
                 points.append((x + 71, y + 443))
             scores[max(0, y - 49):y + 49, max(0, x - 45):x + 45] = 0
         return points

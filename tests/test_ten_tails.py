@@ -14,7 +14,7 @@ from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.tasks import TaskError, build_all, build_task
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.ten_tails.battle import Battle
-from naruto_team_raid.ten_tails.navigation import direction, travel
+from naruto_team_raid.ten_tails.navigation import cover, direction, travel
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.room import RoomWait
 from naruto_team_raid.room_names import names_image, promotes
@@ -1265,3 +1265,42 @@ def test_retry_limits_apply_to_whole_run_and_do_not_reset_on_alternating_failure
     assert budget.lobby == budget.battle == 2
     budget.record(True)
     assert not budget.available
+
+
+def scroll_scene(*, bright=True, paper=True, mirror=False, door=False):
+    image = np.zeros((810, 1440, 3), np.uint8)
+    ring = markers()['ring']
+    h, w = ring.shape
+    image[590:590+h, 305:305+w][ring != 0] = (247, 228, 54) if bright else (190, 131, 30)
+    gold = markers()['scroll_gold']
+    h, w = gold.shape
+    # 模仿金色外壳和下沿的橙色光晕。仅靠这两者会把橙色技能误作卷轴。
+    image[548:548+h, 751:751+w][gold != 0] = (0, 165, 255)
+    image[605:620, 741:807] = (0, 152, 250)
+    if paper:
+        label = markers()['scroll_paper']
+        h, w = label.shape
+        image[564:564+h, 756:756+w][label != 0] = (235, 240, 238)
+    if mirror:
+        image[:, 724:824] = image[:, 724:824][:, ::-1].copy()
+    if door:
+        image[470:516, 734:816] = (217, 130, 14)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+def test_cover_moves_only_to_a_visible_scroll_away_from_doors(mirror):
+    f = scroll_scene(mirror=mirror)
+    assert f.feet is not None and f.scrolls()
+    x, _, ms = cover(f)
+    assert x > 328 and 128 <= ms <= 1650
+    assert cover(scroll_scene(mirror=mirror, door=True)) is None
+
+
+def test_cover_never_tracks_a_teammate_or_an_orange_attack():
+    teammate = scroll_scene(bright=False)
+    assert teammate.feet is not None and teammate.scrolls()
+    assert cover(teammate) is None
+    effects = scroll_scene(paper=False)
+    assert effects.feet and not effects.scrolls()
+    assert cover(effects) is None

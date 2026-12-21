@@ -146,7 +146,7 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
 
 def cover(frame):
     """只向能确认的近处卷轴移动，避免从上方出口误传出首领房。"""
-    feet = frame.feet
+    feet = frame.cover_feet()
     if not feet:
         return None
     targets = [(x, y) for x, y in frame.scrolls()
