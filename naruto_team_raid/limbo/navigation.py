@@ -1,7 +1,7 @@
 """轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
 from math import hypot
 
-from .vision import BOSS_ROOM, CAMP, CELLS, player_ring, portal
+from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, player_ring, portal, respawn_feet
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
 SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
@@ -21,6 +21,20 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
         return 68, 760, 530
     if 900 < x < 1130 and 455 < y < 580:
         return 570, 696, 454
+
+
+def return_from_camp(frame, member):
+    """复活后脚下光圈消失时，用本号名牌修正右门高度。只在三阶段营地调用。"""
+    if frame.attack_button or cannot_leave_camp(frame) or player_ring(frame):
+        return None
+    feet = respawn_feet(frame, member)
+    if not feet or feet[0] < 1190:
+        return None
+    # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。
+    y = feet[1]
+    if y > 500:
+        return 485, 612, min(1340, max(343, int((y - 449) * 4.7)))
+    return 625, 825, 996
 
 
 class GhostRoom:

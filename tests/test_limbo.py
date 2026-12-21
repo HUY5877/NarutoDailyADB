@@ -3,9 +3,9 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_lower_room, travel
+from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, lower_room_feet, player_ring, portal, stage, targets,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, respawn_feet, player_ring, portal, stage, targets,
     victory,
 )
 from naruto_team_raid.member import RaidMember
@@ -96,12 +96,35 @@ def test_victory_needs_the_correct_title_time_and_back():
 def test_lower_room_uses_current_player_label_if_ring_is_missing():
     player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
     f = scene()
-    assert lower_room_feet(f, player) is None
+    assert respawn_feet(f, player) is None
     f.bgr[451:483, 369:526] = player.map_name[:, :, None]
-    assert lower_room_feet(f, player) == (414, 692)
-    assert lower_room_feet(f, None) is None
+    assert respawn_feet(f, player) == (414, 692)
+    assert respawn_feet(f, None) is None
     f.bgr[280:312, 776:933] = player.map_name[:, :, None]
-    assert lower_room_feet(f, player) is None
+    assert respawn_feet(f, player) is None
+
+
+@pytest.mark.parametrize('y,expected', [(556, (485, 612, 1340)), (310, (485, 612, 479)), (231, (625, 825, 996))])
+def test_camp_return_follows_own_name_at_right_wall_when_ring_is_gone(y, expected):
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    f = scene()
+    f.bgr[y:y+32, 1260:1417] = player.map_name[:, :, None]
+    assert respawn_feet(f, player) == (1305, y + 241)
+    assert return_from_camp(f, player) == expected
+    f.attack_button = True
+    assert return_from_camp(f, player) is None
+    f.attack_button = False
+    stamp(f, 'limbo_blocked')
+    assert return_from_camp(f, player) is None
+
+
+def test_no_camp_correction_for_teammate_or_active_blue_ring():
+    f = scene()
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    assert return_from_camp(f, player) is None
+    f.bgr[310:342, 1260:1417] = player.map_name[:, :, None]
+    cv2.ellipse(f.bgr, (482, 602), (97, 31), 0, 0, 360, (246, 199, 42), 8)
+    assert return_from_camp(Frame(f.bgr), player) is None
 
 
 def test_lower_room_return_requires_current_phase_and_location():

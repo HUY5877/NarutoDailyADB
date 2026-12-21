@@ -69,11 +69,11 @@ def victory(frame):
     return frame.has('back') and frame.has('clear_time') and frame.has('limbo_result', .83)
 
 
-def lower_room_feet(frame, member):
-    """复活后蓝圈可能消失。仅在一阶段下方房间用本号名字估计脚下位置。"""
+def respawn_feet(frame, member):
+    """复活后蓝圈可能消失。在一阶段下方房间或三阶段营地，用本号名字估计脚下位置。"""
     if member is None:
         return None
-    area = cv2.cvtColor(frame.bgr[198:505, 60:1370], cv2.COLOR_BGR2GRAY)
+    area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
     match = cv2.matchTemplate(area, member.map_name, cv2.TM_CCOEFF_NORMED)
     _, score, _, (x, y) = cv2.minMaxLoc(match)
     if score < .69:
