@@ -12,6 +12,22 @@ SWORDS = (
 )
 
 
+def challenge_delay(frame):
+    """只读取中间的再战提示。右上角的秽土转生秒数不限制继续选关。"""
+    # 短于普通选关间隔的提示无需延长等待。游戏居中排字，两位数时后缀右移 6 像素。
+    score, (x, _) = frame.locate('war_delay', (608, 380, 882, 426))
+    if score < .80:
+        return 0
+    if x >= 746:
+        if frame.has('war_delay_15', .80):
+            return 15
+        return 10 if frame.has('war_delay_10', .80) else 0
+    for seconds in (9, 8):
+        if frame.has(f'war_delay_{seconds}', .82):
+            return seconds
+    return 0
+
+
 def _swordsmen(frame, squad, attempt):
     # 顶部尚未变暗的头像是可以选择的忍者。不同队伍从不同目标开始找。
     alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]

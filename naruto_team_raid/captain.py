@@ -1,7 +1,7 @@
 """十二人团在选关地图上的权限和节奏。每个新房间重新确认队号、位置和阶段。"""
 from .gameplay import map_phase
 from .pain.navigation import select as select_pain
-from .shinobi_war.navigation import select as select_war
+from .shinobi_war.navigation import challenge_delay, select as select_war
 from .squad import on_team_map
 from .tailed_beasts.navigation import select as select_beasts
 
@@ -27,6 +27,7 @@ class SquadCaptain:
         self.support = 0
         self.last_target = None
         self.last_map = None
+        self.last_tap = None
         self.next_move = 0
         self.stable = self.flags = 0
         self.loading = None
@@ -111,6 +112,13 @@ class SquadCaptain:
             self.stable = self.next_move = 0
         self.stable += 1
         self.last_map = now
+        if (self.level == 130 and self.phase == 3 and self.last_target
+                and self.last_tap is not None and now < self.next_move):
+            delay = challenge_delay(frame)
+            if delay:
+                # 提示只短暂出现。以实际点击为起点，同一条提示不会累计等待。
+                self.next_move = max(self.next_move, self.last_tap + delay + .5)
+                self.last_target = None
         if self.stable < 2 or now < self.next_move:
             return None
         action = self._choose(frame)
@@ -118,5 +126,6 @@ class SquadCaptain:
             name, point = _avoid_menu(action)
             self.attempt += 1
             self.last_target = name if len(point) == 2 else None
+            self.last_tap = now if self.last_target else None
             self.next_move = now + (5.7 if len(point) == 2 else 3.8)
             return name, point

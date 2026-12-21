@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.shinobi_war.battle import KinkakuBattle, brothers, transformed
-from naruto_team_raid.shinobi_war.navigation import select
+from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -140,6 +140,20 @@ def test_inactive_brother_and_misread_lookalike_are_not_selected():
     assert result and result[0] == '找金银角'
     image = select_map(3, 'kinkaku', 'war_silver')
     assert select(Frame(image), 1, 0, stable_frames=4) == ('金角', (222, 255))
+
+
+@pytest.mark.parametrize('seconds', [8, 9, 10, 15])
+def test_wait_for_reentry_needs_centered_message_and_number(seconds):
+    key = f'war_delay_{seconds}'
+    image = screen(key)
+    assert not challenge_delay(Frame(image))
+    label = markers()['war_delay']
+    h, w = label.shape
+    x = 630 if seconds >= 10 else 624
+    image[385:385+h, x:x+w] = label[..., None] * 255
+    assert challenge_delay(Frame(image)) == seconds
+    assert not challenge_delay(Frame(screen('war_delay')))
+    assert not challenge_delay(Frame(np.roll(image, -325, axis=0)))
 
 
 def test_transformed_entry_needs_its_portrait_and_confirmed_phase():

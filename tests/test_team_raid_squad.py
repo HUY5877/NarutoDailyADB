@@ -164,6 +164,26 @@ def test_battle_reentry_requires_fresh_map_and_does_not_keep_cooldown():
     assert captain.step(frame, 16, None)[0] == '人间道'
 
 
+def test_reentry_delay_does_not_stack_or_count_as_a_real_battle():
+    def view(*more):
+        return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_3',
+                    'kinkaku', 'ginkaku', 'war_gold', 'war_silver', *more)
+    captain = SquadCaptain(130, (1, 1))
+    f = view()
+    for now in (1, 2, 3):
+        assert captain.step(f, now, True) is None
+    assert captain.step(f, 4, True)[0] == '金角'
+    prompt = view('war_delay', 'war_delay_15')
+    for moment in (6, 7, 9):
+        assert captain.step(prompt, moment, True) is None
+        assert captain.next_move == 19.5 and captain.last_target is None
+    for now in (11, 14, 17, 19):
+        assert captain.step(f, now, True) is None
+    assert captain.step(f, 20, True)
+    captain.battle()
+    assert captain.next_move == captain.support == 0
+
+
 def test_only_entered_asuma_battles_count_and_support_resets_for_a_new_room():
     captain = SquadCaptain(130, (1, 1))
     captain.phase = 3
