@@ -152,8 +152,8 @@ def test_windows_memory_counts_available_pages_and_commit_headroom(monkeypatch, 
 
 def test_windows_commit_pressure_stops_input_and_releases_controls(monkeypatch):
     from naruto_daily.secret_realm import memory
-    device = Device(battle_frame('罡体秘境'))
-    samples = iter([(4096, 1500), (4096, 511), (4096, 490)])
+    device = Device(battle_frame('罡体秘境'), latency=1.)
+    samples = iter([(4096, 1500), (4096, 1400), (4096, 1300), (4096, 511), (4096, 490)])
     checks = []
 
     def measure():
@@ -164,20 +164,80 @@ def test_windows_commit_pressure_stops_input_and_releases_controls(monkeypatch):
     with pytest.raises(NonRetryableVisualError, match='Windows.*提交余量 490 MiB.*停止战斗输入'):
         play(device)
     assert device.sent and device.closed > 0
-    assert checks[1][1] - checks[0][1] >= 5
-    assert checks[2][1] - checks[1][1] == pytest.approx(1)
-    assert device.index == checks[1][0] == checks[2][0]
+    assert checks[3][1] - checks[1][1] < 5
+    assert checks[4][1] - checks[3][1] == pytest.approx(1)
+    assert device.index == checks[3][0] == checks[4][0] == 3
 
 
 @pytest.mark.parametrize('samples', [[None], [(255, 4096), (256, 512)]])
 def test_windows_memory_unknown_or_recovered_checks_next_frame(monkeypatch, samples):
     from naruto_daily.secret_realm import memory
     device = Device(battle_frame('水牢秘境'), battle_frame('水牢秘境', victory=True))
-    readings = iter(samples)
+    readings = iter([(4096, 1500), *samples])
     monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(readings))
     assert play(device).end_target == VICTORY
     assert not device.sent and device.index == 2
     assert device.time >= len(samples)-1
+
+
+def test_low_commit_while_loading_prevents_even_the_first_capture(monkeypatch):
+    from naruto_daily.secret_realm import memory
+
+    device = Device(battle_frame())
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: (8192, 400))
+    with pytest.raises(NonRetryableVisualError, match='Windows.*停止战斗输入'):
+        play(device)
+    assert device.index == 0 and not device.sent
+
+
+def test_memory_recovery_after_loading_timeout_takes_no_frame(monkeypatch):
+    from naruto_daily.secret_realm import memory
+
+    device = Device(battle_frame())
+    battle = dict(secret_action()['battle'], start_timeout_seconds=.5)
+    samples = iter([(8192, 500), (8192, 800)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    with pytest.raises(NonRetryableVisualError, match='秘境观察超时'):
+        run_battle(device, battle, asset_root=ROOT, sleep=device.sleep, clock=device.clock)
+    assert device.index == 0 and not device.sent
+
+
+def test_capture_retry_checks_commit_before_allocating_another_frame(monkeypatch):
+    from naruto_daily.secret_realm import memory
+
+    class Retry(Device):
+        def screenshot(self):
+            frame = super().screenshot()
+            if self.index == 2:
+                raise VisualError('需要重新截图')
+            return frame
+
+    device = Retry(battle_frame(), battle_frame(serial=1), battle_frame(victory=True))
+    samples = iter([(4096, 2000), (4096, 1900), (4096, 440), (4096, 310)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    with pytest.raises(NonRetryableVisualError, match='提交余量 310 MiB'), \
+            execution_scope(15, clock=device.clock, sleep=device.sleep):
+        play(device)
+    assert device.index == 2 and not device.sent
+
+
+def test_recovered_commit_uses_new_result_frame_without_extra_android_poll(monkeypatch):
+    from naruto_daily.secret_realm import memory
+
+    device = Device(battle_frame('罡体秘境'), battle_frame('罡体秘境', serial=1),
+                    battle_frame('罡体秘境', serial=2), battle_frame('罡体秘境', victory=True), latency=1.)
+    guest_at = []
+
+    def android():
+        guest_at.append(device.index)
+        return 4096, 1800
+
+    device.android_memory_mib = android
+    samples = iter([(8192, 2100), (8192, 1700), (8192, 1300), (8192, 400), (8192, 2048)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    assert play(device).end_target == VICTORY
+    assert guest_at == [1]
+    assert device.index == 4 and device.sent and {i for i, *_ in device.sent} == {3}
 
 
 def test_android_memory_decline_releases_controls_and_stops_before_the_next_frame():

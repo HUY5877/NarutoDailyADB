@@ -21,7 +21,7 @@ from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 from .hud import battle_controls_visible, gray_frame, has_dialog, realm_title, victory_animation, waiting_for_result
 from .pre_battle import UnconfirmedRealm
-from .memory import check_memory
+from .memory import check_memory, wait_for_windows_memory
 from .result_detection import failure_animation_pending, reward_under_lightning, secret_failure_visible
 from .strategy import Command, Strategy
 from .vision import observe
@@ -94,7 +94,7 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
     last_reason = None
     last_logged = -100.
     next_progress = 30.
-    next_memory_check = 0.
+    next_android_check = 0.
     stale_frames = 0
     taps = 0
     unknown_since = None
@@ -119,9 +119,18 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
 
     def read_frame():
         nonlocal model_at, entered, model_title, resume_frames, boss_wait_until
+        nonlocal next_android_check
         if entered:
             # 上一帧的结算和场景识别均已结束，取新图前释放旧位图及其解码结果。
             clear_frame_cache()
+        # Windows 提交余量可能在五秒内耗尽。每次取图（含重试）都查本机，安卓仍每五秒查一次。
+        if entered and elapsed() >= next_android_check:
+            check_memory(client, images.sleep, fighting=True)
+            next_android_check = elapsed() + 5.
+        else:
+            wait_for_windows_memory(images.sleep, fighting=True)
+        if remaining() <= 0:
+            raise NonRetryableVisualError('秘境观察超时，未下发输入')
         taken = clock()
         png = capture()
         if remaining() <= 0:
@@ -235,11 +244,6 @@ def run_battle(client, battle, *, template_matcher=find_template_in_png, asset_r
         checks = stack.enter_context(ThreadPoolExecutor(max_workers=2, thread_name_prefix='secret-frame'))
         controls = Controls(client, battle, stack, prefer_fast_taps)
         while remaining() > 0:
-            if entered and elapsed() >= next_memory_check:
-                check_memory(client, images.sleep, fighting=True)
-                next_memory_check = elapsed() + 5.
-                if remaining() <= 0:
-                    break
             kind, value, taken = retry_observation(read_frame, name='秘境战斗前景')
             now = elapsed()
             if remaining() <= 0:
