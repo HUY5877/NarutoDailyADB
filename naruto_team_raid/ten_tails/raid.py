@@ -149,14 +149,35 @@ class Raid:
         self.return_home(frame)
 
     def leave(self, frame):
+        """团长可能紧接着又开准备。只在原房间的退出按钮可见时重试。"""
         if frame.page != 'member':
             raise VisualError('未确认队员退出入口，不操作团长菜单')
+        room = frame.room_code
+        deadline = self.clock() + 42
         self.tap(1326, 744)
-        frame = self.wait('leave', 'teams', *ENTRY)
-        if frame.page == 'leave':
-            self.tap(585, 510, delay=1.2)
-            frame = self.wait('teams', *ENTRY)
-        return frame
+        retry_at = self.clock() + 1.75
+        retries = 0
+        while self.clock() < deadline:
+            frame = self.frame()
+            if frame.page in ('teams', *ENTRY):
+                return frame
+            if frame.page == 'leave':
+                self.tap(585, 510, delay=1.2)
+                return self.wait('teams', *ENTRY)
+            if frame.page in ('host', 'disband'):
+                raise VisualError('退队期间已是团长，停止点击')
+            if frame.page == 'member' and room is not None and frame.room_code is not None:
+                if not same_room(room, frame.room_code):
+                    raise VisualError('退队期间房间已变更，停止点击')
+                if self.clock() >= retry_at and retries < 2:
+                    LOGGER.info('回到原房，重试退出队伍')
+                    self.tap(1326, 744)
+                    retries += 1
+                    # 回房后会有数秒过场，保留最后一次机会给准备倒计时结束后。
+                    retry_at = self.clock() + 6
+                    continue
+            self.pause(.4)
+        raise VisualError('未确认离开原房间，停止点击')
 
     def match(self, seconds, frame=None):
         """在同一匹配时限内换房。只走大厅匹配和队员准备，不操作团长菜单。"""

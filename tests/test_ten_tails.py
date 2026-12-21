@@ -391,6 +391,49 @@ def test_match_success_banner_never_counts_as_a_return_to_the_hall():
     assert device.taps == [(1289, 885), (947, 900)]
 
 
+def test_leaving_after_timeout_handles_leader_reopening_ready():
+    room = member('twelve', code=1)
+    ready = picture('prepare', 'ready')
+    device = Device(room, *[ready] * 28, room, dialog('exit_team'), lobby())
+    assert device.raid().leave(room).page == 'teams'
+    assert device.taps == [(1768, 992), (1768, 992), (780, 680)]
+
+
+def test_delayed_exit_after_scene_change_retries_only_on_same_room():
+    room = member('six', code=1)
+    device = Device(*[room] * 6, dialog('exit_team'), hall())
+    assert device.raid().leave(room).page == 'hall'
+    assert device.taps == [(1768, 992), (1768, 992), (780, 680)]
+
+
+@pytest.mark.parametrize('changed', [member(code=2), host('full'), dialog('disband')])
+def test_never_leave_another_room_or_confirm_disband(changed):
+    ready = picture('prepare', 'ready')
+    device = Device(*[ready] * 5, changed)
+    with pytest.raises(VisualError, match='停止点击'):
+        device.raid().leave(member(code=1))
+    assert device.taps == [(1768, 992)]
+
+
+@pytest.mark.parametrize('identified, attempts', [(False, 1), (True, 3)])
+def test_unresponsive_exit_is_bounded(identified, attempts):
+    room = member(code=1 if identified else None)
+    device = Device(*[room] * 100)
+    with pytest.raises(VisualError, match='停止点击'):
+        device.raid().leave(room)
+    assert device.taps == [(1768, 992)] * attempts
+    assert device.time < 44
+
+
+def test_abandoned_room_never_confirms_a_new_ready_prompt():
+    old = member('ad_watch', code=1)
+    ready = picture('prepare', 'ready')
+    device = Device(lobby(), old, *[ready] * 24, member(code=1), dialog('exit_team'), lobby(),
+                    member('six', code=2), ready, picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (1768, 992), (1768, 992), (780, 680), (1289, 885), (947, 900)]
+
+
 def test_leaving_requires_a_verified_exit_dialog():
     device = Device(lobby(), member('ad_watch'), *[dialog('disband')] * 30)
     with pytest.raises(VisualError, match='停止点击'):
