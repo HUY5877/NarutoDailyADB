@@ -193,6 +193,39 @@ def test_chakra_flash_touching_the_health_bar_does_not_look_like_healing():
     assert _player_hp(hsv) is None
 
 
+@pytest.mark.parametrize('width, glow', [(74, 4), (71, 7), (33, 4), (6, 3)])
+def test_dim_fire_behind_empty_health_does_not_extend_the_bar(width, glow):
+    hsv = np.zeros((54, 215, 3), np.uint8)
+    hsv[30:34, 55:55 + width] = (8, 225, 250)
+    hsv[30:34, 55 + width:55 + width + glow] = (11, 189, 119)
+    assert _player_hp(hsv) is None
+
+
+def test_dim_bar_and_short_antialiased_edge_are_still_readable():
+    hsv = np.zeros((54, 215, 3), np.uint8)
+    hsv[30:34, 55:94] = (8, 225, 120)
+    assert _player_hp(hsv) == 50
+    hsv[30:34, 55:92] = (8, 225, 248)
+    assert _player_hp(hsv) == 50
+
+
+@pytest.mark.parametrize('scroll, key', [(True, '特殊秘卷'), (False, '替身')])
+def test_fire_glare_does_not_trigger_defense_but_a_real_hit_still_does(scroll, key):
+    plan = Strategy('烈炎秘境')
+    hsv = np.zeros((54, 215, 3), np.uint8)
+    hsv[30:34, 55:129] = (8, 225, 250)
+    for i in range(7):
+        # 两帧火光之前和之后都剩 95% 生命。
+        hsv[30:34, 129:133] = (9, 184, 121) if i in (3, 4) else 0
+        s = Scene(hp=_player_hp(hsv), scroll=scroll, substitute=True)
+        cmd = plan.decide(s, 12 + i * .15)
+        assert '特殊秘卷' not in cmd.keys and '替身' not in cmd.keys
+    assert plan.last_hp == 95
+    hsv[30:34, 123:129] = 0
+    hit = Scene(hp=_player_hp(hsv), scroll=scroll, substitute=True)
+    assert plan.decide(hit, 13.1).keys == (key,)
+
+
 def test_black_outline_of_ultimate_is_not_31_percent_health():
     hsv = np.zeros((60, 220, 3), np.uint8)
     hsv[30:34, 55:79] = (8, 225, 250)

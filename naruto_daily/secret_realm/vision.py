@@ -1591,6 +1591,10 @@ def _player_hp(hsv):
     length = _red_length(strip)
     if length < 2:
         return None
+    # 战场火光会透过空血槽。亮红条后连着至少三列暗红时，等清晰帧再判断掉血。
+    if (length >= 6 and strip[:, length-3:length, 2].max() < 150
+            and strip[:, :length-3, 2].max() >= 190):
+        return None
     # 查克拉点亮时的橙光会和残血连成一条，甚至把 5% 读成 53%。
     # 血条下沿本应是暗边，整段被照亮时等下一帧。
     if np.count_nonzero(hsv[36, 55:100, 2] > 165) >= 24:
