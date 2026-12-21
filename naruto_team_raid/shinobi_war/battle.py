@@ -4,7 +4,7 @@ import math
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit
+from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow
 
 
 def transformed(frame):
@@ -30,7 +30,7 @@ def brothers(frame):
 
 def _spawn(frame):
     # 进场时技能区可能挡住右下方的脚底光圈，只在出生区域检查亮蓝色。
-    blue = cv2.inRange(frame.hsv[677:762], (87, 42, 202), (112, 255, 255))
+    blue = player_glow(frame.hsv[677:762])
     rings = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
         center = int(x + w // 2), int(677 + y + h // 2)
@@ -38,6 +38,20 @@ def _spawn(frame):
             rings.append((size, center))
     if rings:
         return max(rings)[1]
+
+
+def _opening_edge(frame):
+    # 镜头移到首领所在横排后，本号可能已在技能键后面。要求上下两道亮弧都在。
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .36 or abs(x - 720) < 300 or not 420 <= y < 645:
+        return
+    center = y - 298
+    strip = blue[:, x - 76:x + 76]
+    top = cv2.countNonZero(strip[center - 36:center - 21])
+    bottom = cv2.countNonZero(strip[center + 21:center + 36])
+    if min(top, bottom) > 200 and cv2.countNonZero(strip[center - 7:center + 8]) < min(top, bottom):
+        return x, y
 
 
 def _approach(feet, target):
@@ -62,6 +76,7 @@ class KinkakuBattle:
     def __init__(self):
         self.spawn = None
         self.opened = False
+        self.corrected = False
         self.hit = False
         self.zeroes = 0
         self.direction = -1
@@ -102,6 +117,14 @@ class KinkakuBattle:
         elif not self.hit:
             self.zeroes += 1
 
+        # 残血重进有时不到六秒就结束。确认本轮仍为零时，按当前脚圈纠正一次开场方向。
+        if self.zeroes and not self.corrected and 2.25 <= elapsed < 4:
+            edge = _opening_edge(frame)
+            if edge:
+                self.opened = self.corrected = True
+                self.next_move = elapsed + 3.85
+                self.zeroes = 0
+                return _approach(edge, (653, 510))
         if elapsed < self.next_move:
             self.pursuit.observe(frame, elapsed)
             return

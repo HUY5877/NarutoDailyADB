@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit
+from ..pursuit import Pursuit, field_circle, player_glow
 
 _RING = cv2.ellipse(np.zeros((38, 88), np.uint8), (44, 19), (31, 10), 0, 0, 360, 255, 4)
 
@@ -14,13 +14,9 @@ def second_stage(frame):
 
 def _return_side(frame):
     # 只认本号的亮蓝圈。队友的大圈偏暗，技能特效也可能暂时遮住自己。
-    blue = cv2.inRange(frame.hsv[298:760], (85, 37, 203), (99, 255, 255))
-    small = cv2.resize(blue, (720, 231), interpolation=cv2.INTER_AREA)
-    result = cv2.matchTemplate(small, _RING, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (x, y) = cv2.minMaxLoc(result)
-    if score <= .40 or y * 2 + 336 < 432:
+    score, x, y = field_circle(player_glow(frame.hsv[298:760]), _RING)
+    if score <= .40 or y < 432:
         return 0
-    x = x * 2 + 88
     return 1 if x < 412 else -1 if x > 1028 else 0
 
 

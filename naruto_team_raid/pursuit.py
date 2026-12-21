@@ -1,9 +1,24 @@
-"""橙色箭头指向屏幕外的敌人。两侧都亮时留在原地。"""
+"""团本追击。亮青色脚圈定位本号，橙色箭头指向屏幕外的敌人。"""
 import cv2
 import numpy as np
 
 _ARROW = np.zeros((76, 62), np.uint8)
 cv2.fillPoly(_ARROW, [np.array([(2, 1), (60, 38), (2, 75), (15, 38)])], 255)
+PLAYER_RING = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
+
+
+def player_glow(hsv):
+    """本号脚下是亮青色。队友的深蓝色脚圈不参与定位。"""
+    return cv2.inRange(hsv, (85, 37, 203), (99, 255, 255))
+
+
+def field_circle(area, template):
+    """十二人小战从画面第 298 行截取场地，在半分辨率下匹配并返回原图坐标。"""
+    small = cv2.resize(area, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    h, w = template.shape
+    return score, 2 * x + w, 298 + 2 * y + h
 
 
 def _visible(region):

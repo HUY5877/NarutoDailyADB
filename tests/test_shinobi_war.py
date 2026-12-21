@@ -1,4 +1,5 @@
 """忍界大战的识别与走位。用合成画面验证，不依赖本机账号、模拟器或对局目录。"""
+import cv2
 import numpy as np
 import pytest
 
@@ -72,6 +73,48 @@ def test_opening_waits_for_skill_and_uses_spawn_before_effects_cover_it(x, side)
 
 def test_unavailable_skill_does_not_leave_player_waiting():
     assert KinkakuBattle().step(spawn(ready=False), 2.4, None) == (318, 557, 614)
+
+
+def at_edge(x, *, color=(255, 230, 40), y=522, lower=True):
+    image = spawn().bgr
+    cv2.ellipse(image, (x, y), (84, 28), 0, 0, 360, color, 10)
+    if not lower:
+        image[y + 7:y + 56] = 0
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x,side', [(1252, -1), (1070, -1), (306, 1)])
+@pytest.mark.parametrize('moved', [False, True])
+def test_opening_rechecks_current_ring_once_when_pushed_away_at_zero_damage(x, side, moved):
+    battle = KinkakuBattle()
+    assert battle.step(spawn(550, ready=moved), 1.1, (386, 0)) == ((318, 557, 614) if moved else 'wait')
+    move = battle.step(at_edge(x), 2.9, (433, 0))
+    assert (move[0] - 328) * side > 200
+    assert abs(move[1] - 826) < 50
+    assert battle.step(at_edge(x), 3.8, (433, 0)) is None
+
+
+@pytest.mark.parametrize('damage', [None, (480, 38)])
+def test_opening_correction_requires_current_zero_damage(damage):
+    battle = KinkakuBattle()
+    battle.step(spawn(550), 1.1, (386, 0))
+    assert battle.step(at_edge(1250), 2.9, damage) is None
+
+
+@pytest.mark.parametrize('options', [
+    {'color': (255, 130, 5)}, {'color': (190, 165, 20)}, {'lower': False}, {'y': 715}, {'x': 730},
+])
+def test_teammate_flash_or_spawn_position_does_not_interrupt_opening(options):
+    battle = KinkakuBattle()
+    battle.step(spawn(550), 1.1, (386, 0))
+    frame = at_edge(**{'x': 1250, **options})
+    assert battle.step(frame, 2.9, (433, 0)) is None
+
+
+def test_dark_blue_teammate_does_not_override_player_spawn():
+    frame = spawn(320)
+    frame.bgr[700:732, 572:695] = (255, 130, 5)
+    assert KinkakuBattle().step(frame, 1.1, (386, 0))[0] > 430
 
 
 def test_unknown_damage_cannot_cause_repeated_moves():

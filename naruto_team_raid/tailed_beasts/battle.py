@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit
+from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow
 from ..vision import markers
 
 
@@ -50,30 +50,20 @@ def full_revives(frame):
     return cv2.matchTemplate(red, cross, cv2.TM_CCOEFF_NORMED).max() > .57
 
 
-# 人柱力战斗的亮蓝圈比小地图房间中的光圈大。蓝色空心环和首领的橙色实心圈都按半分辨率匹配。
-_PLAYER = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
 _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
-
-
-def _circle(area, template):
-    small = cv2.resize(area, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
-    scores = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (x, y) = cv2.minMaxLoc(scores)
-    h, w = template.shape
-    return score, 2 * x + w, 298 + 2 * y + h
 
 
 def _host_move(frame):
     """只在伤害停滞时调用。看清敌我圈就靠近，否则只在能确定站位时回场。"""
     field = frame.hsv[298:759]
-    blue = cv2.inRange(field, (85, 37, 203), (99, 255, 255))
-    score, x, y = _circle(blue, _PLAYER)
+    blue = player_glow(field)
+    score, x, y = field_circle(blue, PLAYER_RING)
     if score < .39:
         # 右侧技能遮住半个脚圈，按钮外还会留下亮蓝弧。
         if score < .29 or x < 1270 or cv2.countNonZero(blue[max(0, y - 334):y - 262, 1372:1420]) < 180:
             return
     orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
-    confidence, tx, ty = _circle(orange, _HOST)
+    confidence, tx, ty = field_circle(orange, _HOST)
     if confidence >= .63:
         dx, dy = tx - x, ty - y
         if abs(dx) < 125 and abs(dy) < 55:
