@@ -6,6 +6,7 @@ import pytest
 from naruto_team_raid.tailed_beasts.battle import (
     HostBattle, StatueBattle, boss_notice, final_stage, first_stage, full_revives,
 )
+from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -132,3 +133,52 @@ def test_statue_ignore_both_edges_opposite_sides_and_unconfirmed_target():
         frame.bgr[760:797, 1370:1410] = (255, 194, 17)
     for t, frame in enumerate([left, right, both, both, other, other, left, right, left]):
         assert fight.step(frame, t * 3, (487, 36)) is None
+
+
+def target_map(phase, *labels, alive=()):
+    header = ('beast_hosts_header', 'beast_tails_header', 'beast_statue_header')[phase - 1]
+    f = scene('phase_time', 'phase_' + str(phase), header, *labels)
+    for x in alive:
+        f.bgr[18:58, x - 15:x + 15] = (27, 119, 190)
+    return f
+
+
+def test_hosts_rotate_only_through_colored_portraits():
+    frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(1008, 861))
+    assert select(frame, 1, 0) == ('羽高', (509, 176))
+    assert select(frame, 2, 0)[0] == '老紫'
+    assert select(frame, 1, 2)[0] == '找人柱力'
+    frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(861,))
+    assert select(frame, 1, 2)[0] == '老紫'
+    assert select(target_map(1, 'beast_utakata'), 1, 0) is None
+
+
+def test_mask_support_then_remaining_beasts_only():
+    frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(754, 821, 889))
+    assert select(frame, 4, 0)[0] == '白面具'
+    assert select(frame, 2, 0) == ('三尾矶抚', (725, 428))
+    assert select(frame, 4, 2)[0] == '三尾矶抚'
+    frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(889,))
+    assert select(frame, 1, 0)[0] == '三尾矶抚'
+    assert select(target_map(2, 'beast_isobu'), 3, 0) is None
+
+
+def test_stars_skip_completed_parts_and_respect_hidden_final_label():
+    labels = ('beast_head', 'beast_back', 'beast_trunk', 'beast_mask_final')
+    f = target_map(3, *labels)
+    assert [select(f, n, 0)[0] for n in range(1, 5)] == ['魔像头部', '魔像后背', '魔像躯干', '白面具主战']
+    for number in range(1, 4):
+        f = target_map(3, *labels)
+        for point in (782, 866, 949)[:number]:
+            f.bgr[45:68, point - 11:point + 11] = (0, 175, 255)
+        assert select(f, 1, 0)[0] == ['魔像后背', '魔像躯干', '白面具主战'][number - 1]
+    f = target_map(3, 'beast_head')
+    f.bgr[45:68, 771:793] = (0, 175, 255)
+    assert select(f, 4, 0) == ('白面具主战', (613, 407))
+
+
+@pytest.mark.parametrize('extra', ['cancel', 'confirm'])
+def test_captain_map_does_not_choose_on_unrelated_screen(extra):
+    assert select(target_map(3, 'beast_head', extra), 2, 0) is None
+    assert select(target_map(3, 'beast_head'), None, 0) is None
+    assert select(scene('phase_3', 'phase_time', 'beast_head', 'beast_tails_header'), 1, 0) is None
