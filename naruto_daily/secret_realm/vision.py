@@ -627,7 +627,7 @@ def _white_at_black_circle(hsv, player):
     base = cv2.inRange(feet[31:52], (0, 0, 225), (179, 69, 255))
     rim = cv2.inRange(hsv[y+2:y+25, max(0, x-55):x+56], (85, 68, 160), (100, 255, 255))
     return (cv2.countNonZero(base) >= 100 and cv2.countNonZero(rim) >= 60
-            and np.count_nonzero(feet[:, :, 2] <= 57) <= 400)
+            and int(np.count_nonzero(feet[:, :, 2] <= 57)) <= 400)
 
 
 def _yin_guard(hsv, player):

@@ -879,7 +879,7 @@ def test_white_flame_needs_a_blue_rim_and_light_at_feet_on_the_left(case):
     hsv[start:start+16, x-15:x+11] = (171, 24, 244)
     player = None if case == 'hidden' else (x, y)
     expected = case in ('visible', 'left', 'below', 'last', 'side', 'right')
-    assert bool(_white_at_black_circle(hsv, player)) == expected
+    assert _white_at_black_circle(hsv, player) is expected
 
 
 @pytest.mark.parametrize('case', ['visible', 'white', 'hit', 'damaging', 'recover', 'one', 'late',
