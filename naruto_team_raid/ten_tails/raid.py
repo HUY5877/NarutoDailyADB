@@ -3,7 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
-from ..lobby import open_team_menu
+from ..lobby import open_challenge_hall, open_team_menu
 from ..room import RetryBudget, RoomWait, same_room
 from ..vision import Frame, live_frames
 
@@ -51,14 +51,7 @@ class Raid:
 
     def select(self, frame):
         if frame.page == 'home':
-            if not frame.ninja:
-                self.client.swipe(1450, 695, 470, 695, 550)
-                self.pause(1)
-                frame = self.wait('home')
-            if not frame.ninja:
-                raise VisualError('主界面未找到忍者挑战')
-            self.tap(*frame.ninja, delay=1.6)
-            frame = self.wait('hall')
+            frame = open_challenge_hall(self, frame)
         if frame.page == 'hall':
             open_team_menu(self, frame)
             frame = self.wait('menu', 'ten')
@@ -326,8 +319,14 @@ class Raid:
 
     def finish(self, practice):
         self.pause(2.5)
-        if not self.frame().victory:
-            raise VisualError('未能再次确认十尾人柱力通关结算')
+        # 通告淡出时金线已消失，下面的标题还被挡住。只在结算页等新画面。
+        end = self.clock() + 6
+        frame = self.frame()
+        while not frame.victory:
+            if self.clock() >= end or not frame.has('clear_time') or not frame.has('back'):
+                raise VisualError('未能再次确认十尾人柱力通关结算')
+            self.pause(.5)
+            frame = self.frame()
         self.tap(130, 766, delay=1.5)
         frame = self.wait(*ENTRY, 'missions', 'completed', timeout=30)
         if practice:

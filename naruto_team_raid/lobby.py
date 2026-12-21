@@ -1,5 +1,25 @@
-"""进入团队副本选择页。只在确认忍者挑战大厅时移动。"""
+"""从主页经忍者挑战大厅进入团队副本。"""
 from naruto_daily.common.visual import VisualError
+
+
+def open_challenge_hall(raid, frame):
+    """主页滑动后，待机动作可能挡住忍者挑战。等标牌重现再点。"""
+    if frame.page != 'home':
+        raise VisualError('未确认游戏主页')
+    if not frame.ninja:
+        raid.client.swipe(1450, 695, 470, 695, 550)
+        raid.pause(1)
+        frame = raid.wait('home')
+        end = raid.clock() + 6
+        while not frame.ninja and raid.clock() < end:
+            raid.pause(.48)
+            frame = raid.frame()
+            if frame.page != 'home':
+                raise VisualError('等待忍者入口时离开主页')
+    if not frame.ninja:
+        raise VisualError('主界面未找到忍者挑战')
+    raid.tap(*frame.ninja, delay=1.6)
+    return raid.wait('hall')
 
 
 def _settled_hall(raid, frame):

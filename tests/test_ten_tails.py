@@ -756,6 +756,23 @@ def test_home_pan_and_hall_recognition_from_real_scenes():
     assert len(device.moves) == 1 and len(device.taps) == 2
 
 
+def test_ninja_button_reappears_after_home_animation():
+    covered = picture('home_fixed', 'rewards')
+    clear = picture('ninja')
+    device = Device(covered, covered, clear, hall(), menu('one'))
+    assert device.raid().select(covered).page == 'ten'
+    assert len(device.moves) == 1 and len(device.taps) == 2
+
+
+def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
+    covered = picture('home_fixed', 'rewards')
+    for frames in ([covered, dialog('question')], [covered] * 14):
+        device = Device(*frames)
+        with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
+            device.raid().select(covered)
+        assert len(device.moves) == 1 and not device.taps
+
+
 def test_flickering_arrow_does_not_repeat_initial_movement():
     device = Device()
     battle = Battle(device.raid())
@@ -1074,6 +1091,24 @@ def test_ninja_partial_label_needs_a_verified_home():
         image = picture('ninja', *names).bgr
         image[424:476, 816:854] = 0
         assert bool(Frame(image).ninja) is expected
+
+
+def test_wait_for_the_fading_announcement_to_reveal_the_final_title():
+    covered = picture('clear_time', 'back')
+    title = picture('victory', 'clear_time', 'back')
+    device = Device(covered, covered, title, hall(), picture('ninja'))
+    assert device.raid().finish(practice=True) == 'cleared'
+    assert device.taps == [(173, 1021), (1857, 51)]
+
+
+@pytest.mark.parametrize('stays', [True, False])
+def test_incomplete_result_never_taps_back_or_reopens_a_match(stays):
+    hidden = picture('clear_time', 'back')
+    device = Device(*([hidden] * 13 if stays else [hidden, dialog('question')]))
+    with pytest.raises(VisualError, match='再次确认'):
+        device.raid().finish(practice=True)
+    assert not device.taps and not device.moves
+    assert device.time < (10 if stays else 4)
 
 
 def test_overlay_on_home_after_victory_is_not_another_raid_failure(caplog):
