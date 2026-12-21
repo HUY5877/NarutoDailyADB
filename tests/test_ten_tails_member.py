@@ -155,3 +155,37 @@ def test_captain_ambiguous_or_obscured_is_inconclusive(member):
     frame = map_view(member)
     frame.bgr[418:450, 448:468] = (15, 18, 164)
     assert member.map_captain(frame) is None
+
+
+@pytest.mark.parametrize('y', [386, 433, 480])
+def test_damage_bar_tracks_player_and_distinguishes_zero_from_full(member, y):
+    image = blank()
+    stamp(image, member.tally, 31, y + 1)
+    assert member.damage_bar(Frame(image)) is None
+    stamp(image, markers()['zero_damage'] * 255, 169, y + 2)
+    assert member.damage_bar(Frame(image)) == (y, 0)
+    # 第一名的条可以占满，也可以是 100.00%，不代表其他位置没有输出。
+    image[y + 27:y + 34, 32:221] = (18, 83, 224)
+    assert member.damage_bar(Frame(image)) == (y, 189)
+    image[y + 27:y + 34, 55:221] = 0
+    assert member.damage_bar(Frame(image)) == (y, 23)
+
+
+def test_damage_bar_skips_obscured_rows_and_disconnected_color(member):
+    image = blank()
+    image[413:420, 32:221] = (18, 83, 224)
+    assert member.damage_bar(Frame(image)) is None
+    stamp(image, member.tally, 31, 434)
+    image[460:467, 113:136] = (18, 83, 224)
+    assert member.damage_bar(Frame(image)) is None
+
+
+@pytest.mark.parametrize('column', (2, 16, 26))
+def test_tiny_percentage_must_not_be_read_as_zero(member, column):
+    image = blank()
+    stamp(image, member.tally, 31, 387)
+    digits = markers()['zero_damage'].copy()
+    # 模拟其中一位显示 8，百分比条还不到一像素。
+    digits[7:11, column:column + 10] = 1
+    stamp(image, digits * 255, 169, 388)
+    assert member.damage_bar(Frame(image)) is None

@@ -119,3 +119,33 @@ class RaidMember:
                 score = 0
             matches.append((score, y))
         return _unique(matches, .55)
+
+    def damage_bar(self, frame):
+        """返回本号的伤害行和橙条长度。长度只表示相对值，不能直接换算成百分比。"""
+        y = self.damage_row(frame)
+        if y is None:
+            return None
+        # 只在条带为空且百分比正好是 0.00% 时判零。100.00% 有相同的后缀。
+        area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
+        blue, green, red = cv2.split(area)
+        orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
+        columns = np.count_nonzero(orange, axis=0) >= 4
+        width = int(np.count_nonzero(columns))
+        if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            return y, width
+        if width:
+            return None
+        # 0.08% 的条可能不到一像素。先定位整串，再分别确认三个 0。
+        digits = frame.mask[y - 4:y + 26, 161:229]
+        zero = markers()['zero_damage']
+        score, x, top = _match(digits, zero)
+        if score < .78:
+            return None
+        text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]
+        for column in (2, 16, 26):
+            if cv2.countNonZero(text[7:12, column + 4:column + 7]) > 1:
+                return None
+            part = np.s_[1:18, column:column + 10]
+            if _match(text[part], zero[part])[0] < .78:
+                return None
+        return y, 0
