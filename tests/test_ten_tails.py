@@ -626,6 +626,23 @@ def test_third_stage_respawn_near_left_door_moves_right_to_find_lower_portal():
     assert x == 328 and y > 826
 
 
+@pytest.mark.parametrize('gate', (110, 327, 426))
+def test_camp_lower_portal_visible_to_left_without_ring(gate):
+    pos = (3, 3)
+    image = combat(3, pos, 'guide', fist=False).bgr
+    image[525:550, gate - 11:gate + 11] = (30, 240, 30)
+    f = Frame(image)
+    assert f.feet is None
+    walk = (66, 840, 980)
+    assert travel(f, 3, pos, None, 'down', 2) != walk
+    for attempt in (3, 4, 17):
+        assert travel(f, 3, pos, None, 'down', attempt) == walk
+    assert travel(f, 3, (0, 3), None, 'down', 5) != walk
+    f.feet = (gate, 600)
+    x, y, _ = travel(f, 3, pos, None, 'down', 9)
+    assert x == 328 and y > 826
+
+
 def with_arrow(frame, side):
     points = np.array([(0, 0), (58, 36), (0, 73), (13, 36)])
     if side == 'left':

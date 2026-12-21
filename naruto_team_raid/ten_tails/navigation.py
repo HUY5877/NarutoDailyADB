@@ -90,6 +90,10 @@ def travel(frame, stage, pos, previous, way, attempt):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
+    if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
+            and not frame.attack_button and not feet and target and target[0] < 435):
+        # 营地贴底时蓝圈会消失。下门已在左侧，向左贴着底边过门，避免原地左右交替。
+        return 66, 840, 980
     if stage == 2 and way == 'left' and target and target[0] < 72 and not feet:
         bottom = frame.left_ring_bottom()
         if bottom is not None:
