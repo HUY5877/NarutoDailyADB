@@ -12,12 +12,12 @@ from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.tasks import TaskError, build_all, build_task
-from naruto_daily.ten_tails.battle import Battle
-from naruto_daily.ten_tails.navigation import direction, travel
-from naruto_daily.ten_tails.raid import Raid
-from naruto_daily.ten_tails.room import RoomWait
-from naruto_daily.ten_tails.room_names import names_image, promotes
-from naruto_daily.ten_tails.vision import Frame, GRIDS, ORIGINS, markers
+from naruto_team_raid.ten_tails.battle import Battle
+from naruto_team_raid.ten_tails.navigation import direction, travel
+from naruto_team_raid.ten_tails.raid import Raid
+from naruto_team_raid.room import RoomWait
+from naruto_team_raid.room_names import names_image, promotes
+from naruto_team_raid.vision import Frame, GRIDS, ORIGINS, markers
 
 ROOT = Path(__file__).parents[1]
 
@@ -179,7 +179,7 @@ def test_twelve_player_ad_leaves_on_first_frame_even_with_short_leader_name(ad, 
     image[345:360, 172:283] = 225
     label = cv2.resize(markers()[ad] * 255, (63, 26), interpolation=cv2.INTER_AREA)
     image[y:y + 26, x:x + 63] = label[:, :, None]
-    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion', lambda _: pytest.fail('不应等待文字识别'))
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: pytest.fail('不应等待文字识别'))
     device = Device(lobby(), Frame(image), dialog('exit_team'), lobby(), picture('skip'))
     assert device.raid().match(180)
     assert device.taps == [(1289, 885), (1768, 992), (780, 680), (1289, 885)]
@@ -273,7 +273,7 @@ def test_player_names_and_separate_lines_are_not_ads(message):
 
 def test_text_detection_only_scans_names_and_rescans_on_roster_change(monkeypatch):
     calls = []
-    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion',
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion',
                         lambda page: calls.append(page.shape) or len(calls) == 2)
     image = member().bgr
     image[331:350, 719:800] = 230
@@ -297,14 +297,14 @@ def test_slow_text_check_rechecks_room_before_exit(monkeypatch):
         device.sleep(.5)
         return True
 
-    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion', read)
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', read)
     assert device.raid().match(180)
     assert device.taps == [(1289, 885), (947, 900)]
 
 
 def test_similar_ink_count_in_a_different_name_prompts_a_new_read(monkeypatch):
     calls = []
-    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion',
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion',
                         lambda page: calls.append(page.shape) or len(calls) == 2)
     room = RoomWait(set())
     image = member().bgr

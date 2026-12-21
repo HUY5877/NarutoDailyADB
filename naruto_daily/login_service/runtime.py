@@ -22,13 +22,15 @@ from typing import TYPE_CHECKING
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS
 from naruto_daily.common.environment import model_environment_for_child
 
+from naruto_weekly import ARENA_WEEKLY_SECONDS
+
 from .config import ServiceConfig
 from .ldplayer import LDPlayerError, LDPlayerPoolFull
 from .log_events import is_private_capture_message
 from .models import HttpError, ISO_PATTERN, TaskRecord, UUID_PATTERN, equal_secret, parse_submission
 from .queue import MockRedisQueue, RedisQueueError, RedisTaskQueue, SAFE_DRIVER_ERRORS, SAFE_TASK_ERROR
 from .run_logs import RedisRunReporter, TERMINAL as RUN_TERMINAL_STATUSES
-from .user_options import ARENA_WEEKLY_SECONDS, task_message
+from .user_options import task_message
 
 if TYPE_CHECKING:
     from .storage import ObjectStorage

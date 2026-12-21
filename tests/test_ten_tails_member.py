@@ -3,8 +3,8 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.ten_tails.member import RaidMember, player_defeated
-from naruto_daily.ten_tails.vision import Frame, markers
+from naruto_team_raid.member import RaidMember, player_defeated
+from naruto_team_raid.vision import Frame, markers
 
 
 def blank():

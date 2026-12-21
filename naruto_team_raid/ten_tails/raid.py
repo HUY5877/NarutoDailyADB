@@ -3,8 +3,8 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
-from .room import RoomWait, same_room
-from .vision import Frame, live_frames
+from ..room import RoomWait, same_room
+from ..vision import Frame, live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
 ENTRY = ('home', 'hall', 'menu', 'ten')

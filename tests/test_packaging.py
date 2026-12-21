@@ -31,11 +31,12 @@ def copy_build_project(tmp_path):
     build_root.mkdir()
     for filename in ("pyproject.toml", "setup.py"):
         shutil.copy2(project_root / filename, build_root / filename)
-    shutil.copytree(
-        project_root / "naruto_daily", build_root / "naruto_daily",
-        # 本地模型缓存不属于发行包，避免每次验证团本资源都复制数 GB 的权重。
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env", ".data"),
-    )
+    for package in ("naruto_daily", "naruto_weekly", "naruto_team_raid"):
+        shutil.copytree(
+            project_root / package, build_root / package,
+            # 本地模型缓存不属于发行包。
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env", ".data"),
+        )
     shutil.copytree(project_root / "assets", build_root / "assets")
     return build_root
 
@@ -111,7 +112,11 @@ import numpy as np
 installed_root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(installed_root))
 from naruto_daily.login_service import qr_navigation
-from naruto_daily.ten_tails.vision import markers, ORIGINS
+from naruto_team_raid.vision import markers, ORIGINS
+from naruto_team_raid.ten_tails import handle_ten_tails
+from naruto_weekly.entry import enter_arena
+from naruto_weekly.battle import run_duel_battle
+from naruto_daily.runner import ActionRunner
 from naruto_daily.common.battle_result import failure_banner_visible
 
 gray = np.zeros((675, 1200), np.uint8)
@@ -121,8 +126,13 @@ h, w = failure.shape
 gray[150:150 + h, 400:400 + w] = failure
 assert failure_banner_visible(gray)
 
+assert handle_ten_tails.__module__ == 'naruto_team_raid.ten_tails.handler'
+assert run_duel_battle.__module__ == 'naruto_weekly.battle'
+assert enter_arena.__module__ == 'naruto_weekly.entry'
+assert not (installed_root / 'naruto_daily/arena').exists()
+assert not (installed_root / 'naruto_daily/ten_tails').exists()
 assert set(markers()) == set(ORIGINS)
-assert (installed_root / 'naruto_daily/ten_tails/room_names.ps1').is_file()
+assert (installed_root / 'naruto_team_raid/room_names.ps1').is_file()
 assert all(mask.dtype == np.uint8 and mask.ndim == 2 for mask in markers().values())
 assert Path(qr_navigation.__file__).resolve().is_relative_to(installed_root)
 names = ('qq_android', 'start_game', 'switch_account', 'add_account',

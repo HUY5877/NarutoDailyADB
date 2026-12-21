@@ -16,12 +16,12 @@ from naruto_daily.common.execution import DailyDeadlineExceeded, current_phase_e
 from naruto_daily.common.module_reporting import module_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError, _decode_png, find_template_in_png
-from naruto_daily.battle import run_duel_battle
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.login import popups
 from naruto_daily.runner import ActionRunner
 from naruto_daily.tasks import build_all
-from .user_options import ARENA_WEEKLY_SECONDS, UserOptions, parse_user_options
+from naruto_weekly.battle import run_weekly
+from .user_options import UserOptions, parse_user_options
 
 
 LOGGER = logging.getLogger("naruto_daily")
@@ -291,24 +291,13 @@ class DailySession:
             self._set_deadline(deadline)
             summary = self._runner().run(self._daily_actions)
             self._remaining()
-        if self.user_options.get('mainTask') != 'arena_weekly':
-            return summary.action_count
-        # 登录和决斗场入口不占用周胜的 40 分钟；离开旧预算后再开始战斗预算。
-        battle_deadline = self._clock() + ARENA_WEEKLY_SECONDS
-        self._set_deadline(battle_deadline)
-        if on_arena_started is not None:
-            on_arena_started(battle_deadline)
-        LOGGER.info('开始决斗场周胜战斗，从本次模块调用起计时 40 分钟，到时结束执行进程')
-        battle = dict(timeout_seconds=ARENA_WEEKLY_SECONDS, tap_interval_seconds=0, end_targets=[])
-        try:
-            with module_scope('arena_weekly'), execution_scope(
-                battle_deadline, clock=self._clock, sleep=self._sleep_impl,
-            ):
-                while True:
-                    run_duel_battle(self.client, battle, template_matcher=self._match,
-                                    asset_root=self.asset_root, sleep=self._sleep, clock=self._clock)
-        except (TimeoutError, subprocess.TimeoutExpired):
-            if self._clock() < battle_deadline:
-                raise
-        LOGGER.info('决斗场周胜已执行满 40 分钟，结束本次任务')
+        if self.user_options.get('mainTask') == 'arena_weekly':
+            def arena_started(battle_deadline):
+                self._set_deadline(battle_deadline)
+                if on_arena_started is not None:
+                    on_arena_started(battle_deadline)
+
+            run_weekly(self.client, on_started=arena_started, clock=self._clock,
+                       sleep=self._sleep_impl, battle_sleep=self._sleep,
+                       template_matcher=self._match, asset_root=self.asset_root)
         return summary.action_count

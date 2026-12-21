@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.arena.settings import ADVANCED_SELECTED, _SettingsFlow
+from naruto_weekly.settings import ADVANCED_SELECTED, _SettingsFlow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError, find_template_in_png
 

@@ -5,15 +5,17 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
+from naruto_daily.common.config_checks import (
+    ConfigError, coordinate as _coordinate, require_exact_keys as _require_exact_keys,
+    validate_click_waits as _validate_click_waits, validate_template_target as _validate_template_target,
+    validate_multimodal_config as _validate_multimodal_config,
+)
 from naruto_daily.common.environment import EnvironmentConfigError, read_environment, resolve_environment
+from naruto_team_raid import config as raid_config
+from naruto_weekly import config as weekly_config
 
 LOGGER = logging.getLogger("naruto_daily")
-
-
-class ConfigError(ValueError):
-    """配置缺失、含义不明确或不符合安全限制。"""
 
 
 @dataclass(frozen=True)
@@ -34,17 +36,8 @@ class Settings:
 ROOT_KEYS = {"adb_path", "serial", "screen", "tasks"}
 TASK_NAMES = {"login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "sign_in", "stamina", "recruit", "abundance", "survival_challenge", "squad_assault", "ten_tails", "secret_realm", "arena_weekly"}
 ACTION_KEYS = {
-    "handle_ten_tails": {"type", "match_wait_seconds", "max_retries"},
-    "prepare_arena_matchmaking": {
-        "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
-        "scroll_swipes", "settings_button", "advanced_tab", "players_only_label",
-        "checked_template", "unchecked_template", "checkbox_threshold", "checkbox_x_offset",
-        "checkbox_y_offset", "return_to_main",
-    },
-    "enter_arena": {
-        "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
-        "max_swipes", "multimodal", "battle_entry", "ready_marker",
-    },
+    **raid_config.ACTION_KEYS,
+    **weekly_config.ACTION_KEYS,
     "main_menu_tap": {"type", "name", "main_menu", "multimodal", "timeout_seconds",
                       "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds"},
     "handle_ichiraku_takeout": {"type", "timeout_seconds", "post_click_wait_seconds", "multimodal"},
@@ -115,74 +108,6 @@ ACTION_KEYS = {
 CLICK_WAIT_KEYS = {"pre_click_wait_seconds", "post_click_wait_seconds"}
 
 
-def _require_exact_keys(
-    value: dict[str, Any],
-    expected: set[str],
-    context: str,
-    optional: set[str] | None = None,
-) -> None:
-    optional = optional or set()
-    unknown = set(value) - expected
-    missing = expected - set(value) - optional
-    if unknown:
-        raise ConfigError(f"{context} 包含未知字段：{sorted(unknown)}")
-    if missing:
-        raise ConfigError(f"{context} 缺少字段：{sorted(missing)}")
-
-
-def _coordinate(value: Any, limit: int, context: str) -> None:
-    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < limit:
-        raise ConfigError(f"{context} 坐标必须在 0 到 {limit - 1} 之间")
-
-
-def _validate_template_target(target: Any, width: int, height: int, context: str, require_name: bool) -> None:
-    keys = {"template", "left", "top", "right", "bottom", "threshold"}
-    if require_name:
-        keys.add("name")
-    if not isinstance(target, dict):
-        raise ConfigError(f"{context} 必须是模板目标对象")
-    _require_exact_keys(target, keys | {"alternate_templates"}, context, optional={"alternate_templates"})
-    if require_name and (not isinstance(target["name"], str) or not target["name"].strip()):
-        raise ConfigError(f"{context} 的 name 必须是非空字符串")
-    template = target["template"]
-    if not isinstance(template, str) or not template.strip() or Path(template).is_absolute() or ".." in Path(template).parts:
-        raise ConfigError(f"{context} 的模板必须是配置目录内的相对路径")
-    alternatives = target.get("alternate_templates", [])
-    if not isinstance(alternatives, list):
-        raise ConfigError(f"{context}.alternate_templates 必须是模板路径列表")
-    for template in alternatives:
-        if not isinstance(template, str) or not template.strip() or Path(template).is_absolute() or ".." in Path(template).parts:
-            raise ConfigError(f"{context} 的备用模板必须是配置目录内的相对路径")
-    left, top, right, bottom = (target[key] for key in ("left", "top", "right", "bottom"))
-    _coordinate(left, width, context)
-    _coordinate(top, height, context)
-    if not isinstance(right, int) or not left < right <= width:
-        raise ConfigError(f"{context} 的 right 必须大于 left 且不超过屏幕宽度")
-    if not isinstance(bottom, int) or not top < bottom <= height:
-        raise ConfigError(f"{context} 的 bottom 必须大于 top 且不超过屏幕高度")
-    threshold = target["threshold"]
-    if not isinstance(threshold, (int, float)) or isinstance(threshold, bool) or not 0 < threshold <= 1:
-        raise ConfigError(f"{context} 的 threshold 必须大于 0 且不超过 1")
-
-
-def _validate_multimodal_config(model: Any, context: str) -> None:
-    if not isinstance(model, dict):
-        raise ConfigError(f'{context} 必须是对象')
-    _require_exact_keys(model, {'base_url', 'model', 'timeout_seconds', 'max_calls'}, f'{context}',
-                        optional={'base_url', 'model'})
-    if 'base_url' in model:
-        url = urlsplit(model['base_url']) if isinstance(model['base_url'], str) else None
-        if not url or url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
-            raise ConfigError(f'{context}.base_url 必须是 HTTPS API 地址')
-    if 'model' in model and (not isinstance(model['model'], str) or not model['model'].strip()):
-        raise ConfigError(f'{context}.model 必须是非空模型名称')
-    request_timeout = model['timeout_seconds']
-    if type(request_timeout) not in (float, int) or not 1 <= request_timeout <= 30:
-        raise ConfigError(f'{context}.timeout_seconds 必须在 1 到 30 之间')
-    if type(model['max_calls']) is not int or not 2 <= model['max_calls'] <= 10:
-        raise ConfigError(f'{context}.max_calls 必须在 2 到 10 之间')
-
-
 def _validate_main_target(target, context, *, marker=False):
     from naruto_daily.llm.scene_choices import MAIN_TARGETS
     _require_exact_keys(target, {'name', 'main_menu', 'multimodal'}, context,
@@ -225,15 +150,6 @@ def _validate_battle(battle: Any, width: int, height: int, context: str, max_tim
         _coordinate(button["y"], height, context)
         if button["x"] < 1200 or button["y"] < 450:
             raise ConfigError(f"{context}.battle 按钮必须位于右下战斗操作区域")
-
-
-def _validate_click_waits(action: dict, context: str) -> tuple[float, float]:
-    pre_wait = action.get("pre_click_wait_seconds", 1)
-    post_wait = action.get("post_click_wait_seconds", 1)
-    for key, value in (("pre_click_wait_seconds", pre_wait), ("post_click_wait_seconds", post_wait)):
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 10:
-            raise ConfigError(f"{context} 的 {key} 必须在 0 到 10 之间")
-    return float(pre_wait), float(post_wait)
 
 
 def _normalize_action(action: Any, task_name: str) -> Any:
@@ -324,61 +240,11 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         # 兼容旧配置；装备流程已全部使用模型判断，不再依赖这四个模板。
         optional_keys = optional_keys | {"one_click_sweep", "start_sweep", "sweep_done", "advance"}
     _require_exact_keys(action, ACTION_KEYS[action_type], context, optional_keys)
-    if action_type == "handle_ten_tails":
-        if (width, height) != (1920, 1080):
-            raise ConfigError(f"{context} 的十尾人柱力只支持 1920×1080")
-        if type(action["match_wait_seconds"]) is not int or not 30 <= action["match_wait_seconds"] <= 600:
-            raise ConfigError(f"{context}.match_wait_seconds 必须为 30 到 600 之间的整数")
-        retries = action.get('max_retries', 2)
-        if type(retries) is not int or retries < 0:
-            raise ConfigError(f"{context}.max_retries 必须为非负整数")
-        return
-    if action_type == "prepare_arena_matchmaking":
-        if (width, height) != (1920, 1080):
-            raise ConfigError(f"{context} 的决斗场匹配设置只支持 1920×1080 安卓画面")
-        for key, lower, upper in (("timeout_seconds", 1, 300), ("poll_seconds", 0.2, 5)):
-            value = action[key]
-            if type(value) not in (int, float) or not lower <= value <= upper:
-                raise ConfigError(f"{context}.{key} 必须在 {lower} 到 {upper} 之间")
-        if action["poll_seconds"] > action["timeout_seconds"]:
-            raise ConfigError(f"{context}.poll_seconds 不能大于 timeout_seconds")
-        if type(action["scroll_swipes"]) is not int or not 1 <= action["scroll_swipes"] <= 20:
-            raise ConfigError(f"{context}.scroll_swipes 必须在 1 到 20 之间")
-        _validate_click_waits(action, context)
-        for key in ("settings_button", "advanced_tab", "players_only_label"):
-            _validate_template_target(action[key], width, height, f"{context}.{key}", require_name=True)
-        for key in ("checked_template", "unchecked_template"):
-            template = action[key]
-            if not isinstance(template, str) or not template.strip() or Path(template).is_absolute() or ".." in Path(template).parts:
-                raise ConfigError(f"{context}.{key} 必须是配置目录内的相对路径")
-        threshold = action["checkbox_threshold"]
-        if type(threshold) not in (int, float) or not .8 <= threshold <= 1:
-            raise ConfigError(f"{context}.checkbox_threshold 必须在 0.8 到 1 之间")
-        for key, limit in (("checkbox_x_offset", width), ("checkbox_y_offset", height)):
-            if type(action[key]) is not int or not -limit <= action[key] <= limit:
-                raise ConfigError(f"{context}.{key} 必须是 {-limit} 到 {limit} 之间的整数")
-        nested_return = action["return_to_main"]
-        if not isinstance(nested_return, dict) or nested_return.get("type") != "return_to_main":
-            raise ConfigError(f"{context}.return_to_main 必须是 return_to_main 动作")
-        _validate_action(nested_return, width, height, f"{context}.return_to_main")
-        return
-    elif action_type == "enter_arena":
-        if (width, height) != (1920, 1080):
-            raise ConfigError(f"{context} 的决斗场入口只支持 1920×1080 安卓画面")
-        for key, lower, upper in (("timeout_seconds", 1, 600), ("poll_seconds", 0.2, 5)):
-            value = action[key]
-            if type(value) not in (int, float) or not lower <= value <= upper:
-                raise ConfigError(f"{context}.{key} 必须在 {lower} 到 {upper} 之间")
-        if action["poll_seconds"] > action["timeout_seconds"]:
-            raise ConfigError(f"{context}.poll_seconds 不能大于 timeout_seconds")
-        if type(action["max_swipes"]) is not int or not 0 <= action["max_swipes"] <= 15:
-            raise ConfigError(f"{context}.max_swipes 必须在 0 到 15 之间")
-        _validate_click_waits(action, context)
-        _validate_multimodal_config(action["multimodal"], f"{context}.multimodal")
-        for key in ("battle_entry", "ready_marker"):
-            _validate_template_target(action[key], width, height, f"{context}.{key}", require_name=True)
-        return
-    elif action_type == "wait":
+    if action_type in raid_config.ACTION_KEYS:
+        return raid_config.validate_action(action, width, height, context)
+    if action_type in weekly_config.ACTION_KEYS:
+        return weekly_config.validate_action(action, width, height, context, _validate_action)
+    if action_type == "wait":
         seconds = action["seconds"]
         if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 <= seconds <= 300:
             raise ConfigError(f"{context} 的等待时间必须在 0 到 300 秒之间")

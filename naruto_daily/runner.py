@@ -24,10 +24,11 @@ from .abundance import handle_abundance
 from .secret_realm import handle_secret_realm
 from .survival_challenge import handle_survival_challenge
 from .squad_assault import handle_squad_assault
-from .ten_tails import handle_ten_tails
 from .ichiraku import handle_ichiraku_takeout
 from .equipment import handle_equipment_upgrade
-from .arena import enter_arena, prepare_arena_matchmaking
+from naruto_team_raid.ten_tails import handle_ten_tails
+from naruto_weekly.entry import enter_arena
+from naruto_weekly.settings import prepare_arena_matchmaking
 
 
 LOGGER = logging.getLogger("naruto_daily")

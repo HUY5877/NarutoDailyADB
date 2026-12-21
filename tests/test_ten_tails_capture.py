@@ -13,9 +13,9 @@ import pytest
 from naruto_daily.common import ldplayer_capture as ld, visual
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
-from naruto_daily.ten_tails import capture, vision
-from naruto_daily.ten_tails.raid import Raid
-from naruto_daily.ten_tails.vision import Frame
+from naruto_team_raid import capture, vision
+from naruto_team_raid.ten_tails.raid import Raid
+from naruto_team_raid.vision import Frame
 
 
 @pytest.fixture

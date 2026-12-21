@@ -2,25 +2,15 @@
 
 from typing import Literal, NotRequired, TypedDict, cast
 
+from naruto_team_raid.messages import MESSAGES as RAID_MESSAGES
+
 
 SecretRealmMode = Literal['once', 'all', 'skip']
 MainTask = Literal['daily', 'arena_weekly', 'team_raid']
-ARENA_WEEKLY_SECONDS = 40 * 60
-
-# 复用扫码服务已有的执行状态码。展示给用户时标明实际选择的任务。
-_RAID_MESSAGES = {
-    'running_daily': '登录成功，开始执行团队副本「十尾人柱力」',
-    'completed': '团队副本「十尾人柱力」任务已结束，请查看任务记录。',
-    'daily_failed': '团队副本「十尾人柱力」执行失败，请查看任务记录。',
-    'daily_timeout': '团队副本「十尾人柱力」已达到执行时限，任务已停止。',
-    'login_finish_timeout': '团队副本登录收尾超时，任务已停止。',
-}
 
 
 def task_message(main_task: MainTask, code: str | None, default: str) -> str:
-    if main_task == 'team_raid' and code in _RAID_MESSAGES:
-        return _RAID_MESSAGES[code]
-    return default
+    return RAID_MESSAGES.get(code, default) if main_task == 'team_raid' else default
 
 
 class UserOptions(TypedDict):

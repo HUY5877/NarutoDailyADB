@@ -4,7 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution
 from naruto_daily.common.visual import VisualError
 from .navigation import JOYSTICK, cover, direction, travel
-from .vision import live_frames
+from ..vision import live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
 SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
