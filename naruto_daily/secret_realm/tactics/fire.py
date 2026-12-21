@@ -1,5 +1,24 @@
 """烈炎秘境。离开地火、拾取赤炎散、判断黑祸和躲避后的回身时机。"""
+from dataclasses import replace
+
 from .actions import Command, _direction, strike, walk
+
+
+def observe(plan, s, t):
+    check = plan.fire_candidate
+    plan.fire_candidate = None
+    # 蓝光和细线偶尔在脚环斜上方拼出假弧。刚走位、替身或受击时可能真换了排。
+    if (s.player and s.player[1] < 300 and not s.danger and plan.last_position
+            and t >= max(9, plan.under_attack_until) and t-max(plan.last_move, plan.last_escape) > .4
+            and 0 < t-plan.position_at <= .32
+            and plan.last_position[1]-s.player[1] >= 76 and abs(s.player[0]-plan.last_position[0]) >= 60):
+        # 也可能是上一帧看错。连续两帧都在新位置附近就接受，不必等计时结束。
+        if check and abs(check[0]-s.player[0]) < 45 and abs(check[1]-s.player[1]) < 25:
+            return s
+        plan.fire_candidate = s.player
+        # 最近一卷也按脚环选取。两处一起等下一帧复查，不能用旧坐标冒充当前位置。
+        return replace(s, player=None, pickup=None)
+    return s
 
 
 def opening(plan, s, t):

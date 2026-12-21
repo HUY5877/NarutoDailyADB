@@ -9,6 +9,104 @@ from naruto_daily.secret_realm.vision import Scene, observe
 from secret_frames import PATCHES, blank
 
 
+def middle_lane(at=12, realm='烈炎秘境'):
+    plan = Strategy(realm)
+    plan.opening = 2
+    plan.last_position, plan.position_at = (257, 349), at-.14
+    plan.last_enemy = at-.5
+    return plan
+
+
+def test_fire_checks_both_feet_and_scroll_after_an_unexplained_jump():
+    plan = middle_lane()
+    # 中排上方的蓝线被认成脚环。按这排选中的卷轴会让人横走 930 毫秒。
+    glare = Scene(player=(363, 247), pickup=(677, 257), hp=64)
+    cmd = plan.decide(glare, 12)
+    assert cmd.move is None and '普攻' in cmd.keys
+    assert (plan.last_position, plan.position_at) == ((257, 349), 12-.14)
+    assert plan.last_pickup < 0
+    actual = Scene(player=(263, 351), pickup=(336, 418), hp=64)
+    assert plan.decide(actual, 12.15).move[:2] == (0, 1)
+    assert plan.last_position == actual.player and plan.last_pickup == 12.15
+
+
+def test_fire_accepts_a_confirmed_upper_lane_immediately():
+    # 前一次也可能把下排的卷轴当成了自己。上排连续看到相近的脚环，就按新位置判断。
+    plan = middle_lane()
+    plan.last_position = (383, 405)
+    assert plan.decide(Scene(player=(268, 279)), 12).move is None
+    same_lane = Scene(player=(288, 274), enemy=(520, 280))
+    assert plan.decide(same_lane, 12.14).move[:2] == (1, 0)
+    assert plan.last_position == (288, 274)
+
+
+def test_fire_interrupted_sightings_do_not_confirm_the_jump():
+    plan = middle_lane()
+    plan.position_at = 11.92
+    scene = Scene(player=(363, 247), pickup=(677, 257))
+    plan.decide(scene, 12)
+    plan.decide(Scene(), 12.09)
+    assert plan.decide(scene, 12.18).move is None
+    assert plan.last_position == (257, 349)
+
+
+@pytest.mark.parametrize('other', [(357, 259), (505, 242)])
+def test_fire_rechecks_the_boss_lane_without_sticking_to_a_stale_position(other):
+    plan = middle_lane()
+    scene = Scene(player=(503, 272), enemy=(646, 426))
+    assert plan.decide(scene, 12).move is None
+    assert plan.decide(Scene(player=other, enemy=(646, 426)), 12.13).move is None
+    assert plan.decide(scene, 12.26).move == (0, 1, 720)
+    assert plan.last_position == scene.player
+
+
+@pytest.mark.parametrize('attr, value', [
+    ('last_move', 11.7), ('last_escape', 11.7), ('under_attack_until', 13),
+    ('position_at', 11.5), ('last_position', None),
+])
+def test_fire_keeps_a_plausible_new_position(attr, value):
+    plan = middle_lane()
+    setattr(plan, attr, value)
+    plan.decide(Scene(player=(363, 247)), 12)
+    assert (plan.last_position, plan.position_at) == ((363, 247), 12)
+
+
+@pytest.mark.parametrize('point, at, realm', [
+    ((258, 249), 12, '烈炎秘境'), ((397, 349), 12, '烈炎秘境'),
+    ((397, 286), 12, '烈炎秘境'), ((397, 247), 8, '烈炎秘境'),
+    ((397, 247), 12, '水牢秘境'),
+])
+def test_only_recheck_a_large_diagonal_jump_after_the_fire_opening(point, at, realm):
+    plan = middle_lane(at, realm)
+    plan.decide(Scene(player=point), at)
+    assert (plan.last_position, plan.position_at) == (point, at)
+
+
+def test_fire_keeps_ground_warnings_and_uses_the_last_clear_lane_when_obscured():
+    plan = middle_lane()
+    assert plan.decide(Scene(player=(363, 247), danger=255), 12).move == (0, 1, 610)
+    assert plan.last_position == (363, 247)
+
+    plan = middle_lane()
+    plan.decide(Scene(player=(363, 247)), 12)
+    assert plan.decide(Scene(danger=389), 12.15).move == (0, -1, 610)
+
+
+def test_fire_cleanses_before_chasing_a_doubtful_position():
+    plan = middle_lane()
+    scene = Scene(player=(363, 247), scroll=True, cursed=True)
+    assert plan.decide(scene, 12).keys == ('特殊秘卷',)
+    assert plan.last_position == (257, 349)
+
+
+def test_fire_reacts_to_a_hit_detected_on_the_same_frame_as_the_jump():
+    plan = middle_lane()
+    plan.health.extend((65, 55))
+    plan.last_hp = 65
+    plan.decide(Scene(player=(363, 247), hp=55), 12)
+    assert plan.last_position == (363, 247) and plan.under_attack_until > 12
+
+
 @pytest.mark.parametrize('row, move', [(370, True), (310, False)])
 def test_fire_closes_the_vertical_gap_before_attacking_outside_the_circle(row, move):
     plan = Strategy(None)

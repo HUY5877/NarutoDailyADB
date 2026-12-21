@@ -98,6 +98,7 @@ class Strategy:
         self.split_pickup = False
         self.cursed_at = -100.
         self.last_fire = (-100., 0)
+        self.fire_candidate = None
         self.last_lightning_lane = (-100., 0)
         self.last_lane_correction = -100.
         self.lightning_feet = (-100., None)
@@ -124,6 +125,8 @@ class Strategy:
             scene = rock.observe(self, scene, now)
         elif scene.cue:
             self.last_cue, self.cue_at = scene.cue, now
+        if self.realm == '烈炎秘境':
+            scene = fire.observe(self, scene, now)
         if scene.enemy:
             self.last_enemy = now
         if scene.player:
