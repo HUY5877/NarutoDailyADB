@@ -373,6 +373,65 @@ def test_fire_first_pickup_checks_for_a_clear_exit_on_the_left(left, right, red,
     assert _fire_left_exit(screen, player) is exit_left
 
 
+def _first_scroll_frame(x=374, y=264, angle=82, width=3, left=320, red=34, scroll=True):
+    screen = np.full((540, 960, 3), 60, np.uint8)
+    screen[12:, left:900, 2] += red
+    if scroll:
+        screen[202:236, 848:882] = (50, 202, 50)
+    cv2.ellipse(screen, (x, y), (44, 15), 0, 90-angle//2, 90+angle//2, (228, 196, 82), width)
+    return screen
+
+
+@pytest.mark.parametrize('width,angle', [(3, 82), (5, 60)])
+def test_fire_faint_arc_only_guides_the_first_exit(width, angle):
+    screen = _first_scroll_frame(width=width, angle=angle)
+    gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+    s = observe(screen, gray, '烈炎秘境')
+    assert s.scroll and s.fire_exit_left
+    assert s.player is None and s.pickup is None and s.enemy is None and s.danger is None
+    plan = Strategy('烈炎秘境')
+    assert plan.decide(Scene(hp=100, player=(266, 310)), .9).move == (-1, -1, 1020)
+    assert plan.decide(s, 2.5).move == (-1, 1, 560)
+    assert plan.last_position == (266, 310)
+    assert plan.decide(s, 3.4).move != (-1, 1, 560)
+
+
+@pytest.mark.parametrize('variation', [
+    dict(x=320), dict(x=420), dict(y=312), dict(angle=60, width=1),
+    dict(left=0), dict(left=550), dict(red=90), dict(scroll=False),
+])
+def test_fire_faint_arc_alone_never_grants_an_exit(variation):
+    screen = _first_scroll_frame(**variation)
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+    assert not s.fire_exit_left
+
+
+@pytest.mark.parametrize('realm', ['毒风秘境', '水牢秘境', '雷霆秘境', '落岩秘境', '罡体秘境', '阴阳秘境'])
+def test_fire_exit_never_changes_another_realm(realm):
+    screen = _first_scroll_frame()
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), realm)
+    assert not s.fire_exit_left
+
+
+@pytest.mark.parametrize('warning', ['红条', '管数', '已看见首领', '地火'])
+def test_fire_first_exit_rejects_faint_arc_when_other_signs_are_visible(monkeypatch, warning):
+    from naruto_daily.secret_realm import vision
+
+    screen = _first_scroll_frame()
+    if warning == '红条':
+        screen[496:501, 190:530] = (20, 30, 220)
+    elif warning == '管数':
+        monkeypatch.setattr(vision, 'locate_boss_bar', lambda gray: (7, (0, 0)))
+    elif warning == '已看见首领':
+        monkeypatch.setattr(vision, '_fire_boss', lambda mini: (490, 300))
+    else:
+        monkeypatch.setattr(vision, '_fire_lane', lambda mini, pos: 300)
+    s = observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '烈炎秘境')
+    assert s.scroll and s.player is None
+    assert s.boss_bar or s.bars or s.enemy or s.danger
+    assert not s.fire_exit_left
+
+
 def test_fire_first_pickup_can_cross_the_edge_once_and_keeps_cleanse_first():
     def opener():
         plan = Strategy('烈炎秘境')

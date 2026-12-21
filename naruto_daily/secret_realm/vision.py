@@ -138,7 +138,8 @@ def _mask_boss_bar(mask, hsv):
             strip[top+1:bottom] = 0
 
 
-def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False, min_red=None):
+def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightning=False,
+          min_red=None, min_blue_arc=.15):
     if blue:
         low = (85, 130, 237) if icy else (85, 57, 157)
         mask = cv2.inRange(hsv, low, (114, 255, 255))
@@ -178,7 +179,7 @@ def _ring(hsv, blue, wall=None, outside=None, *, icy=False, barrier=None, lightn
             if ((not near_base or area[18:24, 24:35].sum() >= 10)
                     and (not lightning or _lightning_ring(hsv, x, y))
                     and area[radius < .60].mean() < .12 and area[(radius > 1.35) & (radius < 1.89)].mean() < .13
-                    and area[(radius > .7) & (radius < 1.29)].mean() > .15):
+                    and area[(radius > .7) & (radius < 1.29)].mean() > min_blue_arc):
                 return 2*x, 2*y
         else:
             core = cv2.inRange(hsv[y-5:y+6, x-12:x+13], (8, 40, 218), (40, 255, 255))
@@ -2210,9 +2211,15 @@ def observe(screen, gray, realm):
                 player = None
         # 捡到赤炎散时镜头跟着角色移动，脚环下弧可能模糊。椭圆轮廓只用来判定开场撤退方向。
         origin = player or ring
-        if (available and not enemy and origin and not boss_bar and fire_center_x is None
+        if (available and not enemy and not boss_bar and fire_center_x is None
                 and (danger is None or danger < 345)):
-            fire_exit_left = _fire_left_exit(screen, origin)
+            if not origin and danger is None and bars is None:
+                # 拿卷时移动镜头，脚环可能只剩一截下弧。仅用来核对红区左缘，不填进玩家坐标。
+                faint = _ring(mini, True, min_blue_arc=.10)
+                if faint and 238 <= faint[1] <= 302:
+                    origin = faint
+            if origin:
+                fire_exit_left = _fire_left_exit(screen, origin)
     elif realm == '雷霆秘境':
         danger = _fire_lane(mini, lightning=True)
     arrow = _enemy_arrow(hsv)
