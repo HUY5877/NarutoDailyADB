@@ -995,6 +995,32 @@ def test_failed_load_can_return_to_lobby_before_first_battle_frame():
     assert not device.connected and not device.moves and not device.taps
 
 
+def moving_hall(x, y):
+    sign = markers()['hall']
+    h, w = sign.shape
+    image = picture(cross=(1393, 38)).bgr
+    x0, y0 = x - w // 2, y - h // 2
+    image[y0:y0 + h, x0:x0 + w] = sign[..., None] * 255
+    return Frame(image)
+
+
+def test_sign_moves_during_entry_and_only_latest_position_is_tapped():
+    device = Device(picture(), moving_hall(1122, 244), hall(), menu('one'))
+    assert device.raid().select(moving_hall(1054, 282)).page == 'ten'
+    assert device.taps == [(1821, 325)]
+    assert not device.moves
+
+
+def test_stationary_offset_entrance_uses_fresh_position_and_never_taps_a_moving_one():
+    device = Device(moving_hall(1023, 243), menu('one'))
+    assert device.raid().select(moving_hall(1022, 244)).page == 'ten'
+    assert device.taps == [(1364, 324)]
+    device = Device(*(moving_hall(980 + 30 * n, 244) for n in range(5)))
+    with pytest.raises(VisualError, match='入口仍在移动'):
+        device.raid().select(moving_hall(924, 244))
+    assert not device.taps and not device.moves
+
+
 def test_moving_to_raid_entrance_from_left_hall_and_returning_without_moving():
     left = picture('hall_left', cross=(1393, 38))
     assert left.page == 'hall' and left.hall is None
