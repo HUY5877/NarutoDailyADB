@@ -143,6 +143,12 @@ def test_captain_ambiguous_or_obscured_is_inconclusive(member):
     assert member.map_captain(Frame(blank())) is None
     assert member.map_captain(map_view(member, 5, badge=False, flag=False)) is None
     assert member.map_captain(map_view(member, badge=False)) is None
+    # 人多时队友的金色称号能挡住队号和红旗，不能据此判定已被换下。
+    for side in (slice(469, 482), slice(498, 512)):
+        covered = map_view(member, flag=False)
+        covered.bgr[425:454, side] = 0
+        covered.bgr[416:424, 469:511] = (28, 181, 241)
+        assert member.map_captain(covered) is None
     frame = map_view(member)
     stamp(frame.bgr, member.map_name, 780, 537)
     assert member.map_captain(frame) is None

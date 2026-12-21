@@ -96,7 +96,9 @@ class RaidMember:
         y += 174
         # 昵称前依次有金色菱形队号和等级。确认队号还在，避免把技能、聊天当地图。
         badge = frame.hsv[y - 6:y + 41, x - 101:x - 59]
-        if cv2.countNonZero(cv2.inRange(badge, (14, 104, 119), (35, 255, 255))) < 100:
+        # 他人的金色称号可能恰好遮住数字。菱形左右两角要同时可见。
+        gold = cv2.inRange(badge, (14, 104, 119), (35, 255, 255))
+        if cv2.countNonZero(gold[13:34, :9]) < 16 or cv2.countNonZero(gold[13:34, -9:]) < 16:
             return None
         area = frame.bgr[y + 5:y + 31, x - 122:x - 102].astype(np.int16)
         blue, green, red = cv2.split(area)
