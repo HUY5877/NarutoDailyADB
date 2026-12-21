@@ -1150,7 +1150,7 @@ def test_version_prompt_never_triggers_a_retry_tap(name):
 
 
 @pytest.mark.parametrize('walk_out_first', [True, False])
-def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first):
+def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first, caplog):
     ready = (menu('one'), dialog('no_reward'), lobby())
     reset = (hall(), picture('ninja'), picture('ninja'), hall())
     missing = (*ready, member(), dialog('exit_team'), *reset)
@@ -1160,7 +1160,12 @@ def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first):
     first, second = (missing, failed) if walk_out_first else (failed, missing)
     device = Device(*first, *second, *ready, picture('skip'), combat(1, (0, 1)),
                     final, final, hall(), picture('ninja'))
-    assert device.raid().run(1, practice=True, max_retries=1) == 'cleared'
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert device.raid().run(1, practice=True, max_retries=1) == 'cleared'
+    kinds = ('组队', '战斗') if walk_out_first else ('战斗', '组队')
+    notices = [r.getMessage() for r in caplog.records
+               if getattr(r, 'action_index', None) == 0 and '次重试' in r.getMessage()]
+    assert notices == [f'十尾人柱力{kind}第 1/1 次重试，重新匹配进房' for kind in kinds]
     assert device.taps.count((1289, 885)) == 3
     assert device.taps.count((1768, 992)) == 1
     assert device.taps.count((961, 679)) == 1
