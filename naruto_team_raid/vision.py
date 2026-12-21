@@ -39,6 +39,7 @@ ORIGINS = {
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
     'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
     'scroll_gold': (984, 467), 'red_cross': (817, 684),
+    'raid_defeat': (498, 128), 'raid_expired': (561, 369),
     'raid_timeout': (497, 338), 'squad_damage': (62, 348),
     'queue_button': (929, 643), 'ad_search': (715, 330), 'ad_watch': (715, 330),
     'twelve': (706, 94), 'zero_damage': (169, 482), 'ad_title_search': (425, 16),
@@ -284,12 +285,26 @@ class Frame:
         if self.has('raid_timeout', .86):
             return self.find('confirm', (660, 475, 782, 544), .86)
 
+    @cached_property
+    def expired(self):
+        """六人团失败动画可能只出现一帧，同时核对「失败」和「副本时间已结束」。"""
+        def matches(name):
+            x, y = ORIGINS[name]
+            ref = markers()[name]
+            h, w = ref.shape
+            # 字幕还在淡入，按本帧的明暗分开文字和背景。
+            gray = cv2.cvtColor(self.bgr[y:y+h, x:x+w], cv2.COLOR_BGR2GRAY)
+            _, mask = cv2.threshold(gray, 0, 1, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+            return cv2.matchTemplate(mask, ref, cv2.TM_CCOEFF_NORMED)[0, 0] >= .81
+
+        return matches('raid_expired') and matches('raid_defeat') and not self.has('squad_damage', .75)
+
     @property
     def failure(self):
         # 个人阵亡不代表全团失败。排除挑战确认弹窗和正在展开的通关动画。
         if self.has('confirm') or self.has('victory', .65) or self.has('clear_time', .65):
             return False
-        if self.timeout_confirm:
+        if self.timeout_confirm or self.expired:
             return True
         # 三人小队倒计时归零也会显示「失败」，左侧还有小队伤害占比，全团仍可继续。
         if self.has('squad_damage', .75):

@@ -805,6 +805,18 @@ def timeout_dialog(*extra):
     return Frame(image)
 
 
+def test_faint_expired_banner_needs_both_labels_and_no_personal_tally():
+    labels = ('raid_defeat', 'raid_expired')
+    for brightness in (255, 128, 70):
+        lost = Frame((picture(*labels).bgr > 0).astype(np.uint8) * brightness)
+        assert lost.failure and lost.expired and not lost.timeout_confirm
+    for extra in ('confirm', 'clear_time', 'squad_damage'):
+        assert not picture(*labels, extra).failure
+    for missing in labels:
+        assert not picture(missing).failure
+    assert not timeout_dialog('raid_timeout').expired
+
+
 def test_raid_timeout_requires_exact_message_and_center_button():
     assert not timeout_dialog().failure
     assert not timeout_dialog('completed').failure
