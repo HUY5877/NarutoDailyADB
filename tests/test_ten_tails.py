@@ -181,10 +181,12 @@ def test_small_changes_in_room_number_do_not_let_a_blocked_room_back_in():
     assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885)]
 
 
-def test_leave_after_three_interrupted_preparations_only_in_same_room():
+@pytest.mark.parametrize('direct', [False, True])
+def test_leave_after_three_interrupted_preparations_only_in_same_room(direct):
     first = member('twelve', code=1)
     ready = picture('prepare', 'ready')
-    device = Device(lobby(), first, ready, ready, first, ready, first, ready, first,
+    before_ready = [lobby()] if direct else [lobby(), first]
+    device = Device(*before_ready, ready, ready, first, ready, first, ready, first,
                     dialog('exit_team'), lobby(), member(code=2), ready, picture('skip'))
     assert device.raid().match(180)
     assert device.taps == ([(1289, 885)] + [(947, 900)] * 4

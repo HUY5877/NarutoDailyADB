@@ -20,8 +20,8 @@ class RoomWait:
         self.names = None
 
     def prepare(self):
-        # 同一个准备按钮可能连续出现多帧。只有实际回到房间才算下一轮。
-        if self.joined is not None:
+        # 有时匹配后直接进入准备页。首轮计一次，此后必须回过房间才算新一轮。
+        if self.preparations == 0 or self.joined is not None:
             self.preparations += 1
             self.joined = self.full = None
 
