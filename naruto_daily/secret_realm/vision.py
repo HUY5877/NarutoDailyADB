@@ -613,9 +613,12 @@ def _black_lower_edge(hsv):
 
 def _white_at_black_circle(hsv, player):
     # 贴着左边缘时蓝色脚环已经碰到黑圈，脚上的白炎却可能还没换掉。
-    if not player or player[0] > 92 or not 350 <= player[1] <= 425:
+    if not player:
         return False
     x, y = player
+    # 圈心约在 (133, 390)。圈下方只认离圈心横向不超过 80 像素的脚环。
+    if x > 92 or not 350 <= y < 480 or (y > 425 and x < 53):
+        return False
     feet = hsv[y-51:y+10, max(0, x-43):x+44]
     white = cv2.inRange(feet, (0, 0, 235), (179, 47, 255))
     if not 180 <= cv2.countNonZero(white) <= 1700:

@@ -62,6 +62,8 @@ def react(plan, s, t):
         plan.yin_white_at = t
         if t-previous_white <= .5:
             plan.yin_return_at = t
+            if s.player[1] > 425:
+                return walk('黑圈下方仍有白炎，先向上回圈', 0, -1, (s.player[1]-390)*9)
             return walk('脚下仍有白炎，向右补走到黑圈中心', 1, 0, min(360, offset*3+60))
     # 首轮换色前横幅会消失约四秒，此时追怪容易被困在中路。先下移避开冲刺，
     # 新颜色仍须实际看见，单帧漏读不走位，长时间没有提示也不无限等待。

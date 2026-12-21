@@ -861,13 +861,14 @@ def test_black_circle_crossing_finds_covered_feet_on_the_right(x, cue, hidden, f
         assert plan.decide(scene, 72.2).move == (-1, 0, min(1370, (x-133)*3+90))
 
 
-@pytest.mark.parametrize('case', ['visible', 'left', 'inside', 'low', 'numbers', 'no_ring', 'black', 'flash', 'hidden'])
+@pytest.mark.parametrize('case', ['visible', 'left', 'inside', 'low', 'numbers', 'no_ring', 'black', 'flash',
+                                  'hidden', 'below', 'corner', 'last', 'side', 'right', 'far'])
 def test_white_flame_needs_a_blue_rim_and_light_at_feet_on_the_left(case):
     from naruto_daily.secret_realm.vision import _white_at_black_circle
 
     hsv = np.full((540, 960, 3), (14, 100, 100), dtype=np.uint8)
-    x = {'left': 25, 'inside': 130}.get(case, 68)
-    y = 464 if case == 'low' else 388
+    x = {'left': 25, 'inside': 130, 'corner': 52, 'last': 53, 'side': 52, 'right': 92, 'far': 93}.get(case, 68)
+    y = {'low': 480, 'below': 464, 'corner': 426, 'last': 479, 'side': 425, 'right': 426, 'far': 426}.get(case, 388)
     if case != 'no_ring':
         hsv[y+12:y+18, x-15:x+20] = (92, 208, 194)
     if case == 'black':
@@ -877,12 +878,15 @@ def test_white_flame_needs_a_blue_rim_and_light_at_feet_on_the_left(case):
     start = y-39 if case == 'numbers' else y-19
     hsv[start:start+16, x-15:x+11] = (171, 24, 244)
     player = None if case == 'hidden' else (x, y)
-    assert bool(_white_at_black_circle(hsv, player)) == (case in ('visible', 'left'))
+    expected = case in ('visible', 'left', 'below', 'last', 'side', 'right')
+    assert bool(_white_at_black_circle(hsv, player)) == expected
 
 
 @pytest.mark.parametrize('case', ['visible', 'white', 'hit', 'damaging', 'recover', 'one', 'late',
                                   'lost', 'moved', 'inside', 'hurt', 'missing_hp', 'low', 'no_bar'])
-def test_black_circle_reentry_waits_for_two_white_flames_and_recent_healing(case):
+@pytest.mark.parametrize('height, move', [(386, (1, 0, 255)), (425, (1, 0, 255)), (426, (0, -1, 324)),
+                                         (464, (0, -1, 666)), (479, (0, -1, 801))])
+def test_black_circle_reentry_waits_for_two_white_flames_and_recent_healing(case, height, move):
     from dataclasses import replace
 
     plan = Strategy('阴阳秘境')
@@ -894,10 +898,10 @@ def test_black_circle_reentry_waits_for_two_white_flames_and_recent_healing(case
         plan.last_move = 49.5
     if case == 'hurt':
         plan.under_attack_until = 51.
-    scene = Scene(player=(68, 386), bars=4, bar_percent=60, cue='black', hp=60, yin_white_feet=True)
+    scene = Scene(player=(68, height), bars=4, bar_percent=60, cue='black', hp=60, yin_white_feet=True)
     first = plan.decide(scene, 50.)
-    reason = '脚下仍有白炎，向右补走到黑圈中心'
-    assert first.reason != reason
+    reasons = ('脚下仍有白炎，向右补走到黑圈中心', '黑圈下方仍有白炎，先向上回圈')
+    assert first.reason not in reasons
     if case == 'lost':
         plan.decide(replace(scene, player=None, yin_white_feet=False), 50.15)
     changes = {'inside': dict(player=(138, 388)), 'white': dict(cue='white'),
@@ -905,11 +909,11 @@ def test_black_circle_reentry_waits_for_two_white_flames_and_recent_healing(case
                'low': dict(hp=9), 'missing_hp': dict(hp=None), 'hit': dict(bar_percent=24)}
     later = replace(scene, **changes.get(case, {}))
     cmd = plan.decide(later, 50.65 if case == 'late' else 50.36)
-    assert (cmd.reason == reason) == (case == 'visible')
+    assert (cmd.reason in reasons) == (case == 'visible')
     if case == 'visible':
-        assert cmd.move == (1, 0, 255)
-        assert plan.decide(scene, 52.1).reason != reason
-        assert plan.decide(scene, 52.3).reason != reason
+        assert cmd.move == move
+        assert plan.decide(scene, 52.1).reason not in reasons
+        assert plan.decide(scene, 52.3).reason not in reasons
 
 
 @pytest.mark.parametrize('color, side', [('white', 1), ('black', -1)])
