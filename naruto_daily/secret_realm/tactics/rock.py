@@ -303,8 +303,9 @@ def _chase_stone(plan, s, player, dx, dy, t):
     if horizontal:
         # 换位后如果真身在画外，能看见的可能只剩分身。两帧箭头都指向反面时，先沿箭头找一次。
         age = t-plan.stone_started
-        if (s.arrow and plan.arrow == s.arrow and dx*s.arrow < 0 and not s.enemy and len(s.statues) < 3
-                and t-plan.stone_arrow[2] <= .4 and 3.5 <= age < 13 and t-plan.progress_at > 6
+        opposite = (s.arrow and plan.arrow == s.arrow and dx*s.arrow < 0 and not s.enemy
+                    and t-plan.stone_arrow[2] <= .4 and t-plan.progress_at > 6)
+        if (opposite and len(s.statues) < 3 and 3.5 <= age < 13
                 and plan.last_detour < plan.stone_started and t >= plan.under_attack_until
                 and s.hp is not None and s.hp >= max(plan.health)):
             plan.last_detour = t
@@ -322,6 +323,11 @@ def _chase_stone(plan, s, player, dx, dy, t):
             plan.last_detour = t
             row = _direction(dy) if vertical else (1 if player[1] < 380 else -1)
             return walk('追石像未能靠近，斜走绕开石柱', _direction(dx), row, 960)
+        # 陨石落下时石像可能已经碎了。原本就要短走，连续箭头比消失几秒的旧坐标更可靠。
+        if (hidden and opposite and s.player and s.hp is not None and 15 <= age < 24
+                and t-plan.stone_seen > STONE_FLASH_SECONDS
+                and t-max(plan.last_move, plan.last_escape, plan.last_impact) > 1):
+            return walk('石像已消失，顺场外箭头短走', s.arrow, 0, 650)
         plan.stone_chase = (t, dx)
     if hidden:
         return walk('石像被遮挡，沿最后位置靠近', _direction(dx), 0, 650)

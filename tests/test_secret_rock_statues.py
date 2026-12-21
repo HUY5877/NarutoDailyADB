@@ -643,6 +643,57 @@ def test_rock_follows_two_opposite_arrows_after_the_statue_breaks(side, row, ver
     assert plan.decide(scene, 35.77).move[:2] == (side, vertical)
 
 
+@pytest.mark.parametrize('side', [1, -1])
+@pytest.mark.parametrize('case', [
+    'hit', 'healthy', 'first', 'stale', 'flipped', 'recent', 'early', 'late', 'flash',
+    'absent', 'lost', 'escape', 'impact', 'moved', 'boss', 'visible', 'progress', 'same',
+])
+def test_late_rock_chase_only_corrects_short_walk_when_a_stale_target_conflicts(side, case):
+    from naruto_daily.secret_realm.tactics.rock import _chase_stone
+
+    plan = Strategy('落岩秘境')
+    plan.stone_started = {'early': 45.01, 'late': 36., 'healthy': 45.}.get(case, 40.)
+    plan.stone_seen = 58.5 if case == 'flash' else 57.6
+    plan.arrow = {'first': None, 'flipped': -side}.get(case, side)
+    plan.stone_arrow = (side, 60., 59.5 if case == 'stale' else 59.84)
+    plan.progress_at = 54. if case == 'progress' else 32.
+    plan.under_attack_until = 59. if case == 'healthy' else 61.9
+    plan.last_escape = 59. if case == 'escape' else 50.
+    plan.last_impact = 59.1 if case == 'impact' else 50.
+    plan.last_move = 59. if case == 'moved' else 55.
+    if case == 'recent':
+        plan.stone_seen = 59.7
+    player = (480+side*178, 398)
+    scene = Scene(player=None if case == 'lost' else player, hp=None if case == 'absent' else 59,
+                  arrow=side, enemy=(412, 446) if case == 'boss' else None,
+                  statues=((412, 445),) if case == 'visible' else ())
+    dx = 280*side if case == 'same' else -280*side
+    cmd = _chase_stone(plan, scene, player, dx, 0, 60.)
+    if case in ('hit', 'healthy'):
+        assert cmd.move == (side, 0, 650)
+    else:
+        assert cmd.move[0] == (side if case == 'same' else -side)
+
+
+@pytest.mark.parametrize('side', [1, -1])
+@pytest.mark.parametrize('substitute', [False, True])
+def test_late_rock_disappearance_preserves_meteor_checks_before_walking(side, substitute):
+    plan = Strategy('落岩秘境')
+    plan.stone_started, plan.stone_prompt_at, plan.stone_seen = 40., 36., 57.6
+    plan.rock_target, plan.rock_at = (480-side*85, 445), plan.stone_seen
+    plan.stone_waves = plan.summons = 1
+    plan.cue_at, plan.last_cue = 59.85, 'statues'
+    plan.arrow, plan.stone_arrow = side, (side, 59.85, 59.7)
+    plan.under_attack_until = 61.9
+    scene = Scene(player=(480+side*178, 398), hp=59, arrow=side, cue='statues', substitute=substitute)
+    cmd = plan.decide(scene, 60.)
+    if substitute:
+        assert cmd.move is None
+        assert cmd.reason == '陨石将落，原地短打复查血条'
+    else:
+        assert cmd.move == (side, 0, 650)
+
+
 @pytest.mark.parametrize('age, cue, hp, previous', [
     (.9, None, 90, 1), (2, 'statues', 90, 1), (2, None, 87, 1),
     (2, None, None, 1), (2, None, 90, -1), (2, None, 90, None),
