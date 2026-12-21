@@ -13,6 +13,7 @@ LOGGER = logging.getLogger('naruto_daily')
 PROMOTION = re.compile(
     r'(?:抖[音暗]|快手|斗鱼|虎牙|小红书)(?:搜|看|找|直播)|搜.{1,4}(?:团本|车队|直播间)'
     r'|有偿带|付费带|代打接单|接单代打|团本代[打刷]|代[打刷]团本|带老板|老板上车|包过加'
+    r'|(?:进团|上车|团本|带过|带刷|代打|代肝)加[微薇vq](?:$|\d)'
     r'|(?:团本|包过|带过|带刷|代打|代肝|加)(?:微[信亻]|v信|vx|qq|q群|群|v\d)',
     re.IGNORECASE,
 )
@@ -25,14 +26,18 @@ def promotes(text):
 
 def names_image(frame):
     """一行一个名字。首个角色卡在十二人布局中靠近左边缘。"""
-    if np.count_nonzero(frame.mask[316:337, 153:245]) > 140:
-        boxes = [(x, y, 153, 28) for y in (312, 578) for x in (141, 350, 565, 795, 1004, 1218)]
+    if frame.twelve_seats:
+        boxes = [(x, y, 145, 28) for y in (312, 578) for x in (140, 355, 570, 822, 1037, 1252)]
     else:
-        boxes = [(x, y, 168, 33) for y in (329, 608) for x in (382, 707, 1045)]
+        boxes = [(x, y, 176, 33) for y in (329, 608) for x in (372, 709, 1065)]
     boxes.insert(0, (416, 16, 158, 34))
     page = np.full((len(boxes) * 49, 204), 255, np.uint8)
     for index, (x, y, w, h) in enumerate(boxes):
         gray = cv2.cvtColor(frame.bgr[y:y + h, x:x + w], cv2.COLOR_BGR2GRAY)
+        if index and frame.twelve_seats:
+            # 先放大较小的昵称再增强对比度，保留细笔画。首行队名保持原尺寸。
+            w, h = 166, 32
+            gray = cv2.resize(gray, (w, h), interpolation=cv2.INTER_CUBIC)
         top = index * 49 + 7
         page[top:top + h, 14:14 + w] = 255 - np.uint8(np.clip((gray.astype('int16') - 70) * 1.7, 0, 255))
     return page

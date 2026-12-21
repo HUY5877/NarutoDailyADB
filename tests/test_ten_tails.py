@@ -170,6 +170,33 @@ def test_broadcast_and_one_similar_word_do_not_trigger_an_exit():
     assert Frame(image).advertising
 
 
+@pytest.mark.parametrize('ad', ['ad_search', 'ad_watch'])
+@pytest.mark.parametrize('x,y', [(152, 312), (1326, 578)])
+def test_twelve_player_ad_leaves_on_first_frame_even_with_short_leader_name(ad, x, y, monkeypatch):
+    # 进场公告遮住人数，第一位玩家的短昵称靠右。十二人房的字比六人房小。
+    image = member(code=1).bgr
+    image[318:333, 253:275] = 240
+    image[345:360, 172:283] = 225
+    label = cv2.resize(markers()[ad] * 255, (63, 26), interpolation=cv2.INTER_AREA)
+    image[y:y + 26, x:x + 63] = label[:, :, None]
+    monkeypatch.setattr('naruto_daily.ten_tails.room.read_promotion', lambda _: pytest.fail('不应等待文字识别'))
+    device = Device(lobby(), Frame(image), dialog('exit_team'), lobby(), picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680), (1289, 885)]
+
+
+@pytest.mark.parametrize('twelve,x,y,rows', [(False, 1230, 621, 7), (True, 1380, 587, 13)])
+def test_ocr_includes_last_character_of_bottom_right_name(twelve, x, y, rows):
+    image = member().bgr
+    if twelve:
+        image[318:333, 253:275] = 240
+        image[345:360, 172:283] = 225
+    image[y:y + 9, x:x + 6] = 255
+    page = names_image(Frame(image))
+    assert page.shape == (rows * 49, 204)
+    assert np.count_nonzero(page[-49:] < 126) >= 54
+
+
 def test_small_changes_in_room_number_do_not_let_a_blocked_room_back_in():
     first = member('ad_watch', code=0)
     same = member(code=0).bgr
@@ -230,12 +257,16 @@ def test_queue_clock_does_not_count_as_room_wait_or_trigger_more_taps():
     assert device.taps == [(1289, 885)]
 
 
-@pytest.mark.parametrize('message', ['抖音搜某某', '快手 看 主页', '团本代打', '有偿带团本', '加 V 信', '进团加群'])
+@pytest.mark.parametrize('message', [
+    '抖音搜某某', '快手 看 主页', '团本代打', '有偿带团本', '加 V 信', '进团加群', '进团加微', '上车加V', '带刷加Q123',
+])
 def test_solicitation_requires_a_specific_phrase(message):
     assert promotes(message)
 
 
-@pytest.mark.parametrize('message', ['抖音小南', '团本', '找个车队', '来个大佬', '老板', '抖音\n搜忍者', '队伍已满'])
+@pytest.mark.parametrize('message', [
+    '抖音小南', '团本', '找个车队', '来个大佬', '老板', '抖音\n搜忍者', '队伍已满', '加微笑', '进团加微笑', '进团\n加微',
+])
 def test_player_names_and_separate_lines_are_not_ads(message):
     assert not promotes(message)
 

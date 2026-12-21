@@ -50,7 +50,11 @@ GRIDS = {1: (1011, 123, 65, 3, 2), 2: (1017, 119, 62, 3, 4), 3: (889, 118, 62, 5
 @lru_cache(maxsize=1)
 def markers():
     with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
-        return dict(data)
+        result = dict(data)
+    # 同一昵称在十二人房的字号约为六人房的 84%。队名尺寸不变。
+    for name in ('ad_search', 'ad_watch'):
+        result[name + '_small'] = cv2.resize(result[name], (63, 26), interpolation=cv2.INTER_AREA)
+    return result
 
 
 @contextmanager
@@ -158,13 +162,23 @@ class Frame:
             return tuple(int.from_bytes(np.packbits(part).tobytes(), 'big')
                          for part in np.array_split(digits, 8, axis=1))
 
+    @cached_property
+    def twelve_seats(self):
+        # 人数常被进场公告挡住。检查最左列两张卡的完整昵称和战力，兼容短昵称和空位。
+        return any(np.count_nonzero(self.mask[y:y + 54, 133:283]) > 140 for y in (313, 579))
+
     @property
     def advertising(self):
-        # 只查队名和两排昵称里的「抖音搜」「抖音看」，不扫进场公告和世界消息。
-        for region in ((409, 10, 577, 55), (370, 321, 1230, 368), (370, 600, 1230, 647)):
-            if any(self.find(name, region, .79) for name in ('ad_search', 'ad_watch')):
-                return True
-        return False
+        # 只查队名和两排昵称，不扫进场公告和世界消息。
+        words = ('ad_search', 'ad_watch')
+        if any(self.find(name, (409, 10, 577, 55), .79) for name in words):
+            return True
+        if self.twelve_seats:
+            words = ('ad_search_small', 'ad_watch_small')
+            rows = ((132, 305, 1400, 345), (132, 571, 1400, 611))
+        else:
+            rows = ((370, 321, 1245, 368), (370, 600, 1245, 647))
+        return any(self.find(name, row, .79) for row in rows for name in words)
 
     @cached_property
     def page(self):
