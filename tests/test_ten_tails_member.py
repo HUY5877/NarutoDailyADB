@@ -129,6 +129,18 @@ def map_view(member, x=570, y=418, *, badge=True, flag=True):
     return Frame(image)
 
 
+@pytest.mark.parametrize('number', [1, 2, 3, 4])
+@pytest.mark.parametrize('flag', [True, False])
+def test_map_role_reads_digit_only_in_own_badge(member, number, flag):
+    f = map_view(member, flag=flag)
+    digit = markers()[f'squad_digit_{number}']
+    stamp(f.bgr, digit * 255, 570 - 88, 418 + 4)
+    stamp(f.bgr, markers()['squad_digit_1'] * 255, 286, 418 + 4)
+    assert member.map_role(Frame(f.bgr)) == (flag, number)
+    assert member.map_role(map_view(member, flag=flag)) == (flag, None)
+    assert member.map_role(map_view(member, badge=False)) == (None, None)
+
+
 def test_captain_can_change_during_the_raid(member):
     assert member.map_captain(map_view(member)) is True
     frame = map_view(member, flag=False)

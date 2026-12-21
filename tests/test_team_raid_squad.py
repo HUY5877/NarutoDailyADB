@@ -112,6 +112,44 @@ def test_loading_twice_and_unconfirmed_squad_cannot_assign_authority():
     assert not captain.is_captain
 
 
+def test_two_clear_map_readings_can_recover_a_missing_seat():
+    captain = SquadCaptain(110, None)
+    f = pain_map()
+    assert captain.step(f, 1, True, 3) is None
+    assert captain.squad is None and not captain.is_captain
+    assert captain.step(f, 2, True, 3) is None
+    assert captain.squad == 3 and captain.is_captain
+    assert captain.step(f, 3, True, 3)[0] == '人间道'
+
+
+def test_squad_change_drops_old_assignment_and_waits_for_new_flag():
+    captain = SquadCaptain(110, (1, 1))
+    f = pain_map()
+    captain.support = 2
+    assert captain.step(f, 1, None) is None
+    assert captain.step(f, 2, True, 4) is None
+    assert not captain.is_captain and captain.squad == 1
+    assert captain.step(f, 3, False, 4) is None
+    assert captain.squad == 4 and not captain.is_captain
+    assert captain.support == captain.attempt == 0
+    assert captain.step(f, 4, True, 4) is None
+    assert captain.step(f, 5, True, 4) is None
+    assert captain.step(f, 6, True, 4)[0] == '人间道'
+
+
+def test_map_squad_change_cannot_join_unrelated_frames():
+    captain = SquadCaptain(130, (1, 2))
+    f = pain_map()
+    assert captain.step(f, 1, True, 4) is None
+    assert captain.step(f, 2, True) is None
+    assert not captain.is_captain
+    assert captain.step(f, 3, True, 4) is None
+    captain.transition()
+    assert captain.step(f, 4, True, 4) is None
+    assert captain.step(f, 10, True, 4) is None
+    assert captain.squad == 1 and not captain.is_captain
+
+
 def test_battle_reentry_requires_fresh_map_and_does_not_keep_cooldown():
     captain = SquadCaptain(110, (1, 1))
     frame = pain_map()

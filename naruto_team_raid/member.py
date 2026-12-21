@@ -82,8 +82,8 @@ class RaidMember:
             matches.append((score, position))
         return _unique(matches, .67)
 
-    def map_captain(self, frame):
-        """地图上昵称左边的小红旗标记小队长。被遮挡或走出屏幕时无法判断。"""
+    def _map_name_position(self, frame):
+        """只用本号昵称左侧完整的金色菱形，跳过重叠或缺角的名牌。"""
         gray = cv2.cvtColor(frame.bgr[174:648], cv2.COLOR_BGR2GRAY)
         scores = cv2.matchTemplate(gray, self.map_name, cv2.TM_CCOEFF_NORMED)
         _, score, _, (x, y) = cv2.minMaxLoc(scores)
@@ -100,14 +100,28 @@ class RaidMember:
         gold = cv2.inRange(badge, (14, 104, 119), (35, 255, 255))
         if cv2.countNonZero(gold[13:34, :9]) < 16 or cv2.countNonZero(gold[13:34, -9:]) < 16:
             return None
+        return x, y
+
+    def map_role(self, frame):
+        """返回队长标志和小队编号。看不清红旗或队号时分别保留未知。"""
+        location = self._map_name_position(frame)
+        if location is None:
+            return None, None
+        x, y = location
+        badge = frame.mask[y:y + 35, x - 94:x - 65]
+        scores = [(_match(badge, markers()[f'squad_digit_{n}'])[0], n) for n in range(1, 5)]
+        squad = _unique(scores, .73)
         area = frame.bgr[y + 5:y + 31, x - 122:x - 102].astype(np.int16)
         blue, green, red = cv2.split(area)
         mask = np.uint8((red - green > 50) & (red - blue > 52) & (red > 85))
         if _match(mask, _FLAG)[0] > .69:
-            return True
+            return True, squad
         if cv2.countNonZero(mask[5:12, 5:16]) < 12:
-            return False
-        return None
+            return False, squad
+        return None, squad
+
+    def map_captain(self, frame):
+        return self.map_role(frame)[0]
 
     def damage_row(self, frame):
         """返回自己的昵称行顶端。战斗中排名会变化，不能复用上一帧的行号。"""

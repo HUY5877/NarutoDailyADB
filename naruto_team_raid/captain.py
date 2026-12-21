@@ -30,6 +30,8 @@ class SquadCaptain:
         self.next_move = 0
         self.stable = self.flags = 0
         self.loading = None
+        self.pending_squad = None
+        self.pending_at = 0
 
     def _assign(self, status):
         if status != self.is_captain:
@@ -41,6 +43,7 @@ class SquadCaptain:
     def transition(self, position=None):
         """加载页可能显示新的队内位置。两帧一致才更新权限，不能据此猜测小队编号。"""
         self.flags = self.stable = 0
+        self.pending_squad = None
         if self.squad in (1, 2, 3, 4) and position in (1, 2, 3) and position == self.loading:
             self._assign(position == 1)
         self.loading = position
@@ -66,15 +69,30 @@ class SquadCaptain:
         if self.level == 140:
             return select_beasts(frame, self.squad, self.attempt)
 
-    def step(self, frame, now, flag):
-        """flag 是本号昵称左侧的红旗。看不清时为 None，明确无旗时立即停止选关。"""
+    def step(self, frame, now, flag, squad=None):
+        """只按本号的红旗选关。换队先停手，等地图连续两次显示相同的新队号。"""
         self.loading = None
         if frame.has('squad_not_captain', .83) or frame.has('squad_wait_captain', .83):
             self._assign(False)
-            self.flags = self.stable = 0
-            return None
-        if self.squad not in (1, 2, 3, 4) or frame.page or not on_team_map(frame):
             self.transition()
+            return None
+        if frame.page or not on_team_map(frame):
+            self.transition()
+            return None
+        if squad in (1, 2, 3, 4) and squad != self.squad:
+            self._assign(False)
+            if squad != self.pending_squad or now - self.pending_at > 3:
+                self.pending_squad = squad
+                self.pending_at = now
+                self.flags = int(flag is True)
+                return None
+            self.squad = squad
+            self.attempt = self.support = self.stable = self.next_move = 0
+            self.last_target = self.last_map = None
+        elif self.pending_squad is not None:
+            self.flags = 0
+        self.pending_squad = None
+        if self.squad not in (1, 2, 3, 4):
             return None
         self.flags = self.flags + 1 if flag else 0
         if flag is False:

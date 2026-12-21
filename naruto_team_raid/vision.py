@@ -51,6 +51,8 @@ ORIGINS = {
     'pain_preta': (1229, 304), 'pain_human': (877, 395),
     'pain_deva': (828, 281), 'pain_naraka': (181, 272),
     'pain_asura': (565, 334), 'pain_animal': (933, 438),
+    'squad_digit_1': (993, 310), 'squad_digit_2': (262, 529),
+    'squad_digit_3': (597, 389), 'squad_digit_4': (286, 413),
     'squad_settling': (564, 181),
     'squad_pause': (1380, 16), 'squad_clock': (36, 282),
     'squad_objective': (469, 12), 'squad_stats': (1325, 635),
