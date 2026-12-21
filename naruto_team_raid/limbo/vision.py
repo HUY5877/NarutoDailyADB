@@ -71,18 +71,7 @@ def victory(frame):
 
 def respawn_feet(frame, member):
     """复活后蓝圈可能消失。在一阶段下方房间或三阶段营地，用本号名字估计脚下位置。"""
-    if member is None:
-        return None
-    area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
-    match = cv2.matchTemplate(area, member.map_name, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (x, y) = cv2.minMaxLoc(match)
-    if score < .69:
-        return None
-    # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
-    match[max(0, y-23):y+23, max(0, x-100):x+100] = 0
-    if match.max() > score - .10:
-        return None
-    return x + 60 + member.map_name.shape[1] // 2 - 33, y + 198 + 241
+    return member.six_feet(frame, 241) if member else None
 
 
 # 入口箭头的亮度会随背景和光效变化。模板只保留红蓝差值的低分辨率轮廓。

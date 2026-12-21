@@ -12,6 +12,7 @@ from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.tasks import TaskError, build_all, build_task
+from naruto_team_raid.member import RaidMember
 from naruto_team_raid.ten_tails.battle import Battle
 from naruto_team_raid.ten_tails.navigation import direction, travel
 from naruto_team_raid.ten_tails.raid import Raid
@@ -641,6 +642,37 @@ def test_camp_lower_portal_visible_to_left_without_ring(gate):
     f.feet = (gate, 600)
     x, y, _ = travel(f, 3, pos, None, 'down', 9)
     assert x == 328 and y > 826
+
+
+@pytest.mark.parametrize('x,gate,side', [(370, 591, 1), (973, 391, -1)])
+def test_ten_tails_lower_door_uses_current_name_when_feet_hidden(x, gate, side):
+    player = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (0, 1)
+    image = combat(3, pos, 'guide', fist=False).bgr
+    image[431:463, x:x+157] = player.map_name[:, :, None]
+    image[525:550, gate-11:gate+11] = (30, 240, 30)
+    f = Frame(image)
+    assert f.feet is None
+    dx, dy, duration = travel(f, 3, pos, None, 'down', 1, player)
+    assert (dx - 328) * side > 180 and dy == 826 and 220 < duration < 1070
+    f.feet = (gate, 595)
+    dx, dy, _ = travel(f, 3, pos, None, 'down', 1, player)
+    assert dx == 328 and dy > 826
+
+
+def test_ten_tails_never_uses_ambiguous_names_or_combat_title_for_lower_door():
+    player = RaidMember(np.random.default_rng(42).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (0, 1)
+    image = combat(3, pos, fist=True).bgr
+    image[525:550, 681:703] = (30, 240, 30)
+    image[431:463, 370:527] = player.map_name[:, :, None]
+    f = Frame(image)
+    assert f.attack_button
+    assert travel(f, 3, pos, None, 'down', 1, player) == travel(f, 3, pos, None, 'down', 1)
+    image[245:277, 921:1078] = player.map_name[:, :, None]
+    f = Frame(image)
+    f.attack_button = False
+    assert travel(f, 3, pos, None, 'down', 1, player) == travel(f, 3, pos, None, 'down', 1)
 
 
 def with_arrow(frame, side):

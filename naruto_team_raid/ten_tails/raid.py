@@ -4,6 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
 from ..lobby import open_challenge_hall, open_team_menu
+from ..member import RaidMember
 from ..room import RetryBudget, RoomWait, same_room
 from ..vision import Frame, live_frames
 
@@ -18,6 +19,7 @@ class Raid:
         self.client = client
         self.clock = clock
         self.sleep = sleep
+        self.member = None
         self.avoided = set()
         self.last_room = None
 
@@ -51,6 +53,7 @@ class Raid:
 
     def select(self, frame):
         if frame.page == 'home':
+            self.member = RaidMember.from_home(frame)
             frame = open_challenge_hall(self, frame)
         if frame.page == 'hall':
             open_team_menu(self, frame)

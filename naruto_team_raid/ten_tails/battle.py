@@ -106,7 +106,7 @@ class Battle:
         elif way == 'fight':
             self.fight(frame, tap)
         else:
-            command = travel(frame, stage, pos, self.previous, way, self.attempt)
+            command = travel(frame, stage, pos, self.previous, way, self.attempt, self.raid.member)
             self.move(command)
             self.attempt += 1
             if self.attempt == 4:

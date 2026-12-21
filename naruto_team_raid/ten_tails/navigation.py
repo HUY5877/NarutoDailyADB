@@ -42,7 +42,7 @@ def direction(frame, stage, pos):
     return 'down' if y < 4 else 'right'
 
 
-def travel(frame, stage, pos, previous, way, attempt):
+def travel(frame, stage, pos, previous, way, attempt, member=None):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
         return (65 if way == 'left' else 590), 834, 470
@@ -90,6 +90,9 @@ def travel(frame, stage, pos, previous, way, attempt):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
+    if stage == 3 and way == 'down' and target and not feet and member and not frame.attack_button:
+        # 第三阶段空房视角放大，脚底在名牌下方约 344 像素。按当前门的位置纠偏。
+        feet = member.six_feet(frame, 344)
     if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
             and not frame.attack_button and not feet and target and target[0] < 435):
         # 营地贴底时蓝圈会消失。下门已在左侧，向左贴着底边过门，避免原地左右交替。

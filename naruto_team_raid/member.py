@@ -1,4 +1,4 @@
-"""十二人团中用当局主页昵称定位自己，画面坐标以 1440×810 为准。"""
+"""团本使用当局主页昵称定位自己，画面坐标以 1440×810 为准。"""
 import cv2
 import numpy as np
 
@@ -81,6 +81,19 @@ class RaidMember:
             score = _match(area, self.name)[0]
             matches.append((score, position))
         return _unique(matches, .67)
+
+    def six_feet(self, frame, height):
+        """六人团过门时蓝圈可能消失。用本号名牌和该场景的角色高度估计脚底。"""
+        area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
+        matches = cv2.matchTemplate(area, self.map_name, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(matches)
+        if score < .69:
+            return None
+        # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
+        matches[max(0, y - 23):y + 23, max(0, x - 100):x + 100] = 0
+        if matches.max() > score - .10:
+            return None
+        return x + 60 + self.map_name.shape[1] // 2 - 33, y + 198 + height
 
     def _map_name_position(self, frame):
         """只用本号昵称左侧完整的金色菱形，跳过重叠或缺角的名牌。"""
