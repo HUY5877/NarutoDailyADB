@@ -4,6 +4,7 @@ import pytest
 
 from naruto_team_raid.captain import SquadCaptain, _avoid_menu
 from naruto_team_raid.squad import cleared, in_squad_battle, on_team_map, waiting_for_result
+from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -204,3 +205,63 @@ def test_only_entered_asuma_battles_count_and_support_resets_for_a_new_room():
 ])
 def test_target_does_not_open_overlay_buttons(point, expected):
     assert _avoid_menu(('目标', point))[0] == expected
+
+
+@pytest.mark.parametrize('level,label,target', [
+    (110, 'pain_health', '佩恩第二阶段'), (130, 'kinkaku_beast', '尾兽化金角'),
+    (130, 'ginkaku', '金银角'), (140, 'six_hosts', '人柱力'), (140, 'four_beasts', '尾兽'),
+    (140, 'masked_man', '魔像'),
+])
+def test_select_battle_from_visible_target_then_keep_when_covered(level, label, target):
+    f = draw(label)
+    if label == 'pain_health':
+        f.mask = np.roll(f.mask, -17, axis=1)
+    fight = SquadBattle(level)
+    fight.step(draw(), 0, None)
+    assert fight.target == '小战'
+    fight.step(f, .4, (433, 0))
+    assert fight.target == target
+    selected = fight.strategy
+    fight.step(draw(), 1.3, (480, 0))
+    assert fight.target == target and fight.strategy is selected
+    assert SquadBattle(level).target == '小战'
+
+
+@pytest.mark.parametrize('level', [150, 160, 125])
+def test_six_player_and_unsupported_levels_do_not_enter_squad_battle(level):
+    with pytest.raises(ValueError):
+        SquadBattle(level)
+
+
+def test_zero_damage_recovery_needs_consecutive_reads_and_uses_current_position():
+    f = draw()
+    fight = SquadBattle(110)
+    for t, bar in enumerate((0, 0, None, 0, 0)):
+        assert fight.step(f, t, (480, bar) if bar is not None else None) is None
+    f.feet = (1270, 638)
+    x, y, _ = fight.step(f, 5, (433, 0))
+    assert x < 328 and y < 826
+    assert fight.step(f, 6, (433, 0)) is None
+    assert fight.step(f, 7, (433, 0)) is None
+    assert fight.step(f, 8, (433, 0)) is None
+    assert fight.step(f, 9, (386, 189)) is None
+
+
+def test_missing_name_is_never_proof_of_stalled_damage():
+    f = draw()
+    fight = SquadBattle(130)
+    assert fight.step(f, 0, (433, 60)) is None
+    assert fight.step(f, 8, None) is None
+    assert fight.step(f, 9, (480, 140)) is None
+    assert fight.step(f, 17, (480, 140))[0] > 328
+    assert fight.step(f, 21, (480, 140)) is None
+
+
+def test_opening_of_brothers_only_happens_once_per_fight():
+    fight = SquadBattle(130)
+    f = draw('kinkaku')
+    assert fight.step(f, .3, None) == 'wait'
+    assert fight.step(f, 1.3, None) == (602, 806, 860)
+    assert fight.step(f, 2.5, (386, 0)) is None
+    fresh = SquadBattle(130)
+    assert fresh.step(f, 1, (433, 32)) is None
