@@ -9,6 +9,48 @@ from naruto_daily.secret_realm.vision import Scene, _ring, observe
 from secret_frames import PATCHES, blank
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('case', [
+    'jump', 'old', 'missing', 'moved', 'substitute', 'impact', 'new_boss', 'unseen',
+    'statue', 'near', 'middle', 'above', 'below',
+])
+def test_rock_rechecks_a_sudden_jump_to_the_edge_only_if_the_boss_is_still(side, case):
+    from naruto_daily.secret_realm.tactics import rock
+
+    plan = Strategy('落岩秘境')
+    plan.last_position = None if case == 'missing' else (480-side*209, 401)
+    plan.position_at = 99.5 if case == 'old' else 99.85
+    plan.rock_target, plan.rock_at = (480-side*165, 447), 99.85
+    if case == 'moved':
+        plan.last_move = 99.85
+    if case == 'substitute':
+        plan.last_escape = 99.85
+    if case == 'impact':
+        plan.last_impact = 99.85
+    enemy = (480-side*125, 446) if case == 'new_boss' else (480-side*165, 446)
+    if case == 'near':
+        plan.last_position = (480+side*55, 401)
+    x = 480+side*(429 if case == 'middle' else 475)
+    y = {'above': 364, 'below': 476}.get(case, 405)
+    scene = Scene(player=(x, y), enemy=None if case == 'unseen' else enemy,
+                  statues=(enemy,) if case == 'statue' else ())
+    checked = rock.observe(plan, scene, 100.)
+    assert checked.player == (None if case == 'jump' else scene.player)
+    assert checked.enemy == scene.enemy
+
+
+def test_rock_accepts_the_edge_again_when_the_last_known_position_expires():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.last_position, plan.position_at = (271, 401), 99.53
+    plan.rock_target, plan.rock_at = (315, 447), 99.53
+    scene = Scene(player=(955, 405), enemy=(315, 446), hp=9)
+    plan.decide(scene, 99.67)
+    assert plan.last_position == (271, 401)
+    plan.decide(scene, 100.05)
+    assert plan.last_position == (955, 405)
+
+
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[343:489, :155] = PATCHES['blue_bottle']

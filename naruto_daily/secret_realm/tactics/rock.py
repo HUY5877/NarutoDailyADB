@@ -40,6 +40,12 @@ def observe(plan, scene, now):
             and now-plan.rock_at < .45 and abs(scene.enemy[0]-plan.rock_target[0]) <= 20
             and abs(scene.enemy[1]-plan.rock_target[1]) <= 20
         )
+        # 霸体瓶只露出蓝光时也像脚环。首领没动，刚看清的脚环突然跳到远端，先复查。
+        if (plan.summoner_still and scene.player and plan.last_position and now-plan.position_at < .4
+                and plan.position_at > max(plan.last_move, plan.last_escape, plan.last_impact)
+                and (scene.player[0] <= 50 or scene.player[0] >= 910) and 365 <= scene.player[1] <= 475
+                and abs(scene.player[0]-plan.last_position[0]) > 420):
+            scene = replace(scene, player=None)
         plan.rock_target, plan.rock_at = scene.enemy, now
         plan.rock_velocity = (0., 0.)
     if scene.player:
