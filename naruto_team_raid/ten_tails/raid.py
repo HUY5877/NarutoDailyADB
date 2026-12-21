@@ -42,6 +42,8 @@ class Raid:
         end = self.clock() + timeout
         while self.clock() < end:
             frame = self.frame()
+            if frame.page == 'update_required':
+                raise VisualError('游戏要求重启更新，暂停团本')
             if frame.page in pages:
                 return frame
             self.pause(.4)
@@ -200,6 +202,8 @@ class Raid:
             if requested and (frame.stage or frame.has('skip', .91)):
                 self.last_room = room.code
                 return True
+            if page == 'update_required':
+                raise VisualError('匹配时游戏要求重启更新，暂停团本')
             if page == 'host':
                 raise VisualError('匹配后成为团长，已停止，未开团或解散团队')
             if page in (*ENTRY, 'missions'):
@@ -273,17 +277,47 @@ class Raid:
             frame = read()
         raise VisualError('十尾人柱力未能确认匹配结果或战斗画面')
 
+    def wait_room_closed(self, frame):
+        """失败后被转成团长时，只等游戏自动解散，绝不移除队员或重新开团。"""
+        if frame.page == 'host':
+            origin = frame.room_code
+            if self.last_room is not None and origin is not None and not same_room(origin, self.last_room):
+                raise VisualError('失败后房间已变更，停止操作')
+            self.progress(1, '团本失败后已成为团长，等待原队自动解散')
+            end = self.clock() + min(24 * 60, stage_timeout(24 * 60))
+            while self.clock() < end:
+                self.pause(max(0, min(12, end - self.clock())))
+                frame = self.frame()
+                if frame.page != 'host':
+                    break
+                if origin and frame.room_code and not same_room(origin, frame.room_code):
+                    raise VisualError('等待期间房间已变更，停止操作')
+        if frame.page == 'expired_room':
+            # 「团队超时，自动解散」是系统通知，只有一个确定键。再读一次，排除手动解散弹窗。
+            frame = self.frame()
+            if frame.page == 'expired_room':
+                self.tap(720, 509, delay=1.2)
+                return self.wait('hall', 'home', 'menu', 'teams')
+        if frame.page in ('hall', 'home', 'menu', 'teams'):
+            return frame
+        raise VisualError('未确认原团队自动解散，未操作团长菜单')
+
     def recover(self, frame):
         """战斗已结束或已退回大厅，离开原房。未确认的界面不点按钮。"""
         if frame.failure:
             LOGGER.warning('十尾人柱力识别到失败结算')
             if frame.timeout_confirm:
                 self.tap(*frame.timeout_confirm, delay=1.5)
+            elif frame.expired:
+                # 超时动画会自己消失，下面可能直接变成团长界面。
+                self.pause(.5)
             elif frame.has('back'):
                 self.tap(130, 766, delay=1.5)
             else:
                 self.tap(1080, 400, delay=1.5)
-            frame = self.wait(*ENTRY, 'teams', 'missions', 'host', 'member', timeout=30)
+            frame = self.wait(*ENTRY, 'teams', 'missions', 'host', 'member', 'expired_room', timeout=30)
+            if frame.page in ('host', 'expired_room'):
+                frame = self.wait_room_closed(frame)
         if frame.page in ('host', 'member'):
             frame = self.leave(frame)
         if frame.page == 'missions':

@@ -60,6 +60,8 @@ ORIGINS = {
     'war_gold': (1091, 194), 'war_silver': (559, 192),
     'war_beast': (711, 84), 'war_busy_gold': (201, 99),
     'war_busy_silver': (201, 99),
+    'room_expired': (565, 337), 'raid_new_version': (435, 337),
+    'raid_system_version': (430, 372),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
     'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
@@ -241,6 +243,10 @@ class Frame:
             if self.has('disband', .89):
                 return 'disband'
             return None
+        if self.has('room_expired', .89) and self.find('confirm', (655, 466, 790, 553), .86):
+            return 'expired_room'
+        if self.has('raid_new_version', .90) or self.has('raid_system_version', .90):
+            return 'update_required'
         if self.has('claim_dialog', .89) and self.has('collect'):
             return 'collect'
         if self.has('mission') and self.has('ten'):

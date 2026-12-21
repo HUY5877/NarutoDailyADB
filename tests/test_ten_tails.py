@@ -1045,3 +1045,46 @@ def test_invalid_retry_count_rejected(tmp_path, setting):
     path.write_text(json.dumps(payload), encoding='utf8')
     with pytest.raises(ConfigError, match='max_retries'):
         load_settings(path)
+
+
+def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
+    released = timeout_dialog('room_expired')
+    device = Device(host(), host(), released, released, hall(), picture('ninja'))
+    device.raid().recover(picture('raid_defeat', 'raid_expired'))
+    assert device.taps == [(960, 679), (1857, 51)]
+    assert device.time >= 24
+
+
+@pytest.mark.parametrize('changed', [dialog('disband'), member(), dialog('exit_team'), timeout_dialog()])
+def test_stale_auto_release_is_not_confirmation_for_another_dialog(changed):
+    device = Device(changed)
+    with pytest.raises(VisualError, match='自动解散'):
+        device.raid().wait_room_closed(timeout_dialog('room_expired'))
+    assert not device.taps
+
+
+def test_timeout_notification_is_not_a_manual_disband_or_another_failure():
+    expired = timeout_dialog('room_expired')
+    assert expired.page == 'expired_room' and not expired.failure
+    for f in (picture('room_expired'), timeout_dialog(), dialog('room_expired'), dialog('disband'),
+              timeout_dialog('raid_timeout')):
+        assert f.page != 'expired_room'
+
+
+def test_host_wait_honors_deadline_without_touching_team():
+    device = Device(host(), host())
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(7, clock=lambda: device.time, sleep=device.sleep):
+        device.raid().wait_room_closed(host())
+    assert not device.taps and device.time == 7
+
+
+@pytest.mark.parametrize('name', ['raid_new_version', 'raid_system_version'])
+def test_version_prompt_never_triggers_a_retry_tap(name):
+    device = Device(picture(name))
+    with pytest.raises(VisualError, match='重启更新'):
+        device.raid().wait('home')
+    assert not device.taps
+    device = Device(lobby(), picture(name))
+    with pytest.raises(VisualError, match='重启更新'):
+        device.raid().match(100)
+    assert device.taps == [(1289, 885)]
