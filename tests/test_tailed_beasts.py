@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.tailed_beasts.battle import (
-    HostBattle, StatueBattle, boss_notice, final_stage, first_stage, full_revives,
+    HostBattle, StatueBattle, TailBattle, boss_notice, final_stage, first_stage, full_revives, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -79,6 +79,41 @@ def test_after_unknown_damage_wait_for_three_clear_reads(x, side):
     assert (target[0] - 328) * side > 0
     assert fight.step(f, 10, (438, 0)) is None
     assert StatueBattle().step(f, 1.5, (438, 133)) is None
+
+
+def test_four_beasts_require_the_second_stage_header():
+    f = scene('four_beasts')
+    assert second_stage(f)
+    assert not first_stage(f) and not final_stage(f)
+    for name in ('six_hosts', 'masked_man', 'beast_tails_header', 'phase_2', 'kinkaku_beast'):
+        assert not second_stage(scene(name))
+
+
+@pytest.mark.parametrize('x,side', [(454, 1), (890, -1)])
+def test_tail_opening_remembers_partial_ring_through_skill_flash(x, side):
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.feet = None
+    f.bgr[694:706, x:x + 34] = (255, 179, 60)
+    assert fight.step(f, .02, None) == 'wait'
+    clear = scene('four_beasts')
+    assert fight.step(clear, .97, (482, 0)) == 'wait'
+    move = fight.step(clear, 1.2, (482, 0))
+    assert (move[0] - 328) * side > 0 and move[1] < 826
+    assert fight.step(clear, 2, (482, 0)) is None
+    assert fight.step(clear, 6, (482, 73)) is None
+
+
+def test_tail_opening_stays_put_on_hit_or_ambiguous_blue_flash():
+    f = scene('four_beasts')
+    f.feet = (916, 690)
+    assert TailBattle().step(f, 1.2, (438, 81)) is None
+    assert TailBattle().step(f, 1.2, (438, 0))[0] < 328
+    f.feet = None
+    assert TailBattle().step(f, 1.2, (438, 0)) is None
+    for x in (462, 886):
+        f.bgr[688:701, x:x + 36] = (255, 179, 60)
+    assert TailBattle().step(f, 1.2, (438, 0)) is None
 
 
 def test_host_opening_and_stalled_damage_recovers_from_right():

@@ -1,4 +1,4 @@
-"""尾兽战场第三阶段。区分白面具与外道魔像的提示、战斗和复活窗口。"""
+"""尾兽战场各阶段的开场走位、追击及白面具复活窗口。"""
 import cv2
 
 from ..pursuit import Pursuit
@@ -8,6 +8,11 @@ from ..vision import markers
 def first_stage(frame):
     """第一阶段目标栏显示击败六个人柱力。第二阶段的四只尾兽使用相似布局。"""
     return frame.find('six_hosts', (580, 0, 737, 56), .79) is not None
+
+
+def second_stage(frame):
+    # 只取“/4个尾兽”字样，左侧击败数和右侧头像均会在战斗中改变。
+    return frame.find('four_beasts', (580, 0, 728, 52), .80) is not None
 
 
 def final_stage(frame):
@@ -54,6 +59,11 @@ class HostBattle:
         self.side = 1
         self.pursuit = Pursuit()
 
+    def _opening(self, frame, elapsed):
+        if elapsed < 1.15:
+            return 'wait'
+        return 606, 841, 1150
+
     def step(self, frame, elapsed, damage):
         if damage is not None:
             width = damage[1]
@@ -63,12 +73,14 @@ class HostBattle:
                 self.width = width
                 self.last_progress = elapsed
         if not self.opened and not self.hit and elapsed < 3:
-            if elapsed < 1.15:
-                return 'wait'
+            move = self._opening(frame, elapsed)
+            if move == 'wait':
+                return move
             self.opened = True
-            self.last_move = elapsed
-            self.side = -1
-            return 606, 841, 1150
+            if move:
+                self.last_move = elapsed
+                self.side = -1 if move[0] > 328 else 1
+            return move
         if elapsed - self.last_move < 4:
             return
         move = self.pursuit.follow(frame, elapsed)
@@ -83,6 +95,36 @@ class HostBattle:
         if move:
             self.last_move = elapsed
         return move
+
+
+def _spawn_side(frame):
+    feet = frame.feet
+    if feet and 625 < feet[1] < 790 and 370 < feet[0] < 1070:
+        return 1 if feet[0] < 720 else -1
+    # 右侧技能按钮会盖住半个蓝圈。仅在开场两块出生区域寻找剩余的亮蓝弧。
+    blue = cv2.inRange(frame.hsv[660:780], (87, 49, 177), (111, 255, 255))
+    left = cv2.countNonZero(blue[:, 375:710])
+    right = cv2.countNonZero(blue[:, 804:946])
+    if 310 < left < 2600 and right < 160:
+        return 1
+    if 280 < right < 2100 and left < 160:
+        return -1
+
+
+class TailBattle(HostBattle):
+    """第二阶段可能从任一侧出生，先朝场内靠近再出招。"""
+
+    def __init__(self):
+        super().__init__()
+        self.direction = None
+
+    def _opening(self, frame, elapsed):
+        if self.direction is None:
+            self.direction = _spawn_side(frame)
+        if elapsed < 1.1:
+            return 'wait'
+        if self.direction:
+            return 328 + 264 * self.direction, 738, 830
 
 
 def _corner(frame):
