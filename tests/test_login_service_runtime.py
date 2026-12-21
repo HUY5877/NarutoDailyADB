@@ -835,6 +835,36 @@ def test_authorized_record_is_released_after_qr_cleanup_and_retention():
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("user_cancelled", [True, False])
+@pytest.mark.parametrize("failures", [0, 1])
+def test_team_cancel_after_qr_expiry_keeps_only_failed_deletes(user_cancelled, failures):
+    async def scenario():
+        storage = MemoryStorage()
+        storage.delete_failures = failures
+        runtime = LoginRuntime(ServiceConfig(retention_ms=0), storage)
+        record = parse_submission({**submission(), "userOptions": {
+            "mainTask": "team_raid", "teamRaidMode": "ten_tails",
+        }})
+        record.authorized_at = 1.0
+        record.daily_started_at = 2.0
+        record._processing = True
+        record.expires_at_ms = time.time() * 1000 - 1
+        runtime._tasks[record.id] = record
+        await storage.put(record.id, b'qr', record.expires_at)
+        await runtime._sweep()
+        runtime._on_run_interrupted(record.id, record.attempt_id, user_cancelled=user_cancelled)
+        assert record.id in runtime._tasks
+        assert (record.id in runtime._pending_deletes) == bool(failures)
+        record._processing = False
+        await runtime._sweep()
+        await runtime._sweep()
+        assert record.id not in runtime._tasks
+        assert storage.objects == {}
+        assert storage.delete_ids == [record.id] * (1 + failures)
+
+    asyncio.run(scenario())
+
+
 def test_qr_cleanup_retains_record_until_processing_finishes():
     async def scenario():
         runtime = LoginRuntime(ServiceConfig(retention_ms=0), MemoryStorage())

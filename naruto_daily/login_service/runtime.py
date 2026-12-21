@@ -213,7 +213,9 @@ class LoginRuntime:
             return
         record._user_cancelled = user_cancelled
         record._admin_interrupted = not user_cancelled
-        self._pending_deletes.add(task_id)
+        # 授权后过期的二维码已经安排过清理。失败项仍在待删集合，成功项不重复加入。
+        if not record._qr_expiry_scheduled:
+            self._pending_deletes.add(task_id)
         if record._interrupt_event is not None:
             record._interrupt_event.set()
         self._set_daily_status(record, "interrupted", error_code=record.interruption_code)
