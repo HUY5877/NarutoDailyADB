@@ -322,6 +322,13 @@ def test_match_loading_before_first_hall_frame_does_not_count_as_time_in_hall():
     assert device.taps == [(1289, 885), (947, 900)]
 
 
+def test_match_success_banner_never_counts_as_a_return_to_the_hall():
+    joining = picture('hall', 'match_success', cross=(1393, 38))
+    device = Device(lobby(), *[joining] * 9, member('six'), picture('prepare', 'ready'), picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (947, 900)]
+
+
 def test_leaving_requires_a_verified_exit_dialog():
     device = Device(lobby(), member('ad_watch'), *[dialog('disband')] * 30)
     with pytest.raises(VisualError, match='停止点击'):
@@ -341,6 +348,21 @@ def test_title_obscuring_lower_half_of_hall_sign():
     assert Frame(image).hall == (1366, 216)
     image[:68, 1350:] = 0
     assert not Frame(image).hall
+
+
+def test_obscured_hall_requires_both_board_and_settings_and_is_not_an_entry():
+    cross = (1393, 38)
+    assert picture('hall_gear', cross=cross).page is None
+    assert picture('hall_detail', cross=cross).page is None
+    assert picture('hall_detail', 'hall_gear').page is None
+    image = picture('hall_detail', 'hall_gear', cross=cross).bgr
+    image[65:115] = np.roll(image[65:115], -750, axis=1)
+    current = Frame(image)
+    assert current.page == 'hall'
+    assert current.hall is None
+    device = Device(picture('ninja'))
+    device.raid().return_home(current)
+    assert device.taps == [(1857, 51)]
 
 
 def test_paid_entry_claims_once_and_returns_control_only_at_home():

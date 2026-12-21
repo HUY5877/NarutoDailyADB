@@ -18,6 +18,8 @@ from .capture import read_screen
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
+    'hall_detail': (995, 67), 'hall_gear': (1351, 721),
+    'match_success': (654, 384),
     'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
     'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
@@ -194,8 +196,17 @@ class Frame:
                 return 'host'
             if self.has('exit'):
                 return 'member'
-        if self.hall or (self.orange_x(1393, 38) and self.find('hall_left', (0, 145, 950, 367), .78)):
+        # 「匹配成功」横幅还在时，大厅只是进房转场，不能退出或重进。
+        if self.has('match_success', .88):
+            return None
+        if self.hall:
             return 'hall'
+        if self.orange_x(1393, 38):
+            # 退队后两块入口牌可能同时被挡。排行榜详情和设置只能确认在大厅，不能当入口点。
+            if self.find('hall_left', (0, 145, 950, 367), .78):
+                return 'hall'
+            if self.has('hall_gear', .76) and self.find('hall_detail', (0, 52, 1440, 138), .72):
+                return 'hall'
         if self.ninja or (self.has('home_fixed') and self.has('rewards', .7)):
             return 'home'
         # 节日活动可能在退出大厅时遮住主页。只认暗下来的「忍者挑战」，不能点穿弹层。
