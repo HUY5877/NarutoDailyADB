@@ -33,6 +33,54 @@ def test_yin_yang_leaves_the_middle_before_the_first_charge_but_waits_for_the_si
     assert interrupted.decide(Scene(player=(274, 328), cue=color), 2.6).move[:2] == (0, 1)
 
 
+@pytest.mark.parametrize('cue, x', [('black', 39), ('black', 182), ('white', 916), ('white', 778)])
+@pytest.mark.parametrize('y', [450, 462, 536])
+def test_recheck_from_below_the_same_circle_skips_the_detour(cue, x, y):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_at, plan.color_step = cue, 90., 6
+    plan.progress_at = 85.
+    plan.last_escape = 92.
+    assert not plan.decide(Scene(cue=cue), 107).move
+    assert plan.color_step == 0
+    cmd = plan.decide(Scene(cue=cue, player=(x, y)), 107.2)
+    assert cmd.move == (0, -1, min(1260, (y-390)*9))
+    assert plan.color_step == 4
+    center = 133 if cue == 'black' else 827
+    assert not plan.decide(Scene(cue=cue, player=(center, 390)), 108.7).move
+    assert plan.color_step == 6
+
+
+@pytest.mark.parametrize('case', ['first', 'switched', 'no_foot', 'higher', 'far', 'replacement'])
+def test_recheck_keeps_a_full_route_when_the_position_is_uncertain(case):
+    plan = Strategy('阴阳秘境')
+    if case != 'first':
+        plan.color, plan.color_at, plan.color_step = 'black', 90., 6
+        plan.progress_at = 85.
+        plan.decide(Scene(cue='black'), 107)
+        assert plan.color_step == 0
+    if case == 'replacement':
+        plan.last_escape = 107.05
+    cue = 'white' if case == 'switched' else 'black'
+    positions = {'switched': (805, 465), 'no_foot': None, 'higher': (39, 449), 'far': (183, 470)}
+    cmd = plan.decide(Scene(cue=cue, player=positions.get(case, (39, 465))), 107.2)
+    assert cmd.move == (0, 1, 720)
+    assert plan.color_step == 1
+
+
+@pytest.mark.parametrize('cue', ['white', 'black'])
+def test_escape_still_precedes_correction_under_the_circle(cue):
+    plan = Strategy('阴阳秘境')
+    plan.color, plan.color_at, plan.color_step = cue, 90., 6
+    plan.progress_at = 85.
+    for t in (99, 100, 101, 107):
+        plan.decide(Scene(cue=cue, hp=60), t)
+    assert plan.color_step == 0
+    player = (74 if cue == 'black' else 875, 485)
+    cmd = plan.decide(Scene(cue=cue, player=player, hp=46, substitute=True), 107.25)
+    assert cmd.keys == ('替身',)
+    assert plan.decide(Scene(cue=cue, player=player, hp=46), 107.5).move == (0, 1, 720)
+
+
 def test_yin_yang_resets_immediately_on_color_switch():
     s = Strategy('阴阳秘境')
     white, black = Scene(cue='white'), Scene(cue='black')

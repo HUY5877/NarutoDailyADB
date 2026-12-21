@@ -81,8 +81,13 @@ def react(plan, s, t):
         return walk(reason, side, 0, duration)
 
     if plan.color_step == 0:
-        plan.color_step = 1
-        return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
+        # 久攻无效后重新找同色圈。已经在圈的正下方就直接上移，避免先向下走再横穿。
+        if (s.cue == plan.color and plan.last_escape < plan.color_at < t
+                and offset is not None and offset >= -49 and s.player[1] >= 450):
+            plan.color_step = 4
+        else:
+            plan.color_step = 1
+            return walk('绕开中间陷阱，先到下沿', 0, 1, 720)
     # 击飞能把上移完全打断。圈外侧的下角没有敌人、血条也没动时，
     # 给一次起身后的校正机会，之后重新看脚环再往圈心走。
     pinned = (near_circle and plan.alignments == 4 and offset > 50 and not s.enemy
