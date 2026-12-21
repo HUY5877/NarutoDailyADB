@@ -124,3 +124,41 @@ def test_memory_comparison_matches_instance_pid_and_start_time(tmp_path, shell):
     assert result['Change']['LDPlayer'] == [
         {'实例': 0, '虚拟机PID': 201, '私有提交变化MiB': 200, '驻留物理变化MiB': -50},
     ]
+
+
+# 用内存中的假窗口核对 list2 的顶层句柄、播放器 PID 和四种窗口状态。
+WINDOWS = r"""
+Add-Type -Namespace NarutoDaily -Name LDPlayerWindow -MemberDefinition @'
+public static uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId) {
+    int i = hwnd.ToInt32();
+    processId = (uint)(i == 15 ? 777 : 121);
+    return i == 16 ? 0u : 1u;
+}
+public static bool IsWindowVisible(IntPtr hwnd) { return hwnd.ToInt32() < 13; }
+public static bool IsIconic(IntPtr hwnd) { return hwnd.ToInt32() % 2 == 0; }
+'@
+function Read-TestList {
+    if ($args.Count -ne 1 -or $args[0] -ne 'list2') { throw 'unexpected command' }
+    $global:LASTEXITCODE = 0
+    foreach ($i in 11..16) { "$i,with,comma,$i,900,1,121,201,1920,1080,240" }
+    '1,closed,0,0,0,-1,-1,1920,1080,240'
+    '2,wrong,11,900,1,121,202,1920,1080,240'
+    '3,missing,0,900,1,121,201,1920,1080,240'
+    '4,bad,broken,900,1,121,201,1920,1080,240'
+}
+& $env:MEMORY_TOOL -ConsolePath 'ldconsole.exe' -WindowState -Json
+"""
+
+
+@pytest.mark.parametrize('shell', SHELLS)
+def test_window_state_uses_player_pid_and_top_window(tmp_path, shell):
+    script = SAMPLE.split('& $env:MEMORY_TOOL')[0] + WINDOWS
+    data = subprocess.check_output(
+        [shell, '-NoProfile', '-NonInteractive', '-Command', script],
+        cwd=tmp_path, env=dict(os.environ, MEMORY_TOOL=str(TOOL)), timeout=15,
+    )
+    rows = json.loads(data)['LDPlayer']
+    assert [row['主窗口'] for row in rows] == [
+        '未隐藏', '最小化', '隐藏', '隐藏且最小化', '待确认', '待确认', '未启动', '待确认', '待确认', '待确认',
+    ]
+    assert all(row['状态'] == '运行中' and row['虚拟机PID'] == 201 for row in rows[:6])

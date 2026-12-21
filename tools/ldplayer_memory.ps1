@@ -1,18 +1,49 @@
 ﻿<#
 .SYNOPSIS
 查看 Windows 和每个雷电 9 虚拟机进程的内存快照。仅读取 list2、本机设置和进程计数器。
+.PARAMETER WindowState
+额外显示雷电主窗口的隐藏和最小化状态，不操作窗口。
 .PARAMETER CompareSeconds
 先读一次，等待指定秒数后再读一次。只比较两次都能确认身份、期间未重启的虚拟机。
 #>
 param(
     [Parameter(Mandatory)][string]$ConsolePath,
     [switch]$Json,
+    [switch]$WindowState,
     [ValidateRange(0, 3600)][int]$CompareSeconds = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $console = Get-Item -LiteralPath $ConsolePath
 if ($console.Name -ne 'ldconsole.exe') { throw '请指定雷电安装目录下的 ldconsole.exe' }
+
+if ($WindowState -and -not ('NarutoDaily.LDPlayerWindow' -as [type])) {
+    Add-Type -Namespace NarutoDaily -Name LDPlayerWindow -MemberDefinition @'
+[DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+[DllImport("user32.dll")]
+public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")]
+public static extern bool IsIconic(IntPtr hwnd);
+'@
+}
+
+function Get-LDPlayerWindowState([string[]]$Fields) {
+    # 用 list2 的顶层窗口和播放器 PID 核对。隐藏后，Get-Process 可能把辅助窗口列为主窗口。
+    $idValue = $Fields[-8] -as [long]
+    $playerId = $Fields[-5] -as [int]
+    if ($idValue -le 0 -or $playerId -le 0) { return '待确认' }
+    $handle = [IntPtr]$idValue
+    $visible = [NarutoDaily.LDPlayerWindow]::IsWindowVisible($handle)
+    $minimized = [NarutoDaily.LDPlayerWindow]::IsIconic($handle)
+    $owner = [uint32]0
+    $thread = [NarutoDaily.LDPlayerWindow]::GetWindowThreadProcessId($handle, [ref]$owner)
+    if (-not $thread -or $owner -ne $playerId) { return '待确认' }
+    if (-not $visible -and $minimized) { return '隐藏且最小化' }
+    if (-not $visible) { return '隐藏' }
+    if ($minimized) { return '最小化' }
+    return '未隐藏'
+}
 
 function Get-LDPlayerMemorySnapshot([hashtable]$started) {
     $listing = & $console.FullName list2
@@ -44,7 +75,7 @@ function Get-LDPlayerMemorySnapshot([hashtable]$started) {
         } elseif ($vmId -gt 0 -or $fields[-6] -ne '0' -or [int]$fields[-5] -gt 0) {
             $state = '待确认'
         }
-        [PSCustomObject]@{
+        $row = [ordered]@{
             '实例' = $index
             '状态' = $state
             '安卓配置MiB' = $android
@@ -52,6 +83,10 @@ function Get-LDPlayerMemorySnapshot([hashtable]$started) {
             '私有提交MiB' = $privateMiB
             '驻留物理MiB' = $residentMiB
         }
+        if ($WindowState) {
+            $row['主窗口'] = if ($confirmedId) { Get-LDPlayerWindowState $fields } else { $state }
+        }
+        [PSCustomObject]$row
     }
     $os = Get-CimInstance -ClassName Win32_OperatingSystem -Property TotalVisibleMemorySize
     $memory = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Memory -Property AvailableMBytes,CommitLimit,CommittedBytes
