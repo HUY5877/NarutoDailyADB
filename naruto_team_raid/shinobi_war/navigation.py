@@ -1,0 +1,112 @@
+"""忍界大战的小队选关。与金角战斗本身的走位分开。"""
+import cv2
+
+from ..gameplay import map_phase
+from ..squad import plate, plate_score
+from ..vision import markers
+from .battle import brothers, transformed
+
+SWORDS = (
+    ('再不斩', 'war_zabuza', 747), ('林檎', 'war_ameyuri', 818),
+    ('西瓜山', 'war_fuguki', 878), ('鬼灯', 'war_mangetsu', 939),
+)
+
+
+def _swordsmen(frame, squad, attempt):
+    # 顶部尚未变暗的头像是可以选择的忍者。不同队伍从不同目标开始找。
+    alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]
+    if not any(alive):
+        return None
+    for offset in range(4):
+        i = (squad + 1 + attempt + offset) % 4
+        if alive[i]:
+            name, key, _ = SWORDS[i]
+            point = plate(frame, key, .65 if name == '鬼灯' else .57)
+            if point:
+                if name == '鬼灯':
+                    # 名牌下端容易被称号挡住，仅识别上方两个字。
+                    point = point[0], point[1] + 47
+                return name, point
+    if alive[-1] and not alive[1] and attempt % 3 != 2:
+        return '找鬼灯', (610, 826, 1130)
+    return '找忍刀七人众', (600 if attempt % 2 == 0 else 44, 826, 1150)
+
+
+def _busy(frame, key):
+    # 左侧四支队伍中任意一行显示「挑战金角」或「挑战银角」。
+    area = cv2.inRange(frame.hsv[41:219, 196:266], (12, 112, 111), (36, 255, 255))
+    label = markers()[key]
+    return cv2.matchTemplate(area, label, cv2.TM_CCOEFF_NORMED).max() > .81
+
+
+def _brothers(frame, status, squad, attempt, support):
+    gold, silver, seal = status
+    if seal is None or not (gold or silver):
+        return None
+    asuma = plate(frame, 'war_asuma', .60)
+    if seal > 60 and gold and silver and support < 2:
+        if asuma:
+            return '阿斯玛', asuma
+        anchor = plate(frame, 'war_gold', .63)
+        if anchor and anchor[0] > 947:
+            return '阿斯玛', (anchor[0] - 754, 244)
+        if attempt % 3 < 2:
+            return '找阿斯玛', (42, 826, 885)
+
+    # 金角和银角的下半部相似。若同一张牌被认成两人，保留分数更高的一个。
+    plates = [plate_score(frame, key) for key in ('war_gold', 'war_silver')]
+    alive = [index for index, active in enumerate((gold, silver)) if active]
+    busy = [_busy(frame, key) for key in ('war_busy_gold', 'war_busy_silver')]
+    names = ('金角', '银角')
+    preferred = 0 if (squad + attempt) % 2 else 1
+    for i in sorted(alive, key=lambda index: (busy[index], index != preferred)):
+        score, point = plates[i]
+        other_score, other = plates[1 - i]
+        if score >= .60 and (abs(point[0] - other[0]) >= 36 or score >= other_score):
+            return names[i], point
+        if other_score > .65:
+            # 队友站在牌子上时，借另一张牌的固定间距，缩小范围再认一次。
+            x = other[0] + (361 if i else -361)
+            if 152 < x < 1292:
+                key = ('war_gold', 'war_silver')[i]
+                point = frame.find(key, (x - 32, 169, x + 33, 342), .50)
+                if point:
+                    return names[i], point
+
+    if len(alive) == 1:
+        i = alive[0]
+        score, other = plates[1 - i]
+        x = other[0] + (361 if silver else -361)
+        if score >= .62 and 152 < x < 1292:
+            return names[i], (x, 255)
+    if asuma:
+        if gold and asuma[0] + 754 < 1260:
+            return '金角', (asuma[0] + 754, 245)
+        return '找金银角', (607, 826, 1210)
+    if all(busy[i] for i in alive):
+        return None
+    sea = cv2.inRange(frame.hsv[235:480, 470:967], (77, 60, 84), (124, 254, 255))
+    if cv2.countNonZero(sea) > .81 * sea.size:
+        return '从海边向左返回', (42, 824, 1940)
+    left = gold and (not silver or attempt // 2 % 2)
+    return '找金银角', (35 if left else 603, 826, 970)
+
+
+def select(frame, squad, attempt, *, support=0, stable_frames=0):
+    """support 只数确实进入过的阿斯玛战，不把地图上的点击次数算进去。"""
+    if squad not in (1, 2, 3, 4) or frame.has('confirm') or frame.has('cancel'):
+        return None
+    phase = map_phase(frame)
+    if phase == 2 and frame.has('war_swords', .68):
+        return _swordsmen(frame, squad, attempt)
+    if phase == 3:
+        status = brothers(frame)
+        if status and not (status[2] == 0 and stable_frames < 4):
+            return _brothers(frame, status, squad, attempt, support)
+    if phase == 4 and transformed(frame):
+        target = plate(frame, 'war_beast', .52)
+        if target:
+            return '金角尾兽化', target
+        if stable_frames >= 3:
+            # 末战地图只有一个入口。再看两次头像和阶段，确认只是名牌被队员挡住。
+            return '金角尾兽化', (735, 152)

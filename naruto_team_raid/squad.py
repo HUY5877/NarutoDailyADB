@@ -1,5 +1,6 @@
 """十二人团本。分清小队战、团队地图、切换画面和通关结算。"""
 from .gameplay import map_phase
+from .vision import ORIGINS, markers
 
 
 def in_squad_battle(frame):
@@ -22,3 +23,15 @@ def on_team_map(frame):
 def cleared(frame):
     return bool(frame.has('back') and frame.find('clear_time', (520, 85, 960, 270), .86)
                 and not frame.has('challenge'))
+
+
+def plate_score(frame, key):
+    """竖排名牌横向随视角移动，纵向只允许少量偏差。保留分数，用于区分相似的字。"""
+    y = ORIGINS[key][1]
+    height = markers()[key].shape[0]
+    return frame.locate(key, (88, y - 24, 1392, y + height + 24))
+
+
+def plate(frame, key, minimum=.62):
+    score, point = plate_score(frame, key)
+    return point if score >= minimum else None

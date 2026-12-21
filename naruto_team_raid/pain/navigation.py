@@ -1,6 +1,6 @@
 """佩恩入侵。只在本号已经是小队长时，为当前地图选一块目标牌。"""
 from ..gameplay import map_phase
-from ..vision import ORIGINS, markers
+from ..squad import plate
 
 NAMES = {
     '人间道': 'pain_human', '饿鬼道': 'pain_preta', '天道': 'pain_deva',
@@ -9,12 +9,8 @@ NAMES = {
 
 
 def _plate(frame, name):
-    # 关卡牌随地图横向移动，纵向只允许少量偏差。
-    key = NAMES[name]
-    y = ORIGINS[key][1]
-    height = markers()[key].shape[0]
     minimum = .58 if name in ('人间道', '饿鬼道', '天道') else .62
-    return frame.find(key, (88, y - 24, 1392, y + height + 24), minimum)
+    return plate(frame, NAMES[name], minimum)
 
 
 def select(frame, squad, attempt):

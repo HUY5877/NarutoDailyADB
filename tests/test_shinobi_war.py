@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.shinobi_war.battle import KinkakuBattle, brothers, transformed
+from naruto_team_raid.shinobi_war.navigation import select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -95,3 +96,60 @@ def test_confirmed_hit_does_not_trigger_opening_until_reentry():
     assert battle.step(frame, 7, (386, 183)) is None
     assert battle.step(frame, 14, (386, 181))[0] < 328
     assert KinkakuBattle().step(frame, 1.3, (480, 0)) == (318, 557, 614)
+
+
+def select_map(phase, *labels):
+    return screen('phase_time', 'phase_' + str(phase), *labels)
+
+
+def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
+    image = select_map(2, 'war_swords', 'war_mangetsu', 'war_zabuza')
+    image[5:56, 921:957] = 198
+    assert select(Frame(image), 1, 0) == ('鬼灯', (625, 245))
+    image[5:56, 921:957] = 71
+    assert select(Frame(image), 1, 0) is None
+    image[5:56, 729:765] = 178
+    assert select(Frame(image), 2, 0)[0] == '再不斩'
+
+
+def test_high_seals_favor_support_but_not_after_two_successful_support_battles():
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver', 'war_asuma')
+    for x in range(496, 565, 17):
+        image[40:55, x - 4:x + 4] = (22, 204, 245)
+    f = Frame(image)
+    assert select(f, 1, 0, support=1)[0] == '阿斯玛'
+    assert select(f, 1, 0, support=2)[0] == '金角'
+    assert select(f, 2, 0, support=2)[0] == '银角'
+
+
+@pytest.mark.parametrize('key,team,expected', [('war_busy_gold', 1, '银角'), ('war_busy_silver', 2, '金角')])
+@pytest.mark.parametrize('row', [55, 143])
+def test_brothers_use_occupancy_in_any_squad_row(key, team, expected, row):
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver')
+    tag = markers()[key]
+    h, w = tag.shape
+    image[row:row + h, 201:201 + w][tag > 0] = (0, 182, 255)
+    f = Frame(image)
+    assert select(f, team, 0, stable_frames=3) is None
+    assert select(f, team, 0, stable_frames=4)[0] == expected
+
+
+def test_inactive_brother_and_misread_lookalike_are_not_selected():
+    image = select_map(3, 'ginkaku', 'war_gold')
+    result = select(Frame(image), 1, 0, stable_frames=4)
+    assert result and result[0] == '找金银角'
+    image = select_map(3, 'kinkaku', 'war_silver')
+    assert select(Frame(image), 1, 0, stable_frames=4) == ('金角', (222, 255))
+
+
+def test_transformed_entry_needs_its_portrait_and_confirmed_phase():
+    f = Frame(select_map(4, 'kinkaku_beast', 'war_beast'))
+    assert select(f, 1, 0) == ('金角尾兽化', (735, 164))
+    f = Frame(select_map(4, 'kinkaku_beast'))
+    assert select(f, 1, 0, stable_frames=2) is None
+    assert select(f, 1, 0, stable_frames=3) == ('金角尾兽化', (735, 152))
+    assert select(f, None, 0, stable_frames=4) is None
+    for phase, label in [(3, 'kinkaku_beast'), (4, 'confirm'), (4, 'cancel')]:
+        f = Frame(select_map(phase, 'kinkaku_beast', 'war_beast', label))
+        assert select(f, 1, 0, stable_frames=5) is None
+    assert select(Frame(select_map(4, 'war_beast')), 2, 0, stable_frames=4) is None
