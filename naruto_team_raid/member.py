@@ -5,6 +5,11 @@ import numpy as np
 from .vision import markers
 
 
+_FLAG = np.zeros((23, 17), np.uint8)
+_FLAG[3:20, 3:6] = 1
+cv2.fillConvexPoly(_FLAG, np.array([(3, 3), (14, 8), (3, 13)]), 1)
+
+
 def player_defeated(frame):
     """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
     red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
@@ -29,6 +34,7 @@ class RaidMember:
     def __init__(self, name):
         self.name = name
         self.room = cv2.resize(name, None, fx=.80, fy=.80, interpolation=cv2.INTER_AREA)
+        self.map_name = cv2.resize(name, None, fx=1.10, fy=1.10)
         self.tally = cv2.resize(name, None, fx=.75, fy=.75, interpolation=cv2.INTER_AREA)
 
     @classmethod
@@ -75,6 +81,31 @@ class RaidMember:
             score = _match(area, self.name)[0]
             matches.append((score, position))
         return _unique(matches, .67)
+
+    def map_captain(self, frame):
+        """地图上昵称左边的小红旗标记小队长。被遮挡或走出屏幕时无法判断。"""
+        gray = cv2.cvtColor(frame.bgr[174:648], cv2.COLOR_BGR2GRAY)
+        scores = cv2.matchTemplate(gray, self.map_name, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score < .67 or x < 122:
+            return None
+        scores[max(0, y - 10):y + 11, max(0, x - 15):x + 16] = 0
+        if score - scores.max() < .08:
+            return None
+
+        y += 174
+        # 昵称前依次有金色菱形队号和等级。确认队号还在，避免把技能、聊天当地图。
+        badge = frame.hsv[y - 6:y + 41, x - 101:x - 59]
+        if cv2.countNonZero(cv2.inRange(badge, (14, 104, 119), (35, 255, 255))) < 100:
+            return None
+        area = frame.bgr[y + 5:y + 31, x - 122:x - 102].astype(np.int16)
+        blue, green, red = cv2.split(area)
+        mask = np.uint8((red - green > 50) & (red - blue > 52) & (red > 85))
+        if _match(mask, _FLAG)[0] > .69:
+            return True
+        if cv2.countNonZero(mask[5:12, 5:16]) < 12:
+            return False
+        return None
 
     def damage_row(self, frame):
         """返回自己的昵称行顶端。战斗中排名会变化，不能复用上一帧的行号。"""

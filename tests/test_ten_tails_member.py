@@ -112,3 +112,40 @@ def test_player_down_ignores_enemy_teammate_and_skill_effect():
     image[:110] = 0
     image[26:82, 37:93][cross > 0] = red
     assert player_defeated(Frame(image))
+
+
+def map_view(member, x=570, y=418, *, badge=True, flag=True):
+    image = blank()
+    stamp(image, member.map_name, x, y)
+    if badge:
+        points = np.array([(x - 80, y - 4), (x - 60, y + 17),
+                           (x - 80, y + 38), (x - 100, y + 17)])
+        cv2.polylines(image, [points], True, (28, 181, 241), 2)
+    if flag:
+        red = (21, 18, 172)
+        cv2.line(image, (x - 116, y + 10), (x - 116, y + 25), red, 2)
+        points = np.array([(x - 117, y + 9), (x - 107, y + 14), (x - 117, y + 19)])
+        cv2.fillConvexPoly(image, points, red)
+    return Frame(image)
+
+
+def test_captain_can_change_during_the_raid(member):
+    assert member.map_captain(map_view(member)) is True
+    frame = map_view(member, flag=False)
+    # 队友在同一张地图上带旗，不能用队友的旗子判断自己。
+    frame.bgr[:, :370] = map_view(member, 273).bgr[:, :370]
+    frame.bgr[418:450, 273:370] = 0
+    assert member.map_captain(frame) is False
+    assert member.map_captain(map_view(member, 819, 263)) is True
+
+
+def test_captain_ambiguous_or_obscured_is_inconclusive(member):
+    assert member.map_captain(Frame(blank())) is None
+    assert member.map_captain(map_view(member, 5, badge=False, flag=False)) is None
+    assert member.map_captain(map_view(member, badge=False)) is None
+    frame = map_view(member)
+    stamp(frame.bgr, member.map_name, 780, 537)
+    assert member.map_captain(frame) is None
+    frame = map_view(member)
+    frame.bgr[418:450, 448:468] = (15, 18, 164)
+    assert member.map_captain(frame) is None
