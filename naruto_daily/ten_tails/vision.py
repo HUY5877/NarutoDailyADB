@@ -50,11 +50,18 @@ GRIDS = {1: (1011, 123, 65, 3, 2), 2: (1017, 119, 62, 3, 4), 3: (889, 118, 62, 5
 @lru_cache(maxsize=1)
 def markers():
     with np.load(Path(__file__).with_name('markers.npz'), allow_pickle=False) as data:
-        result = dict(data)
-    # 同一昵称在十二人房的字号约为六人房的 84%。队名尺寸不变。
+        return dict(data)
+
+
+def _has_ad_label(area, *, small=False):
     for name in ('ad_search', 'ad_watch'):
-        result[name + '_small'] = cv2.resize(result[name], (63, 26), interpolation=cv2.INTER_AREA)
-    return result
+        marker = markers()[name]
+        if small:
+            # 十二人房的昵称约为原字号的 84%。队名和原始素材保持不变。
+            marker = cv2.resize(marker, (63, 26), interpolation=cv2.INTER_AREA)
+        if cv2.matchTemplate(area, marker, cv2.TM_CCOEFF_NORMED).max() >= .79:
+            return True
+    return False
 
 
 @contextmanager
@@ -170,15 +177,11 @@ class Frame:
     @property
     def advertising(self):
         # 只查队名和两排昵称，不扫进场公告和世界消息。
-        words = ('ad_search', 'ad_watch')
-        if any(self.find(name, (409, 10, 577, 55), .79) for name in words):
+        if _has_ad_label(self.mask[10:55, 409:577]):
             return True
         if self.twelve_seats:
-            words = ('ad_search_small', 'ad_watch_small')
-            rows = ((132, 305, 1400, 345), (132, 571, 1400, 611))
-        else:
-            rows = ((370, 321, 1245, 368), (370, 600, 1245, 647))
-        return any(self.find(name, row, .79) for row in rows for name in words)
+            return any(_has_ad_label(self.mask[y:y + 40, 132:1400], small=True) for y in (305, 571))
+        return any(_has_ad_label(self.mask[y:y + 47, 370:1245]) for y in (321, 600))
 
     @cached_property
     def page(self):
