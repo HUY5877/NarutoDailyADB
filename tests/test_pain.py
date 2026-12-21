@@ -1,7 +1,9 @@
-"""佩恩入侵选关只依赖本局地图和本队序号。"""
+"""佩恩入侵的队长选关和小战走位。"""
+import cv2
 import numpy as np
 import pytest
 
+from naruto_team_raid.pain.battle import PainBattle, second_stage
 from naruto_team_raid.pain.navigation import select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
@@ -43,3 +45,53 @@ def test_covered_plate_moves_map_but_wrong_phase_and_popups_stop(phase, header):
     assert select(scene('phase_3', header, 'pain_deva'), 1, 0) is None
     for label in ('confirm', 'cancel'):
         assert select(scene(phase, header, label, 'pain_human', 'pain_deva'), 1, 0) is None
+
+
+def battlefield(x=None):
+    f = scene()
+    x0, y0 = ORIGINS['pain_health']
+    mark = markers()['pain_health']
+    h, w = mark.shape
+    f.mask[y0:y0+h, x0-17:x0-17+w] = mark
+    if x:
+        cv2.ellipse(f.bgr, (x, 604), (62, 20), 0, 0, 360, (255, 241, 50), 8)
+    return f
+
+
+def test_battle_header_differs_from_map_and_first_phase():
+    assert second_stage(battlefield())
+    assert not second_stage(scene('pain_health'))
+    assert not second_stage(scene('pain_abilities'))
+
+
+def test_support_and_deva_move_before_first_cast_and_retry_on_confirmed_zero():
+    fight = PainBattle()
+    f = battlefield()
+    f.feet = (411, 702)
+    assert fight.step(f, .7, None) == 'wait'
+    zero = (480, 0)
+    x, y, _ = fight.step(f, 1.15, zero)
+    assert x > 328 and y < 800
+    assert fight.step(f, 3, zero) is None
+    assert fight.step(f, 5, zero) is None
+    assert fight.step(f, 5.2, None) is None
+    assert fight.step(f, 6, zero) is None
+    assert fight.step(f, 7, zero) is None
+    assert fight.step(f, 8, zero)[0] > 328
+    assert fight.step(f, 9, zero) is None
+
+
+@pytest.mark.parametrize('x,direction', [(1129, -1), (280, 1)])
+def test_full_damage_bar_still_recovers_from_the_edge(x, direction):
+    fight = PainBattle()
+    hit = (386, 189)
+    f = battlefield(x)
+    assert fight.step(f, 0, hit) is None
+    assert fight.step(f, 7, hit) is None
+    assert fight.step(f, 8, None) is None
+    assert fight.step(f, 9, hit) is None
+    assert fight.step(battlefield(720), 10, hit) is None
+    assert fight.step(f, 11, hit) is None
+    assert fight.step(f, 14, hit) is None
+    assert (fight.step(f, 15, hit)[0] - 328) * direction > 0
+    assert fight.step(f, 16, hit) is None
