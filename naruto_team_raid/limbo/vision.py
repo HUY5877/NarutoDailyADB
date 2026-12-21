@@ -1,0 +1,66 @@
+"""轮墓边狱。仅识别阶段、小地图位置、机会用尽和通关，不在这里操作模拟器。"""
+import cv2
+
+CELLS = tuple((x, y) for x in range(1, 4) for y in range(3))
+CAMP = (3, 1)
+BOSS_ROOM = (4, 1)
+
+
+def stage(frame):
+    if not frame.find('map', (945, 100, 1070, 162), .65) or not frame.has('revive', .63):
+        return None
+    labels = ('limbo_one', 'limbo_two', 'limbo_three')
+    hits = sorted((frame.locate(name)[0], i) for i, name in enumerate(labels, 1))
+    score, index = hits[-1]
+    if score > .68 and score - hits[-2][0] > .11:
+        return index
+
+
+def center(tile):
+    x, y = tile
+    return round(894 + 60.6 * x), round(260.5 + 60.6 * (y - 1))
+
+
+def current_tile(frame, phase):
+    """第一阶段有两格。二、三阶段的出生点和最右侧首领房不同。"""
+    if phase == 1:
+        cells = [((0, 0), (1012, 195)), ((0, 1), (1012, 256))]
+    elif phase in (2, 3):
+        extra = (0, 1) if phase == 2 else BOSS_ROOM
+        cells = [(tile, center(tile)) for tile in (*CELLS, extra)]
+    else:
+        return None
+    gold = cv2.inRange(frame.hsv[152:365, 850:1190], (21, 65, 166), (39, 255, 255))
+    scores = []
+    for pos, (x, y) in cells:
+        x -= 850
+        y -= 152
+        cell = gold[y-29:y+29, x-29:x+29]
+        border = cv2.countNonZero(cell) - cv2.countNonZero(cell[9:-9, 9:-9])
+        scores.append((border, pos))
+    scores.sort()
+    best, position = scores[-1]
+    if best >= 125 and best > 1.2 * scores[-2][0]:
+        return position
+
+
+def targets(frame, phase):
+    if phase not in (2, 3):
+        return []
+    name = 'limbo_ghost' if phase == 2 else 'limbo_zetsu'
+    result = []
+    for cell in CELLS:
+        x, y = center(cell)
+        if frame.find(name, (x - 25, y - 25, x + 25, y + 25), .58):
+            result.append(cell)
+    return result
+
+
+def cannot_leave_camp(frame):
+    # 复活数为 10 时右侧也有一个 0，位置比单独的 0 右移 4 像素。
+    return (frame.has('limbo_blocked', .89)
+            or frame.find('limbo_empty', (794, 126, 815, 149), .93) is not None)
+
+
+def victory(frame):
+    return frame.has('back') and frame.has('clear_time') and frame.has('limbo_result', .83)

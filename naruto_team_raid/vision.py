@@ -47,6 +47,9 @@ ORIGINS = {
     'phase_time': (225, 13), 'phase_done': (579, 333), 'phase_ok': (616, 477),
     'gameplay_tab': (33, 384), 'send_message': (799, 732),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
+    'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),
+    'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
+    'limbo_result': (511, 24), 'limbo_blocked': (367, 388), 'limbo_empty': (795, 127),
     'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
 }
 
