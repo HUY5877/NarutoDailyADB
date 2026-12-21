@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 
 from naruto_daily.common.battle_result import failure_banner_visible
-from naruto_daily.common.visual import VisualError, _decode_png
+from naruto_daily.common.visual import VisualError
+from .capture import read_screen
 
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
@@ -54,8 +55,8 @@ class Frame:
         self.mask = np.uint8(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) > 137)
 
     @classmethod
-    def capture(cls, client):
-        image = _decode_png(client.screenshot())
+    def capture(cls, client, reader=None):
+        image = read_screen(client, reader)
         if image.shape[:2] != (1080, 1920):
             raise VisualError('十尾人柱力仅支持 1920×1080 横屏，已停止操作')
         return cls(cv2.resize(image, (1440, 810), interpolation=cv2.INTER_AREA))

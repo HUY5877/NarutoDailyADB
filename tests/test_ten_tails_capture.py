@@ -1,0 +1,161 @@
+"""团本取图只使用单帧和假设备，测试不会接入雷电。"""
+from contextlib import closing, contextmanager
+from mmap import mmap
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.common import ldplayer_capture as ld, visual
+from naruto_daily.common.adb_client import AdbClient
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.ten_tails import battle, capture
+from naruto_daily.ten_tails.vision import Frame
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    folder = tmp_path / '团本临时截图'
+    monkeypatch.setattr(capture, 'LIVE_DIR', folder)
+    return folder
+
+
+def picture():
+    image = np.zeros((1080, 1920, 3), np.uint8)
+    image[:300] = (10, 145, 230)
+    image[800:] = (212, 0, 50)
+    return image
+
+
+def png(image):
+    return cv2.imencode('.png', image)[1].tobytes()
+
+
+def test_current_frame_is_read_from_disk_without_filling_shared_cache(live, monkeypatch):
+    frames = iter([png(picture()), png(255 - picture())])
+    client = SimpleNamespace(screenshot=lambda: next(frames))
+    reads = []
+
+    def decode(data):
+        assert isinstance(data, mmap)
+        reads.append(data)
+        return visual.decode_frame_once(data)
+
+    monkeypatch.setattr(capture, 'decode_frame_once', decode)
+    before = visual._decode_frame.cache_info()
+    assert Frame.capture(client).bgr[0, 0].tolist() == [10, 145, 230]
+    assert Frame.capture(client).bgr[0, 0].tolist() == [245, 110, 25]
+    assert len(reads) == 2 and all(data.closed for data in reads)
+    assert visual._decode_frame.cache_info() == before
+    assert not list(live.iterdir())
+
+
+@pytest.mark.parametrize('data', [b'bad png', b'', png(np.zeros((40, 80, 3), np.uint8))])
+def test_failed_frame_does_not_survive_or_replace_a_new_capture(live, data):
+    images = iter([png(picture()), data])
+    client = SimpleNamespace(screenshot=lambda: next(images))
+    Frame.capture(client)
+    with pytest.raises(visual.VisualError):
+        Frame.capture(client)
+    assert not list(live.iterdir())
+
+
+def test_write_failure_stops_instead_of_using_another_drive(live):
+    live.write_text('occupied')
+    with pytest.raises(visual.VisualError, match='读写失败'):
+        Frame.capture(SimpleNamespace(screenshot=lambda: png(picture())))
+    assert live.read_text() == 'occupied'
+
+
+def test_no_e_drive_never_writes_to_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(capture, 'LIVE_DIR', Path('relative'))
+    before = set(tmp_path.iterdir())
+    image = capture.read_screen(SimpleNamespace(screenshot=lambda: png(picture())))
+    assert np.array_equal(image, picture())
+    assert set(tmp_path.iterdir()) == before
+
+
+def test_native_capture_is_upright_and_falls_back_to_new_png_once_broken(live):
+    images = iter([picture()[::-1].tobytes(), b'short'])
+    reader = SimpleNamespace(capture=lambda timeout: next(images), failed=False, previous=None)
+    client = SimpleNamespace(screenshot=lambda: png(255 - picture()))
+    assert np.array_equal(capture.read_screen(client, reader), picture())
+    assert np.array_equal(capture.read_screen(client, reader), 255 - picture())
+    assert reader.failed
+    assert np.array_equal(capture.read_screen(client, reader), 255 - picture())
+    assert not list(live.iterdir())
+
+
+def test_native_timeout_respects_task_deadline_before_fallback(live):
+    now = [0.]
+
+    def stall(timeout):
+        assert timeout == .25
+        now[0] += timeout
+
+    reader = SimpleNamespace(capture=stall, failed=False, previous=None)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(.25, clock=lambda: now[0]):
+        capture.read_screen(None, reader)
+    assert not live.exists()
+
+
+def test_native_only_in_battle_and_released_on_error(live, monkeypatch):
+    events = []
+
+    @contextmanager
+    def open_frames(adb, serial):
+        events.append((adb, serial))
+        try:
+            yield SimpleNamespace(capture=lambda timeout: picture()[::-1].tobytes(),
+                                  failed=False, previous=None)
+        finally:
+            events.append('closed')
+
+    monkeypatch.setattr(battle, 'open_frames', open_frames)
+    client = AdbClient(Path('adb.exe'), 'emulator-5554')
+    with pytest.raises(RuntimeError, match='结束'), battle.battle_frames(SimpleNamespace(client=client)) as read:
+        assert read().bgr[0, 0].tolist() == [10, 145, 230]
+        raise RuntimeError('结束')
+    assert events == [(client.adb_path, client.serial), 'closed']
+
+    class GuardedClient(AdbClient):
+        def screenshot(self):
+            events.append('guard')
+            return png(picture())
+
+    guarded = GuardedClient(client.adb_path, client.serial)
+    with battle.battle_frames(SimpleNamespace(client=guarded, frame=lambda: Frame.capture(guarded))) as read:
+        read()
+    assert events[2:] == ['guard']
+
+
+@pytest.mark.parametrize('serial, dimensions, expected', [
+    (b'emulator-5556', b'1920,1080', (1, 1234)),
+    (b'emulator-5554', b'1920,1080', None),
+    (b'emulator-5556', b'1280,720', None),
+])
+def test_player_must_match_serial_and_resolution(monkeypatch, serial, dimensions, expected):
+    listing = b'1,instance,with comma,100,200,1,1234,5678,' + dimensions + b',240'
+    monkeypatch.setattr(subprocess, 'check_output', lambda cmd, **kw: listing if cmd[-1] == 'list2' else serial)
+    assert ld._device(Path('ldconsole.exe'), 'emulator-5556') == expected
+
+
+@pytest.mark.parametrize('frames, expected', [('AAB', b'B'), ('AAAA', None), ('A', None)])
+def test_no_full_image_retained_or_replayed_by_reader(monkeypatch, frames, expected):
+    monkeypatch.setattr(ld, 'FRAME_SIZE', 1)
+    script = (f'import sys\nfor b in {frames!r}:\n'
+              ' if sys.stdin.buffer.read(1)!=b"C":break\n'
+              ' sys.stdout.buffer.write(b.encode());sys.stdout.buffer.flush()')
+    child = subprocess.Popen([sys.executable, '-I', '-c', script], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    with closing(ld.FrameReader(child)) as reader:
+        assert reader.capture(2) == b'A'
+        assert isinstance(reader.previous, int)
+        assert reader.capture(1) == expected
+        if expected is None:
+            assert reader.failed and reader.capture(1) is None
+    assert child.poll() is not None and not reader.reader.is_alive()

@@ -1,12 +1,27 @@
 """实战按画面逐步推进。切图、阵亡及结算期间停止出招。"""
+from contextlib import contextmanager
 import logging
 
+from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.execution import check_execution
+from naruto_daily.common.ldplayer_capture import open_frames
 from naruto_daily.common.visual import VisualError
 from .navigation import JOYSTICK, cover, direction, travel
+from .vision import Frame
 
 LOGGER = logging.getLogger('naruto_daily')
 SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
+
+
+@contextmanager
+def battle_frames(raid):
+    # 只在战斗期间加速。自定义客户端的截图可能包含前台校验和防误点逻辑。
+    client = raid.client
+    if type(client) is not AdbClient:
+        yield raid.frame
+        return
+    with open_frames(client.adb_path, client.serial) as reader:
+        yield lambda: Frame.capture(client, reader)
 
 
 class Battle:
@@ -105,9 +120,9 @@ class Battle:
     def run(self):
         last_seen = self.clock()
         last_exit = None
-        with self.client.battle_taps(SKILLS) as tap:
+        with battle_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
-                f = self.raid.frame()
+                f = frame()
                 if f.victory:
                     self.raid.progress(5, '已确认通关十尾人柱力')
                     return f

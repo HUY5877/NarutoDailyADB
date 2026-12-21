@@ -19,8 +19,7 @@ class TemplateConfigurationError(NonRetryableVisualError):
     """模板资源或检测区域配置无效，重新截图无法恢复。"""
 
 
-@lru_cache(maxsize=4)
-def _decode_frame(data: bytes, mode: int) -> np.ndarray:
+def decode_frame_once(data, mode: int = cv2.IMREAD_COLOR) -> np.ndarray:
     try:
         image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), mode)
     except cv2.error as exc:
@@ -29,6 +28,9 @@ def _decode_frame(data: bytes, mode: int) -> np.ndarray:
         raise VisualError("无法解析 ADB 截图")
     image.setflags(write=False)
     return image
+
+
+_decode_frame = lru_cache(maxsize=4)(decode_frame_once)
 
 
 def _decode_png(data: bytes) -> np.ndarray:

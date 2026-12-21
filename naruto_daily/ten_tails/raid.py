@@ -317,6 +317,7 @@ class Raid:
                 frame = self.dismiss_missions()
             if frame.page != 'teams':
                 raise VisualError('未进入十尾人柱力组队大厅')
+            del frame
             if not self.create() or not self.match(seconds):
                 reason = '组队未成功'
             else:
@@ -325,5 +326,6 @@ class Raid:
                     return self.finish(practice)
                 reason = '战斗失败或提前退回大厅'
                 self.recover(result)
+                del result
             LOGGER.warning('十尾人柱力第 %d 次尝试%s', attempt + 1, reason)
         raise VisualError(f'十尾人柱力{reason}，已达到 {max_retries} 次重试上限')
