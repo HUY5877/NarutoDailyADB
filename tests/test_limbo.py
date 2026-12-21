@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.limbo.navigation import direction, return_from_lower_room, travel
+from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
     BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, lower_room_feet, player_ring, portal, stage, targets,
     victory,
@@ -113,6 +113,31 @@ def test_lower_room_return_requires_current_phase_and_location():
     for phase, pos, feet in [(2, (0, 1), (504, 687)), (1, (0, 0), (504, 687)),
                              (1, (0, 1), None), (1, None, (1009, 522)), (1, (0, 1), (780, 581))]:
         assert return_from_lower_room(phase, pos, feet) is None
+
+
+def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
+    room = GhostRoom()
+    cell, other = (1, 2), (3, 2)
+    empty = scene()
+    for at in (0, 2, 5, 7):
+        assert not room.finished(empty, cell, [other], at)
+    assert room.finished(empty, cell, [other], 9)
+    # 轮墓头像随受击画面上下偏移，技能按钮仍然亮时也需要检查。
+    assert not room.finished(scene('limbo_ghost_health'), cell, [other], 10)
+    live = scene()
+    stamp(live, 'limbo_ghost_health', (802, 697))
+    assert not room.finished(live, cell, [other], 11)
+    assert not room.finished(empty, cell, [other], 12)
+    assert not room.finished(empty, cell, [other], 14)
+    assert not room.finished(empty, (2, 1), [other], 16)
+
+
+@pytest.mark.parametrize('targets', [[], [(2, 0)], [(2, 0), (3, 2)]])
+def test_do_not_abandon_unrevealed_or_partly_obscured_ghost(targets):
+    room = GhostRoom()
+    cell = (2, 0)
+    for at in (0, 2, 4, 6):
+        assert not room.finished(scene(), cell, targets, at)
 
 
 def test_explore_when_hidden_and_follow_new_ghost_icons():

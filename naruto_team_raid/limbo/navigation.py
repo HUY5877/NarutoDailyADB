@@ -23,6 +23,24 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
         return 570, 696, 454
 
 
+class GhostRoom:
+    """击败轮墓后攻击键仍会亮。另有目标且此处连续四秒无图标、无血条才离开。"""
+
+    def __init__(self):
+        self.position = None
+        self.since = self.last = 0
+
+    def finished(self, frame, position, targets, now):
+        if (position not in CELLS or not targets or position in targets
+                or frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)):
+            self.position = None
+            return False
+        if position != self.position or now - self.last > 2.8:
+            self.position, self.since = position, now
+        self.last = now
+        return now - self.since >= 4
+
+
 def _ghost_target(pos, mobs, visited, cleared):
     if pos == (0, 1):
         return 1, 1

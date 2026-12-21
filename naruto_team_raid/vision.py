@@ -84,6 +84,7 @@ ORIGINS = {
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
     'limbo_gate_left': (6, 302), 'limbo_gate_right': (850, 302),
     'limbo_gate_up': (6, 330), 'limbo_gate_down': (6, 638),
+    'limbo_ghost_health': (793, 688),
     'limbo_result': (511, 24), 'limbo_blocked': (367, 388), 'limbo_empty': (795, 127),
     'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
 }
