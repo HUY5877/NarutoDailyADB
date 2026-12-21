@@ -1,0 +1,88 @@
+"""十二人团中用当局主页昵称定位自己，画面坐标以 1440×810 为准。"""
+import cv2
+import numpy as np
+
+from .vision import markers
+
+
+def player_defeated(frame):
+    """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
+    red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    return _match(red, cross)[0] > .61
+
+
+def _match(area, template):
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED))
+    return score, x, y
+
+
+def _unique(matches, minimum):
+    (best, value), (second, _) = sorted(matches, reverse=True)[:2]
+    if best >= minimum and best - second > .08:
+        return value
+
+
+class RaidMember:
+    """只保留本次任务的昵称小图。重名、遮挡或没有定位依据时返回 None。"""
+
+    def __init__(self, name):
+        self.name = name
+        self.room = cv2.resize(name, None, fx=.80, fy=.80, interpolation=cv2.INTER_AREA)
+        self.tally = cv2.resize(name, None, fx=.75, fy=.75, interpolation=cv2.INTER_AREA)
+
+    @classmethod
+    def from_home(cls, frame):
+        if frame.page != 'home':
+            return None
+        band = cv2.cvtColor(frame.bgr[11:40, 222:402], cv2.COLOR_BGR2GRAY)
+        # 主页的资料栏会滑入。文字尚未显示完整时，留给下一帧判断。
+        cols = np.flatnonzero((band > 170).sum(axis=0) >= 2)
+        if not cols.size or cols[0] > 11:
+            return None
+        end = np.split(cols, np.where(np.diff(cols) > 11)[0] + 1)[0][-1]
+        if end < 31:
+            return None
+        return cls(band[:, :end + 3].copy())
+
+    def seat(self, frame):
+        """返回小队号和队内位置，均从 1 开始。团长可能在准备前换位。"""
+        if not frame.has('room_id') or not frame.twelve_seats:
+            return None
+        matches = []
+        for row, y in enumerate((312, 578)):
+            for col, x in enumerate((140, 355, 570, 822, 1037, 1252)):
+                area = cv2.cvtColor(frame.bgr[y - 3:y + 32, x:x + 161], cv2.COLOR_BGR2GRAY)
+                score = _match(area, self.room)[0]
+                matches.append((score, (1 + row * 2 + col // 3, 1 + col % 3)))
+        return _unique(matches, .66)
+
+    def loading_position(self, frame):
+        """进入小战时可以重新分队。只读加载页的队内顺序，不推断队号。"""
+        names = cv2.cvtColor(frame.bgr[625:665], cv2.COLOR_BGR2GRAY)
+        # 单人和三人队的昵称都可能居中。先看左右两张卡上的等级是否同时存在。
+        slots = [224, 477, 731, 984, 1237]
+        present = [np.count_nonzero(frame.mask[625:660, x - 81:x - 13]) > 200 for x in slots]
+        if present == [True, False, True, False, True]:
+            slots = slots[::2]
+        elif present == [False, True, False, True, False]:
+            slots = slots[1::2]
+        else:
+            return None
+        matches = []
+        for position, x in enumerate(slots, 1):
+            area = names[:, x - 10:x + 10 + self.name.shape[1]]
+            score = _match(area, self.name)[0]
+            matches.append((score, position))
+        return _unique(matches, .67)
+
+    def damage_row(self, frame):
+        """返回自己的昵称行顶端。战斗中排名会变化，不能复用上一帧的行号。"""
+        matches = []
+        for y in (386, 433, 480):
+            area = frame.bgr[y - 5:y + 27, 23:39 + self.tally.shape[1]]
+            score, x, dy = _match(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), self.tally)
+            if abs(x - 8) > 4 or abs(dy - 6) > 2:
+                score = 0
+            matches.append((score, y))
+        return _unique(matches, .55)

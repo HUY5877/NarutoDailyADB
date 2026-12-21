@@ -1,0 +1,114 @@
+"""团本账号定位只使用临时生成的图案。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_daily.ten_tails.member import RaidMember, player_defeated
+from naruto_daily.ten_tails.vision import Frame, markers
+
+
+def blank():
+    return np.zeros((810, 1440, 3), np.uint8)
+
+
+def stamp(image, template, x, y):
+    height, width = template.shape
+    image[y:y + height, x:x + width] = template[..., None]
+
+
+def profile():
+    image = blank()
+    # 模拟不等宽的昵称笔画，避免在仓库中引入真实昵称和截图。
+    rng = np.random.default_rng(193)
+    strokes = rng.integers(0, 2, size=(19, 104), dtype=np.uint8) * 245
+    stamp(image, strokes, 226, 16)
+    frame = Frame(image)
+    frame.__dict__['page'] = 'home'
+    return frame
+
+
+def test_incomplete_home_does_not_give_a_name():
+    image = profile()
+    image.__dict__['page'] = 'hall'
+    assert RaidMember.from_home(image) is None
+    image.__dict__['page'] = 'home'
+    image.bgr[:] = 0
+    assert RaidMember.from_home(image) is None
+    image.bgr[12:34, 226:240] = 255
+    assert RaidMember.from_home(image) is None
+
+
+@pytest.fixture
+def member():
+    frame = profile()
+    player = RaidMember.from_home(frame)
+    assert player.name.base is None
+    assert player.name.nbytes < 6000
+    return player
+
+
+def room(image):
+    frame = Frame(image)
+    frame.has = lambda name: name == 'room_id'
+    frame.__dict__['twelve_seats'] = True
+    return frame
+
+
+@pytest.mark.parametrize('team', [1, 2, 3, 4])
+@pytest.mark.parametrize('position', [1, 2, 3])
+def test_all_seats(member, team, position):
+    image = blank()
+    col = (team - 1) % 2 * 3 + position - 1
+    x = (161, 376, 591, 843, 1058, 1273)[col]
+    stamp(image, member.room, x, 314 if team <= 2 else 580)
+    assert member.seat(room(image)) == (team, position)
+    assert member.seat(Frame(image)) is None
+
+
+def test_matching_twice_or_wrong_room_is_inconclusive(member):
+    image = blank()
+    stamp(image, member.room, 161, 314)
+    frame = room(image)
+    frame.__dict__['twelve_seats'] = False
+    assert member.seat(frame) is None
+    stamp(image, member.room, 843, 580)
+    assert member.seat(room(image)) is None
+
+
+@pytest.mark.parametrize('slots', [(224, 731, 1237), (477, 984)])
+def test_loading_order_can_change_between_fights(member, slots):
+    for position, x in enumerate(slots, 1):
+        image = blank()
+        for sx in slots:
+            cv2.putText(image, 'Lv.163', (sx - 81, 652), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2)
+        stamp(image, member.name, x, 631)
+        assert member.loading_position(Frame(image)) == position
+
+
+def test_partial_loading_is_inconclusive(member):
+    image = blank()
+    stamp(image, member.name, 731, 631)
+    assert member.loading_position(Frame(image)) is None
+
+
+def test_tally_tracks_rank_and_skips_missing_or_ambiguous_names(member):
+    for y in (386, 480, 433):
+        image = blank()
+        stamp(image, member.tally, 31, y + 1)
+        assert member.damage_row(Frame(image)) == y
+    stamp(image, member.tally, 31, 387)
+    assert member.damage_row(Frame(image)) is None
+    assert member.damage_row(Frame(blank())) is None
+
+
+def test_player_down_ignores_enemy_teammate_and_skill_effect():
+    image = blank()
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    red = (0, 70, 237)
+    for x, y in [(822, 690), (35, 127)]:
+        image[y:y + 56, x:x + 56][cross > 0] = red
+    image[23:68, 16:80] = red
+    assert not player_defeated(Frame(image))
+    image[:110] = 0
+    image[26:82, 37:93][cross > 0] = red
+    assert player_defeated(Frame(image))
