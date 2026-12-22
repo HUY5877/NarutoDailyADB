@@ -48,7 +48,8 @@ def open_team_menu(raid, frame):
         if step == 2:
             break
         # 排行榜已移到屏幕左边时，人物在大厅右侧。向左回到中间。
-        on_right = frame.find('hall_detail', (0, 52, 462, 138), .72)
+        on_right = (frame.hall_board and frame.hall_board[0] < 417) or frame.find(
+            'hall_detail', (0, 52, 462, 138), .72)
         raid.client.swipe(328, 826, 48 if on_right else 617, 828, 930 if on_right else 1150)
         raid.pause(1.2)
         frame = raid.wait('hall')

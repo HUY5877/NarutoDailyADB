@@ -252,6 +252,37 @@ class Frame:
             top = markers()['hall'][:57]
             if cv2.matchTemplate(self.mask[180:252, 1338:1396], top, cv2.TM_CCOEFF_NORMED).max() > .78:
                 return 1366, 216
+            if self.hall_board:
+                return self._covered_sign()
+
+    @cached_property
+    def hall_board(self):
+        # 走到右侧时排行榜左半边已经出屏，只剩“详情”。和设置按钮一起确认位置。
+        if self.has('hall_gear', .76):
+            detail = markers()['hall_detail'][:, -46:]
+            _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(
+                self.mask[60:121], detail, cv2.TM_CCOEFF_NORMED))
+            if score > .84:
+                return x, y + 60
+
+    def _covered_sign(self):
+        # “详情”到牌子左上角的相对距离不随镜头左右移动。仍须能看清“团”或两段笔画。
+        x, y = self.hall_board
+        x, y = x + 308, y + 120
+        label = markers()['hall']
+        view = self.mask[y:y + len(label), x:x + label.shape[1]]
+        if view.shape != label.shape:
+            return
+
+        def score(start, end):
+            return cv2.matchTemplate(view[start:end], label[start:end], cv2.TM_CCOEFF_NORMED)[0, 0]
+
+        if score(0, 57) > .78:
+            return x + 20, y + 29
+        if score(0, 26) > .78 and score(18, 26) > .60:
+            return x + 20, y + 14
+        if score(0, 19) > .63 and score(48, 71) > .80:
+            return x + 20, y + 57
 
     @property
     def queued(self):
@@ -340,8 +371,9 @@ class Frame:
             if self.find('hall_left', (0, 145, 950, 367), .78):
                 return 'hall'
             # 入场公告会遮住「详情」，这时还可以核对排行榜底部的第一名图标。
-            if self.has('hall_gear', .76) and (self.find('hall_detail', (0, 52, 1440, 138), .72)
-                                                or self.find('hall_rank', (0, 248, 1440, 329), .89)):
+            if self.hall_board or (self.has('hall_gear', .76) and (
+                    self.find('hall_detail', (0, 52, 1440, 138), .72)
+                    or self.find('hall_rank', (0, 248, 1440, 329), .89))):
                 return 'hall'
         if self.ninja or self.home_bar:
             return 'home'

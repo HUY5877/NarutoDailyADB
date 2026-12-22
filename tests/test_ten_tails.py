@@ -537,6 +537,45 @@ def test_title_obscuring_lower_half_of_hall_sign():
     assert not Frame(image).hall
 
 
+@pytest.mark.parametrize('shift', [0, -750])
+def test_covered_hall_entry_needs_two_visible_fragments_next_to_the_board(shift):
+    image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    image[206:235, 1338:1396] = 0
+    image[258:308, 1338:1396] = 0
+    image[64:320] = np.roll(image[64:320], shift, axis=1)
+    assert Frame(image).hall == (1366 + shift, 244)
+    for start, end in [(64, 130), (187, 206), (235, 258), (720, 799)]:
+        obscured = image.copy()
+        obscured[start:end] = 0
+        assert Frame(obscured).hall is None
+
+
+def test_moved_hall_uses_upper_half_of_label_only_after_camera_stops():
+    def shifted(offset):
+        image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+        image[244:308, 1320:] = 0
+        image[64:320] = np.roll(image[64:320], offset, axis=1)
+        return Frame(image)
+
+    device = Device(shifted(-886), shifted(-887), menu('one'))
+    assert device.raid().select(shifted(-874)).page == 'ten'
+    assert device.taps == [(639, 288)]
+    assert not device.moves
+
+
+def test_hall_with_clipped_board_needs_visible_first_character_to_tap():
+    image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    image[213:310, 1320:] = 0
+    image[64:320] = np.roll(image[64:320], -1025, axis=1)
+    assert Frame(image).hall == (341, 201)
+    image[187:213] = 0
+    blocked = Frame(image)
+    assert blocked.page == 'hall' and not blocked.hall
+    device = Device(hall(), menu('one'))
+    assert device.raid().select(blocked).page == 'ten'
+    assert device.moves == [(328, 826, 48, 828, 930)]
+
+
 def test_obscured_hall_requires_both_board_and_settings_and_is_not_an_entry():
     cross = (1393, 38)
     assert picture('hall_gear', cross=cross).page is None
