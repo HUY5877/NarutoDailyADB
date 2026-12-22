@@ -281,6 +281,29 @@ def test_zero_damage_recovery_needs_consecutive_reads_and_uses_current_position(
     assert fight.step(f, 9, (386, 189)) is None
 
 
+def test_war_bottom_spawn_approaches_the_enemy_before_using_skills_once():
+    f = draw()
+    cv2.ellipse(f.hsv, (510, 662), (84, 28), 0, 0, 360, (90, 120, 245), 10)
+    fight = SquadBattle(130)
+    assert fight.step(f, 0, None) == 'wait'
+    assert fight.step(f, .45, (480, 0)) == 'wait'
+    x, y, ms = fight.step(f, .85, (480, 0))
+    assert x > 490 and y < 720 and 500 < ms < 1000
+    assert fight.step(f, 1.4, (480, 0)) is None
+    assert SquadBattle(130).step(f, 1, (480, 40)) is None
+    assert SquadBattle(130).step(f, 2, (480, 0)) is None
+    assert SquadBattle(140).step(f, 1, (480, 0)) is None
+
+
+@pytest.mark.parametrize('x,y,hue', [(425, 580, 90), (1040, 660, 90), (510, 660, 110)])
+def test_war_opening_ignores_other_spawns_and_ally_rings(x, y, hue):
+    f = draw()
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (hue, 120, 245), 10)
+    fight = SquadBattle(130)
+    assert fight.step(f, 0, None) is None
+    assert fight.step(f, 1, (480, 0)) is None
+
+
 @pytest.mark.parametrize('x', [430, 1020])
 def test_war_low_player_ring_hidden_by_a_flash_still_guides_the_first_correction(x):
     f = draw()

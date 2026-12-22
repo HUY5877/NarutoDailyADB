@@ -2,7 +2,7 @@
 from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, squad_feet
-from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, transformed
+from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, low_spawn, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 
@@ -86,6 +86,9 @@ class SquadBattle:
         if self.charge and self.target == '小战':
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
+            if (not action and elapsed < 1.8 and self.last_move is None and not self.hit
+                    and (damage is None or damage[1] == 0)):
+                action = low_spawn(frame, elapsed)
             if action:
                 if action != 'wait':
                     self.last_move = self.last_progress = elapsed

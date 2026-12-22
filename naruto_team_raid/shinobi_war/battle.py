@@ -6,6 +6,13 @@ from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow,
 from ..vision import markers
 
 
+def low_spawn(frame, elapsed):
+    # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
+    score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    if score > .42 and 350 <= x <= 580 and 640 <= y <= 700:
+        return 'wait' if elapsed < .75 else approach((x, y), (916, 538))
+
+
 class FugukiCharge:
     """西瓜山先预警，约三秒后才锁定横向红带。等锁定再纵向躲一次。"""
 
