@@ -17,6 +17,7 @@ from .capture import read_screen
 # ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
 # roshi_water 仅取回复点上水字和火苗的白色部分，三个通道均不低于 210。
 # war_fire_sign 使用金角追踪火球在角色头顶标出的橙色“火”字。
+# room_captain_flag 取第三队首位的红旗，其他席位按 SquadFrame.captain_at 偏移。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
@@ -36,7 +37,7 @@ ORIGINS = {
     'completed': (560, 356), 'first': (616, 84), 'second': (616, 84),
     'third': (616, 84), 'map': (1113, 84), 'revive': (645, 118),
     'guide': (1316, 514), 'split': (1162, 12), 'warning': (544, 171),
-    'scroll': (365, 508), 'room_id': (48, 15),
+    'scroll': (365, 508), 'room_id': (48, 15), 'room_captain_flag': (52, 410),
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),
     'disband': (604, 349), 'ninja_stable': (439, 318), 'members': (1323, 645),
     'scroll_gold': (984, 467), 'scroll_paper': (102, 679), 'red_cross': (817, 684),
