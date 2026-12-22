@@ -835,7 +835,8 @@ def test_authorized_record_is_released_after_qr_cleanup_and_retention():
     asyncio.run(scenario())
 
 
-def test_qr_cleanup_retains_record_until_processing_finishes():
+@pytest.mark.parametrize("user_cancelled", [False, True])
+def test_qr_cleanup_retains_record_until_processing_finishes(user_cancelled):
     async def scenario():
         runtime = LoginRuntime(ServiceConfig(retention_ms=0), MemoryStorage())
         record = parse_submission(submission())
@@ -849,12 +850,14 @@ def test_qr_cleanup_retains_record_until_processing_finishes():
         await runtime._sweep()
         await runtime._sweep()
         assert runtime.get_task(record.id, record.access_token) is not None
-        runtime._on_run_interrupted(record.id, record.attempt_id)
-        assert record._admin_interrupted
+        runtime._on_run_interrupted(record.id, record.attempt_id, user_cancelled=user_cancelled)
+        assert record._admin_interrupted is not user_cancelled
+        assert record._user_cancelled is user_cancelled
 
         record._processing = False
         await runtime._sweep()
         assert runtime.get_task(record.id, record.access_token) is None
+        assert runtime.storage.delete_ids == [record.id]
 
     asyncio.run(scenario())
 
