@@ -129,6 +129,17 @@ def _opening_edge(frame):
         return x, y
 
 
+def _behind_skills(frame):
+    """尾兽化金角把本号打到最右侧时，技能键会遮住脚圈上半部和左边。"""
+    ring = markers()['glow']
+    # 右下弧从圆心上方 4 像素开始，保留外侧拐点。
+    arc = ring[ring.shape[0] // 2 - 4:, ring.shape[1] // 2:]
+    blue = player_glow(frame.hsv[478:686, 1274:])
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
+    if score >= .68:
+        return x + 1274, y + 478 + 4
+
+
 def _ready(frame):
     return (np.count_nonzero(frame.hsv[539:588, 1127:1176, 1] > 110) > 580 or
             np.count_nonzero(frame.hsv[696:745, 1101:1150, 1] > 110) > 580)
@@ -203,7 +214,7 @@ class KinkakuBattle:
             if not move and self.zeroes >= 3 and elapsed > 3.3:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > 6:
-                feet = frame.feet
+                feet = frame.feet or _behind_skills(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:

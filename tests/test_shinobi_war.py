@@ -234,6 +234,39 @@ def test_unknown_damage_cannot_cause_repeated_moves():
     assert battle.step(frame, 12, (480, 0))[0] > 328
 
 
+def behind_skills(color=(255, 230, 40)):
+    image = screen('kinkaku_beast')
+    arc = markers()['glow'][32:, 90:]
+    image[554:594, 1314:1404][arc > 0] = color
+    # 技能按钮和特效遮住左边，只露出右侧短弧。
+    cv2.circle(image, (1279, 545), 34, (244, 193, 82), -1)
+    image[554:594, 1314:1338] = 0
+    return Frame(image)
+
+
+def test_final_boss_can_recover_from_a_ring_hidden_by_the_skill_buttons():
+    f = behind_skills()
+    assert f.feet is None
+    fight = KinkakuBattle()
+    assert fight.step(f, 3, (433, 88)) is None
+    assert fight.step(f, 9, (433, 91)) is None
+    assert fight.step(f, 14, (433, 43)) is None
+    assert fight.step(f, 16, (433, 43))[0] < 328
+    assert fight.step(f, 17, (433, 43)) is None
+
+
+def test_partial_ring_ignores_dark_teammate_and_flash_and_yields_to_visible_feet():
+    fight = KinkakuBattle()
+    assert fight.step(behind_skills(), 2, (433, 43)) is None
+    assert fight.step(behind_skills((162, 124, 20)), 9, (433, 43)) is None
+    flash = behind_skills()
+    flash.bgr[478:686, 1274:] = (255, 230, 40)
+    assert fight.step(flash, 10, (433, 43)) is None
+    central = behind_skills()
+    central.feet = (700, 551)
+    assert fight.step(central, 11, (433, 43)) is None
+
+
 def test_confirmed_hit_does_not_trigger_opening_until_reentry():
     battle = KinkakuBattle()
     frame = spawn(520)
