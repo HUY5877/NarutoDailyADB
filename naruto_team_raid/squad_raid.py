@@ -8,6 +8,7 @@ from .combat import Combat, SKILLS
 from .gameplay import map_phase, phase_finished
 from .member import player_defeated
 from .raid import TeamRaid
+from .squad import waiting_for_result
 from .squad_battle import SquadBattle
 from .tailed_beasts.battle import boss_notice, full_revives
 from .vision import live_frames
@@ -48,7 +49,7 @@ class SquadFight(Combat):
             self.raid.pause(.55)
 
     def command(self, frame, now):
-        # 过场特写能超过五秒。只有地图、加载席位或确认复活才重置开场动作。
+        # 过场特写能超过五秒，不按间隔重置开场动作。
         if self.battle is None:
             self.battle = SquadBattle(self.level)
             self.started = now
@@ -148,7 +149,8 @@ class SquadFight(Combat):
                     continue
                 position = self.raid.member.loading_position(frame)
                 self.captain.transition(position)
-                if position:
+                # 队长立即选下一战时，地图和席位可能都来不及出现。
+                if position or (not frame.page and waiting_for_result(frame)):
                     self.dead = False
                     self.battle = None
                 self.raid.pause(.71)

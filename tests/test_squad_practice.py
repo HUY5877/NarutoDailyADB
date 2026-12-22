@@ -292,6 +292,22 @@ def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     assert fight.battle is not previous and fight.started == 2
 
 
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_settlement_then_immediate_new_fight_resets_damage_without_map(cls):
+    settling = scene(cls, 'squad_settling', 'squad_pause', 'squad_clock')
+    settling.attack_button = True
+    assert not settling.stage
+    done = victory(cls)
+    r = setup_raid(cls, settling, scene(cls), action(cls), done, mode='修罗')
+    fight = SquadFight(r)
+    fight.command(action(cls), 0)
+    previous = fight.battle
+    fight.dead = True
+    assert fight.run() is done
+    assert fight.battle is not previous and not fight.dead
+    assert r.client.skills and not r.client.taps
+
+
 def test_long_cutscene_does_not_repeat_the_brothers_opening():
     r = setup_raid(WarPractice)
     r.member.damage_bar = lambda f: (433, 0)

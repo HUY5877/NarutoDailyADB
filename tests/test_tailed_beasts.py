@@ -231,6 +231,37 @@ def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
     assert battle.step(frame, 12, (438, 0)) is None
 
 
+@pytest.mark.parametrize('y,enemy_y', [(458, 625), (625, 454)])
+def test_host_already_visible_at_spawn_tracks_both_axes_once(y, enemy_y):
+    frame = host_rings((378, y), (1118, enemy_y))
+    battle = HostBattle()
+    x, dy, ms = battle.step(frame, 0, (438, 0))
+    assert x > 328 and (dy - 826) * (enemy_y - y) > 0 and ms <= 1100
+    assert battle.step(frame, 1.3, (438, 0)) is None
+    assert HostBattle().step(frame, .5, (438, 66)) is None
+
+
+@pytest.mark.parametrize('own,enemy', [((380, 458), None), ((810, 470), (1120, 635)),
+                                         ((386, 624), (520, 456)), ((386, 624), (1280, 680))])
+def test_one_ring_or_wrong_side_cannot_skip_the_host_wait(own, enemy):
+    f = host_rings(own, enemy)
+    fight = HostBattle()
+    assert fight.step(f, 0, None) == 'wait'
+    assert fight.step(f, 1.3, None) == (606, 841, 1150)
+
+
+def test_tail_zero_damage_at_lower_edge_returns_toward_center():
+    f = scene('four_beasts')
+    f.feet = (448, 684)
+    fight = TailBattle()
+    assert fight.step(f, 1.3, (433, 0))
+    assert fight.step(f, 5, (433, 0)) is None
+    x, y, _ = fight.step(f, 9, (433, 0))
+    assert x > 328 and y < 740
+    assert fight.step(f, 10, (433, 0)) is None
+    assert fight.step(f, 17, (433, 42)) is None
+
+
 def test_stalled_host_tracks_visible_target_before_turning_back():
     battle = HostBattle()
     battle.side = -1

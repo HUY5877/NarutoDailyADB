@@ -71,18 +71,23 @@ def _clear_burn(frame):
         return approach(feet, (x, y))
 
 
-def _host_move(frame):
-    """只在伤害停滞时调用。看清敌我圈就靠近，否则只在能确定站位时回场。"""
+def _host_move(frame, *, opening=False):
+    """开场只认左侧出生点与右侧敌人。战斗中伤害停滞时也能从场边回场。"""
     field = frame.hsv[298:759]
     blue = player_glow(field)
     score, x, y = field_circle(blue, PLAYER_RING)
-    if score < .39:
+    if opening:
+        if score < .33 or not (320 <= x <= 500 and 420 <= y <= 660):
+            return
+    elif score < .39:
         # 右侧技能遮住半个脚圈，按钮外还会留下亮蓝弧。
         if score < .29 or x < 1270 or cv2.countNonZero(blue[max(0, y - 334):y - 262, 1372:1420]) < 180:
             return
     orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
     confidence, tx, ty = field_circle(orange, _HOST)
-    if confidence >= .63:
+    if opening and not (720 <= tx <= 1200 and 410 <= ty <= 670):
+        return
+    if confidence >= (.60 if opening else .63):
         dx, dy = tx - x, ty - y
         if abs(dx) < 125 and abs(dy) < 55:
             return 'attack'
@@ -91,7 +96,7 @@ def _host_move(frame):
         distance = hypot(dx, dy)
         return (round(328 + 260 * dx / distance), min(1060, round(826 + 260 * dy / distance)),
                 round(min(1100, max(280, distance * 1.58))))
-    if abs(x - 720) > 220:
+    if not opening and abs(x - 720) > 220:
         return (52 if x > 720 else 604), 843, 965
 
 
@@ -109,6 +114,10 @@ class HostBattle:
         self.pursuit = Pursuit()
 
     def _opening(self, frame, elapsed):
+        # 若加载结束时敌人已经落地，直接按敌我脚圈调整纵向距离。
+        move = _host_move(frame, opening=True)
+        if move:
+            return move
         if elapsed < 1.15:
             return 'wait'
         return 606, 841, 1150
@@ -153,6 +162,9 @@ class HostBattle:
                 move = _host_move(frame)
                 if move == 'attack':
                     return
+            if not move and not self.hit and frame.feet and frame.feet[1] >= 650 and second_stage(frame):
+                # 尾兽战可能被击退至场地下沿。平移会一直打空，先斜向回到场中。
+                move = approach(frame.feet, (724, 560))
             if not move:
                 feet = frame.feet
                 # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
