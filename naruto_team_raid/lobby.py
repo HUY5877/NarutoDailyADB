@@ -30,7 +30,8 @@ def _settled_hall(raid, frame):
             return frame
         raid.pause(.45)
         frame = raid.wait('hall')
-        if frame.hall and max(abs(a - b) for a, b in zip(before, frame.hall)) <= 5:
+        # 入场时镜头会先在 y=282 停留两帧，再移到 y=244。此时牌子可见但还不能点。
+        if frame.hall and frame.hall[1] <= 255 and max(abs(a - b) for a, b in zip(before, frame.hall)) <= 5:
             return frame
     raise VisualError('团队副本入口仍在移动，停止点击')
 

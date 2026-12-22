@@ -1093,6 +1093,13 @@ def test_sign_moves_during_entry_and_only_latest_position_is_tapped():
     assert not device.moves
 
 
+def test_entry_can_pause_before_the_camera_reaches_the_playable_height():
+    entry = moving_hall(1054, 282)
+    device = Device(entry, moving_hall(1346, 244), hall(), menu('one'))
+    assert device.raid().select(entry).page == 'ten'
+    assert device.taps == [(1821, 325)]
+
+
 def test_stationary_offset_entrance_uses_fresh_position_and_never_taps_a_moving_one():
     device = Device(moving_hall(1023, 243), menu('one'))
     assert device.raid().select(moving_hall(1022, 244)).page == 'ten'
