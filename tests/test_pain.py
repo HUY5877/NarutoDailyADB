@@ -128,6 +128,34 @@ def enemy(frame, at, *, rim=True):
         cv2.ellipse(frame.bgr, at, (76, 22), 0, 0, 360, (42, 58, 211), 7)
 
 
+@pytest.mark.parametrize('target,rim,attack', [
+    ((598, 624), True, True), ((598, 624), False, False),
+    ((860, 624), True, False), ((598, 475), True, False),
+])
+def test_opening_does_not_run_past_an_enemy_rushing_into_reach(target, rim, attack):
+    battle = PainBattle()
+    spawn = battlefield()
+    spawn.feet = (416, 618)
+    zero = (480, 0)
+    assert battle.step(spawn, .88, zero) == 'wait'
+    f = battlefield()
+    enemy(f, target, rim=rim)
+    assert battle.step(f, 1.31, zero) == (None if attack else (604, 816, 1120))
+    assert battle.step(f, 2.3, zero) is None
+    assert battle.step(f, 5.5, zero) is not None
+
+
+def test_current_position_overrides_spawn_when_enemy_moves_in():
+    battle = PainBattle()
+    spawn = battlefield()
+    spawn.feet = (416, 618)
+    battle.step(spawn, .8, None)
+    f = battlefield()
+    enemy(f, (598, 624))
+    f.feet = (366, 705)
+    assert battle.step(f, 1.3, (480, 0)) == (604, 752, 1120)
+
+
 @pytest.mark.parametrize('rim', [True, False])
 def test_move_diagonally_to_red_circle_but_ignore_orange_effect(rim):
     f = battlefield(411)

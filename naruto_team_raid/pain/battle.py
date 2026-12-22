@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit, approach, field_circle, player_glow
+from ..pursuit import Pursuit, approach, field_circle, player_glow, squad_feet
 
 _RING = cv2.ellipse(np.zeros((38, 88), np.uint8), (44, 19), (31, 10), 0, 0, 360, 255, 4)
 _ENEMY = cv2.ellipse(np.zeros((50, 110), np.uint8), (55, 25), (40, 13), 0, 0, 360, 255, -1)
@@ -38,6 +38,10 @@ def _return_side(feet):
     return 1 if x < 412 else -1 if x > 1028 else 0
 
 
+def _in_range(feet, target):
+    return abs(target[0] - feet[0]) <= 205 and abs(target[1] - feet[1]) <= 60
+
+
 class PainBattle:
     """每次进小战单独计时。先接近目标，再根据追击箭头和本号站位判断是否需要移动。"""
 
@@ -45,6 +49,7 @@ class PainBattle:
         self.pursuit = Pursuit()
         self.hit = False
         self.opened = False
+        self.spawn = None
         self.zeroes = 0
         self.last_move = 0
         self.last_side = 0
@@ -57,9 +62,16 @@ class PainBattle:
         self.zeroes = self.zeroes + 1 if damage and damage[1] == 0 else 0
         if not self.opened and not self.hit and elapsed < 3:
             if elapsed < 1.12:
+                self.spawn = squad_feet(frame)
                 return 'wait'
             self.opened = True
             self.last_move = elapsed
+            # 支援战的敌人会主动冲到身边。红圈盖住本号时，用上一帧的站位判断是否可以直接出招。
+            target = _enemy_feet(frame)
+            if target:
+                feet = squad_feet(frame) or self.spawn
+                if feet and _in_range(feet, target):
+                    return
             # 开场敌人在右侧。站在下排时略向上，避免在角落先把技能放空。
             feet = frame.feet
             return 604, 752 if feet and feet[1] >= 675 else 816, 1120
@@ -89,7 +101,7 @@ class PainBattle:
                     target = _enemy_feet(frame)
                     if not target:
                         move = 328 + side * 276, 827, 850
-                    elif abs(target[0] - feet[0]) > 205 or abs(target[1] - feet[1]) > 60:
+                    elif not _in_range(feet, target):
                         move = approach(feet, target)
                 self.last_side, self.last_seen = side, elapsed
                 if not move:
