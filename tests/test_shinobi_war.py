@@ -316,17 +316,29 @@ def test_brothers_use_occupancy_in_any_squad_row(key, team, expected, row):
     assert select(f, team, 0, stable_frames=4)[0] == expected
 
 
-@pytest.mark.parametrize('labels', [('war_asuma',), ('war_gold', 'war_silver')])
-def test_captain_waits_instead_of_walking_or_tapping_when_both_brothers_are_busy(labels):
-    image = select_map(3, 'kinkaku', 'ginkaku', *labels)
+def test_captain_can_support_when_both_brothers_are_being_challenged():
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver')
     for key, row in [('war_busy_gold', 55), ('war_busy_silver', 143)]:
         tag = markers()[key]
         h, w = tag.shape
         image[row:row+h, 201:201+w][tag > 0] = (0, 182, 255)
-    assert select(Frame(image), 2, 8, support=1, stable_frames=8) is None
+    assert select(Frame(image), 1, 8, support=1, stable_frames=8)[0] == '金角'
     image[143:143+h, 201:201+w] = 0
-    action = select(Frame(image), 2, 8, support=1, stable_frames=8)
-    assert action and action[0] in ('银角', '找金银角')
+    assert select(Frame(image), 1, 8, support=1, stable_frames=8)[0] == '银角'
+
+
+@pytest.mark.parametrize('key,expected', [('war_gold', '金角'), ('war_silver', '银角')])
+def test_clipped_plate_near_right_edge_can_be_used_above_the_guide(key, expected):
+    image = select_map(3, 'kinkaku', 'ginkaku')
+    m = markers()[key]
+    image[194:194+len(m), 1410:] = m[:, :30, None] * 255
+    label, (x, y) = select(Frame(image), 2, 9, stable_frames=4)
+    assert label == expected and 1410 <= x <= 1428 and y < 286
+    image[244:194+len(m), 1410:] = 255
+    assert select(Frame(image), 2, 9, stable_frames=4) == (label, (x, y))
+    image[194:194+len(m), 1410:] = 0
+    image[312:312+len(m), 1410:] = m[:, :30, None] * 255
+    assert select(Frame(image), 2, 9, stable_frames=4)[0] == '找金银角'
 
 
 def test_inactive_brother_and_misread_lookalike_are_not_selected():
