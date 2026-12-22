@@ -1,7 +1,7 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
-from .pursuit import Pursuit, squad_feet
+from .pursuit import Pursuit, approach, squad_feet
 from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -27,6 +27,7 @@ class SquadBattle:
         self.last_fireball = -10
         self.side = 1
         self.retries = 0
+        self.low_ring = None
 
     def _identify(self, frame):
         # 有些开场帧被字效挡住，能看清后才切换。确认目标后不因后续遮挡重做开场动作。
@@ -60,6 +61,15 @@ class SquadBattle:
         self.retries += 1
         return move
 
+    def _remember_low_ring(self, frame, elapsed):
+        # 阿斯玛战会把角色打到场地下沿。技能白屏时仅沿用刚看到的脚圈，不反复横穿下沿。
+        previous, self.low_ring = self.low_ring, None
+        feet = squad_feet(frame)
+        if feet and feet[1] >= 640:
+            self.low_ring = elapsed, feet
+        elif not feet and previous and elapsed - previous[0] < 1.8:
+            self.low_ring = previous
+
     def step(self, frame, elapsed, damage):
         """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
         if self.strategy is None:
@@ -83,6 +93,7 @@ class SquadBattle:
                 return action
         if damage is None:
             self.zeroes = 0
+            self.low_ring = None
         elif damage[1] > 0:
             if not self.hit or damage[1] >= self.last_width + 2:
                 self.last_progress = elapsed
@@ -91,6 +102,8 @@ class SquadBattle:
             self.zeroes = 0
         elif not self.hit:
             self.zeroes += 1
+            if self.level == 130 and self.target == '小战' and self.zeroes >= 2:
+                self._remember_low_ring(frame, elapsed)
 
         if self.target == '金银角' and not self.opened and not self.hit and elapsed < 4:
             if elapsed < 1.12:
@@ -104,13 +117,17 @@ class SquadBattle:
             move = self.chase.follow(frame, elapsed)
             if not move and not self.chase.side and damage is not None:
                 if self.zeroes >= 3 and elapsed > 3.3:
-                    move = self._adjust(frame)
+                    if self.low_ring and self.target == '小战':
+                        move = approach(self.low_ring[1], (724, 525))
+                    else:
+                        move = self._adjust(frame)
                 elif self.hit and elapsed - self.last_progress > 7.5:
                     if self.last_width < 158:
                         move = self._adjust(frame)
                     elif stuck:
                         move = self._adjust(frame, edge_only=True)
         if move:
+            self.low_ring = None
             self.last_move = self.last_progress = elapsed
             self.zeroes = 0
         return move

@@ -281,6 +281,32 @@ def test_zero_damage_recovery_needs_consecutive_reads_and_uses_current_position(
     assert fight.step(f, 9, (386, 189)) is None
 
 
+@pytest.mark.parametrize('x', [430, 1020])
+def test_war_low_player_ring_hidden_by_a_flash_still_guides_the_first_correction(x):
+    f = draw()
+    cv2.ellipse(f.hsv, (x, 662), (84, 28), 0, 0, 360, (90, 120, 245), 10)
+    fight = SquadBattle(130)
+    for t in (2, 3):
+        assert fight.step(f, t, (480, 0)) is None
+    dx, dy, ms = fight.step(draw(), 4.1, (480, 0))
+    assert (dx - 328) * (x - 720) < 0 and dy < 700 and ms < 1000
+    assert not fight.step(f, 5, (480, 25))
+
+
+@pytest.mark.parametrize('gap,visible', [(3, False), (1, True)])
+def test_war_low_ring_cannot_override_a_new_position_or_a_long_gap(gap, visible):
+    bottom = draw()
+    cv2.ellipse(bottom.hsv, (1100, 662), (84, 28), 0, 0, 360, (90, 120, 245), 10)
+    fight = SquadBattle(130)
+    for t in (2, 3):
+        fight.step(bottom, t, (480, 0))
+    current = draw()
+    if visible:
+        cv2.ellipse(current.hsv, (410, 515), (84, 28), 0, 0, 360, (90, 120, 245), 10)
+    dx, dy, _ = fight.step(current, 3 + gap, (480, 0))
+    assert dx > 328 and dy >= 826
+
+
 @pytest.mark.parametrize('x', [410, 1110])
 def test_zero_damage_uses_large_cyan_ring_instead_of_turning_away(x):
     f = draw()
