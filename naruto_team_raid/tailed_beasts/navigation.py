@@ -82,14 +82,15 @@ def _statue(frame, squad, attempt):
         if name in completed:
             continue
         point = plate(frame, NAMES[name], .56)
-        if point:
-            if name == '白面具主战':
-                # 下半截经常被队员称号遮住。识别上半截，落点仍在牌子中间。
-                point = point[0], point[1] + 23
+        if name == '白面具主战':
+            if point:
+                return name, (point[0], point[1] + 23)
+            # 白面具开战前其余部位锁定。名牌被挡时，先按头部的相对位置找入口。
+            head = plate(frame, NAMES['魔像头部'], .58)
+            if head and head[0] > 337:
+                return name, (head[0] - 205, 407)
+        elif point:
             return name, point
-    head = plate(frame, NAMES['魔像头部'], .58)
-    if head and head[0] > 337:
-        return '白面具主战', (head[0] - 205, 407)
 
 
 def select(frame, squad, attempt):

@@ -339,6 +339,14 @@ def test_stars_skip_completed_parts_and_respect_hidden_final_label():
     assert select(f, 4, 0) == ('白面具主战', (613, 407))
 
 
+def test_fourth_squad_can_unlock_parts_when_the_mask_label_is_covered():
+    f = target_map(3, 'beast_head', 'beast_back', 'beast_trunk')
+    assert select(f, 4, 0) == ('白面具主战', (613, 407))
+    assert select(f, 4, 1)[0] == '魔像头部'
+    assert select(f, 2, 0)[0] == '魔像后背'
+    assert select(target_map(3, 'beast_back'), 4, 0)[0] == '魔像后背'
+
+
 @pytest.mark.parametrize('extra', ['cancel', 'confirm'])
 def test_captain_map_does_not_choose_on_unrelated_screen(extra):
     assert select(target_map(3, 'beast_head', extra), 2, 0) is None
