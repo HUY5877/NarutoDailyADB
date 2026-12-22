@@ -12,11 +12,18 @@ def second_stage(frame):
     return frame.find('pain_health', (498, 0, 598, 45)) is not None
 
 
-def _return_side(frame):
+def _bright_feet(frame):
     # 只认本号的亮蓝圈。队友的大圈偏暗，技能特效也可能暂时遮住自己。
     score, x, y = field_circle(player_glow(frame.hsv[298:760]), _RING)
-    if score <= .40 or y < 432:
+    if score > .40 and y >= 432:
+        return x, y
+
+
+def _return_side(frame):
+    feet = _bright_feet(frame)
+    if not feet:
         return 0
+    x, _ = feet
     return 1 if x < 412 else -1 if x > 1028 else 0
 
 
@@ -53,7 +60,8 @@ class PainBattle:
         move = self.pursuit.follow(frame, elapsed)
         if not move and not self.pursuit.side and damage is not None:
             if self.zeroes >= 3 and not self.hit:
-                feet = frame.feet
+                # 天道战上排的脚圈常高于通用模板搜索区。先核对本号，别往场外折返。
+                feet = _bright_feet(frame) or frame.feet
                 if feet and abs(feet[0] - 720) > 180:
                     self.direction = 1 if feet[0] < 720 else -1
                 move = 328 + self.direction * 276, 818, 805

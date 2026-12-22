@@ -99,6 +99,19 @@ def test_support_and_deva_move_before_first_cast_and_retry_on_confirmed_zero():
     assert fight.step(f, 9, zero) is None
 
 
+@pytest.mark.parametrize('x,direction', [(1092, -1), (296, 1)])
+def test_zero_damage_in_upper_lane_uses_own_ring_before_reversing(x, direction):
+    f = battlefield()
+    cv2.ellipse(f.bgr, (x, 448), (62, 20), 0, 0, 360, (255, 241, 50), 8)
+    f.feet = (720 + direction * 300, 605)
+    fight = PainBattle()
+    fight.direction = -direction
+    zero = (386, 0)
+    assert fight.step(f, 7, zero) is None
+    assert fight.step(f, 8, zero) is None
+    assert (fight.step(f, 9, zero)[0] - 328) * direction > 0
+
+
 @pytest.mark.parametrize('x,direction', [(1129, -1), (280, 1)])
 def test_full_damage_bar_still_recovers_from_the_edge(x, direction):
     fight = PainBattle()
