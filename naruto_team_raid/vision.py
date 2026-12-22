@@ -301,11 +301,14 @@ class Frame:
             return 'menu'
         if self.has(self.lobby_label) and self.has('queue_button') and self.has('back'):
             return 'teams'
-        if self.has('room_id'):
+        room_score, _ = self.locate('room_id')
+        if room_score >= .80:
             if self.has('start') and self.has('more'):
                 return 'host'
             if self.has('exit'):
-                return 'member'
+                # 进房动画末尾，ID 字样和数字还会分开移动一像素。
+                # 等字样清晰再记房号，保留原先逐位比较的精度。
+                return 'member' if room_score >= .95 else None
         # 「匹配成功」横幅还在时，大厅只是进房转场，不能退出或重进。
         if self.has('match_success', .88):
             return None

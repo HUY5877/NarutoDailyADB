@@ -279,6 +279,22 @@ def test_room_number_follows_moving_header_and_allows_noise_across_digits():
     assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885)]
 
 
+def test_wait_for_room_id_to_settle_before_recording_an_ad_room():
+    moving = member('ad_watch', code=1)
+    x, y = ORIGINS['room_id']
+    h, w = markers()['room_id'].shape
+    moving.mask[y:y + h, x:x + w][:, ::31] ^= 1
+    moving.mask[22:44, 151:250] = np.roll(moving.mask[22:44, 151:250], 1, axis=0)
+    assert .80 < moving.locate('room_id')[0] < .95
+    assert moving.page is None
+    stable = member('ad_watch', code=1)
+    device = Device(lobby(), moving, stable, dialog('exit_team'), lobby(), member(code=2), picture('skip'))
+    r = device.raid()
+    assert r.match(180)
+    assert r.avoided == {stable.room_code}
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680), (1289, 885)]
+
+
 def test_new_room_does_not_inherit_previous_preparations():
     first, second = member(code=1), member(code=2)
     ready = picture('prepare', 'ready')
