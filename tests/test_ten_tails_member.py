@@ -38,6 +38,14 @@ def test_incomplete_home_does_not_give_a_name():
     assert RaidMember.from_home(image) is None
 
 
+def test_name_cut_off_while_profile_slides_in_is_not_a_match():
+    image = profile()
+    image.bgr[11:40] = 0
+    image.bgr[11:16, 223:263:2] = 255
+    image.bgr[34:40, 304:320:2] = 255
+    assert RaidMember.from_home(image) is None
+
+
 @pytest.fixture
 def member():
     frame = profile()

@@ -47,7 +47,8 @@ class RaidMember:
         if not cols.size or cols[0] > 11:
             return None
         end = np.split(cols, np.where(np.diff(cols) > 11)[0] + 1)[0][-1]
-        if end < 31:
+        # 资料栏还在下滑时，上沿可能只有昵称的末几行，下沿已经露出战力数字。
+        if end < 31 or not np.any(band[9:20, :end + 1] > 170):
             return None
         return cls(band[:, :end + 3].copy())
 

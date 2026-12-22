@@ -66,7 +66,13 @@ class TeamRaid:
 
     def select(self, frame):
         if frame.page == 'home':
-            self.member = self.home_member(frame)
+            member = self.home_member(frame)
+            if self.member and not member and not frame.home_bar:
+                # 退队后挑战入口先于资料栏出现。等主页滑入后重新取本号昵称。
+                self.pause(.55)
+                frame = self.wait('home', timeout=3)
+                member = self.home_member(frame)
+            self.member = member
             frame = open_challenge_hall(self, frame)
         if frame.page == 'hall':
             open_team_menu(self, frame)

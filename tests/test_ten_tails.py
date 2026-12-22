@@ -702,6 +702,32 @@ def test_left_door_alone_and_scattered_blue_pixels_do_not_trigger_upward_move():
     assert travel(frame, 2, (2, 2), (1, 2), 'left', 1)[0] < 328
 
 
+def test_second_stage_empty_left_gate_uses_own_name_when_the_portal_hides_the_ring():
+    player = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (2, 2)
+    image = combat(2, pos, 'guide', fist=False).bgr
+    image[565:585, 457:477] = (30, 240, 30)
+    image[223:255, 350:507] = player.map_name[:, :, None]
+    frame = Frame(image)
+    assert not frame.feet and frame.doors(2)['left'][1] == 649
+    x, y, ms = travel(frame, 2, pos, (1, 2), 'left', 2, player)
+    assert x < 328 and y > 950 and 250 < ms < 400
+    frame.attack_button = True
+    assert travel(frame, 2, pos, (1, 2), 'left', 2, player) == travel(frame, 2, pos, (1, 2), 'left', 2)
+
+
+def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
+    partial = picture('ninja')
+    ready = picture('ninja')
+    ready.bgr[17:34, 224:340:2] = 255
+    device = Device(ready, hall(), menu())
+    r = device.raid()
+    r.member = RaidMember.from_home(ready)
+    assert r.member
+    assert r.select(partial).page == 'ten'
+    assert r.member and len(device.taps) == 2
+
+
 def test_second_stage_recovers_when_ring_is_cut_off_at_right_edge():
     pos = (1, 2)
     image = combat(2, pos).bgr

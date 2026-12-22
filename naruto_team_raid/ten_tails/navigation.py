@@ -90,8 +90,8 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
-    if stage == 3 and way == 'down' and target and not feet and member and not frame.attack_button:
-        # 第三阶段空房视角放大，脚底在名牌下方约 344 像素。按当前门的位置纠偏。
+    if (stage, way) in ((2, 'left'), (3, 'down')) and target and not feet and member and not frame.attack_button:
+        # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
         feet = member.six_feet(frame, 344)
     if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
             and not frame.attack_button and not feet and target and target[0] < 435):
