@@ -47,6 +47,16 @@ def test_first_stage_skips_defeated_plates_and_finds_asura(dx):
     assert select(f, 1, 2)[0] == '找佩恩'
 
 
+def test_animal_plate_in_first_stage_has_separate_position_and_status():
+    f = scene('phase_1', 'pain_abilities', 'pain_first_animal', dx=17)
+    assert select(f, 2, 1) == ('畜生道', (652, 414))
+    sign = markers()['pain_beat']
+    h, w = sign.shape
+    f.mask[224:224+h, 709:709+w] = sign
+    assert select(f, 2, 1)[0] == '找佩恩'
+    assert select(scene('phase_2', 'pain_health', 'pain_first_animal'), 2, 1)[0] == '找天道支援'
+
+
 def test_deva_first_then_visible_support_and_back_to_deva():
     f = scene('phase_2', 'pain_health', 'pain_deva', 'pain_naraka', 'pain_animal')
     assert [select(f, 1, i)[0] for i in range(4)] == ['天道', '地狱道', '畜生道', '天道']

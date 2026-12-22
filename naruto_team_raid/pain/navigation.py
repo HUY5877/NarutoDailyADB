@@ -31,7 +31,11 @@ def select(frame, squad, attempt):
             point = _plate(frame, name)
             if point and not _beaten(frame, point[0] + 115, 175):
                 return name, point
-        # 人间道和饿鬼道打完仍保留名牌。修罗道站在最左端，名牌常被队友遮住。
+        # 第一阶段的畜生道名牌比第二阶段小，且击败标记相对名牌更低。
+        animal = plate(frame, 'pain_first_animal', .69)
+        if animal and not _beaten(frame, animal[0] + 93, 238):
+            return '畜生道', animal
+        # 修罗道站在最左端，名牌常被队友遮住。
         face = plate(frame, 'pain_first_asura', .71)
         if face and not _beaten(frame, face[0], face[1] - 63):
             return '修罗道', (face[0], face[1] - 32)

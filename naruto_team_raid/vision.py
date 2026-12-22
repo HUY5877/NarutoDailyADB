@@ -49,6 +49,7 @@ ORIGINS = {
     'pain_abilities': (545, 7), 'pain_health': (525, 6),
     'pain_preta': (1229, 304), 'pain_human': (877, 395),
     'pain_beat': (998, 162), 'pain_first_asura': (483, 180),
+    'pain_first_animal': (618, 365),
     'pain_deva': (828, 281), 'pain_naraka': (181, 272),
     'pain_asura': (565, 334), 'pain_animal': (933, 438),
     'squad_digit_1': (993, 310), 'squad_digit_2': (262, 529),
