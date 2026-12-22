@@ -48,10 +48,10 @@ class SquadFight(Combat):
             self.raid.pause(.55)
 
     def command(self, frame, now):
-        if self.battle is None or now - self.last_battle > 5.2:
+        # 过场特写能超过五秒。只有地图、加载席位或确认复活才重置开场动作。
+        if self.battle is None:
             self.battle = SquadBattle(self.level)
             self.started = now
-        self.last_battle = now
         damage = self.raid.member.damage_bar(frame)
         return self.battle.step(frame, now - self.started, damage)
 

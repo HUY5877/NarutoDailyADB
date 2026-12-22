@@ -141,6 +141,18 @@ def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     assert fight.battle is not previous and fight.started == 2
 
 
+def test_long_cutscene_does_not_repeat_the_brothers_opening():
+    r = setup_raid(WarPractice)
+    r.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(r)
+    f = scene(WarPractice, 'kinkaku')
+    assert fight.command(f, 0) == 'wait'
+    assert fight.command(f, 1.4) == (602, 806, 860)
+    previous = fight.battle
+    assert fight.command(f, 7.8) is None
+    assert fight.battle is previous and fight.started == 0
+
+
 def test_flag_in_second_seat_overrides_order_even_after_two_loading_frames():
     f = WarPractice.frame_type(member('twelve').bgr)
     f.bgr[410:467, 267:324, 2] = markers()['room_captain_flag'] * 220
