@@ -118,6 +118,11 @@ class HostBattle:
         if self.pursuit.side:
             return
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
+        if not move and stalled and damage is None and second_stage(frame):
+            # 低于 1% 的短条常读不出长度。只在本号的脚圈明确贴边时向场内走。
+            feet = frame.feet
+            if feet and abs(feet[0] - 720) > 570:
+                move = (604 if feet[0] < 720 else 52), 843, 965
         if not move and damage is not None and stalled:
             host = first_stage(frame)
             if host:
@@ -127,10 +132,10 @@ class HostBattle:
             if not move:
                 feet = frame.feet
                 # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
-                if host and self.opened and not self.hit and not feet and elapsed < 10:
-                    return
                 if feet and abs(feet[0] - 720) > 220:
                     self.side = 1 if feet[0] < 720 else -1
+                elif self.opened and not self.hit and elapsed < 10:
+                    return
                 move = (328 + self.side * 276, 843, 965)
         if move:
             self.side = 1 if move[0] < 328 else -1

@@ -116,6 +116,24 @@ def test_tail_opening_stays_put_on_hit_or_ambiguous_blue_flash():
     assert TailBattle().step(f, 1.2, (438, 0)) is None
 
 
+@pytest.mark.parametrize('edge,sign', [(80, 1), (1360, -1)])
+def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, sign):
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.feet = (411, 751)
+    assert fight.step(f, 1.3, None)[0] > 328
+    for elapsed, feet in [(7, None), (8, (774, 598))]:
+        f.feet = feet
+        assert fight.step(f, elapsed, (438, 0)) is None
+    assert fight.step(f, 12, None) is None
+    f.feet = (edge, 692)
+    assert (fight.step(f, 13, None)[0] - 328) * sign > 0
+    assert fight.step(f, 14, None) is None
+    assert fight.step(f, 19, (438, 40)) is None
+    assert fight.step(f, 26, None) is None
+    assert (fight.step(f, 31, None)[0] - 328) * sign > 0
+
+
 def test_host_opening_and_stalled_damage_recovers_from_right():
     frame = scene('six_hosts')
     assert first_stage(frame)
