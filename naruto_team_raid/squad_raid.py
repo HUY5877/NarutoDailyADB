@@ -73,20 +73,22 @@ class SquadFight(Combat):
             self.attack(tap)
 
     def prompt(self, frame):
-        if frame.page or frame.stage:
+        if frame.page not in (None, 'notice') or frame.stage:
+            return None
+        # 普通的单按钮弹窗不能点。只有对应的正文和按钮一起出现才允许继续。
+        if phase_finished(frame):
+            return '确认本阶段完成', (720, 510)
+        if self.level == 140 and boss_notice(frame):
+            return '确认白面具提示', (716, 509)
+        if frame.page == 'notice':
             return None
         if frame.guide_open:
             return '关闭关卡攻略', (751, 40)
-        if self.level == 140:
-            if boss_notice(frame):
-                return '确认白面具提示', (716, 509)
-            if not self.revived and full_revives(frame):
-                return REVIVE
+        if self.level == 140 and not self.revived and full_revives(frame):
+            return REVIVE
         if (self.level == 130 and frame.has('cancel') and frame.has('war_seal', .88)
                 and frame.has('war_proceed', .85)):
             return '继续挑战金银角', (582, 509)
-        if phase_finished(frame):
-            return '确认本阶段完成', (720, 510)
 
     def run(self):
         last_seen = self.clock()
@@ -103,7 +105,7 @@ class SquadFight(Combat):
                     continue
                 if frame.page == 'update_required':
                     raise VisualError('游戏要求重启更新，暂停团本')
-                if frame.stage:
+                if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
                     if frame.stage == 'map':
                         self.map_step(frame)
@@ -116,7 +118,7 @@ class SquadFight(Combat):
                     if fresh.page == frame.page and not fresh.stage:
                         return fresh
                     continue
-                if frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'):
+                if not frame.page and frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'):
                     self.raid.tap(1285, 68, delay=.93)
                     continue
                 prompt = self.prompt(frame)
@@ -129,6 +131,9 @@ class SquadFight(Combat):
                         if prompt == REVIVE:
                             self.dead, self.revived = False, True
                             self.battle = None
+                    continue
+                if frame.page == 'notice':
+                    self.raid.pause(.5)
                     continue
                 position = self.raid.member.loading_position(frame)
                 self.captain.transition(position)

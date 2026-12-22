@@ -121,6 +121,38 @@ def test_prompt_which_disappears_before_second_read_is_not_clicked():
     assert not r.client.taps and not r.client.skills
 
 
+@pytest.mark.parametrize('cls', RAIDS)
+def test_confirmed_phase_notice_is_handled_before_the_next_battle(cls):
+    notice = scene(cls, 'phase_done', 'phase_ok')
+    assert notice.page == 'notice'
+    finish = scene(cls, 'back', 'clear_time')
+    r = setup_raid(cls, notice, notice, action(cls), finish)
+    assert SquadFight(r).run() is finish
+    assert r.client.taps == [(960, 680)]
+    assert r.client.skills
+
+
+def test_white_mask_notice_is_specific_to_beast_raid():
+    f = scene(BeastPractice, 'battle_notice', 'battle_notice_ok')
+    mask = markers()['masked_man']
+    h, w = mask.shape
+    f.bgr[6:6+h, 626:626+w] = mask[..., None] * 56
+    assert f.page == 'notice'
+    assert SquadFight(setup_raid(BeastPractice)).prompt(f) == ('确认白面具提示', (716, 509))
+    assert not SquadFight(setup_raid(WarPractice)).prompt(f)
+
+
+@pytest.mark.parametrize('underneath', [('skip',), ('squad_pause', 'squad_clock'), ('squad_guide', 'squad_guide_page')])
+def test_unrelated_center_button_blocks_input_on_the_scene_below(underneath):
+    f = scene(WarPractice, 'phase_ok', *underneath)
+    f.attack_button = True
+    assert f.page == 'notice'
+    finish = scene(WarPractice, 'back', 'clear_time')
+    r = setup_raid(WarPractice, f, f, finish)
+    assert SquadFight(r).run() is finish
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
 def test_team_timeout_must_be_seen_twice_and_does_not_use_a_skill():
     timeout = scene(PainPractice, 'raid_timeout')
     stamp(timeout, 'confirm', (675, 484))
