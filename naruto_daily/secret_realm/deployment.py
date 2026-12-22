@@ -7,6 +7,7 @@ import time
 from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import check_execution, current_execution
 from .hud import gray_frame, has_dialog, realm_title
+from .memory import wait_for_windows_memory
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -30,6 +31,9 @@ def wait_after_deploy(images, action, *, confirmed_tickets, clock=time.monotonic
 
     def inspect():
         check_execution()
+        # 出战后到首帧战斗之间也会反复取图。等过内存恢复后仍要重读提示，不能沿用旧坐标。
+        if wait_for_windows_memory(images.sleep, fighting=True):
+            check_execution()
         png = images.client.screenshot()
         gray = gray_frame(png)
         if not has_dialog(gray) and realm_title(gray):
