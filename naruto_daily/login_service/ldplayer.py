@@ -25,6 +25,7 @@ _MANAGED_NAME = re.compile(
 )
 _PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
 _SERIAL = re.compile(r"[A-Za-z0-9._:-]+")
+_GAME_PIDS = re.compile(rb"[1-9]\d*(?:\s+[1-9]\d*)*")
 _SIZE = re.compile(r"(\d+)x(\d+)")
 _CAPTURE_PACKAGES = frozenset({"com.huy.authcapture", "com.tencent.tim"})
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -32,6 +33,9 @@ _MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024
 _LIST2_MAX_RETRIES = 3
 _LIST2_RETRY_INTERVAL = 1.5
 _WINDOWS_ACCESS_VIOLATION = 0xC0000005
+_GAME_LAUNCH_RETRIES = 2
+_GAME_LAUNCH_WAIT = 10.0
+_GAME_PROCESS_POLL = 1.0
 _logger = logging.LoggerAdapter(logging.getLogger(__name__), {"backend_only": True})
 
 
@@ -954,34 +958,90 @@ class LDPlayerManager:
             if package not in self._capture_packages(current_serial, deadline):
                 raise LDPlayerError("Installed helper application was not found on the managed LDPlayer.")
 
+    def _prepare_game_launch(self, instance: LDPlayerInstance, package: str, deadline: float) -> str:
+        """Reset the previous session once, under the binding lock."""
+        binding_key, bindings, current, _ = self._tracked(instance, deadline)
+        if not current.running:
+            raise LDPlayerError("Managed LDPlayer is not running; start it before launching the game.")
+        serial = bindings[binding_key].get("serial")
+        if (not isinstance(serial, str) or serial == "unknown"
+                or _SERIAL.fullmatch(serial) is None):
+            raise LDPlayerError("Start the managed LDPlayer before launching the game.")
+        if instance.serial is not None and instance.serial != serial:
+            raise LDPlayerError("LDPlayer ADB serial no longer matches the task binding; start it again.")
+        for app, action in ((package, "game reset"), ("com.tencent.mobileqq", "QQ reset")):
+            self._run([self.adb_path, "-s", serial, "shell", "am", "force-stop", app], deadline, action)
+        return serial
+
+    def _game_running(self, serial: str, package: str, deadline: float) -> bool:
+        try:
+            result = self._run_result(
+                [self.adb_path, "-s", serial, "shell", "pidof", package],
+                min(deadline, time.time() + _GAME_PROCESS_POLL), "game process check",
+                check=False, max_output_bytes=4096,
+            )
+        except LDPlayerError:
+            self._remaining(deadline)
+            return False
+        self._remaining(deadline)
+        return result.returncode == 0 and _GAME_PIDS.fullmatch(result.stdout.strip()) is not None
+
+    def _wait_for_game_process(self, serial: str, package: str, until: float, deadline: float) -> bool:
+        # The command and PID probes share the same window. A slow probe
+        # consumes its polling interval, without another sleep on top of it.
+        while True:
+            next_poll = min(until, time.time() + _GAME_PROCESS_POLL)
+            if self._game_running(serial, package, deadline):
+                return True
+            now = time.time()
+            if now >= until:
+                return False
+            if now < next_poll:
+                time.sleep(next_poll - now)
+
     def launch_game(self, instance: LDPlayerInstance, package: str, deadline: float) -> None:
         if not isinstance(package, str) or _PACKAGE.fullmatch(package) is None:
             raise LDPlayerError("Invalid Android package name; check the game package setting.")
-        with self._exclusive(deadline):
-            binding_key, bindings, current, _ = self._tracked(instance, deadline)
-            if not current.running:
-                raise LDPlayerError("Managed LDPlayer is not running; start it before launching the game.")
-            serial = bindings[binding_key].get("serial")
-            if (not isinstance(serial, str) or serial == "unknown"
-                    or _SERIAL.fullmatch(serial) is None):
-                raise LDPlayerError("Start the managed LDPlayer before launching the game.")
-            if instance.serial is not None and instance.serial != serial:
-                raise LDPlayerError("LDPlayer ADB serial no longer matches the task binding; start it again.")
-            self._run(
-                [self.adb_path, "-s", serial, "shell", "am", "force-stop", package],
-                deadline,
-                "game reset",
-            )
-            self._run(
-                [self.adb_path, "-s", serial, "shell", "am", "force-stop", "com.tencent.mobileqq"],
-                deadline,
-                "QQ reset",
-            )
-            self._run(
-                [self.console_path, "runapp", "--name", instance.name, "--packagename", package],
-                deadline,
-                "game launch",
-            )
+
+        logger = logging.getLogger(__name__)
+        rounds = 1 + _GAME_LAUNCH_RETRIES
+        target = None
+        for attempt in range(1, rounds + 1):
+            for method in ("runapp", "ADB"):
+                with self._exclusive(deadline):
+                    if target is None:
+                        serial = self._prepare_game_launch(instance, package, deadline)
+                        target = LDPlayerInstance(instance.name, instance.index, serial, instance.task_id)
+                    else:
+                        serial = self._capture_serial(target, deadline)
+                        # A delayed launch may have completed while reacquiring the lock.
+                        if self._game_running(serial, package, deadline):
+                            return
+                    if method == "runapp":
+                        command = [self.console_path, "runapp", "--name", target.name, "--packagename", package]
+                    else:
+                        command = [self.adb_path, "-s", serial, "shell", "am", "start",
+                                   "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                                   "-p", package]
+                    until = min(deadline, time.time() + _GAME_LAUNCH_WAIT)
+                    try:
+                        self._run(command, until, "game launch")
+                    except LDPlayerError as error:
+                        logger.warning("游戏启动命令 %s 异常（%d/%d），继续检查进程：%s",
+                                       method, attempt, rounds, error, extra={"backend_only": True})
+
+                # runapp may exit successfully without delivering the launch. Never
+                # hold the pool lock while waiting, or stop a late-starting game.
+                if self._wait_for_game_process(serial, package, until, deadline):
+                    with self._exclusive(deadline):
+                        self._capture_serial(target, deadline)
+                    logger.info("已确认游戏进程（%s，第 %d/%d 轮）",
+                                method, attempt, rounds, extra={"backend_only": True})
+                    return
+                logger.warning("%s 启动后未确认游戏进程（第 %d/%d 轮）",
+                               method, attempt, rounds, extra={"backend_only": True})
+
+        raise LDPlayerError(f"游戏启动失败，雷电 runapp 和 ADB 各尝试 {rounds} 次后仍未确认游戏进程。")
 
     def _wait_pool_stopped(self, expected: _ListedInstance, deadline: float) -> None:
         reason = "Shutdown has not been confirmed."
