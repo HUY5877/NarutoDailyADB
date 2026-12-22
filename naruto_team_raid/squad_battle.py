@@ -1,6 +1,6 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .pain.battle import PainBattle, second_stage as pain_second_stage
-from .pursuit import Pursuit
+from .pursuit import Pursuit, squad_feet
 from .shinobi_war.battle import KinkakuBattle, brothers, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -42,7 +42,7 @@ class SquadBattle:
             self.target, self.strategy = '魔像', StatueBattle()
 
     def _adjust(self, frame):
-        feet = frame.feet
+        feet = squad_feet(frame)
         if feet and abs(feet[0] - 724) > 145:
             self.side = 1 if feet[0] < 724 else -1
         elif self.retries:

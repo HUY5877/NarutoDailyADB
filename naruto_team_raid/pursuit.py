@@ -21,6 +21,15 @@ def field_circle(area, template):
     return score, 2 * x + w, 298 + 2 * y + h
 
 
+def squad_feet(frame):
+    """小战镜头拉近时，较大的青色脚圈会超出常规脚圈模板。"""
+    if frame.feet:
+        return frame.feet
+    score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    if score > .42 and 425 <= y <= 704:
+        return x, y
+
+
 def _visible(region):
     orange = cv2.inRange(region, (4, 122, 98), (24, 255, 255))
     if cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .76:

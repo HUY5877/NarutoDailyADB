@@ -1,8 +1,10 @@
 """十二人小战与团队地图，按钮缺失时不能继续点。"""
+import cv2
 import numpy as np
 import pytest
 
 from naruto_team_raid.captain import SquadCaptain, _avoid_menu
+from naruto_team_raid.pursuit import squad_feet
 from naruto_team_raid.squad import cleared, in_squad_battle, on_team_map, waiting_for_result
 from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -245,6 +247,28 @@ def test_zero_damage_recovery_needs_consecutive_reads_and_uses_current_position(
     assert fight.step(f, 7, (433, 0)) is None
     assert fight.step(f, 8, (433, 0)) is None
     assert fight.step(f, 9, (386, 189)) is None
+
+
+@pytest.mark.parametrize('x', [410, 1110])
+def test_zero_damage_uses_large_cyan_ring_instead_of_turning_away(x):
+    f = draw()
+    f.feet = None
+    cv2.ellipse(f.hsv, (x, 624), (84, 28), 0, 0, 360, (90, 120, 245), 10)
+    fight = SquadBattle(130)
+    fight.side = 1 if x < 720 else -1
+    fight.retries = 2
+    for t in (2, 3):
+        assert fight.step(f, t, (480, 0)) is None
+    dx, dy, _ = fight.step(f, 4, (480, 0))
+    assert (dx - 328) * (x - 720) < 0 and dy < 826
+
+
+@pytest.mark.parametrize('y,color', [(624, (105, 210, 164)), (354, (90, 120, 245))])
+def test_large_ring_does_not_pick_team_mate_or_sky_effect(y, color):
+    f = draw()
+    f.feet = None
+    cv2.ellipse(f.hsv, (1110, y), (84, 28), 0, 0, 360, color, 10)
+    assert squad_feet(f) is None
 
 
 def test_missing_name_is_never_proof_of_stalled_damage():
