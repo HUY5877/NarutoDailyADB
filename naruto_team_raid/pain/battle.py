@@ -2,9 +2,10 @@
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit, field_circle, player_glow
+from ..pursuit import Pursuit, approach, field_circle, player_glow
 
 _RING = cv2.ellipse(np.zeros((38, 88), np.uint8), (44, 19), (31, 10), 0, 0, 360, 255, 4)
+_ENEMY = cv2.ellipse(np.zeros((50, 110), np.uint8), (55, 25), (40, 13), 0, 0, 360, 255, -1)
 
 
 def second_stage(frame):
@@ -19,8 +20,18 @@ def _bright_feet(frame):
         return x, y
 
 
-def _return_side(frame):
-    feet = _bright_feet(frame)
+def _enemy_feet(frame):
+    warm = cv2.inRange(frame.hsv[298:759], (0, 65, 148), (26, 255, 255))
+    score, x, y = field_circle(warm, _ENEMY)
+    if score < .62 or not 420 <= y <= 695:
+        return
+    # 必须有红色外圈，排除与脚圈同形的橙色头像和技能特效。
+    rim = frame.hsv[y-29:y+30, max(0, x-84):x+85]
+    if cv2.countNonZero(cv2.inRange(rim, (0, 100, 152), (9, 255, 255))) > 750:
+        return x, y
+
+
+def _return_side(feet):
     if not feet:
         return 0
     x, _ = feet
@@ -61,15 +72,25 @@ class PainBattle:
         if not move and not self.pursuit.side and damage is not None:
             if self.zeroes >= 3 and not self.hit:
                 # 天道战上排的脚圈常高于通用模板搜索区。先核对本号，别往场外折返。
-                feet = _bright_feet(frame) or frame.feet
-                if feet and abs(feet[0] - 720) > 180:
-                    self.direction = 1 if feet[0] < 720 else -1
-                move = 328 + self.direction * 276, 818, 805
+                feet = _bright_feet(frame)
+                target = _enemy_feet(frame) if feet else None
+                if target:
+                    move = approach(feet, target)
+                else:
+                    feet = feet or frame.feet
+                    if feet and abs(feet[0] - 720) > 180:
+                        self.direction = 1 if feet[0] < 720 else -1
+                    move = 328 + self.direction * 276, 818, 805
             elif self.hit and since >= 7:
                 # 占比第一时橙条会一直满格，不能凭满格认定每秒都在命中。
-                side = _return_side(frame)
+                feet = _bright_feet(frame)
+                side = _return_side(feet)
                 if side and side == self.last_side and 0 < elapsed - self.last_seen < 2.8:
-                    move = 328 + side * 276, 827, 850
+                    target = _enemy_feet(frame)
+                    if not target:
+                        move = 328 + side * 276, 827, 850
+                    elif abs(target[0] - feet[0]) > 205 or abs(target[1] - feet[1]) > 60:
+                        move = approach(feet, target)
                 self.last_side, self.last_seen = side, elapsed
                 if not move:
                     return

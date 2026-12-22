@@ -1,10 +1,8 @@
 """忍界大战。只返回当前小战的走位建议，由调用者确认仍在战斗后执行。"""
-import math
-
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow, squad_feet
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
 
 
 class HealthWatch:
@@ -105,17 +103,6 @@ def _opening_edge(frame):
         return x, y
 
 
-def _approach(feet, target):
-    dx = target[0] - feet[0]
-    dy = (target[1] - feet[1]) * 2.4
-    distance = math.hypot(dx, dy)
-    if distance < 80:
-        return
-    x = int(328 + 260 * dx / distance)
-    y = min(1057, int(826 + 260 * dy / distance))
-    return x, y, min(1050, max(360, int(1.32 * distance + 128)))
-
-
 def _ready(frame):
     return (np.count_nonzero(frame.hsv[539:588, 1127:1176, 1] > 110) > 580 or
             np.count_nonzero(frame.hsv[696:745, 1101:1150, 1] > 110) > 580)
@@ -144,7 +131,7 @@ class KinkakuBattle:
         feet = self.spawn or frame.feet
         if feet is None or feet[1] < 620 or 435 <= feet[0] <= 785:
             return 318, 557, 614
-        return _approach(feet, (653, 510))
+        return approach(feet, (653, 510))
 
     def _retry(self, feet):
         if feet and abs(feet[0] - 714) > 145:
@@ -153,7 +140,7 @@ class KinkakuBattle:
         self.direction = -side
         if not feet:
             return 328 + side * 245, 700, 710
-        return _approach(feet, (714, 525)) or (328 + side * 232, 780, 435)
+        return approach(feet, (714, 525)) or (328 + side * 232, 780, 435)
 
     def step(self, frame, elapsed, damage):
         """传入这轮开战后的秒数和本号伤害条。返回摇杆参数、'wait' 或 None（正常出招）。"""
@@ -175,7 +162,7 @@ class KinkakuBattle:
                 self.opened = self.corrected = True
                 self.next_move = elapsed + 3.85
                 self.zeroes = 0
-                return _approach(edge, (653, 510))
+                return approach(edge, (653, 510))
         if elapsed < self.next_move:
             self.pursuit.observe(frame, elapsed)
             return
@@ -192,7 +179,7 @@ class KinkakuBattle:
             elif not move and self.hit and elapsed - self.last_hit > 6:
                 feet = frame.feet
                 if feet and (feet[0] < 405 or feet[0] > 1025):
-                    move = _approach(feet, (695, 505))
+                    move = approach(feet, (695, 505))
         if move:
             self.next_move = elapsed + 3.85
             self.zeroes = 0

@@ -112,6 +112,33 @@ def test_zero_damage_in_upper_lane_uses_own_ring_before_reversing(x, direction):
     assert (fight.step(f, 9, zero)[0] - 328) * direction > 0
 
 
+def enemy(frame, at, *, rim=True):
+    cv2.ellipse(frame.bgr, at, (80, 26), 0, 0, 360, (60, 149, 245), -1)
+    if rim:
+        cv2.ellipse(frame.bgr, at, (76, 22), 0, 0, 360, (42, 58, 211), 7)
+
+
+@pytest.mark.parametrize('rim', [True, False])
+def test_move_diagonally_to_red_circle_but_ignore_orange_effect(rim):
+    f = battlefield(411)
+    enemy(f, (582, 447), rim=rim)
+    battle = PainBattle()
+    for t in (6, 7, 8):
+        move = battle.step(f, t, (386, 0))
+    if rim:
+        assert move[0] > 328 and move[1] < 700
+    else:
+        assert move == (604, 818, 805)
+
+
+def test_stay_at_edge_if_attacking_nearby_enemy():
+    f = battlefield(300)
+    enemy(f, (145, 612))
+    battle = PainBattle()
+    for t in (1, 7, 8, 9):
+        assert battle.step(f, t, (386, 189)) is None
+
+
 @pytest.mark.parametrize('x,direction', [(1129, -1), (280, 1)])
 def test_full_damage_bar_still_recovers_from_the_edge(x, direction):
     fight = PainBattle()

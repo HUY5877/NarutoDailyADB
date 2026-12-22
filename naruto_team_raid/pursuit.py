@@ -1,4 +1,6 @@
 """团本追击。亮青色脚圈定位本号，橙色箭头指向屏幕外的敌人。"""
+from math import hypot
+
 import cv2
 import numpy as np
 
@@ -28,6 +30,18 @@ def squad_feet(frame):
     score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
     if score > .42 and 425 <= y <= 704:
         return x, y
+
+
+def approach(feet, target):
+    """按小战场地的纵向透视校正方向，近距离只走一小步。"""
+    dx = target[0] - feet[0]
+    dy = (target[1] - feet[1]) * 2.4
+    distance = hypot(dx, dy)
+    if distance < 80:
+        return
+    x = int(328 + 260 * dx / distance)
+    y = min(1057, int(826 + 260 * dy / distance))
+    return x, y, min(1050, max(360, int(1.32 * distance + 128)))
 
 
 def _visible(region):
