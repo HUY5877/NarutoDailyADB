@@ -70,6 +70,7 @@ class Strategy:
         self.defeated = set()
         self.dueling_boss = False
         self.poison_edge = None
+        self.below_poison_lane = False
         self.wall_trial = None
         self.wall_gains = self.charge_rounds = 0
         self.charge_at = self.aim_at = None
@@ -130,6 +131,8 @@ class Strategy:
             scene = fire.observe(self, scene, now)
         elif self.realm == '水牢秘境':
             scene = water.observe(self, scene, now)
+        elif self.realm == '毒风秘境':
+            self.below_poison_lane = poison.below_lane(self, scene, now)
         if scene.enemy:
             self.last_enemy = now
         if scene.player:
@@ -251,6 +254,8 @@ class Strategy:
             direction = 1 if s.danger < 345 else -1
             if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
                 direction = _direction(player[1]-s.danger)
+            elif self.below_poison_lane:
+                direction = 1
             return walk(reason, 0, direction, 610)
 
     def _engage(self, s, t):

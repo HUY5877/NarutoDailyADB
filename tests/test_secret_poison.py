@@ -957,6 +957,43 @@ def test_poison_chases_the_boss_instead_of_turning_back_to_a_distant_scroll(side
         assert '掉落秘卷' in after_seal().decide(nearby, 5.3).reason
 
 
+@pytest.mark.parametrize('row,foot,age', [
+    (369, 412, .515), (370, 412, .547), (371, 436, .141), (370, 408, .2), (385, 434, .15),
+])
+def test_poison_steps_down_from_a_confirmed_lower_edge(row, foot, age):
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss, plan.opening, plan.progress_at = True, 1, 192
+    plan.decide(Scene(player=(698, foot)), 193-age)
+    warning = Scene(player=(694, foot), danger=row)
+    assert plan.decide(warning, 193).move == (0, 1, 610)
+    assert plan.last_dodge == 193
+    assert plan.decide(warning, 193.3).move is None
+
+
+@pytest.mark.parametrize('first,row,age,moved', [
+    (None, 370, .2, False), ((646, 288), 370, .15, False), ((510, 412), 370, .2, False),
+    ((698, 412), 370, .7, False), ((698, 412), 370, .2, True), ((698, 412), 428, .2, False),
+    ((698, 412), 400, .2, False), ((698, 394), 370, .2, False),
+])
+def test_poison_rejects_a_stale_or_single_lower_ring(first, row, age, moved):
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss, plan.opening, plan.progress_at = True, 1, 192
+    plan.decide(Scene(player=first), 193-age)
+    if moved:
+        plan.last_move = 192.9
+    assert plan.decide(Scene(player=(694, 412), danger=row), 193).move == (0, -1, 610)
+
+
+def test_poison_rechecks_after_the_warning_moves_or_feet_disappear():
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss, plan.opening, plan.progress_at = True, 1, 192
+    plan.decide(Scene(player=(698, 412)), 192.8)
+    assert plan.decide(Scene(player=(694, 412), danger=370), 193).move == (0, 1, 610)
+    assert plan.decide(Scene(danger=370), 194.3).move is None
+    plan.decide(Scene(player=(694, 412)), 194.5)
+    assert plan.decide(Scene(player=(694, 412), danger=428), 194.7).move == (0, -1, 610)
+
+
 def _poison_skill_frame(effect):
     hsv = np.zeros((540, 960, 3), np.uint8)
     y = 380 if effect == 'lower' else 300

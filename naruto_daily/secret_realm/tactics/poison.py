@@ -2,6 +2,18 @@
 from .actions import Command, _direction, strike, walk
 
 
+def below_lane(plan, s, t):
+    # 上一帧还在上排时，下排的蓝瓶也会被认成脚环。只用刚看清且没走动的两个落点。
+    if (not plan.dueling_boss or s.danger is None or not 345 <= s.danger <= 390
+            or not s.player or not plan.last_position or t-plan.position_at > .65
+            or plan.position_at <= max(plan.last_move, plan.last_escape)):
+        return False
+    x, y = s.player
+    px, py = plan.last_position
+    return (y >= 408 and min(y, py)-s.danger >= 30
+            and abs(px-x) <= 48 and abs(py-y) <= 20)
+
+
 def react(plan, s, t):
     if s.drop:
         plan.defeated.add(s.drop)
