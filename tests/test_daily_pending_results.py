@@ -205,6 +205,15 @@ def test_takeout_shared_deadline_stops_in_middle_of_six_clicks(clock):
     assert clock() == 1.5
 
 
+def test_material_deadline_on_third_miss_prevents_skip_or_close(clock):
+    device = Device(clock)
+    model = Model(clock, device, overview(), *[material('unknown')] * 3)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(6, clock=clock, sleep=clock.sleep):
+        handle_equipment_upgrade(device, action(), model=model, sleep=clock.sleep)
+    assert len(set(device.frames)) == 4
+    assert device.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0]]
+
+
 def test_equipment_can_close_more_than_four_confirmed_layers(clock):
     device, _ = run(handle_equipment_upgrade, clock, overview(),
                     dict(page='material_info'), *[dict(page='material_info')] * 5,

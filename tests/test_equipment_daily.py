@@ -3,8 +3,10 @@ from pathlib import Path
 import pytest
 
 from naruto_daily.common.visual import VisualError, find_template_in_png
+from naruto_daily.common.execution import execution_scope
 from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.llm import prompts, scene_choices
+from naruto_daily.llm.client import MultimodalRequestError
 from naruto_daily.equipment.handler import (
     handle_equipment_upgrade, lowest_equipment, _finish_material,
     MATERIAL_POINTS, EQUIPMENT_POINTS, BLANK, MATERIAL_BUTTON, AUTO_STOP, START_SWEEP, ADVANCE,
@@ -84,6 +86,10 @@ def run(*answers, config=None):
     return client, model
 
 
+def daily_scope():
+    return execution_scope(100, clock=lambda: 0, sleep=lambda _: None)
+
+
 def test_all_six_slots_are_opened_left_to_right_before_one_advance_check(caplog):
     with caplog.at_level('INFO', logger='naruto_daily'):
         client, model = run(overview(), *filled_slots(), advance(False))
@@ -133,11 +139,90 @@ def test_read_only_card_must_close_before_the_next_slot_is_opened():
 
 @pytest.mark.parametrize('bad', [dict(page='unknown'), dict(page='equipment'),
                                dict(page='material', action='unknown')])
-def test_unknown_material_entry_does_not_count_as_equipped_or_sweepable(bad):
+def test_unconfirmed_material_skips_only_that_slot_after_three_reads(bad, caplog):
+    client, model = run(overview(), bad, bad, bad, dict(page='material'), dict(page='equipment'),
+                        *filled_slots(5), advance(False))
+    assert model.prompts[1:6] == [scene_choices.EQUIPMENT_MATERIAL_ENTRY] * 3 + [
+        scene_choices.EQUIPMENT_PAGE, scene_choices.EQUIPMENT_PAGE]
+    assert client.taps == [EQUIPMENT_POINTS[4]] + [p for slot in MATERIAL_POINTS for p in (slot, BLANK)]
+    assert model.prompts[-1] == scene_choices.EQUIPMENT_ADVANCE
+    assert '材料1/6' in caplog.text and '连续3次识别失败' in caplog.text
+
+
+def test_daily_material_retries_reset_per_slot_and_third_confirmation_can_sweep():
+    bad = material('unknown')
+    with daily_scope():
+        client, model = run(
+            overview(), bad, dict(page='unknown'), bad, dict(page='equipment'),
+            bad, bad, material('sweep'), setup(5), dict(page='material'), dict(page='equipment'),
+        )
+    assert model.prompts.count(scene_choices.EQUIPMENT_MATERIAL_ENTRY) == 6
+    assert client.taps == [EQUIPMENT_POINTS[4], *MATERIAL_POINTS[:2], MATERIAL_BUTTON, BLANK, BLANK]
+
+
+def test_daily_material_skips_all_six_without_reopening_or_claiming_success():
+    slot = [material('unknown')] * 3 + [dict(page='material_info'), dict(page='equipment')]
+    with daily_scope():
+        client, model = run(overview(), *(slot * 6), advance(False))
+    assert model.prompts.count(scene_choices.EQUIPMENT_MATERIAL_ENTRY) == 18
+    assert model.prompts.count(scene_choices.EQUIPMENT_ADVANCE) == 1
+    assert client.taps == [EQUIPMENT_POINTS[4]] + [p for slot in MATERIAL_POINTS for p in (slot, BLANK)]
+
+
+def test_skip_after_confirmed_sweep_does_not_send_second_sweep():
+    with daily_scope():
+        client, model = run(
+            overview(), material('sweep'), setup(20), sweep_result(15), dict(page='material'),
+            *[material('unknown')] * 3, dict(page='material'), dict(page='equipment'),
+            *filled_slots(5), advance(False),
+        )
+    assert model.prompts.count(scene_choices.EQUIPMENT_MATERIAL) == 3
+    assert client.taps.count(START_SWEEP) == client.taps.count(MATERIAL_BUTTON) == 1
+    assert [p for p in client.taps if p in MATERIAL_POINTS] == list(MATERIAL_POINTS)
+
+
+def test_skip_does_not_tap_through_unconfirmed_foreground_or_retry_forever():
     client = Client()
-    with pytest.raises(VisualError):
-        handle_equipment_upgrade(client, action(), model=Model(overview(), bad, bad),
-                                 template_matcher=matcher, sleep=lambda _: None)
+    model = Model(overview(), *[material('unknown')] * 3, dict(page='material'),
+                  dict(page='unknown'), dict(page='sweep_result'), dict(page='sweep_setup'))
+    with daily_scope(), pytest.raises(VisualError, match='装备弹层关闭检查'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0], BLANK]
+
+
+def test_skip_verifies_last_close_attempt_without_tapping_again():
+    client = Client()
+    model = Model(overview(), *[material('unknown')] * 3, *[dict(page='material')] * 4)
+    with daily_scope(), pytest.raises(VisualError, match='装备弹层未能关闭'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert model.prompts.count(scene_choices.EQUIPMENT_PAGE) == 4
+    assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0]] + [BLANK] * 3
+
+
+def test_material_api_error_is_not_a_third_visual_miss():
+    client = Client()
+    model = Model(overview(), material('unknown'), material('unknown'), MultimodalRequestError('offline'))
+    with daily_scope(), pytest.raises(MultimodalRequestError):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0]]
+
+
+def test_standalone_timeout_on_third_material_read_is_not_a_skip(monkeypatch, caplog):
+    from naruto_daily.common import model_workflow
+    now = [0]
+    monkeypatch.setattr(model_workflow.time, 'monotonic', lambda: now[0])
+
+    class LateModel(Model):
+        def complete_json(self, png, prompt, **kwargs):
+            if self.prompts.count(scene_choices.EQUIPMENT_MATERIAL_ENTRY) == 2:
+                now[0] = 2000
+            return super().complete_json(png, prompt, **kwargs)
+
+    client = Client()
+    model = LateModel(overview(), *[material('unknown')] * 3)
+    with pytest.raises(VisualError, match='超时'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert '跳过当前格' not in caplog.text
     assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0]]
 
 
