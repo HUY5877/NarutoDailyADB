@@ -100,11 +100,13 @@ class SquadFight(Combat):
                 if frame.timeout_confirm:
                     self.raid.pause(.55)
                     frame = self.raid.frame()
-                    if frame.timeout_confirm:
+                    if frame.victory or frame.timeout_confirm:
                         return frame
                     continue
                 if frame.page == 'update_required':
                     raise VisualError('游戏要求重启更新，暂停团本')
+                if frame.page == 'disband':
+                    raise VisualError('检测到解散团队确认框，停止点击')
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
                     if frame.stage == 'map':
@@ -112,10 +114,11 @@ class SquadFight(Combat):
                     else:
                         self.fight(frame, tap)
                     continue
-                if frame.page in ('home', 'hall', 'member', 'host', 'expired_room'):
+                # 加载后被移出也可能直接回列表。过场短暂露出大厅时，保留随后出现的通关页。
+                if frame.page in (*self.raid.entry, 'teams', 'missions', 'member', 'host', 'expired_room'):
                     self.raid.pause(3.1)
                     fresh = self.raid.frame()
-                    if fresh.page == frame.page and not fresh.stage:
+                    if fresh.victory or (fresh.page == frame.page and not fresh.stage):
                         return fresh
                     continue
                 if not frame.page and frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'):
@@ -124,7 +127,10 @@ class SquadFight(Combat):
                 prompt = self.prompt(frame)
                 if prompt:
                     self.raid.pause(.45)
-                    if self.prompt(self.raid.frame()) == prompt:
+                    fresh = self.raid.frame()
+                    if fresh.victory:
+                        return fresh
+                    if self.prompt(fresh) == prompt:
                         label, point = prompt
                         LOGGER.info(label)
                         self.raid.tap(*point, delay=1.4)

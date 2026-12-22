@@ -161,6 +161,56 @@ def test_team_timeout_must_be_seen_twice_and_does_not_use_a_skill():
     assert not r.client.taps and not r.client.skills
 
 
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('mode', ['普通', '修罗'])
+def test_sent_back_to_list_after_loading_requeues_and_stops_after_one_win(cls, mode):
+    free = scene(cls, 'no_reward', 'cancel', 'confirm')
+    start = [selected(cls, mode), free, lobby(cls, mode), scene(cls, 'skip')]
+    teams = lobby(cls, mode)
+    won = scene(cls, 'back', 'clear_time')
+    home = picture('ninja')
+    r = setup_raid(cls, *start, teams, teams, hall(), home,
+                   *start, action(cls), won, won, hall(), home, mode=mode)
+    assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1289, 885)) == 2
+    assert r.client.taps.count((173, 1021)) == 1
+    assert not r.client.connected
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_one_frame_of_the_lobby_cannot_hide_a_win(cls):
+    won = scene(cls, 'back', 'clear_time')
+    r = setup_raid(cls, hall(), won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('labels', [('phase_done', 'phase_ok'), ('raid_timeout',)])
+def test_win_replacing_a_notice_cancels_the_pending_tap(labels):
+    notice = scene(PainPractice, *labels)
+    if 'raid_timeout' in labels:
+        stamp(notice, 'confirm', (675, 484))
+    won = scene(PainPractice, 'back', 'clear_time')
+    r = setup_raid(PainPractice, notice, won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps
+
+
+def test_manual_disband_confirmation_never_counts_as_a_closed_room():
+    r = setup_raid(BeastPractice, scene(BeastPractice, 'confirm', 'cancel', 'disband'))
+    with pytest.raises(VisualError, match='解散团队'):
+        SquadFight(r).run()
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_list_flash_during_play_does_not_count_as_leaving(cls):
+    won = scene(cls, 'back', 'clear_time')
+    r = setup_raid(cls, lobby(cls, '普通'), action(cls), action(cls), won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps and r.client.skills
+
+
 def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     r = setup_raid(PainPractice)
     fight = SquadFight(r)
