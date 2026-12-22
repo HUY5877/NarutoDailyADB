@@ -347,6 +347,18 @@ def test_fourth_squad_can_unlock_parts_when_the_mask_label_is_covered():
     assert select(target_map(3, 'beast_back'), 4, 0)[0] == '魔像后背'
 
 
+def test_locked_statue_avoids_the_mask_if_a_squad_has_already_entered():
+    f = target_map(3, 'beast_head', 'beast_back', 'beast_mask_final')
+    f.bgr[214:232, 230:304] = (20, 170, 235)
+    assert select(f, 3, 1, locked=True)[0] == '魔像头部'
+
+
+def test_locked_statue_without_a_head_anchor_requires_the_mask_label():
+    f = target_map(3, 'beast_back', 'beast_mask_final')
+    assert select(f, 1, 1, locked=True) == ('白面具主战', (614, 407))
+    assert select(target_map(3, 'beast_back'), 1, 1, locked=True) is None
+
+
 @pytest.mark.parametrize('extra', ['cancel', 'confirm'])
 def test_captain_map_does_not_choose_on_unrelated_screen(extra):
     assert select(target_map(3, 'beast_head', extra), 2, 0) is None

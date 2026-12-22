@@ -83,6 +83,7 @@ ORIGINS = {
     'beast_mask': (903, 365), 'beast_chomei': (1252, 341),
     'beast_back': (393, 134), 'beast_head': (793, 71),
     'beast_trunk': (1076, 268), 'beast_mask_final': (596, 355),
+    'beast_parts_locked': (390, 384),
     'squad_not_captain': (620, 380), 'squad_wait_captain': (570, 383),
     'four_beasts': (604, 12),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),

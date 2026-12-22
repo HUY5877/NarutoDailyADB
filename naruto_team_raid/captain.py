@@ -28,6 +28,7 @@ class SquadCaptain:
         self.last_target = None
         self.last_map = None
         self.last_tap = None
+        self.parts_locked = False
         self.next_move = 0
         self.stable = self.flags = 0
         self.loading = None
@@ -69,7 +70,7 @@ class SquadCaptain:
         if self.level == 130:
             return select_war(frame, self.squad, self.attempt, support=self.support, stable_frames=self.stable)
         if self.level == 140:
-            return select_beasts(frame, self.squad, self.attempt)
+            return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
     def step(self, frame, now, flag, squad=None):
         """只按本号的红旗选关。换队先停手，等地图连续两次显示相同的新队号。"""
@@ -111,8 +112,14 @@ class SquadCaptain:
             self.last_target = None
         if self.last_map is None or now - self.last_map > 6:
             self.stable = self.next_move = 0
+        if not self.stable:
+            self.parts_locked = False
         self.stable += 1
         self.last_map = now
+        if (self.level == 140 and phase == 3 and self.last_target and self.last_target.startswith('魔像')
+                and now < self.next_move and frame.has('beast_parts_locked', .85)):
+            # 锁定提示会在冷却结束前消失，只影响紧接着的一次选关。
+            self.parts_locked = True
         if (self.level == 130 and self.phase == 3 and self.last_target
                 and self.last_tap is not None and now < self.next_move):
             delay = challenge_delay(frame)
@@ -123,6 +130,7 @@ class SquadCaptain:
         if self.stable < 2 or now < self.next_move:
             return None
         action = self._choose(frame)
+        self.parts_locked = False
         if action:
             name, point = _avoid_menu(action)
             self.attempt += 1

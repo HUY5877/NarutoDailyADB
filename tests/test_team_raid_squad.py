@@ -187,6 +187,38 @@ def test_reentry_delay_does_not_stack_or_count_as_a_real_battle():
     assert captain.next_move == captain.support == 0
 
 
+def statue_map(*extra):
+    return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_3',
+                'beast_statue_header', 'beast_head', 'beast_trunk', 'beast_back', *extra)
+
+
+def test_locked_statue_parts_redirect_to_mask_after_cooldown_even_if_label_is_hidden():
+    captain = SquadCaptain(140, (1, 1), is_captain=True)
+    f = statue_map()
+    assert captain.step(f, 0, True) is None
+    assert captain.step(f, 1, True)[0] == '魔像头部'
+    assert captain.step(statue_map('beast_parts_locked'), 3, True) is None
+    assert captain.step(f, 6, True) is None
+    assert captain.step(f, 7, True) == ('白面具主战', (693, 324))
+    assert captain.step(f, 13, True)[0] == '魔像躯干'
+
+
+def test_lock_message_does_not_redirect_if_another_squad_started_or_our_captain_changed():
+    captain = SquadCaptain(140, (1, 1), is_captain=True)
+    f = statue_map()
+    captain.step(f, 0, True)
+    captain.step(f, 1, True)
+    captain.step(statue_map('beast_parts_locked'), 3, True)
+    busy = statue_map()
+    busy.bgr[65:83, 237:294] = (0, 185, 250)
+    assert captain.step(busy, 7, True)[0] == '魔像后背'
+    captain.step(statue_map('beast_parts_locked'), 9, True)
+    assert captain.step(f, 10, False) is None
+    assert captain.step(f, 11, True) is None
+    assert captain.step(f, 12, True) is None
+    assert captain.step(f, 13, True)[0] == '魔像头部'
+
+
 def test_only_entered_asuma_battles_count_and_support_resets_for_a_new_room():
     captain = SquadCaptain(130, (1, 1))
     captain.phase = 3

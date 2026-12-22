@@ -71,29 +71,39 @@ def _tails(frame, squad, attempt):
     return '找其余尾兽', (dx, 826, 1130)
 
 
-def _statue(frame, squad, attempt):
+def _statue(frame, squad, attempt, locked):
     parts = ('魔像头部', '魔像后背', '魔像躯干', '白面具主战')
     completed = set()
     for name, x in zip(parts, (782, 866, 949)):
         star = cv2.inRange(frame.hsv[41:72, x - 13:x + 14], (10, 106, 152), (41, 255, 255))
         if cv2.countNonZero(star) > 90:
             completed.add(name)
-    for name in _rotate(parts, squad - 1 + attempt):
+    order = _rotate(parts, squad - 1 + attempt)
+    unlock = locked and not completed
+    if unlock:
+        # 等待期间可能已有队友开战。左侧四行会从白色「待命中」变成金色挑战目标。
+        fighting = cv2.inRange(frame.hsv[58:262, 230:316], (10, 106, 152), (41, 255, 255))
+        if cv2.countNonZero(fighting) > 350:
+            order = [name for name in order if name != '白面具主战']
+        else:
+            order = ('白面具主战',)
+    for name in order:
         if name in completed:
             continue
         point = plate(frame, NAMES[name], .56)
         if name == '白面具主战':
+            # 解锁时先点露在称号上方的面具。平时仍优先点名牌。
+            if unlock or not point:
+                head = plate(frame, NAMES['魔像头部'], .58)
+                if head and head[0] > 337:
+                    return name, (head[0] - 125, 324) if unlock else (head[0] - 205, 407)
             if point:
                 return name, (point[0], point[1] + 23)
-            # 白面具开战前其余部位锁定。名牌被挡时，先按头部的相对位置找入口。
-            head = plate(frame, NAMES['魔像头部'], .58)
-            if head and head[0] > 337:
-                return name, (head[0] - 205, 407)
         elif point:
             return name, point
 
 
-def select(frame, squad, attempt):
+def select(frame, squad, attempt, *, locked=False):
     """每个阶段同时检查阶段数字和本阶段专属目标文字。"""
     if squad not in (1, 2, 3, 4) or frame.has('cancel') or frame.has('confirm'):
         return None
@@ -103,4 +113,4 @@ def select(frame, squad, attempt):
     if phase == 2 and frame.has('beast_tails_header', .71):
         return _tails(frame, squad, attempt)
     if phase == 3 and frame.has('beast_statue_header', .71):
-        return _statue(frame, squad, attempt)
+        return _statue(frame, squad, attempt, locked)
