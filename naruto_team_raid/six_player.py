@@ -12,6 +12,7 @@ class SixPlayerBattle(Combat):
 
     def run(self):
         last_seen = self.clock()
+        final_stage_end = 0
         last_exit = None
         with live_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
@@ -49,6 +50,11 @@ class SixPlayerBattle(Combat):
                 if not stage:
                     if f.has('skip', .89) and not f.has('confirm') and not f.has('cancel'):
                         self.raid.tap(1285, 68)
+                    elif (self.clock() < final_stage_end and f.page is None and f.attack_button
+                          and f.orange_x(1393, 38) and not f.has('confirm') and not f.has('cancel')):
+                        # 斑的战斗画面可能只剩技能和右上角的叉。只等小地图或结算，绝不盲点。
+                        last_seen = self.clock()
+                        self.raid.pause(.8)
                     else:
                         self.raid.pause(.35)
                     continue
@@ -57,5 +63,8 @@ class SixPlayerBattle(Combat):
                     self.raid.pause(.3)
                     continue
                 last_seen = self.clock()
+                if stage == 3 and self.stage != 3:
+                    # 从确认第三阶段开始计时。持续缺图不能一再延长等待。
+                    final_stage_end = last_seen + 10 * 60
                 self.step(f, stage, pos, tap)
         raise VisualError(f'{self.raid.name}长时间没有可操作的战斗画面，未确认通关')

@@ -159,6 +159,55 @@ def test_spawn_without_guide_and_members_still_walks_right(header, tile):
     assert not r.client.skills and not r.client.taps
 
 
+def delayed_raid(hidden, *frames):
+    r = raid(*frames)
+
+    def read():
+        frame = r.client.frame()
+        if frame is hidden:
+            r.client.sleep(29)
+        return frame
+
+    r.frame = read
+    return r
+
+
+def no_map():
+    f = screen(cross=(1393, 38))
+    f.bgr[632:689, 1260:1310] = (10, 180, 235)
+    return f
+
+
+@pytest.mark.parametrize('back_in_fight', [False, True])
+def test_long_final_scene_waits_for_map_or_settlement_without_blind_attacks(back_in_fight):
+    f = no_map()
+    end = screen('limbo_result', 'clear_time', 'back')
+    resume = [fight()] if back_in_fight else []
+    r = delayed_raid(f, fight(), *([f] * 4), *resume, end)
+    assert LimboBattle(r).run() is end
+    assert r.client.time > 90
+    assert bool(r.client.skills) == back_in_fight
+    assert not r.client.taps and not r.client.moves
+
+
+def test_hidden_map_cannot_delay_leaving_after_confirmed_disband():
+    f = no_map()
+    r = delayed_raid(f, fight(), *([f] * 4), *([hall()] * 10))
+    assert LimboBattle(r).run().page == 'hall'
+    assert not r.client.skills and not r.client.taps and not r.client.moves
+
+
+@pytest.mark.parametrize('initial,hidden,limit', [
+    ([], no_map(), 90), ([fight()], screen(), 90), ([fight()], no_map(), 690),
+])
+def test_waiting_for_final_map_has_fixed_bound(initial, hidden, limit):
+    r = delayed_raid(hidden, *initial, *([hidden] * 28))
+    with pytest.raises(VisualError, match='未确认通关'):
+        LimboBattle(r).run()
+    assert limit - 30 <= r.client.time < limit + 30
+    assert not r.client.skills and not r.client.taps and not r.client.moves
+
+
 def test_rank_confirms_obscured_hall_but_is_not_a_tap_target():
     f = screen('hall_gear', 'hall_rank', cross=(1393, 38))
     assert f.page == 'hall' and f.hall is None
