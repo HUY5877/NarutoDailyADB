@@ -13,6 +13,13 @@ def _plate(frame, name):
     return plate(frame, NAMES[name], minimum)
 
 
+def _beaten(frame, x, y):
+    # 同一张地图上会同时有可挑战和已击败的首领，只检查当前目标头顶。
+    if x > 1404:
+        return True
+    return frame.find('pain_beat', (x - 55, y - 29, min(x + 55, 1440), y + 29), .68) is not None
+
+
 def select(frame, squad, attempt):
     """返回目标和点击坐标。三元组表示移动地图，下一帧重新识别。"""
     if squad not in (1, 2, 3, 4) or frame.has('confirm') or frame.has('cancel'):
@@ -22,9 +29,13 @@ def select(frame, squad, attempt):
         order = ('人间道', '饿鬼道') if (attempt + squad) % 2 else ('饿鬼道', '人间道')
         for name in order:
             point = _plate(frame, name)
-            if point:
+            if point and not _beaten(frame, point[0] + 115, 175):
                 return name, point
-        return '找佩恩', (610 if attempt % 2 == 0 else 36, 826, 1610)
+        # 人间道和饿鬼道打完仍保留名牌。修罗道站在最左端，名牌常被队友遮住。
+        face = plate(frame, 'pain_first_asura', .71)
+        if face and not _beaten(frame, face[0], face[1] - 63):
+            return '修罗道', (face[0], face[1] - 32)
+        return '找佩恩', (36 if attempt % 2 == 0 else 610, 826, 1610)
     if phase == 2 and frame.has('pain_health', .80):
         # 天道挑战位置可能已满。尝试支援时轮换优先顺序，避免在同一块牌上反复点击。
         support = ('地狱道', '修罗道', '畜生道') if attempt % 3 == 1 else ('修罗道', '畜生道', '地狱道')

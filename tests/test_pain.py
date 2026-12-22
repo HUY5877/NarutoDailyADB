@@ -29,6 +29,24 @@ def test_alternate_two_visible_targets_or_use_remaining_plate():
     assert select(only, 4, 0)[0] == '人间道'
 
 
+@pytest.mark.parametrize('dx', [0, -118])
+def test_first_stage_skips_defeated_plates_and_finds_asura(dx):
+    f = scene('phase_1', 'pain_abilities', 'pain_preta', 'pain_human', 'pain_first_asura', dx=dx)
+    sign = markers()['pain_beat']
+    h, w = sign.shape
+
+    def defeat(x, y):
+        left, top = x + dx - w // 2, y - h // 2
+        f.mask[top:top+h, left:left+w] = sign
+
+    defeat(1009, 176)
+    assert select(f, 1, 0)[0] == '饿鬼道'
+    defeat(1364, 173)
+    assert select(f, 1, 1) == ('修罗道', (508 + dx, 172))
+    defeat(508, 141)
+    assert select(f, 1, 2)[0] == '找佩恩'
+
+
 def test_deva_first_then_visible_support_and_back_to_deva():
     f = scene('phase_2', 'pain_health', 'pain_deva', 'pain_naraka', 'pain_animal')
     assert [select(f, 1, i)[0] for i in range(4)] == ['天道', '地狱道', '畜生道', '天道']
