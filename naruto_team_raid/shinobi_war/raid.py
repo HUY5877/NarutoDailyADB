@@ -5,6 +5,7 @@ from ..squad_raid import SquadPractice
 
 class WarFrame(SquadFrame):
     selected_page = 'war'
+    result_label = 'war_result'
 
 
 class WarPractice(SquadPractice):

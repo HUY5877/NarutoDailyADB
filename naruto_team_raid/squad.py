@@ -10,6 +10,11 @@ from .vision import Frame, ORIGINS, markers
 
 class SquadFrame(Frame):
     mode_y = 395
+    result_label = None
+
+    def ticket_prompt(self):
+        # 十二人本仅允许练习。确认、取消和「消耗团本挑战券」同时出现就取消，不依赖副本名。
+        return self.has('cost', .92)
 
     def captain_at(self, seat):
         """红旗在本号卡片的左上角。团长能调整队内顺序，一号位不一定有旗。"""
@@ -57,7 +62,15 @@ class SquadFrame(Frame):
 
     @property
     def victory(self):
-        return cleared(self)
+        if not cleared(self):
+            return False
+        if not self.result_label:
+            return True
+        # 横幅可能挡住标题中间。修罗标题靠上，普通标题下移约 47 像素。
+        title = markers()[self.result_label]
+        top = cv2.matchTemplate(self.mask[22:68, 655:949], title[:32], cv2.TM_CCOEFF_NORMED)
+        bottom = cv2.matchTemplate(self.mask[115:164, 655:949], title[-33:], cv2.TM_CCOEFF_NORMED)
+        return max(top.max(), bottom.max()) >= .80
 
     @property
     def guide_open(self):

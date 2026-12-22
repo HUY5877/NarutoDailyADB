@@ -100,6 +100,7 @@ ORIGINS = {
     'pain_selected': (121, 173), 'pain_story': (1034, 199), 'pain_title': (19, 29),
     'war_selected': (121, 269), 'war_story': (1034, 199), 'war_title': (19, 29),
     'beast_selected': (121, 359), 'beast_story': (1034, 199), 'beast_title': (19, 29),
+    'war_result': (665, 29), 'beast_result': (665, 29),
     'squad_normal': (320, 36), 'squad_shura': (320, 36),
     'squad_guide': (85, 298), 'squad_guide_page': (1269, 623),
     'war_seal': (426, 317), 'war_proceed': (535, 484),
@@ -284,11 +285,14 @@ class Frame:
             return any(_has_ad_label(self.mask[y:y + 40, 132:1400], small=True) for y in (305, 571))
         return any(_has_ad_label(self.mask[y:y + 47, 370:1245]) for y in (321, 600))
 
+    def ticket_prompt(self):
+        return self.has(self.question_label, .89) and self.has('cost', .92)
+
     @cached_property
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
         if self.has('confirm') and self.has('cancel'):
-            if self.has(self.question_label, .89) and self.has('cost', .92):
+            if self.ticket_prompt():
                 return 'cost'
             if self.has('no_reward', .89):
                 return 'free'

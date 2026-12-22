@@ -6,6 +6,7 @@ from ..squad_raid import SquadPractice
 class BeastFrame(SquadFrame):
     selected_page = 'beast'
     mode_y = 356
+    result_label = 'beast_result'
 
 
 class BeastPractice(SquadPractice):
