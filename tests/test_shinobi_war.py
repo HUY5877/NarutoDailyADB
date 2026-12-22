@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, transformed
+from naruto_team_raid.combat import HealthWatch
+from naruto_team_raid.shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
 from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
 from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers

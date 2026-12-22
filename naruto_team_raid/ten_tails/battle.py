@@ -4,7 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution
 from .navigation import JOYSTICK, cover, direction, travel
 from ..pursuit import Pursuit
-from ..combat import SKILLS as SKILLS
+from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -14,6 +14,7 @@ class Battle(SixPlayerBattle):
     def __init__(self, raid):
         super().__init__(raid)
         self.pursuit = Pursuit()
+        self.hand_health = HealthWatch()
         self.pos = self.previous = None
         self.way = None
         self.attempt = 0
@@ -58,6 +59,15 @@ class Battle(SixPlayerBattle):
                 self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
+        if self.stage == 1 and self.pos in ((0, 1), (2, 1)) and self.hand_health.stalled(frame, now):
+            # 手房两端都能打空。传送门在靠营地一端，往反方向短移，不能走回营地。
+            left_room = self.pos == (0, 1)
+            near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
+            right = left_room != near_gate
+            LOGGER.info('十尾手部血条持续未变，向%s调整一次', '右' if right else '左')
+            self.move((602 if right else 54, 804, 570))
+            self.hand_health = HealthWatch()
+            return
         if self.stage == 3 and self.pos == (4, 4):
             command = self.pursuit.follow(frame, now)
             if command:
@@ -75,6 +85,7 @@ class Battle(SixPlayerBattle):
             self.stage, self.pos = stage, pos
             self.way = None
             self.pursuit = Pursuit()
+            self.hand_health = HealthWatch()
             self.cover_until = 0
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)

@@ -1,7 +1,8 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
+from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, squad_feet
-from .shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, fireball_dodge, transformed
+from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 

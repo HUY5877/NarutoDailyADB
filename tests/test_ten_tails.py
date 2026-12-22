@@ -944,6 +944,37 @@ def test_stage_banner_with_hidden_numeral_is_ambiguous():
     assert Frame(f.bgr).stage is None
 
 
+@pytest.mark.parametrize('col,door,right', [(0, False, True), (0, True, False),
+                                           (2, False, False), (2, True, True)])
+def test_hand_damage_stalled_moves_once_away_from_edge_or_gate(col, door, right):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda tap: None
+    pos = col, 1
+    image = combat(1, pos).bgr
+    image[749:757, 269:810] = (17, 115, 255)
+    if door:
+        x = 1370 if col == 0 else 80
+        image[534:620, x-32:x+32] = (255, 173, 40)
+    for t in range(13):
+        device.time = t
+        battle.step(Frame(image), 1, pos, None)
+    assert device.moves[1:] == [(328, 826, 602 if right else 54, 804, 570)]
+
+
+def test_hand_damage_or_unknown_health_never_triggers_a_correction():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda tap: None
+    for t in range(25):
+        device.time = t
+        frame = combat(1, (0, 1))
+        if t < 14:
+            frame.bgr[749:757, 269:810] = (17, 115 + t * 3, 255)
+        battle.step(frame, 1, (0, 1), None)
+    assert device.moves == [(328, 826, 48, 820, 820)]
+
+
 def test_red_skill_effect_is_not_a_defeated_hand():
     f = combat(1, (0, 1))
     f.bgr[690:720, 830:855] = (0, 0, 255)
