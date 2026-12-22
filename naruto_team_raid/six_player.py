@@ -28,9 +28,15 @@ class SixPlayerBattle(Combat):
                 exit_page = None
                 if f.failure:
                     exit_page = 'failure'
+                elif f.page == 'expired_room':
+                    exit_page = f.page
+                elif f.page == 'notice':
+                    last_exit = None
+                    self.raid.pause(.5)
+                    continue
                 elif not stage and self.clock() - last_seen >= 2:
                     # 匹配过场后也可能在第一帧战斗之前被移出。
-                    if f.page in (*self.raid.entry, 'teams', 'missions', 'host', 'member', 'expired_room'):
+                    if f.page in (*self.raid.entry, 'teams', 'missions', 'host', 'member'):
                         exit_page = f.page
                 if exit_page and exit_page == last_exit:
                     return f

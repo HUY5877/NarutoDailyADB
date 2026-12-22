@@ -237,7 +237,7 @@ class TeamRaid:
                 last_seen = self.clock()
                 continue
             # 加载或取图本身可能跨过超时点，先处理手里这张新画面。
-            if requested and (frame.victory or frame.stage or (
+            if requested and page != 'notice' and (frame.victory or frame.stage or (
                     frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'))):
                 self.last_room = room.code
                 return frame
@@ -329,6 +329,8 @@ class TeamRaid:
                     requested = False
                     continue
                 last_queue = now
+            elif page == 'notice':
+                self.pause(.4)
             elif requested and frame.has('prepare') and frame.has('ready'):
                 room.prepare()
                 self.progress(1, f'{self.name}团长已开团，确认准备')
@@ -347,7 +349,7 @@ class TeamRaid:
             frame = read()
 
     def wait_room_closed(self, frame):
-        """失败后被转成团长时，只等游戏自动解散，绝不移除队员或重新开团。"""
+        """复核离队通知。被转为团长时只等系统解散，不操作团队。"""
         if frame.page == 'host':
             origin = frame.room_code
             if self.last_room is not None and origin is not None and not same_room(origin, self.last_room):
@@ -362,7 +364,7 @@ class TeamRaid:
                 if origin and frame.room_code and not same_room(origin, frame.room_code):
                     raise VisualError('等待期间房间已变更，停止操作')
         if frame.page == 'expired_room':
-            # 「团队超时，自动解散」是系统通知，只有一个确定键。再读一次，排除手动解散弹窗。
+            # 只有单按钮的系统通知能进这里。再读一次，排除手动解散弹窗。
             frame = self.frame()
             if frame.page == 'expired_room':
                 self.tap(720, 509, delay=1.2)

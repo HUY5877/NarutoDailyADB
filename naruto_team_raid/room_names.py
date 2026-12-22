@@ -1,4 +1,4 @@
-"""团本大厅和房间里的广告判断。只读队名和昵称，不保留文字。"""
+"""团本房间的本机文字识别。只读队名、昵称或系统提示正文，不保留文字。"""
 from base64 import b64encode
 import logging
 from pathlib import Path
@@ -43,10 +43,10 @@ def names_image(frame):
     return page
 
 
-def read_promotion(page):
+def read_text(page):
     # Windows 自带中文 OCR。图片只走标准输入，不拼入命令、日志或网络请求。
     if sys.platform != 'win32':
-        return False
+        return ''
     image = cv2.resize(page, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     try:
         script = Path(__file__).with_name('room_names.ps1').read_text(encoding='utf-8')
@@ -56,6 +56,24 @@ def read_promotion(page):
             stderr=subprocess.DEVNULL, timeout=2, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
-        LOGGER.debug('本机文字识别不可用，继续使用广告字样和等待时间判断')
+        LOGGER.debug('本机文字识别不可用，跳过文字判断')
+        return ''
+    return result.stdout.decode('utf-8', errors='replace')
+
+
+def read_promotion(page):
+    return promotes(read_text(page))
+
+
+def room_closed_notice(frame):
+    """只接受蓝色标题栏下的离队通知，不接受询问、招募消息或带可变昵称的文字。"""
+    header = cv2.inRange(frame.hsv[202:240, 446:586], (94, 80, 45), (120, 255, 180))
+    if cv2.countNonZero(header) < header.size * .8:
         return False
-    return promotes(result.stdout.decode('utf-8', errors='replace'))
+    body = cv2.cvtColor(frame.bgr[291:420, 423:1017], cv2.COLOR_BGR2GRAY)
+    text = read_text(cv2.threshold(body, 212, 255, cv2.THRESH_BINARY_INV)[1])
+    return bool(re.fullmatch(
+        r'(?:(?:团长|队长)已?解散了?(?:团队|队伍)|(?:团队|队伍)已(?:被团长|被队长)?解散'
+        r'|[您你]已?被(?:团长|队长)?(?:移出|踢出|请离)了?(?:团队|队伍))[。！!]?',
+        re.sub(r'\s+', '', text),
+    ))

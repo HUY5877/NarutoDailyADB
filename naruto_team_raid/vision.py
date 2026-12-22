@@ -11,6 +11,7 @@ from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
 from naruto_daily.common.ldplayer_capture import open_frames
 from .capture import read_screen
+from .room_names import room_closed_notice
 
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
@@ -296,10 +297,15 @@ class Frame:
             if self.has('disband', .89):
                 return 'disband'
             return None
-        if self.has('room_expired', .89) and self.find('confirm', (655, 466, 790, 553), .86):
-            return 'expired_room'
         if self.has('raid_new_version', .90) or self.has('raid_system_version', .90):
             return 'update_required'
+        if self.find('confirm', (655, 466, 790, 553), .86):
+            if self.has('cancel') or self.has('confirm'):
+                return 'notice'
+            if self.has('room_expired', .89) or (not self.timeout_confirm and room_closed_notice(self)):
+                return 'expired_room'
+            # 单按钮弹窗还在时不能透过它操作下方的大厅、队伍列表或房间。
+            return 'notice'
         if self.has('claim_dialog', .89) and self.has('collect'):
             return 'collect'
         if self.has('mission') and self.has(self.mission_label):

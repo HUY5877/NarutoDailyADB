@@ -1389,6 +1389,52 @@ def test_timeout_notification_is_not_a_manual_disband_or_another_failure():
         assert f.page != 'expired_room'
 
 
+def room_notice(*extra):
+    image = timeout_dialog(*extra).bgr
+    image[202:240, 446:586] = (88, 65, 28)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('message', ['您已被团长移出团队！', '你被队长踢出了队伍', '团长解散了团队',
+                                     '团 队 已 解 散。', '队伍已被队长解散', '您已被请离团队'])
+def test_kick_or_disband_notice_rechecked_before_matching(monkeypatch, message):
+    reads = []
+
+    def read(image):
+        reads.append(image.shape)
+        return message
+
+    monkeypatch.setattr('naruto_team_raid.room_names.read_text', read)
+    old = member(code=1)
+    device = Device(lobby(), old, room_notice(), room_notice(), lobby(), member(code=2), picture('skip'))
+    raid = device.raid()
+    assert raid.match(180)
+    assert raid.avoided == {old.room_code}
+    assert device.taps == [(1289, 885), (960, 679), (1289, 885)]
+    assert reads == [(129, 594)] * 2
+
+
+@pytest.mark.parametrize('message', ['', '是否解散团队？', '团长已解散团队？', '已将玩家移出团队',
+                                     '您已被移出团队，重新加入？', '前往组队', '团队已解散，扣除一张券'])
+def test_single_button_without_exact_room_loss_never_taps_through(monkeypatch, message):
+    monkeypatch.setattr('naruto_team_raid.room_names.read_text', lambda image: message)
+    unknown = room_notice('title', 'queue_button', 'back', 'skip')
+    assert unknown.page == 'notice'
+    device = Device(lobby(), member(), unknown, picture('prepare', 'ready'), picture('skip'))
+    assert device.raid().match(180)
+    assert device.taps == [(1289, 885), (947, 900)]
+    device = Device(unknown, picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert not device.taps and not device.skills
+
+
+def test_room_notice_needs_title_and_no_other_buttons(monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.room_names.read_text', lambda _: pytest.fail('不应读取正文'))
+    for f in (timeout_dialog(), room_notice('cancel'), room_notice('confirm'), room_notice('raid_timeout'),
+              room_notice('raid_system_version'), dialog('disband')):
+        assert f.page != 'expired_room'
+
+
 def test_host_wait_honors_deadline_without_touching_team():
     device = Device(host(), host())
     with pytest.raises(DailyDeadlineExceeded), execution_scope(7, clock=lambda: device.time, sleep=device.sleep):
