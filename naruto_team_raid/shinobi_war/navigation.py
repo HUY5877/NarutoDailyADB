@@ -70,12 +70,14 @@ def _brothers(frame, status, squad, attempt, support):
             return '找阿斯玛', (42, 826, 885)
 
     # 金角和银角的下半部相似。若同一张牌被认成两人，保留分数更高的一个。
-    plates = [plate_score(frame, key) for key in ('war_gold', 'war_silver')]
-    alive = [index for index, active in enumerate((gold, silver)) if active]
     busy = [_busy(frame, key) for key in ('war_busy_gold', 'war_busy_silver')]
+    available = [i for i, alive in enumerate((gold, silver)) if alive and not busy[i]]
+    if not available:
+        return None
+    plates = [plate_score(frame, key) for key in ('war_gold', 'war_silver')]
     names = ('金角', '银角')
     preferred = 0 if (squad + attempt) % 2 else 1
-    for i in sorted(alive, key=lambda index: (busy[index], index != preferred)):
+    for i in sorted(available, key=lambda index: index != preferred):
         score, point = plates[i]
         other_score, other = plates[1 - i]
         if score >= .60 and (abs(point[0] - other[0]) >= 36 or score >= other_score):
@@ -89,22 +91,20 @@ def _brothers(frame, status, squad, attempt, support):
                 if point:
                     return names[i], point
 
-    if len(alive) == 1:
-        i = alive[0]
+    if len(available) == 1:
+        i = available[0]
         score, other = plates[1 - i]
-        x = other[0] + (361 if silver else -361)
+        x = other[0] + (361 if i else -361)
         if score >= .62 and 152 < x < 1292:
             return names[i], (x, 255)
     if asuma:
-        if gold and asuma[0] + 754 < 1260:
+        if 0 in available and asuma[0] + 754 < 1260:
             return '金角', (asuma[0] + 754, 245)
         return '找金银角', (607, 826, 1210)
-    if all(busy[i] for i in alive):
-        return None
     sea = cv2.inRange(frame.hsv[235:480, 470:967], (77, 60, 84), (124, 254, 255))
     if cv2.countNonZero(sea) > .81 * sea.size:
         return '从海边向左返回', (42, 824, 1940)
-    left = gold and (not silver or attempt // 2 % 2)
+    left = 0 in available and (1 not in available or attempt // 2 % 2)
     return '找金银角', (35 if left else 603, 826, 970)
 
 

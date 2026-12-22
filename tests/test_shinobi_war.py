@@ -316,6 +316,19 @@ def test_brothers_use_occupancy_in_any_squad_row(key, team, expected, row):
     assert select(f, team, 0, stable_frames=4)[0] == expected
 
 
+@pytest.mark.parametrize('labels', [('war_asuma',), ('war_gold', 'war_silver')])
+def test_captain_waits_instead_of_walking_or_tapping_when_both_brothers_are_busy(labels):
+    image = select_map(3, 'kinkaku', 'ginkaku', *labels)
+    for key, row in [('war_busy_gold', 55), ('war_busy_silver', 143)]:
+        tag = markers()[key]
+        h, w = tag.shape
+        image[row:row+h, 201:201+w][tag > 0] = (0, 182, 255)
+    assert select(Frame(image), 2, 8, support=1, stable_frames=8) is None
+    image[143:143+h, 201:201+w] = 0
+    action = select(Frame(image), 2, 8, support=1, stable_frames=8)
+    assert action and action[0] in ('银角', '找金银角')
+
+
 def test_inactive_brother_and_misread_lookalike_are_not_selected():
     image = select_map(3, 'ginkaku', 'war_gold')
     result = select(Frame(image), 1, 0, stable_frames=4)
