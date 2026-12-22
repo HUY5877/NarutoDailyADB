@@ -259,9 +259,13 @@ class Frame:
     def hall_board(self):
         # 走到右侧时排行榜左半边已经出屏，只剩“详情”。和设置按钮一起确认位置。
         if self.has('hall_gear', .76):
-            detail = markers()['hall_detail'][:, -46:]
+            # 先看完整的“详情”图标。其右半边可能与横幅重叠。
+            detail = self.find('hall_detail', (0, 52, 1440, 138), .81)
+            if detail:
+                return detail[0] - 1, detail[1] - 22
+            label = markers()['hall_detail'][:, -46:]
             _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(
-                self.mask[60:121], detail, cv2.TM_CCOEFF_NORMED))
+                self.mask[60:121, :100], label, cv2.TM_CCOEFF_NORMED))
             if score > .84:
                 return x, y + 60
 
@@ -283,6 +287,8 @@ class Frame:
             return x + 20, y + 14
         if score(0, 19) > .63 and score(48, 71) > .80:
             return x + 20, y + 57
+        if score(36, 57) > .82 and score(0, len(label)) > .34:
+            return x + 20, y + 46
 
     @property
     def queued(self):

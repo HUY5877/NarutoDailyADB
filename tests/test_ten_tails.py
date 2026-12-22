@@ -563,6 +563,16 @@ def test_moved_hall_uses_upper_half_of_label_only_after_camera_stops():
     assert not device.moves
 
 
+def test_hall_with_both_name_and_player_in_front_of_sign():
+    image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    image[198:223, 1338:1396] = 0
+    image[244:292, 1338:1396] = 0
+    image[64:320] = np.roll(image[64:320], -750, axis=1)
+    assert Frame(image).hall == (616, 233)
+    image[223:244] = 0
+    assert not Frame(image).hall
+
+
 def test_hall_with_clipped_board_needs_visible_first_character_to_tap():
     image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
     image[213:310, 1320:] = 0
