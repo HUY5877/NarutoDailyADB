@@ -282,7 +282,10 @@ class Strategy:
             return self._dodge(s, t, '连续受伤，先脱离攻击线')
         if s.barrier and t - self.progress_at > 4:
             return ice.break_barrier(self, s, t)
-        return self._duel(s, t)
+        chase = self._duel(s, t)
+        if self.realm == '罡体秘境' and s.near_right_wall:
+            return ice.stay_near_wall(self, s, t, chase)
+        return chase
 
     def _pick_up_scroll(self, s, t):
         dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]

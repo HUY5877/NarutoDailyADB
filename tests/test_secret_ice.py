@@ -788,6 +788,99 @@ def test_ice_confirms_the_near_wall_behind_help(feet, wall, top, width, expected
     assert scene.player and scene.barrier == (expected, 400)
 
 
+def _partial_right_wall(center=825, shift=0, body=True, feet=(696, 400)):
+    screen = np.zeros((540, 960, 3), np.uint8)
+    # 只剩左上角和一截墙身，问号、伤害数字挡住其余部分。
+    screen[176+shift:217+shift, center-86:center-20] = PATCHES['barrier'][:41, :66]
+    if body:
+        screen[219+shift:268+shift, center-48:center+2] = (245, 208, 133)
+    if feet:
+        cv2.ellipse(screen, feet, (52, 17), 0, 0, 360, (245, 221, 35), 7)
+    return screen
+
+
+@pytest.mark.parametrize('wall, shift, feet, body, near', [
+    (825, 0, (696, 400), True, True),
+    (796, -2, (695, 418), True, True),
+    (853, 2, (731, 410), True, True),
+    (825, 0, (696, 400), False, False),   # 只露一个角
+    (825, 0, None, True, False),
+    (825, 0, (645, 410), True, False),   # 超出原地攻击距离
+    (825, 0, (794, 406), True, False),   # 贴着底座，容易把墙当作脚环
+    (825, 0, (690, 333), True, False),
+    (825, 8, (690, 410), True, False),
+    (735, 0, (650, 418), True, False),
+])
+def test_ice_near_wall_needs_both_body_and_corner_in_reach(wall, shift, feet, body, near):
+    screen = _partial_right_wall(wall, shift, body, feet)
+    seen = observe(screen, blank(), '罡体秘境')
+    assert seen.near_right_wall is near
+    assert seen.barrier is None and not seen.other_barrier
+
+
+def test_blue_patch_without_a_corner_is_not_a_near_wall():
+    screen = _partial_right_wall()
+    screen[176:218] = 0
+    assert not observe(screen, blank(), '罡体秘境').near_right_wall
+
+
+def test_near_wall_is_not_used_in_another_realm():
+    assert not observe(_partial_right_wall(), blank(), '水牢秘境').near_right_wall
+
+
+@pytest.mark.parametrize('enemy, facing, elapsed, step', [
+    ((614, 414), 1, 4.09, (1, 0, 150)),        # 原本会背向身旁的冰墙
+    ((306, 342), -1, 5.61, (1, 0, 150)),
+    ((614, 414), 1, 4, (-1, 0, 138)),
+    ((614, 414), 1, 1.8, None),         # 首领仍在掉血
+    ((570, 388), -1, 5.64, None),        # 已经朝左，保留本来要放的技能
+    ((540, 328), 1, 8.69, (0, -1, 492)),  # 只对行，没有往左
+    ((904, 410), -1, 6, (1, 0, 354)),   # 右侧目标仍按原距离追击
+    (None, 1, 2.9, (1, 0, 150)),
+    (None, -1, 3.1, (1, 0, 150)),
+])
+def test_ice_keeps_the_wall_on_its_right_when_left_chase_would_lose_it(enemy, facing, elapsed, step):
+    plan = Strategy('罡体秘境')
+    plan.facing = facing
+    plan.progress_at = 60-elapsed
+    scene = Scene(player=(696, 400), enemy=enemy, near_right_wall=True)
+    action = plan.decide(scene, 60)
+    assert action.move == step
+    if not step:
+        assert '普攻' in action.keys
+
+
+def test_ice_new_scene_clears_the_right_wall_hint():
+    plan = Strategy('罡体秘境')
+    plan.progress_at = 50
+    assert plan.decide(Scene(player=(696, 400), near_right_wall=True), 60).move == (1, 0, 150)
+    assert plan.decide(Scene(player=(696, 400)), 65.15).move == (-1, 0, 760)
+
+
+def test_ice_near_wall_does_not_shorten_scroll_cooldown_or_avoid_substitution():
+    plan = Strategy('罡体秘境')
+    situation = dict(player=(696, 400), near_right_wall=True, scroll=True, substitute=True)
+    for i in range(3):
+        action = plan.decide(Scene(**situation, hp=52), 60+i)
+        assert ('特殊秘卷' in action.keys) is (i == 0)
+    assert plan.decide(Scene(**situation, hp=49), 63.5).keys == ('替身',)
+
+
+def test_ice_near_wall_does_not_lower_the_substitution_threshold():
+    plan = Strategy('罡体秘境')
+    for i in range(3):
+        plan.decide(Scene(hp=40), 50+i)
+    scene = Scene(player=(696, 400), hp=38, near_right_wall=True, substitute=True)
+    assert '替身' not in plan.decide(scene, 53).keys
+
+
+def test_ice_corner_visible_inside_a_full_wall_does_not_count_twice():
+    screen = _partial_right_wall()
+    screen[176:244, 739:909] = PATCHES['barrier']
+    scene = observe(screen, blank(), '罡体秘境')
+    assert scene.barrier == (825, 400) and not scene.near_right_wall
+
+
 def test_ice_cannot_target_a_corner_without_a_clear_wall():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[176:217, 710:776] = PATCHES['barrier'][:41, :66]

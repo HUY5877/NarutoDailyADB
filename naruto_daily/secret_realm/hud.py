@@ -417,6 +417,24 @@ def left_barrier_visible(screen):
                for cap in _templates()['barrier'])
 
 
+def right_wall_in_reach(screen, player) -> bool:
+    """右墙在技能键下，只用露出的墙角和墙身判断能不能原地打到。"""
+    x, y = player
+    if not 600 <= x < 810 or abs(y-400) > 48:
+        return False
+    # 墙中心在 760 到 855，模板左上角与墙脚相差 68、207 像素。
+    patch = screen[191:219, 692:835]
+    cyan = cv2.subtract(patch[:, :, 0], patch[:, :, 2])
+    scores = (cv2.matchTemplate(cyan, cap[:24, :48], cv2.TM_CCOEFF_NORMED)
+              for cap in _templates()['barrier'])
+    _, score, _, (dx, dy) = cv2.minMaxLoc(np.maximum(*scores))
+    bx, by = 760+dx, 398+dy
+    if score < .94 or not 45 < bx-x <= 160 or abs(y-by) > 46:
+        return False
+    body = screen[by-181:by-132, bx-48:bx+2]
+    return cv2.countNonZero(cv2.inRange(body, (230, 160, 30), (255, 255, 217))) >= 1400
+
+
 def right_barrier_visible(screen, player=None):
     # 脚环在左半场时，右墙还可能被问号键遮住，向左多看一段上缘。
     left = 742 if player and player[0] < 480 else 882

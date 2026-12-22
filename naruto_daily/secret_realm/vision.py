@@ -10,7 +10,8 @@ import numpy as np
 from .hud import (
     armor_drop, armor_edge_glow, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll,
     gaara_visible, ground_scroll, help_button_visible, left_barrier_visible, locate_boss_bar, pain_tendo_visible,
-    poison_scroll_edge, poison_scroll_glow, right_barrier_visible, rock_mask_target, statue_targets, stone_label_visible,
+    poison_scroll_edge, poison_scroll_glow, right_barrier_visible, right_wall_in_reach, rock_mask_target,
+    statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -66,6 +67,7 @@ class Scene:
     yin_white_feet: bool = False  # 要进黑圈，脚下却仍有白炎
     boss_cross: bool = False  # 最后一管已空且首领头像出现红叉，只用于暂停操作
     boss_cross_pending: bool = False  # 首领头像已打叉，最后一管还没确认清空
+    near_right_wall: bool = False  # 只纠正近墙旁向左的追击，不参与替身或秘卷判断
 
 
 def yin_yang(hsv):
@@ -2323,6 +2325,8 @@ def observe(screen, gray, realm):
         arrow=arrow, barrier=barrier,
         other_barrier=barriers[1] if len(barriers) == 2 and not player else None,
         right_barrier=right_barrier,
+        near_right_wall=(realm == '罡体秘境' and not (barrier or arrow) and player is not None
+                         and right_wall_in_reach(screen, player)),
         left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,
