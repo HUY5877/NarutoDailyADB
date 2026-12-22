@@ -95,6 +95,8 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 团队副本、日常任务和决斗场周胜三选一。团队副本目前只开放十尾人柱力。扫码后清理弹窗并回到主页，随后只执行团本。命令行的 `run all` 和 `run login` 均不会打团本。
 
+正式任务不在游戏里发言。玩法频道的检查和单局去重只用于测试，扫码和命令行都没有发言选项。
+
 扫码任务使用 `"userOptions": {"mainTask": "team_raid", "teamRaidMode": "ten_tails"}`。选了团队副本但省略 `teamRaidMode` 时自动选十尾人柱力。给日常或周胜附加 `teamRaidMode` 会被拒绝。扫码服务不接受练习模式。
 
 本地运行前确认已登录。把下表的 `config.example.json` 换成自己的配置文件，`adb_path` 填本机的 ADB 路径。多开时用 `serial` 指定实例。即使用了 `--dry-run`，也会检查设备是否在线和分辨率是否为 1920×1080 横屏。实战使用当前忍者。旧配置需要从示例复制 `tasks.ten_tails`。

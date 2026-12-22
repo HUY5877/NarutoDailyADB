@@ -2,10 +2,9 @@
 import numpy as np
 import pytest
 
-from naruto_team_raid.gameplay import (
-    StageMessages, gameplay_selected, map_phase, phase_finished, ready_to_send,
-)
+from naruto_team_raid.gameplay import map_phase, phase_finished
 from naruto_team_raid.vision import ORIGINS, Frame, markers
+from raid_chat_checks import StageMessages, gameplay_selected, ready_to_send
 
 
 def stamp(frame, name, dx=0):
