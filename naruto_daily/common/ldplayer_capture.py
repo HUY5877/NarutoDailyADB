@@ -100,9 +100,10 @@ class FrameReader:
         # 由读取线程关管道，避免主线程在退出超时后又卡在缓冲区的读取锁上。
         try:
             with self.process.stdout as pipe:
-                while True:
+                # 先等子进程开始写。直接 read(FRAME_SIZE) 会在空闲时也预留一整帧。
+                while pipe.peek(1):
                     data = pipe.read(FRAME_SIZE)
-                    if len(data) != FRAME_SIZE:
+                    if self.failed or len(data) != FRAME_SIZE:
                         break
                     self.frames.put(data)
                     del data

@@ -1,5 +1,6 @@
 """团本取图只使用单帧和假设备，测试不会接入雷电。"""
 from contextlib import closing, contextmanager, nullcontext
+from io import BufferedReader, BytesIO
 from mmap import mmap
 from pathlib import Path
 import subprocess
@@ -239,6 +240,26 @@ def test_no_full_image_retained_or_replayed_by_reader(monkeypatch, frames, expec
         if expected is None:
             assert reader.failed and reader.capture(1) is None
     assert child.poll() is not None and not reader.reader.is_alive()
+
+
+@pytest.mark.parametrize('payload, reads', [(b'', []), (b'abcd', [4]), (b'ab', [4])])
+def test_reader_does_not_reserve_an_idle_frame(monkeypatch, payload, reads):
+    monkeypatch.setattr(ld, 'FRAME_SIZE', 4)
+    requests = []
+
+    class Pipe(BufferedReader):
+        def read(self, size=-1):
+            requests.append(size)
+            return super().read(size)
+
+    pipe = Pipe(BytesIO(payload))
+    reader = ld.FrameReader(SimpleNamespace(stdout=pipe))
+    reader.reader.join(timeout=1)
+    assert pipe.closed and not reader.reader.is_alive()
+    assert requests == reads
+    if len(payload) == 4:
+        assert reader.frames.get_nowait() == payload
+    assert reader.frames.get_nowait() is None
 
 
 def test_raid_reuses_reader_for_menu_match_battle_and_settlement(monkeypatch):
