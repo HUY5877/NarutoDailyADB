@@ -83,13 +83,23 @@ class RaidMember:
             matches.append((score, position))
         return _unique(matches, .67)
 
-    def six_feet(self, frame, height):
+    def six_feet(self, frame, height, *, under_map=False):
         """六人团过门时蓝圈可能消失。用本号名牌和该场景的角色高度估计脚底。"""
         area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
         matches = cv2.matchTemplate(area, self.map_name, cv2.TM_CCOEFF_NORMED)
         _, score, _, (x, y) = cv2.minMaxLoc(matches)
         if score < .69:
-            return None
+            # 十尾二阶段营地的半透明小地图会盖住昵称中间。两端都要在相同位置匹配。
+            width = self.map_name.shape[1]
+            if not under_map or width < 100:
+                return None
+            offset = width - 40
+            start = cv2.matchTemplate(area[:, :-offset], self.map_name[:, :40], cv2.TM_CCOEFF_NORMED)
+            end = cv2.matchTemplate(area[:, offset:], self.map_name[:, -40:], cv2.TM_CCOEFF_NORMED)
+            matches = np.minimum(start, end)
+            _, score, _, (x, y) = cv2.minMaxLoc(matches)
+            if score < .80 or not (x + 60 < 1016 < x + 60 + width and y + 198 < 326):
+                return None
         # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
         matches[max(0, y - 23):y + 23, max(0, x - 100):x + 100] = 0
         if matches.max() > score - .10:

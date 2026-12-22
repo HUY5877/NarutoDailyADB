@@ -14,7 +14,7 @@ from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.tasks import TaskError, build_all, build_task
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.ten_tails.battle import Battle
-from naruto_team_raid.ten_tails.navigation import cover, direction, travel
+from naruto_team_raid.ten_tails.navigation import cover, direction, steer, travel
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.room import RoomWait
 from naruto_team_raid.room_names import names_image, promotes
@@ -753,6 +753,33 @@ def test_second_stage_empty_left_gate_uses_own_name_when_the_portal_hides_the_ri
     assert x < 328 and y > 950 and 250 < ms < 400
     frame.attack_button = True
     assert travel(frame, 2, pos, (1, 2), 'left', 2, player) == travel(frame, 2, pos, (1, 2), 'left', 2)
+
+
+def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
+    member = RaidMember(np.random.default_rng(35).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (1, 3)
+    image = combat(2, pos, 'guide', fist=False).bgr
+    image[296:316, 358:378] = (30, 240, 30)
+    name = member.map_name
+    image[203:235, 973:1130] = name[:, :, None]
+    image[203:235, 1013:1090] = 0
+    f = Frame(image)
+    assert not f.feet and not member.six_feet(f, 344)
+    assert member.six_feet(f, 344, under_map=True) == (1018, 547)
+    gate_x, gate_y = f.doors(2)['up']
+    assert travel(f, 2, pos, None, 'up', 3, member) == steer(gate_x - 1018, gate_y - 547)
+    assert travel(f, 2, pos, None, 'up', 0, member) == (328, 570, 680)
+    image[203:235, 1090:1130] = 0
+    assert member.six_feet(Frame(image), 344, under_map=True) is None
+
+
+def test_second_stage_camp_ignores_similar_names_outside_map_and_duplicate_matches():
+    member = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(2, (1, 3), 'guide', fist=False).bgr
+    for x in (465, 973):
+        image[203:235, x:x+157] = member.map_name[:, :, None]
+        image[203:235, x+40:x+117] = 0
+        assert member.six_feet(Frame(image), 344, under_map=True) is None
 
 
 def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
