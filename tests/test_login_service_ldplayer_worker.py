@@ -417,7 +417,7 @@ def test_secret_completion_stops_real_runner_and_preserves_worker_success_protoc
     ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True, 'skip'),
     ({'mainTask': 'team_raid'}, True, 'all'),
     ({'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, True, 'all'),
-    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'}, True, 'all'),
 ])
 def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_login_finish(
     monkeypatch, tmp_path, options, enabled, mode,

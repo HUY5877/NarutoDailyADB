@@ -192,8 +192,7 @@ class ActionRunner:
                     if mode == 'ten_tails':
                         handle_ten_tails(self.client, action, sleep=self.sleep)
                     else:
-                        handle_team_raid(self.client, action, sleep=self.sleep, mode=mode,
-                                         difficulty=self.user_options.get('teamRaidDifficulty', 'normal'))
+                        handle_team_raid(self.client, action, sleep=self.sleep, mode=mode)
                 elif action_type == "enter_secret_realm":
                     entered = enter_secret_realm(self.client, action, template_matcher=self.template_matcher,
                                                  asset_root=self.asset_root, sleep=self.sleep)

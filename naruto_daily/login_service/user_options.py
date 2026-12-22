@@ -3,9 +3,7 @@
 from collections.abc import Mapping
 from typing import Literal, NotRequired, TypedDict, cast
 
-from naruto_team_raid.messages import (
-    DIFFICULTIES, MESSAGES, PRACTICE_MODES, RAID_NAMES, TeamRaidDifficulty, TeamRaidMode,
-)
+from naruto_team_raid.messages import MESSAGES, RAID_NAMES, TeamRaidMode
 
 
 SecretRealmMode = Literal['once', 'all', 'skip']
@@ -22,7 +20,6 @@ def task_message(options: Mapping[str, object], code: str | None, default: str) 
 class UserOptions(TypedDict):
     mainTask: NotRequired[MainTask]
     teamRaidMode: NotRequired[TeamRaidMode]
-    teamRaidDifficulty: NotRequired[TeamRaidDifficulty]
     equipmentStamina: bool
     secretRealmMode: SecretRealmMode
 
@@ -35,8 +32,7 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     if value is _MISSING:
         value = {}
     if not isinstance(value, dict) or set(value) - {
-            "mainTask", "equipmentStamina", "secretRealmMode", "secretRealmOnce",
-            "teamRaidMode", "teamRaidDifficulty"}:
+            "mainTask", "equipmentStamina", "secretRealmMode", "secretRealmOnce", "teamRaidMode"}:
         raise ValueError("Invalid user options")
     main_task = value.get('mainTask', 'daily')
     if main_task not in ('daily', 'arena_weekly', 'team_raid'):
@@ -44,10 +40,6 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     mode = value.get('teamRaidMode', 'ten_tails')
     if 'teamRaidMode' in value and (main_task != 'team_raid' or not isinstance(mode, str) or mode not in RAID_NAMES):
         raise ValueError('Invalid team raid mode')
-    difficulty = value.get('teamRaidDifficulty', 'normal')
-    if 'teamRaidDifficulty' in value and (
-            mode not in PRACTICE_MODES or not isinstance(difficulty, str) or difficulty not in DIFFICULTIES):
-        raise ValueError('Invalid team raid difficulty')
     equipment_stamina = value.get("equipmentStamina", True)
     if type(equipment_stamina) is not bool:
         raise ValueError("Invalid equipment stamina option")
@@ -63,8 +55,6 @@ def parse_user_options(value: object = _MISSING) -> UserOptions:
     result: UserOptions = {"equipmentStamina": equipment_stamina, 'secretRealmMode': cast(SecretRealmMode, secret_realm_mode)}
     if main_task == 'team_raid':
         result['teamRaidMode'] = cast(TeamRaidMode, mode)
-        if mode in PRACTICE_MODES:
-            result['teamRaidDifficulty'] = cast(TeamRaidDifficulty, difficulty)
     if 'mainTask' in value:
         result['mainTask'] = cast(MainTask, value['mainTask'])
     return result

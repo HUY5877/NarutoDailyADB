@@ -99,9 +99,9 @@ PostgreSQL 复用同一主机、端口和账号，仅 URL 中的数据库名不�
 | 日常 | `{"mainTask":"daily"}` | 按装备、秘境等日常设置执行 |
 | 决斗场周胜 | `{"mainTask":"arena_weekly"}` | 只执行周胜 |
 | 团队副本 | `{"mainTask":"team_raid","teamRaidMode":"ten_tails"}` | 十尾人柱力正式挑战 |
-| 团队副本练习 | `{"mainTask":"team_raid","teamRaidMode":"shinobi_war","teamRaidDifficulty":"shura"}` | 忍界大战修罗练习 |
+| 团队副本练习 | `{"mainTask":"team_raid","teamRaidMode":"shinobi_war"}` | 忍界大战修罗练习 |
 
-只在选择 `team_raid` 时发送 `teamRaidMode`。十尾人柱力 `ten_tails`（默认）和轮墓边狱 `limbo` 为正式挑战。忍界大战 `shinobi_war` 和尾兽战场 `tailed_beasts` 仅支持无奖励练习，碰到扣券提示取消。只有这两档可传 `teamRaidDifficulty`，可选普通 `normal`（默认）或修罗 `shura`。切回日常或周胜要移除两个字段。团队副本不执行装备或秘境设置，队列不能指定扣券、练习开关或重试次数。
+只在选择 `team_raid` 时发送 `teamRaidMode`。十尾人柱力 `ten_tails`（默认）和轮墓边狱 `limbo` 为正式挑战。忍界大战 `shinobi_war` 和尾兽战场 `tailed_beasts` 仅支持修罗无奖励练习，碰到扣券提示取消。请求中不能指定难度。切回日常或周胜要移除 `teamRaidMode`。团队副本不执行装备或秘境设置，队列不能指定扣券、练习开关或重试次数。
 
 团本执行期间沿用 `actionIndex` 和 `actionTotal`。忍界大战有四个战斗阶段，总步数为 6，其余团本为 5。索引 0 表示进入或重试，1 表示组队，从 2 起为各战斗阶段，索引等于总步数时表示结算。重试会回到 0。网页从最近一条重试日志读取类型和次数，例如「十尾人柱力组队第 2/2 次重试，重新匹配进房」或「十尾人柱力战斗第 1/2 次重试，重新匹配进房」。是否成功以最终任务状态为准。
 

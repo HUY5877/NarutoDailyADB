@@ -3,7 +3,6 @@ from typing import Literal
 
 
 TeamRaidMode = Literal['shinobi_war', 'tailed_beasts', 'ten_tails', 'limbo']
-TeamRaidDifficulty = Literal['normal', 'shura']
 RAID_NAMES = {
     'shinobi_war': '忍界大战',
     'tailed_beasts': '尾兽战场',
@@ -11,7 +10,6 @@ RAID_NAMES = {
     'limbo': '轮墓边狱',
 }
 PRACTICE_MODES = ('shinobi_war', 'tailed_beasts')
-DIFFICULTIES = {'normal': '普通', 'shura': '修罗'}
 
 MESSAGES = {
     'running_daily': '登录成功，开始执行团队副本「{name}」',
