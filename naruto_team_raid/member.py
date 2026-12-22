@@ -159,6 +159,9 @@ class RaidMember:
         columns = np.count_nonzero(orange, axis=0) >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
+            if columns[width + 3:].any():
+                return None
             return y, width
         if width:
             return None

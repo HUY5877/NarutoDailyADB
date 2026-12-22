@@ -192,6 +192,19 @@ def test_damage_bar_skips_obscured_rows_and_disconnected_color(member):
     assert member.damage_bar(Frame(image)) is None
 
 
+def test_skill_text_across_full_bar_does_not_look_like_lost_damage(member):
+    image = blank()
+    stamp(image, member.tally, 31, 387)
+    bar = image[413:420, 32:221]
+    bar[:] = (18, 83, 224)
+    bar[1:6, 93:133] = 255
+    bar[:, 170:] = 0
+    assert member.damage_bar(Frame(image)) is None
+    bar[:] = (18, 83, 224)
+    bar[:, 93:95] = 0
+    assert member.damage_bar(Frame(image)) == (386, 187)
+
+
 @pytest.mark.parametrize('column', (2, 16, 26))
 def test_tiny_percentage_must_not_be_read_as_zero(member, column):
     image = blank()
