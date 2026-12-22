@@ -404,6 +404,40 @@ def test_removed_member_recovers_only_after_hall_is_stable():
     assert device.taps == [(1289, 885), (1857, 51)]
 
 
+def test_match_uses_fresh_battle_frame_after_slow_loading():
+    device = Device(lobby(), member(code=1), picture('prepare', 'ready'), combat(1, (0, 1)))
+    raid = device.raid()
+
+    def slow_load():
+        if device.taps and device.taps[-1] == (947, 900):
+            device.sleep(80)
+        return device.frame()
+
+    raid.frame = slow_load
+    assert raid.match(60)
+    assert device.taps == [(1289, 885), (947, 900)]
+
+
+def test_kicked_during_ready_blocks_old_room_and_requeues_once():
+    old = member(code=1)
+    device = Device(lobby(), old, picture('prepare', 'ready'), *[lobby()] * 7,
+                    old, dialog('exit_team'), lobby(), member(code=2), picture('skip'))
+    raid = device.raid()
+    assert raid.match(180)
+    assert raid.avoided == {old.room_code}
+    assert raid.last_room == member(code=2).room_code
+    assert device.taps == [(1289, 885), (947, 900), (1289, 885), (1768, 992), (780, 680), (1289, 885)]
+
+
+def test_brief_team_list_after_ready_does_not_drop_room_or_queue_again():
+    room = member(code=1)
+    device = Device(lobby(), room, picture('prepare', 'ready'), lobby(), picture('skip'))
+    raid = device.raid()
+    assert raid.match(180)
+    assert raid.last_room == room.room_code and not raid.avoided
+    assert device.taps == [(1289, 885), (947, 900)]
+
+
 def test_match_loading_before_first_hall_frame_does_not_count_as_time_in_hall():
     device = Device(lobby(), hall(), hall(), member(), picture('prepare', 'ready'), picture('skip'))
     raid = device.raid()
@@ -530,14 +564,35 @@ def test_post_battle_never_confirms_another_ticket():
     assert device.taps[1] == (1133, 680)
 
 
-def test_resume_already_completed_mission_without_opening_a_room():
+def final_reward():
     pending = picture('mission', 'ten').bgr
     mask = markers()['claim']
     pending[555:555 + len(mask), 802:802 + mask.shape[1]] = mask[:, :, None] * 255
-    device = Device(menu('active'), Frame(pending), picture('completed'), hall(), picture('ninja'))
+    return Frame(pending)
+
+
+def test_resume_already_completed_mission_without_opening_a_room():
+    device = Device(menu('active'), final_reward(), picture('completed'), hall(), picture('ninja'))
     assert device.raid().run(180, practice=False) == 'claimed'
     assert (777, 885) not in device.taps and (780, 680) not in device.taps
     assert device.taps[1] == (1121, 769)
+
+
+@pytest.mark.parametrize('after_start', [True, False])
+def test_final_reward_during_match_or_after_fight_ends_without_requeue(after_start):
+    start = (member(code=1), picture('skip'), combat(3, (4, 4)), *[picture()] * 4) if after_start else ()
+    device = Device(menu('active'), lobby(), *start, final_reward(), final_reward(),
+                    picture('completed'), hall(), picture('ninja'))
+    assert device.raid().run(180, practice=False, max_retries=0) == 'claimed'
+    assert device.taps.count((1289, 885)) == device.taps.count((1121, 769)) == 1
+    assert (780, 680) not in device.taps and not device.connected
+
+
+def test_victory_between_matching_and_first_battle_read_stops_the_run():
+    final = picture('victory', 'clear_time', 'back')
+    device = Device(menu(), dialog('no_reward'), lobby(), member(), final, final, hall(), picture('ninja'))
+    assert device.raid().run(180, practice=True) == 'cleared'
+    assert device.taps.count((1289, 885)) == device.taps.count((173, 1021)) == 1
 
 
 def test_practice_does_not_join_a_directly_opened_lobby():
@@ -1075,6 +1130,44 @@ def test_failed_load_can_return_to_lobby_before_first_battle_frame():
     device = Device(*[picture()] * 4, lobby(), lobby())
     assert Battle(device.raid()).run().page == 'teams'
     assert not device.connected and not device.moves and not device.taps
+
+
+@pytest.mark.parametrize('where', ['ready', 'loading', 'leaving', 'confirming'])
+def test_team_disappears_then_fresh_team_clears_once(where):
+    old = member(code=1)
+    release = timeout_dialog('room_expired')
+    home = picture('ninja')
+    final = picture('victory', 'clear_time', 'back')
+    if where == 'loading':
+        removed = (old, picture('skip'), *[picture()] * 4, release, release, release, hall(), home,
+                   home, hall(), menu(), dialog('no_reward'), lobby())
+    elif where == 'ready':
+        removed = (old, picture('prepare', 'ready'), release, release, lobby())
+    else:
+        leaving = (dialog('exit_team'),) if where == 'confirming' else ()
+        removed = (member('ad_watch', code=1), *leaving, release, release, lobby())
+    device = Device(menu(), dialog('no_reward'), lobby(), *removed,
+                    member(code=2), picture('skip'), combat(3, (4, 4)), final, final, hall(), home)
+    raid = device.raid()
+    assert raid.run(180, practice=True, max_retries=1) == 'cleared'
+    assert old.room_code in raid.avoided
+    assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((960, 679)) == device.taps.count((173, 1021)) == 1
+    assert not device.connected
+
+
+def test_disband_confirmation_during_ready_never_taps_confirm():
+    device = Device(lobby(), member(), picture('prepare', 'ready'), dialog('disband'))
+    with pytest.raises(VisualError, match='解散'):
+        device.raid().match(180)
+    assert device.taps == [(1289, 885), (947, 900)]
+
+
+def test_version_prompt_during_loading_blocks_skip_and_rematch():
+    device = Device(picture('raid_new_version', 'skip'))
+    with pytest.raises(VisualError, match='重启更新'):
+        Battle(device.raid()).run()
+    assert not device.taps and not device.connected
 
 
 def moving_hall(x, y):

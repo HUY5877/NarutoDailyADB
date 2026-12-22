@@ -19,15 +19,18 @@ class SixPlayerBattle(Combat):
                 if f.victory:
                     self.raid.progress(5, f'已确认通关{self.raid.name}')
                     return f
+                if f.page == 'update_required':
+                    raise VisualError('游戏要求重启更新，暂停团本')
+                if f.page == 'disband':
+                    raise VisualError('检测到解散团队确认框，停止点击')
                 stage = f.stage
                 # 失败结算可能盖在战斗界面上。也有直接回到大厅的情况，连续两帧核实。
                 exit_page = None
                 if f.failure:
                     exit_page = 'failure'
                 elif not stage and self.clock() - last_seen >= 2:
-                    if f.page in (*self.raid.entry, 'teams', 'missions'):
-                        exit_page = f.page
-                    elif self.stage and f.page in ('host', 'member', 'expired_room'):
+                    # 匹配过场后也可能在第一帧战斗之前被移出。
+                    if f.page in (*self.raid.entry, 'teams', 'missions', 'host', 'member', 'expired_room'):
                         exit_page = f.page
                 if exit_page and exit_page == last_exit:
                     return f
