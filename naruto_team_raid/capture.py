@@ -7,7 +7,7 @@ from tempfile import TemporaryFile
 import cv2
 import numpy as np
 
-from naruto_daily.common.execution import check_execution, stage_timeout
+from naruto_daily.common.execution import PhaseDeadlineExceeded, check_execution, execution_phase_scope, stage_timeout
 from naruto_daily.common.ldplayer_capture import FRAME_SIZE
 from naruto_daily.common.visual import VisualError, decode_frame_once
 
@@ -41,12 +41,25 @@ def native_png(reader, *, size=None):
     return png
 
 
+def _adb_png(client):
+    # 单次 screencap 可能卡在已通关的画面。只重取一次新图，不重复前一步输入。
+    for attempt in range(2):
+        try:
+            with execution_phase_scope(5):
+                return client.screenshot()
+        except PhaseDeadlineExceeded as exc:
+            check_execution()
+            if attempt:
+                raise VisualError('团本连续两次 ADB 截图超时，停止操作') from exc
+            LOGGER.warning('团本 ADB 截图超时，重新获取当前画面')
+
+
 def read_screen(client, reader=None, *, size=None):
     check_execution()
     png = native_png(reader, size=size)
     adb = png is None
     if adb:
-        png = client.screenshot()
+        png = _adb_png(client)
     if len(png) == 0:
         raise VisualError('无法解析空白团本截图')
     # 没有 E 盘的设备只处理当前帧，不在别的盘上创建截图目录。

@@ -13,7 +13,7 @@ import pytest
 
 from naruto_daily.common import ldplayer_capture as ld, visual
 from naruto_daily.common.adb_client import AdbClient
-from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope, stage_timeout
 from naruto_team_raid import capture, vision
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.vision import Frame
@@ -54,6 +54,33 @@ def test_current_frame_is_read_from_disk_without_filling_shared_cache(live, monk
     assert len(reads) == 2 and all(data.closed for data in reads)
     assert visual._decode_frame.cache_info() == before
     assert not list(live.iterdir())
+
+
+@pytest.mark.parametrize('deadline,failures', [(30, 1), (30, 2), (2, 1)])
+def test_stalled_adb_screenshot_retries_only_the_read_within_the_task_budget(live, monkeypatch, deadline, failures):
+    now = [0.]
+    timeouts = []
+
+    def run(command, *, timeout, **kwargs):
+        assert command[-3:] == ['exec-out', 'screencap', '-p']
+        timeouts.append(timeout)
+        if len(timeouts) <= failures:
+            now[0] += timeout
+            raise subprocess.TimeoutExpired(command, timeout)
+        return subprocess.CompletedProcess(command, 0, png(picture()), b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    client = AdbClient(Path('adb'), 'unit-test')
+    expected = pytest.raises(DailyDeadlineExceeded) if deadline == 2 else nullcontext()
+    with expected, execution_scope(deadline, clock=lambda: now[0]):
+        if failures == 2:
+            with pytest.raises(visual.VisualError, match='截图超时'):
+                Frame.capture(client)
+        else:
+            assert Frame.capture(client).bgr[0, 0].tolist() == [10, 145, 230]
+        assert stage_timeout(1) == deadline - 5 * failures
+    assert timeouts == ([2] if deadline == 2 else [5, 5])
+    assert not live.exists() or not list(live.iterdir())
 
 
 @pytest.mark.parametrize('data', [b'bad png', b'', png(np.zeros((40, 80, 3), np.uint8))])
