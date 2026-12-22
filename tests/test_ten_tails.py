@@ -1591,6 +1591,29 @@ def test_cover_moves_only_to_a_visible_scroll_away_from_doors(mirror):
     assert cover(scroll_scene(mirror=mirror, door=True)) is None
 
 
+def test_nearby_upper_scroll_only_allows_a_short_step_before_fire():
+    image = scroll_scene().bgr
+    image[:, 710:850] = np.roll(image[:, 710:850], -130, axis=0)
+    assert Frame(image).scrolls() and cover(Frame(image)) is None
+    image[:, :700] = np.roll(image[:, :700], (-32, 245), axis=(0, 1))
+    warning = combat(3, (4, 4), 'warning')
+    warning.bgr[370:760] = image[370:760]
+    frame = Frame(warning.bgr)
+    command = cover(frame)
+    assert command and command[0] > 328 and command[1] < 826
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    for second in (9.2, 9.9, 11):
+        device.time = second
+        battle.fight(frame, None)
+    assert device.moves == [(328, 826, *command)]
+    assert not device.taps
+    image[377:439, 732:819] = (217, 130, 14)
+    assert cover(Frame(image)) is None
+
+
 def test_cover_never_tracks_a_teammate_or_an_orange_attack():
     teammate = scroll_scene(bright=False)
     assert teammate.feet is not None and teammate.scrolls()

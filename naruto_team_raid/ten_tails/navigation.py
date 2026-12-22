@@ -149,8 +149,11 @@ def cover(frame):
     feet = frame.cover_feet()
     if not feet:
         return None
+    # 上排卷轴会浮到 y≈487。仅补走脚边的上排目标，不跨场追向上方出口。
     targets = [(x, y) for x, y in frame.scrolls()
-               if 503 < y < 745 and 105 < x < 1310 and not frame.near_blue_door(x, y)]
+               if 105 < x < 1310 and 475 < y < 745
+               and (y > 503 or abs(x - feet[0]) < 250 and abs(y - feet[1]) < 110)
+               and not frame.near_blue_door(x, y)]
     if not targets:
         return None
     tx, ty = min(targets, key=lambda p: hypot(p[0] - feet[0], (p[1] - feet[1]) * 2.45))

@@ -57,9 +57,11 @@ class Battle(SixPlayerBattle):
                     self.cover_moves = 0
                 # 倒计时之后还有「爆发预备」。持续可见时延后恢复，不能重新计一轮。
                 self.cover_until = max(self.cover_start + 16.5, now + 1.8)
-                if now - self.cover_start < 9 and self.cover_moves < 3:
+                # 特效消退后才可能同时看清脚圈和卷轴。倒计时尾声只补来得及的一小步。
+                elapsed = now - self.cover_start
+                if elapsed < 10 and self.cover_moves < 3:
                     command = cover(frame)
-                    if command:
+                    if command and (elapsed < 9 or elapsed + command[2] / 1000 <= 10):
                         self.cover_moves += 1
                         self.move(command)
                 self.raid.pause(.38)
