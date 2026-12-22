@@ -328,6 +328,16 @@ def _puppet_wrap(feet, *, allow_tilt=False):
     return False
 
 
+def _poison_skill_glow(hsv, player, enemy, danger):
+    # 红带和跨排追击都会触发纵移。头顶的深蓝技能光像上排脚环，但缺少亮青色外沿。
+    x, y = player
+    if y > 330 or (danger is None and (not enemy or enemy[1]-y <= 60)):
+        return False
+    rim = hsv[y-17:y+23, max(0, x-66):x+66]
+    return (cv2.countNonZero(cv2.inRange(rim, (112, 112, 155), (129, 255, 255))) >= 180
+            and cv2.countNonZero(cv2.inRange(rim, (85, 112, 201), (99, 255, 255))) < 50)
+
+
 def _poison_foot_at_skills(hsv, enemy=None):
     # 二技能会切断脚环的左下段，奥义键挡住右上段。左上、右下仍能看到两截青色弧线。
     fallback = None
@@ -2250,6 +2260,12 @@ def observe(screen, gray, realm):
                 enemy = edge
     if poison_bar and not enemy and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv, player_visible=player is not None)
+    if (poison_bar and bars and bars <= 7 and wall is None and player
+            and _poison_skill_glow(hsv, player, enemy, danger)):
+        player = _cyan_ring(hsv, None)
+        if danger is not None:
+            # 复查红带时不跟着分身的场外箭头长走。
+            arrow = None
     if (poison_bar and player and not (enemy or cue or danger or arrow)
             and bars and bars <= 8):
         enemy = _poison_caster_at_buttons(hsv)

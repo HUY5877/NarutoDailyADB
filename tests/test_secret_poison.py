@@ -957,6 +957,62 @@ def test_poison_chases_the_boss_instead_of_turning_back_to_a_distant_scroll(side
         assert '掉落秘卷' in after_seal().decide(nearby, 5.3).reason
 
 
+def _poison_skill_frame(effect):
+    hsv = np.zeros((540, 960, 3), np.uint8)
+    y = 380 if effect == 'lower' else 300
+    cv2.ellipse(hsv, (510, y), (46, 15), 0, 0, 360, (104, 144, 223), 6)
+    if effect != 'faint':
+        hsv[y-9:y+10, 560:585] = (119, 193, 228)
+    if effect == 'real':
+        cv2.ellipse(hsv, (510, y), (46, 15), 0, 0, 180, (94, 218, 240), 6)
+    if effect in ('boss', 'near', 'lower'):
+        row = 316 if effect == 'near' else 452
+        cv2.ellipse(hsv, (180, row), (46, 15), 0, 0, 360, (4, 220, 235), -1)
+        cv2.ellipse(hsv, (180, row), (23, 9), 0, 0, 360, (21, 135, 247), -1)
+    elif effect != 'no_target':
+        hsv[321:382, 114:445] = (3, 204, 182)
+        cv2.fillPoly(hsv, [np.int32([(822, 248), (861, 274), (822, 299), (831, 274)])], (13, 224, 242))
+    if effect in ('arc', 'safe'):
+        row = 384 if effect == 'arc' else 446
+        cv2.ellipse(hsv, (288, row), (46, 15), 0, 0, 180, (94, 228, 232), 5)
+    if effect != 'no_bar':
+        hsv[494:506, 218:537] = (10, 233, 212)
+    screen = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if effect != 'unknown':
+        screen[462:535, 120:218] = PATCHES['bar12' if effect == 'early' else 'bar6'][:, :, None]
+    return observe(screen, cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY), '毒风秘境')
+
+
+@pytest.mark.parametrize('effect,feet,step', [
+    ('warning', None, None), ('boss', None, None),
+    ('arc', (288, 384), (0, 1, 610)), ('safe', (288, 446), None),
+])
+def test_poison_rechecks_high_skill_glow_before_moving_across_rows(effect, feet, step):
+    seen = _poison_skill_frame(effect)
+    if feet:
+        assert seen.player == pytest.approx(feet, abs=6)
+    else:
+        assert seen.player is None
+    if effect == 'boss':
+        assert seen.enemy == pytest.approx((180, 452), abs=3)
+    else:
+        assert seen.danger == pytest.approx(351, abs=2)
+        assert seen.arrow is None
+
+    plan = Strategy('毒风秘境')
+    plan.dueling_boss, plan.opening, plan.bars = True, 1, seen.bars
+    plan.last_move, plan.progress_at, plan.arrow = 203, 201, 1
+    assert plan.decide(seen, 206).move == step
+
+
+@pytest.mark.parametrize('effect', ['early', 'unknown', 'no_bar', 'real', 'faint', 'near', 'lower', 'no_target'])
+def test_poison_keeps_a_ring_without_evidence_of_a_high_skill_flash(effect):
+    seen = _poison_skill_frame(effect)
+    assert seen.player == pytest.approx((510, 380 if effect == 'lower' else 300), abs=4)
+    if effect in ('real', 'early', 'unknown', 'no_bar', 'faint'):
+        assert seen.arrow == 1
+
+
 def _poison_arrow_scene(case, y=286):
     x = 60
     hsv = np.zeros((540, 960, 3), np.uint8)
