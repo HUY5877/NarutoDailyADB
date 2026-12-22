@@ -28,6 +28,21 @@ INVALID_OPTIONS = [
     {'secretRealmMode': None}, {'secretRealmMode': True}, {'secretRealmMode': False},
     {'secretRealmMode': 0}, {'secretRealmMode': []}, {'secretRealmMode': {}},
     {'secretRealmMode': 'ONCE'}, {'secretRealmMode': ''}, {'secretRealmMode': 'other'},
+    {'teamRaidMode': None}, {'teamRaidMode': True}, {'teamRaidMode': []},
+    {'teamRaidMode': 'practice'}, {'teamRaidMode': 'all'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'pain'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'practice': False},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'paid': True},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'team_raid', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'daily', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'arena_weekly', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'teamRaidDifficulty': 'normal'},
+    {'teamRaidMode': 'ten_tails'}, {'mainTask': 'daily', 'teamRaidMode': 'ten_tails'},
+    {'mainTask': 'arena_weekly', 'teamRaidMode': 'ten_tails'},
+    *[{'mainTask': 'team_raid', 'teamRaidMode': mode} for mode in
+      (None, True, 1, [], {}, 'skip', 'practice', 'all', 'other')],
     {'secretRealmMode': 'once', 'secretRealmOnce': False},
     {'secretRealmMode': 'all', 'secretRealmOnce': True},
     {'secretRealmMode': 'skip', 'secretRealmOnce': True},
@@ -56,6 +71,14 @@ def parse_queue(body):
     return parse_queue_task(body, "login")
 
 
+@pytest.mark.parametrize('parse', [parse_queue, parse_http])
+@pytest.mark.parametrize('mode', ['shinobi_war', 'tailed_beasts'])
+def test_new_raid_practice_has_no_difficulty_switch(parse, mode):
+    record = parse(queue_body() | {'userOptions': {'mainTask': 'team_raid', 'teamRaidMode': mode}})
+    assert record.user_options['teamRaidMode'] == mode
+    assert 'teamRaidDifficulty' not in record.user_options
+
+
 def test_user_options_defaults_are_independent():
     first = parse_user_options()
     second = parse_user_options({})
@@ -74,6 +97,14 @@ def test_user_options_parser_rejects_invalid_values(value):
 @pytest.mark.parametrize("options", [{}, {"userOptions": {}}])
 def test_legacy_tasks_default_to_equipment_stamina_enabled(parse, options):
     assert parse(queue_body() | options).user_options == {"equipmentStamina": True, 'secretRealmMode': 'all'}
+
+
+@pytest.mark.parametrize("parse", [parse_queue, parse_http])
+@pytest.mark.parametrize('extra', [{}, {'teamRaidMode': 'ten_tails'}])
+def test_team_raid_is_a_separate_main_task(parse, extra):
+    options = {'mainTask': 'team_raid', 'secretRealmMode': 'skip', **extra}
+    record = parse(queue_body() | {'userOptions': options})
+    assert record.user_options == {**options, 'equipmentStamina': True, 'teamRaidMode': 'ten_tails'}
 
 
 @pytest.mark.parametrize("parse", [parse_queue, parse_http])
@@ -116,8 +147,14 @@ def test_http_submission_rejects_invalid_options(value):
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mode):
-    options = {"equipmentStamina": enabled, 'secretRealmMode': mode}
+@pytest.mark.parametrize('raid', [
+    {}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts'},
+])
+def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mode, raid):
+    options = {"equipmentStamina": enabled, 'secretRealmMode': mode, **raid}
     record = parse_queue(queue_body() | {"userOptions": options})
     config = ServiceConfig(ldplayer_console_path=Path("unused-dnconsole.exe"))
     # The runtime never starts: injected storage and child transport keep this
@@ -140,10 +177,17 @@ def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mo
     assert message["userOptions"] == options
     assert 'secretRealmOnce' not in message
     assert 'secretRealmMode' not in message
+    assert 'teamRaidMode' not in message
 
 
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-def test_redis_claim_and_requeue_keep_complete_user_options(mode):
+@pytest.mark.parametrize('raid', [
+    {}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts'},
+])
+def test_redis_claim_and_requeue_keep_complete_user_options(mode, raid):
     fakeredis = pytest.importorskip("fakeredis.aioredis")
     pytest.importorskip("lupa")
 
@@ -153,7 +197,7 @@ def test_redis_claim_and_requeue_keep_complete_user_options(mode):
             config = ServiceConfig(redis_url="redis://unused.invalid", redis_queue_key="test:options:tasks")
             queue = RedisTaskQueue(config, client=client)
             next_worker = RedisTaskQueue(config, client=client)
-            options = {"equipmentStamina": False, 'secretRealmMode': mode}
+            options = {"equipmentStamina": False, 'secretRealmMode': mode, **raid}
             body = queue_body() | {"userOptions": options}
             session = {
                 "id": body["id"], "status": "queued", "createdAt": body["createdAt"],

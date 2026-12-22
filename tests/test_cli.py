@@ -36,6 +36,38 @@ class FakeClient:
     def back(self): self.inputs.append(("back",))
 
 
+def test_practice_only_applies_to_standalone_command(monkeypatch):
+    from naruto_daily import runner
+    client = FakeClient(['emulator-5554'], size=(1920, 1080))
+    actions = []
+    monkeypatch.setattr(runner, 'handle_ten_tails',
+                        lambda device, action, **kwargs: actions.append((device, action)))
+    config = str(Path(__file__).parents[1] / 'config.example.json')
+    for extra, practice in [(['--practice'], True), ([], False)]:
+        assert main(['run', 'ten_tails', '--config', config, *extra],
+                    client_factory=lambda *a, **kw: client) == 0
+        device, action = actions[-1]
+        assert device is client
+        assert action.get('practice', False) is practice
+    assert len(actions) == 2
+    assert main(['run', 'all', '--practice', '--config', config]) == 2
+    assert not client.inputs
+
+
+@pytest.mark.parametrize('task', ['all', 'login'])
+def test_daily_cannot_include_team_raid(task, caplog):
+    client = FakeClient(['emulator-5554'], size=(1920, 1080))
+    config = str(Path(__file__).parents[1] / 'config.example.json')
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert main(['run', task, '--config', config, '--dry-run'],
+                    client_factory=lambda *a, **kw: client, sleep=lambda _: None) == 0
+    assert '十尾人柱力团队副本' not in caplog.text
+    with pytest.raises(SystemExit) as error:
+        main(['run', task, '--config', config, '--ten-tails'])
+    assert error.value.code == 2
+    assert not client.inputs
+
+
 def config_path(tmp_path, serial=None, actions=None):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({

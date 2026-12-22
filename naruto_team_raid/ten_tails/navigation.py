@@ -1,0 +1,167 @@
+"""地图格从左上角 (0, 0) 开始。每次只决定一段摇杆移动，过门后重新读图。"""
+from math import hypot
+
+JOYSTICK = (328, 826)
+
+
+def steer(dx, dy):
+    """场景纵向透视缩短，先换算成摇杆方向，再按距离估算按住的毫秒数。"""
+    dy *= 2.45
+    distance = max(1, hypot(dx, dy))
+    return (round(328 + 227 * dx / distance), round(826 + 227 * dy / distance),
+            round(max(128, min(2960, distance * 1.42 + 45))))
+
+
+def direction(frame, stage, pos):
+    """返回下一扇门，fight 表示留在本格战斗，wait 表示等待传送或阶段切换。"""
+    x, y = pos
+    if stage == 1:
+        if y == 0:
+            return 'wait' if frame.defeated() else 'fight'
+        if x != 1:
+            if frame.defeated() or (not frame.attack_button and frame.has('members', .70)):
+                return 'right' if x == 0 else 'left'
+            return 'fight'
+        if 'up' in frame.doors(stage):
+            return 'up'
+        for col, side in ((0, 'left'), (2, 'right')):
+            if frame.hand_present(col):
+                return side
+        return 'wait'
+    if stage == 2:
+        if pos == (1, 0):
+            return 'wait' if frame.defeated() else 'fight'
+        if frame.has('split') and not frame.defeated(split=True):
+            return 'fight'
+        if x != 1:
+            return 'right' if x == 0 else 'left'
+        return 'up'
+    if pos == (4, 4):
+        return 'wait' if frame.defeated() else 'fight'
+    # 变身和复活后的营地在 (3, 3)，从这里同样先下再右。
+    return 'down' if y < 4 else 'right'
+
+
+def travel(frame, stage, pos, previous, way, attempt, member=None):
+    """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
+    if stage == 1 and pos[0] != 1 and not frame.attack_button:
+        return (65 if way == 'left' else 590), 834, 470
+    if stage == 1 and pos[0] != 1 and attempt == 1:
+        # 手被击败后的动画会吃掉第一段移动。蓝门已亮时继续直走，别在半路上下探门。
+        right = way == 'right'
+        if frame.near_blue_door(1380 if right else 80, 650):
+            return (636 if right else 30), 817, 2200
+    if stage == 1 and way == 'up' and frame.feet:
+        gate = frame.doors(stage)['up']
+        if frame.feet[1] < 720 or frame.feet[0] > gate[0]:
+            return steer(gate[0] - frame.feet[0], gate[1] - frame.feet[1])
+    if stage == 2 and way == 'up' and pos[1] in (1, 2) and not frame.attack_button:
+        # 同一格没有分裂体时地图会放大，出生点只看到下门和右门，上门在左侧屏外。
+        gate = frame.doors(stage).get('up')
+        if gate and frame.feet:
+            return steer(gate[0] - frame.feet[0], gate[1] - frame.feet[1])
+        if not attempt:
+            return 78, 743, 1220
+        if not gate:
+            return (78, 805, 635) if attempt % 3 else (548, 826, 510)
+        return (78, 835, 375) if gate[0] < 680 else (549, 825, 245)
+    if attempt == 0:
+        if stage == 1 and way == 'up':
+            return 600, 679, 816
+        if stage == 2 and way == 'up' and pos == (1, 3):
+            return 328, 570, 680
+        if stage < 3 and way in ('left', 'right'):
+            return (636 if way == 'right' else 30), 824, 2450
+        if way == 'down':
+            if pos == (0, 0):
+                return 602, 950, 1860
+            if pos == (3, 3):
+                return 603, 945, 2402
+            if pos[0] == 0:
+                return 427, 1062, 765
+        if stage == 3 and way == 'right':
+            if pos[0] == 0 or (previous and previous[1] < pos[1]):
+                return 635, 859, 2540
+            return 640, 832, 4100
+
+    doors = frame.doors(stage)
+    target = doors.get(way)
+    if stage == 3 and pos == (3, 3) and way == 'down' and not target and 'left' in doors:
+        # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
+        return 620, 875, 1700
+    feet = frame.feet
+    if target and not feet and member and not frame.attack_button:
+        # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
+        if (stage, way) in ((2, 'left'), (3, 'down')):
+            feet = member.six_feet(frame, 344)
+        elif stage == 2 and way == 'up' and pos == (1, 3) and attempt >= 2:
+            feet = member.six_feet(frame, 344, under_map=True)
+    if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
+            and not frame.attack_button and not feet and target and target[0] < 435):
+        # 营地贴底时蓝圈会消失。下门已在左侧，向左贴着底边过门，避免原地左右交替。
+        return 66, 840, 980
+    if stage == 2 and way == 'left' and target and target[0] < 72 and not feet:
+        bottom = frame.left_ring_bottom()
+        if bottom is not None:
+            # 已在左门正下方，斜着走会沿屏幕边缘上下振荡。
+            return 328, 570, 510 if bottom >= 760 else 275
+    if target and feet:
+        dx, dy = target[0] - feet[0], target[1] - feet[1]
+        if way == 'right':
+            dx -= 28
+            if 65 < dx < 380 and dy > 50:
+                return 645, 957, round(dx * 1.59 + 87)
+        if abs(dx) < 45:
+            dx = 0
+        if abs(dy) < 23:
+            dy = 0
+        if dx or dy:
+            return steer(dx, dy)
+        # 已靠近但没有触发传送，向门内挪一步。
+        return {'up': (328, 577, 135), 'down': (328, 1058, 135),
+                'right': (111, 866, 147), 'left': (550, 866, 147)}[way]
+
+    # 靠近屏幕边缘时光圈常被按钮遮挡。每次微调后重新看黄框。
+    if way == 'up':
+        if feet and pos != (1, 3):
+            return steer(837 - feet[0], 568 - feet[1])
+        if stage == 2 and pos[1] in (1, 2) and attempt and frame.clipped_ring_on_right():
+            # 过门时向右走过头，切回上门所在的中线，再按下一帧的光圈精调。
+            return 70, 852, 935
+        if attempt == 0:
+            return 491, 607, 940
+        if pos == (1, 3):
+            return (328, 562, 330) if attempt % 2 else (227, 570, 270)
+        return ((87, 907, 320), (454, 592, 380), (558, 895, 425))[attempt % 3]
+    if way == 'down':
+        return (179, 997, 229) if attempt % 2 else (469, 1011, 312)
+    if stage == 1 and way in ('right', 'left'):
+        # 手房里右下角技能会遮住入口，交替修正上下位置，避免一直挤在下边缘。
+        dx, y, duration = ((220, 675, 515), (222, 894, 710), (119, 1037, 365))[(attempt - 1) % 3]
+        return 328 + (dx if way == 'right' else -dx), y, duration
+    if way == 'right':
+        if feet and not target and feet[0] < 1250:
+            return steer(min(770, 1390 - feet[0]), 645 - feet[1])
+        return ((639, 959, 510), (328, 1053, 177), (128, 826, 242),
+                (635, 814, 920))[(attempt - 1) % 4]
+    return (64, 915, 620) if attempt % 2 else (125, 706, 480)
+
+
+def cover(frame):
+    """只向能确认的近处卷轴移动，避免从上方出口误传出首领房。"""
+    feet = frame.cover_feet()
+    if not feet:
+        return None
+    # 上排卷轴会浮到 y≈487。仅补走脚边的上排目标，不跨场追向上方出口。
+    targets = [(x, y) for x, y in frame.scrolls()
+               if 105 < x < 1310 and 475 < y < 745
+               and (y > 503 or abs(x - feet[0]) < 250 and abs(y - feet[1]) < 110)
+               and not frame.near_blue_door(x, y)]
+    if not targets:
+        return None
+    tx, ty = min(targets, key=lambda p: hypot(p[0] - feet[0], (p[1] - feet[1]) * 2.45))
+    dx, dy = tx - feet[0], ty - feet[1]
+    if abs(dx) < 55 and abs(dy) < 25:
+        return None
+    x, y, ms = steer(dx, dy)
+    return x, y, min(ms, 1650)

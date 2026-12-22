@@ -1,0 +1,197 @@
+"""团本使用当局主页昵称定位自己，画面坐标以 1440×810 为准。"""
+import cv2
+import numpy as np
+
+from .vision import markers
+
+
+_FLAG = np.zeros((23, 17), np.uint8)
+_FLAG[3:20, 3:6] = 1
+cv2.fillConvexPoly(_FLAG, np.array([(3, 3), (14, 8), (3, 13)]), 1)
+
+
+def player_defeated(frame):
+    """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
+    red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    return _match(red, cross)[0] > .61
+
+
+def _match(area, template):
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED))
+    return score, x, y
+
+
+def _unique(matches, minimum):
+    (best, value), (second, _) = sorted(matches, reverse=True)[:2]
+    if best >= minimum and best - second > .08:
+        return value
+
+
+class RaidMember:
+    """只保留本次任务的昵称小图。重名、遮挡或没有定位依据时返回 None。"""
+
+    def __init__(self, name):
+        self.name = name
+        self.room = cv2.resize(name, None, fx=.80, fy=.80, interpolation=cv2.INTER_AREA)
+        self.map_name = cv2.resize(name, None, fx=1.10, fy=1.10)
+        self.tally = cv2.resize(name, None, fx=.75, fy=.75, interpolation=cv2.INTER_AREA)
+
+    @classmethod
+    def from_home(cls, frame):
+        if frame.page != 'home':
+            return None
+        band = cv2.cvtColor(frame.bgr[11:40, 222:402], cv2.COLOR_BGR2GRAY)
+        # 主页的资料栏会滑入。文字尚未显示完整时，留给下一帧判断。
+        cols = np.flatnonzero((band > 170).sum(axis=0) >= 2)
+        if not cols.size or cols[0] > 11:
+            return None
+        end = np.split(cols, np.where(np.diff(cols) > 11)[0] + 1)[0][-1]
+        # 资料栏还在下滑时，上沿可能只有昵称的末几行，下沿已经露出战力数字。
+        if end < 31 or not np.any(band[9:20, :end + 1] > 170):
+            return None
+        return cls(band[:, :end + 3].copy())
+
+    def seat(self, frame):
+        """返回小队号和队内位置，均从 1 开始。团长可能在准备前换位。"""
+        if not frame.has('room_id') or not frame.twelve_seats:
+            return None
+        matches = []
+        for row, y in enumerate((312, 578)):
+            for col, x in enumerate((140, 355, 570, 822, 1037, 1252)):
+                area = cv2.cvtColor(frame.bgr[y - 3:y + 32, x:x + 161], cv2.COLOR_BGR2GRAY)
+                score = _match(area, self.room)[0]
+                matches.append((score, (1 + row * 2 + col // 3, 1 + col % 3)))
+        return _unique(matches, .66)
+
+    def loading_position(self, frame):
+        """进入小战时可以重新分队。只读加载页的队内顺序，不推断队号。"""
+        names = cv2.cvtColor(frame.bgr[625:665], cv2.COLOR_BGR2GRAY)
+        # 单人和三人队的昵称都可能居中。先看左右两张卡上的等级是否同时存在。
+        slots = [224, 477, 731, 984, 1237]
+        present = [np.count_nonzero(frame.mask[625:660, x - 81:x - 13]) > 200 for x in slots]
+        if present == [True, False, True, False, True]:
+            slots = slots[::2]
+        elif present == [False, True, False, True, False]:
+            slots = slots[1::2]
+        else:
+            return None
+        matches = []
+        for position, x in enumerate(slots, 1):
+            area = names[:, x - 10:x + 10 + self.name.shape[1]]
+            score = _match(area, self.name)[0]
+            matches.append((score, position))
+        return _unique(matches, .67)
+
+    def six_feet(self, frame, height, *, under_map=False):
+        """六人团过门时蓝圈可能消失。用本号名牌和该场景的角色高度估计脚底。"""
+        area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
+        matches = cv2.matchTemplate(area, self.map_name, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(matches)
+        if score < .69:
+            # 十尾二阶段营地的半透明小地图会盖住昵称中间。两端都要在相同位置匹配。
+            width = self.map_name.shape[1]
+            if not under_map or width < 100:
+                return None
+            offset = width - 40
+            start = cv2.matchTemplate(area[:, :-offset], self.map_name[:, :40], cv2.TM_CCOEFF_NORMED)
+            end = cv2.matchTemplate(area[:, offset:], self.map_name[:, -40:], cv2.TM_CCOEFF_NORMED)
+            matches = np.minimum(start, end)
+            _, score, _, (x, y) = cv2.minMaxLoc(matches)
+            if score < .80 or not (x + 60 < 1016 < x + 60 + width and y + 198 < 326):
+                return None
+        # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
+        matches[max(0, y - 23):y + 23, max(0, x - 100):x + 100] = 0
+        if matches.max() > score - .10:
+            return None
+        return x + 60 + self.map_name.shape[1] // 2 - 33, y + 198 + height
+
+    def _map_name_position(self, frame):
+        """只用本号昵称左侧完整的金色菱形，跳过重叠或缺角的名牌。"""
+        gray = cv2.cvtColor(frame.bgr[174:648], cv2.COLOR_BGR2GRAY)
+        scores = cv2.matchTemplate(gray, self.map_name, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if score < .67 or x < 122:
+            return None
+        scores[max(0, y - 10):y + 11, max(0, x - 15):x + 16] = 0
+        if score - scores.max() < .08:
+            return None
+
+        y += 174
+        # 昵称前依次有金色菱形队号和等级。确认队号还在，避免把技能、聊天当地图。
+        badge = frame.hsv[y - 6:y + 41, x - 101:x - 59]
+        # 他人的金色称号可能恰好遮住数字。菱形左右两角要同时可见。
+        gold = cv2.inRange(badge, (14, 104, 119), (35, 255, 255))
+        if cv2.countNonZero(gold[13:34, :9]) < 16 or cv2.countNonZero(gold[13:34, -9:]) < 16:
+            return None
+        return x, y
+
+    def map_role(self, frame):
+        """返回队长标志和小队编号。看不清红旗或队号时分别保留未知。"""
+        location = self._map_name_position(frame)
+        if location is None:
+            return None, None
+        x, y = location
+        badge = frame.mask[y:y + 35, x - 94:x - 65]
+        scores = [(_match(badge, markers()[f'squad_digit_{n}'])[0], n) for n in range(1, 5)]
+        squad = _unique(scores, .73)
+        area = frame.bgr[y + 5:y + 31, x - 122:x - 102].astype(np.int16)
+        blue, green, red = cv2.split(area)
+        mask = np.uint8((red - green > 50) & (red - blue > 52) & (red > 85))
+        if _match(mask, _FLAG)[0] > .69:
+            return True, squad
+        # 名牌重叠时，队友的白字黑边会盖住红旗。此时能读出队号，不能据此撤销队长。
+        white = (blue > 145) & (green > 145) & (red > 145)
+        if np.count_nonzero(white) > 80 and np.count_nonzero(red < 45) > 45:
+            return None, squad
+        # 昵称只挡住旗面时，底下仍能看见旗杆。两处都缺少红色才确认不是队长。
+        if cv2.countNonZero(mask[5:12, 5:16]) < 12 and cv2.countNonZero(mask[12:22, 4:9]) < 16:
+            return False, squad
+        return None, squad
+
+    def map_captain(self, frame):
+        return self.map_role(frame)[0]
+
+    def damage_row(self, frame):
+        """返回自己的昵称行顶端。战斗中排名会变化，不能复用上一帧的行号。"""
+        matches = []
+        for y in (386, 433, 480):
+            area = frame.bgr[y - 5:y + 27, 23:39 + self.tally.shape[1]]
+            score, x, dy = _match(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), self.tally)
+            if abs(x - 8) > 4 or abs(dy - 6) > 2:
+                score = 0
+            matches.append((score, y))
+        return _unique(matches, .55)
+
+    def damage_bar(self, frame):
+        """返回本号的伤害行和橙条长度。长度只表示相对值，不能直接换算成百分比。"""
+        y = self.damage_row(frame)
+        if y is None:
+            return None
+        # 只在条带为空且百分比正好是 0.00% 时判零。100.00% 有相同的后缀。
+        area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
+        blue, green, red = cv2.split(area)
+        orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
+        columns = np.count_nonzero(orange, axis=0) >= 4
+        width = int(np.count_nonzero(columns))
+        if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
+            if columns[width + 3:].any():
+                return None
+            return y, width
+        if width:
+            return None
+        # 0.08% 的条可能不到一像素。先定位整串，再分别确认三个 0。
+        digits = frame.mask[y - 4:y + 26, 161:229]
+        zero = markers()['zero_damage']
+        score, x, top = _match(digits, zero)
+        if score < .78:
+            return None
+        text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]
+        for column in (2, 16, 26):
+            if cv2.countNonZero(text[7:12, column + 4:column + 7]) > 1:
+                return None
+            part = np.s_[1:18, column:column + 10]
+            if _match(text[part], zero[part])[0] < .78:
+                return None
+        return y, 0

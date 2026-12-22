@@ -1,0 +1,47 @@
+"""团本战斗中分段发送技能，切图后重新判断。"""
+import cv2
+
+from naruto_daily.common.execution import check_execution
+
+SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
+
+
+class HealthWatch:
+    """按首领血条颜色判断是否连续打空，只保存均值。"""
+
+    def __init__(self):
+        self.value = None
+        self.since = self.seen = 0
+
+    def stalled(self, frame, elapsed):
+        bar = frame.bgr[749:757, 269:810]
+        colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
+        if cv2.countNonZero(colored) < colored.size * .88:
+            self.value = None
+            return False
+        # 血条在红、橙、黄之间逐层变化，绿色通道可以区分这三种颜色。
+        value = cv2.mean(bar)[1]
+        if self.value is None or elapsed - self.seen > 3 or abs(value - self.value) > 1.4:
+            self.value, self.since = value, elapsed
+        self.seen = elapsed
+        return elapsed - self.since > 7.5
+
+
+class Combat:
+    def __init__(self, raid):
+        self.raid = raid
+        self.client = raid.client
+        self.clock = raid.clock
+
+    def attack(self, tap):
+        # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。
+        if tap is None:
+            for point in SKILLS:
+                check_execution()
+                self.client.tap(*point)
+        else:
+            end = self.clock() + .86
+            while self.clock() < end:
+                check_execution()
+                tap()
+                self.raid.pause(.035)

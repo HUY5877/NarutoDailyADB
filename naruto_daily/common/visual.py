@@ -52,8 +52,7 @@ def bundled_template(filename: str) -> Path:
     return installed if installed.is_file() else package.parent / "assets" / filename
 
 
-@lru_cache(maxsize=4)
-def _decode_frame(data: bytes, mode: int) -> np.ndarray:
+def decode_frame_once(data, mode: int = cv2.IMREAD_COLOR) -> np.ndarray:
     try:
         if mode == cv2.IMREAD_COLOR and len(data) == len(BMP_HEADER) + FRAME_SIZE and data.startswith(BMP_HEADER):
             # 仅处理与雷电战斗截图逐字节一致的位图头。一次翻转得到连续像素，
@@ -70,6 +69,9 @@ def _decode_frame(data: bytes, mode: int) -> np.ndarray:
         raise VisualError("无法解析 ADB 截图")
     image.setflags(write=False)
     return image
+
+
+_decode_frame = lru_cache(maxsize=4)(decode_frame_once)
 
 
 def clear_frame_cache() -> None:

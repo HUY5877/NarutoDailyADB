@@ -1,0 +1,376 @@
+"""忍界大战的识别与走位。用合成画面验证，不依赖本机账号、模拟器或对局目录。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_team_raid.combat import HealthWatch
+from naruto_team_raid.shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
+from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
+from naruto_team_raid.squad_battle import SquadBattle
+from naruto_team_raid.vision import Frame, ORIGINS, markers
+
+
+def screen(*labels, offset=0):
+    picture = np.zeros((810, 1440, 3), np.uint8)
+    for name in labels:
+        x, y = ORIGINS[name]
+        x += offset
+        mark = markers()[name]
+        h, w = mark.shape
+        picture[y:y + h, x:x + w] = mark[..., None] * 255
+    return picture
+
+
+def solo_scene(x, green=91):
+    frame = Frame(screen())
+    frame.bgr[749:757, 269:810] = (22, green, 243)
+    frame.feet = (x, 560) if x is not None else None
+    return frame
+
+
+def fire_scene(x, y, *, notice=True, sign=True, feet=None, arcs=0):
+    image = screen('kinkaku', *(['war_fireball'] if notice else []))
+    if sign:
+        glyph = markers()['war_fire_sign']
+        h, w = glyph.shape
+        image[y-32:y-32+h, x-29:x-29+w][glyph > 0] = (11, 119, 245)
+    for dx in (-52, 48)[:arcs]:
+        image[y+340:y+352, x+dx:x+dx+18] = (251, 224, 70)
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('x,y,sign', [(467, 126, 1), (1115, 91, -1), (995, 246, -1)])
+def test_tracked_fireball_overrides_attack_and_moves_inward(x, y, sign):
+    f = fire_scene(x, y, feet=(x + 5, y + 345))
+    fight = SquadBattle(130)
+    move = fight.step(f, 16, (433, 78))
+    assert (move[0] - 328) * sign > 0
+    assert (move[1] > 826) == (y < 185)
+    assert fight.step(f, 17, (433, 78)) is None
+    assert fight.step(f, 18.5, (433, 78)) == move
+
+
+@pytest.mark.parametrize('options', [
+    {'notice': False, 'arcs': 2}, {'sign': False, 'arcs': 2}, {'feet': (410, 470)},
+    {'feet': (1115, 638)}, {'arcs': 1}, {},
+])
+def test_fireball_ignores_teammates_other_notices_and_missing_glow(options):
+    f = fire_scene(1115, 91, **options)
+    assert SquadBattle(130).step(f, 16, (433, 63)) is None
+
+
+def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
+    f = fire_scene(1115, 91, arcs=2)
+    assert SquadBattle(130).step(f, 16, (433, 63))[0] < 328
+    for level in (110, 140):
+        assert SquadBattle(level).step(f, 16, (433, 63)) is None
+
+
+@pytest.mark.parametrize('x,expected', [(1310, 52), (98, 604), (803, None), (None, None)])
+def test_full_personal_bar_allows_reposition_only_at_edge_after_health_stalls(x, expected):
+    fight = SquadBattle(130)
+    frame = solo_scene(x)
+    for t in (0, 2, 4, 6):
+        assert fight.step(frame, t, (386, 189)) is None
+    move = fight.step(frame, 8, (386, 189))
+    assert (move[0] if move else None) == expected
+    assert fight.step(frame, 10, (386, 189)) is None
+
+
+def test_health_progress_and_missing_frames_break_stall_observation():
+    health = HealthWatch()
+    for t in (0, 2, 4, 6):
+        assert not health.stalled(solo_scene(1316), t)
+    assert not health.stalled(solo_scene(1316, 158), 8)
+    assert not health.stalled(Frame(screen()), 9)
+    for t in (10, 12, 14, 16, 21):
+        assert not health.stalled(solo_scene(1316, 158), t)
+
+
+def charge(*rows, warning=True, feet=None):
+    image = screen('war_charge') if warning else screen()
+    for y in rows:
+        image[y:y + 7, 200:1270] = (60, 54, 135)
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('start,goal', [(522, 555), (403, 1057)])
+def test_charge_waits_for_two_red_edges_then_dodges_once(start, goal):
+    fight = SquadBattle(130)
+    assert fight.step(charge(), 12, (386, 140)) == 'wait'
+    assert fight.step(charge(start), 13, (386, 140)) == 'wait'
+    band = charge(start, start + 116)
+    assert fight.step(band, 15, (386, 140)) == (328, goal, 840)
+    assert fight.step(band, 16, (386, 140)) == 'wait'
+    assert fight.step(charge(warning=False), 17, (386, 140)) is None
+    assert fight.step(band, 17.5, (386, 140)) is None
+    assert fight.step(band, 38, (386, 140)) == (328, goal, 840)
+
+
+def test_charge_does_not_cross_back_into_the_band_or_block_forever():
+    charge_move = FugukiCharge()
+    assert charge_move.step(charge(522, 638, warning=False), 1) is None
+    assert charge_move.step(charge(522, 638, feet=(570, 413)), 2) == 'wait'
+    assert charge_move.step(charge(522, 569), 3) == 'wait'
+    assert charge_move.step(charge(522, 596, 706), 4) == 'wait'
+    assert charge_move.step(charge(), 7) is None
+
+
+@pytest.mark.parametrize('level', [110, 140])
+def test_other_raids_ignore_war_charge(level):
+    assert SquadBattle(level).step(charge(522, 638), 0, None) is None
+
+
+@pytest.mark.parametrize('shift', [0, 17])
+def test_last_stage_is_separate_from_the_brothers(shift):
+    beast = Frame(screen('kinkaku_beast', offset=shift))
+    assert transformed(beast)
+    assert brothers(beast) is None
+    assert not transformed(Frame(screen('kinkaku', 'ginkaku', offset=shift)))
+
+
+@pytest.mark.parametrize('shift', [0, 17])
+@pytest.mark.parametrize('labels', [('kinkaku', 'ginkaku'), ('kinkaku',), ('ginkaku',)])
+@pytest.mark.parametrize('seal', [0, 10, 40, 60, 70, 80, 100])
+def test_seals_follow_live_portrait_and_count_half_diamonds(shift, labels, seal):
+    image = screen(*labels, offset=shift)
+    for index in range(seal // 10):
+        x = 564 - (index // 2) * 17 + shift
+        y = 48 if index % 2 == 0 else 40
+        image[y:y + 7, x - 4:x + 4] = (22, 204, 245)
+    assert brothers(Frame(image)) == ('kinkaku' in labels, 'ginkaku' in labels, seal)
+
+
+def test_obscured_seals_are_unknown():
+    image = screen('ginkaku')
+    image[37:61, 514:550] = 255
+    assert brothers(Frame(image)) == (False, True, None)
+
+
+def spawn(x=None, *, ready=True):
+    image = screen('kinkaku_beast')
+    if x:
+        image[710:723, x - 32:x + 32] = (255, 210, 20)
+    if ready:
+        image[548:581, 1132:1167] = (0, 145, 255)
+    frame = Frame(image)
+    frame.feet = None
+    return frame
+
+
+@pytest.mark.parametrize('x,side', [(280, 1), (541, 0), (1050, -1)])
+def test_opening_waits_for_skill_and_uses_spawn_before_effects_cover_it(x, side):
+    battle = KinkakuBattle()
+    assert battle.step(spawn(x, ready=False), .2, None) == 'wait'
+    assert battle.step(spawn(ready=False), 1.3, (480, 0)) == 'wait'
+    end_x, end_y, duration = battle.step(spawn(), 1.6, (480, 0))
+    assert end_y < 826
+    if side:
+        assert (end_x - 328) * side > 100
+    else:
+        assert abs(end_x - 328) < 20
+    assert 360 <= duration <= 1050
+    assert battle.step(spawn(), 2.5, (480, 0)) is None
+
+
+def test_unavailable_skill_does_not_leave_player_waiting():
+    assert KinkakuBattle().step(spawn(ready=False), 2.4, None) == (318, 557, 614)
+
+
+def at_edge(x, *, color=(255, 230, 40), y=522, lower=True):
+    image = spawn().bgr
+    cv2.ellipse(image, (x, y), (84, 28), 0, 0, 360, color, 10)
+    if not lower:
+        image[y + 7:y + 56] = 0
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x,side', [(1252, -1), (1070, -1), (306, 1)])
+@pytest.mark.parametrize('moved', [False, True])
+def test_opening_rechecks_current_ring_once_when_pushed_away_at_zero_damage(x, side, moved):
+    battle = KinkakuBattle()
+    assert battle.step(spawn(550, ready=moved), 1.1, (386, 0)) == ((318, 557, 614) if moved else 'wait')
+    move = battle.step(at_edge(x), 2.9, (433, 0))
+    assert (move[0] - 328) * side > 200
+    assert abs(move[1] - 826) < 50
+    assert battle.step(at_edge(x), 3.8, (433, 0)) is None
+
+
+@pytest.mark.parametrize('damage', [None, (480, 38)])
+def test_opening_correction_requires_current_zero_damage(damage):
+    battle = KinkakuBattle()
+    battle.step(spawn(550), 1.1, (386, 0))
+    assert battle.step(at_edge(1250), 2.9, damage) is None
+
+
+@pytest.mark.parametrize('options', [
+    {'color': (255, 130, 5)}, {'color': (190, 165, 20)}, {'lower': False}, {'y': 715}, {'x': 730},
+])
+def test_teammate_flash_or_spawn_position_does_not_interrupt_opening(options):
+    battle = KinkakuBattle()
+    battle.step(spawn(550), 1.1, (386, 0))
+    frame = at_edge(**{'x': 1250, **options})
+    assert battle.step(frame, 2.9, (433, 0)) is None
+
+
+def test_dark_blue_teammate_does_not_override_player_spawn():
+    frame = spawn(320)
+    frame.bgr[700:732, 572:695] = (255, 130, 5)
+    assert KinkakuBattle().step(frame, 1.1, (386, 0))[0] > 430
+
+
+def test_unknown_damage_cannot_cause_repeated_moves():
+    battle = KinkakuBattle()
+    frame = spawn()
+    assert battle.step(frame, 1.1, None)
+    for elapsed, value in [(3, (480, 0)), (4, (480, 0)), (5, None), (6, (433, 0)), (7, (480, 0))]:
+        assert battle.step(frame, elapsed, value) is None
+    assert battle.step(frame, 8, (480, 0))[0] < 328
+    assert battle.step(frame, 9, (480, 0)) is None
+    assert battle.step(frame, 10, (480, 0)) is None
+    assert battle.step(frame, 12, (480, 0))[0] > 328
+
+
+def behind_skills(color=(255, 230, 40)):
+    image = screen('kinkaku_beast')
+    arc = markers()['glow'][32:, 90:]
+    image[554:594, 1314:1404][arc > 0] = color
+    # 技能按钮和特效遮住左边，只露出右侧短弧。
+    cv2.circle(image, (1279, 545), 34, (244, 193, 82), -1)
+    image[554:594, 1314:1338] = 0
+    return Frame(image)
+
+
+def test_final_boss_can_recover_from_a_ring_hidden_by_the_skill_buttons():
+    f = behind_skills()
+    assert f.feet is None
+    fight = KinkakuBattle()
+    assert fight.step(f, 3, (433, 88)) is None
+    assert fight.step(f, 9, (433, 91)) is None
+    assert fight.step(f, 14, (433, 43)) is None
+    assert fight.step(f, 16, (433, 43))[0] < 328
+    assert fight.step(f, 17, (433, 43)) is None
+
+
+def test_partial_ring_ignores_dark_teammate_and_flash_and_yields_to_visible_feet():
+    fight = KinkakuBattle()
+    assert fight.step(behind_skills(), 2, (433, 43)) is None
+    assert fight.step(behind_skills((162, 124, 20)), 9, (433, 43)) is None
+    flash = behind_skills()
+    flash.bgr[478:686, 1274:] = (255, 230, 40)
+    assert fight.step(flash, 10, (433, 43)) is None
+    central = behind_skills()
+    central.feet = (700, 551)
+    assert fight.step(central, 11, (433, 43)) is None
+
+
+def test_confirmed_hit_does_not_trigger_opening_until_reentry():
+    battle = KinkakuBattle()
+    frame = spawn(520)
+    assert battle.step(frame, .6, (433, 36)) is None
+    for moment in [1.3, 2.8, 4.6, 6.4]:
+        assert battle.step(frame, moment, (480, 0)) is None
+    frame.feet = (1193, 563)
+    assert battle.step(frame, 7, (386, 183)) is None
+    assert battle.step(frame, 14, (386, 181))[0] < 328
+    assert KinkakuBattle().step(frame, 1.3, (480, 0)) == (318, 557, 614)
+
+
+def select_map(phase, *labels):
+    return screen('phase_time', 'phase_' + str(phase), *labels)
+
+
+def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
+    image = select_map(2, 'war_swords', 'war_mangetsu', 'war_zabuza')
+    image[5:56, 921:957] = 198
+    assert select(Frame(image), 1, 0) == ('鬼灯', (625, 245))
+    image[5:56, 921:957] = 71
+    assert select(Frame(image), 1, 0) is None
+    image[5:56, 729:765] = 178
+    assert select(Frame(image), 2, 0)[0] == '再不斩'
+
+
+def test_high_seals_favor_support_but_not_after_two_successful_support_battles():
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver', 'war_asuma')
+    for x in range(496, 565, 17):
+        image[40:55, x - 4:x + 4] = (22, 204, 245)
+    f = Frame(image)
+    assert select(f, 1, 0, support=1)[0] == '阿斯玛'
+    assert select(f, 1, 0, support=2)[0] == '金角'
+    assert select(f, 2, 0, support=2)[0] == '银角'
+
+
+@pytest.mark.parametrize('key,team,expected', [('war_busy_gold', 1, '银角'), ('war_busy_silver', 2, '金角')])
+@pytest.mark.parametrize('row', [55, 143])
+def test_brothers_use_occupancy_in_any_squad_row(key, team, expected, row):
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver')
+    tag = markers()[key]
+    h, w = tag.shape
+    image[row:row + h, 201:201 + w][tag > 0] = (0, 182, 255)
+    f = Frame(image)
+    assert select(f, team, 0, stable_frames=3) is None
+    assert select(f, team, 0, stable_frames=4)[0] == expected
+
+
+def test_captain_can_support_when_both_brothers_are_being_challenged():
+    image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver')
+    for key, row in [('war_busy_gold', 55), ('war_busy_silver', 143)]:
+        tag = markers()[key]
+        h, w = tag.shape
+        image[row:row+h, 201:201+w][tag > 0] = (0, 182, 255)
+    assert select(Frame(image), 1, 8, support=1, stable_frames=8)[0] == '金角'
+    image[143:143+h, 201:201+w] = 0
+    assert select(Frame(image), 1, 8, support=1, stable_frames=8)[0] == '银角'
+
+
+@pytest.mark.parametrize('key,expected', [('war_gold', '金角'), ('war_silver', '银角')])
+def test_clipped_plate_near_right_edge_can_be_used_above_the_guide(key, expected):
+    image = select_map(3, 'kinkaku', 'ginkaku')
+    m = markers()[key]
+    image[194:194+len(m), 1410:] = m[:, :30, None] * 255
+    label, (x, y) = select(Frame(image), 2, 9, stable_frames=4)
+    assert label == expected and 1410 <= x <= 1428 and y < 286
+    image[244:194+len(m), 1410:] = 255
+    assert select(Frame(image), 2, 9, stable_frames=4) == (label, (x, y))
+    image[194:194+len(m), 1410:] = 0
+    image[312:312+len(m), 1410:] = m[:, :30, None] * 255
+    assert select(Frame(image), 2, 9, stable_frames=4)[0] == '找金银角'
+
+
+def test_inactive_brother_and_misread_lookalike_are_not_selected():
+    image = select_map(3, 'ginkaku', 'war_gold')
+    result = select(Frame(image), 1, 0, stable_frames=4)
+    assert result and result[0] == '找金银角'
+    image = select_map(3, 'kinkaku', 'war_silver')
+    assert select(Frame(image), 1, 0, stable_frames=4) == ('金角', (222, 255))
+
+
+@pytest.mark.parametrize('seconds', [8, 9, 10, 15])
+def test_wait_for_reentry_needs_centered_message_and_number(seconds):
+    key = f'war_delay_{seconds}'
+    image = screen(key)
+    assert not challenge_delay(Frame(image))
+    label = markers()['war_delay']
+    h, w = label.shape
+    x = 630 if seconds >= 10 else 624
+    image[385:385+h, x:x+w] = label[..., None] * 255
+    assert challenge_delay(Frame(image)) == seconds
+    assert not challenge_delay(Frame(screen('war_delay')))
+    assert not challenge_delay(Frame(np.roll(image, -325, axis=0)))
+
+
+def test_transformed_entry_needs_its_portrait_and_confirmed_phase():
+    f = Frame(select_map(4, 'kinkaku_beast', 'war_beast'))
+    assert select(f, 1, 0) == ('金角尾兽化', (735, 164))
+    f = Frame(select_map(4, 'kinkaku_beast'))
+    assert select(f, 1, 0, stable_frames=2) is None
+    assert select(f, 1, 0, stable_frames=3) == ('金角尾兽化', (735, 152))
+    assert select(f, None, 0, stable_frames=4) is None
+    for phase, label in [(3, 'kinkaku_beast'), (4, 'confirm'), (4, 'cancel')]:
+        f = Frame(select_map(phase, 'kinkaku_beast', 'war_beast', label))
+        assert select(f, 1, 0, stable_frames=5) is None
+    assert select(Frame(select_map(4, 'war_beast')), 2, 0, stable_frames=4) is None

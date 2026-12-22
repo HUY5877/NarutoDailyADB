@@ -1,0 +1,193 @@
+"""十二人团练习。只在确认无奖励后进场，不接受正式挑战。"""
+import logging
+
+from naruto_daily.common.execution import check_execution
+from naruto_daily.common.visual import VisualError
+from .captain import SquadCaptain
+from .combat import Combat, SKILLS
+from .gameplay import map_phase, phase_finished
+from .member import player_defeated
+from .raid import TeamRaid
+from .squad_battle import SquadBattle
+from .tailed_beasts.battle import boss_notice, full_revives
+from .vision import live_frames
+
+LOGGER = logging.getLogger('naruto_daily')
+REVIVE = ('使用一次小队复活', (926, 628))
+
+
+class SquadFight(Combat):
+    """每轮匹配新建一份。小战结束回到地图，队伍权限可以改变。"""
+
+    def __init__(self, raid):
+        super().__init__(raid)
+        self.level = raid.level
+        self.captain = SquadCaptain(self.level, raid.seat, is_captain=raid.squad_leader)
+        self.dead = self.revived = False
+        self.battle = self.phase = None
+
+    def map_step(self, frame):
+        self.battle = None
+        self.dead = False
+        phase = map_phase(frame)
+        if phase and phase != self.phase and phase + 1 < self.raid.final_step:
+            self.phase = phase
+            self.raid.progress(phase + 1, '%s进入第 %d 阶段', self.raid.name, phase)
+        flag, squad = self.raid.member.map_role(frame)
+        action = self.captain.step(frame, self.clock(), flag, squad)
+        if not action:
+            self.raid.pause(.83)
+            return
+        label, command = action
+        LOGGER.info('第 %d 队小队长选择%s', self.captain.squad, label)
+        if len(command) == 2:
+            self.raid.tap(*command, delay=1.6)
+        else:
+            check_execution()
+            self.client.swipe(328, 826, *command)
+            self.raid.pause(.55)
+
+    def command(self, frame, now):
+        # 过场特写能超过五秒。只有地图、加载席位或确认复活才重置开场动作。
+        if self.battle is None:
+            self.battle = SquadBattle(self.level)
+            self.started = now
+        damage = self.raid.member.damage_bar(frame)
+        return self.battle.step(frame, now - self.started, damage)
+
+    def fight(self, frame, tap):
+        if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
+            self.phase = 1
+            self.raid.progress(2, '%s进入第 1 阶段', self.raid.name)
+        self.captain.battle()
+        # 左上角是自己。底部红叉也会在击败敌人时出现，不能据此锁死下一轮。
+        self.dead = self.dead or player_defeated(frame)
+        if self.dead or frame.defeated():
+            self.raid.pause(.84)
+            return
+        move = self.command(frame, self.clock())
+        if move == 'wait':
+            self.raid.pause(.27)
+        elif move:
+            check_execution()
+            self.client.swipe(328, 826, *move)
+            self.raid.pause(.22)
+        else:
+            self.attack(tap)
+
+    def prompt(self, frame):
+        if frame.page not in (None, 'notice') or frame.stage:
+            return None
+        # 普通的单按钮弹窗不能点。只有对应的正文和按钮一起出现才允许继续。
+        if phase_finished(frame):
+            return '确认本阶段完成', (720, 510)
+        if self.level == 140 and boss_notice(frame):
+            return '确认白面具提示', (716, 509)
+        if frame.page == 'notice':
+            return None
+        if frame.guide_open:
+            return '关闭关卡攻略', (751, 40)
+        if self.level == 140 and not self.revived and full_revives(frame):
+            return REVIVE
+        if (self.level == 130 and frame.has('cancel') and frame.has('war_seal', .88)
+                and frame.has('war_proceed', .85)):
+            return '继续挑战金银角', (582, 509)
+
+    def run(self):
+        last_seen = self.clock()
+        with live_frames(self.raid) as read, self.client.battle_taps(SKILLS) as tap:
+            while self.clock() - last_seen < 126:
+                frame = read()
+                if frame.victory:
+                    return frame
+                # 离队通知下仍能看到战斗按钮，先停手复核。转场时以新出现的通关页为准。
+                if frame.timeout_confirm or frame.page == 'expired_room':
+                    self.raid.pause(.55)
+                    fresh = self.raid.frame()
+                    if fresh.victory or (frame.timeout_confirm and fresh.timeout_confirm) or (
+                            frame.page == fresh.page == 'expired_room'):
+                        return fresh
+                    continue
+                if frame.page == 'update_required':
+                    raise VisualError('游戏要求重启更新，暂停团本')
+                if frame.page == 'disband':
+                    raise VisualError('检测到解散团队确认框，停止点击')
+                if frame.stage and frame.page != 'notice':
+                    last_seen = self.clock()
+                    if frame.stage == 'map':
+                        self.map_step(frame)
+                    else:
+                        self.fight(frame, tap)
+                    continue
+                # 加载后被移出也可能直接回列表。过场短暂露出大厅时，保留随后出现的通关页。
+                if frame.page in (*self.raid.entry, 'teams', 'missions', 'member', 'host'):
+                    self.raid.pause(3.1)
+                    fresh = self.raid.frame()
+                    if fresh.victory or (fresh.page == frame.page and not fresh.stage):
+                        return fresh
+                    continue
+                if not frame.page and frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'):
+                    self.raid.tap(1285, 68, delay=.93)
+                    continue
+                prompt = self.prompt(frame)
+                if prompt:
+                    self.raid.pause(.45)
+                    fresh = self.raid.frame()
+                    if fresh.victory:
+                        return fresh
+                    if self.prompt(fresh) == prompt:
+                        label, point = prompt
+                        LOGGER.info(label)
+                        self.raid.tap(*point, delay=1.4)
+                        if prompt == REVIVE:
+                            self.dead, self.revived = False, True
+                            self.battle = None
+                    continue
+                if frame.page == 'notice':
+                    self.raid.pause(.5)
+                    continue
+                position = self.raid.member.loading_position(frame)
+                self.captain.transition(position)
+                if position:
+                    self.dead = False
+                    self.battle = None
+                self.raid.pause(.71)
+        raise VisualError(f'{self.raid.name}长时间未确认小战、地图或结算')
+
+
+class SquadPractice(TeamRaid):
+    battle_type = SquadFight
+
+    def __init__(self, client, clock, sleep, *, difficulty):
+        super().__init__(client, clock, sleep)
+        if difficulty not in ('普通', '修罗'):
+            raise ValueError('练习难度仅支持普通或修罗')
+        self.difficulty = difficulty
+
+    def select(self, frame):
+        # 退出原房后「忍者挑战」比左上角资料栏先出现，等昵称显示再进大厅。
+        if frame.page == 'home':
+            end = self.clock() + 8
+            while self.home_member(frame) is None:
+                if self.clock() >= end:
+                    raise VisualError('未从主页确认本号昵称，停止组队')
+                self.pause(.45)
+                frame = self.wait('home', timeout=3)
+        return super().select(frame)
+
+    def enter(self, frame, practice, *, retry=False):
+        if not practice or frame.page != self.frame_type.selected_page or frame.has('active'):
+            raise VisualError('未确认可供无奖励练习的副本，停止操作')
+        if self.member is None:
+            raise VisualError('未从主页确认本号昵称，停止组队')
+        if frame.difficulty and frame.difficulty != self.difficulty:
+            self.tap(1011 if self.difficulty == '普通' else 1206, frame.mode_y, delay=1)
+            frame = self.wait(self.frame_type.selected_page)
+        if frame.difficulty != self.difficulty or frame.has('active'):
+            raise VisualError('未确认练习难度或仍有挑战任务，停止操作')
+        return super().enter(frame, True, retry=retry)
+
+    def run(self, seconds, *, practice=True, max_retries=2):
+        if practice is not True:
+            raise VisualError('十二人团仅支持无奖励练习')
+        return super().run(seconds, practice=True, max_retries=max_retries)

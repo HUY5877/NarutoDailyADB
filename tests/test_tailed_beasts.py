@@ -1,0 +1,394 @@
+"""尾兽战场的阶段提示、共享复活次数与开局走位。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_team_raid.tailed_beasts.battle import (
+    HostBattle, StatueBattle, TailBattle, boss_notice, final_stage, first_stage, full_revives, second_stage,
+)
+from naruto_team_raid.tailed_beasts.navigation import select
+from naruto_team_raid.vision import Frame, ORIGINS, markers
+
+
+def scene(*labels, shift=0, dark=False, cross=False):
+    image = np.zeros((810, 1440, 3), np.uint8)
+    for name in labels:
+        x, y = ORIGINS[name]
+        mark = markers()[name]
+        if name == 'masked_man':
+            x += shift
+        h, w = mark.shape
+        value = 56 if dark and name == 'masked_man' else 255
+        image[y:y+h, x:x+w] = mark[..., None] * value
+    if cross:
+        red = cv2.resize(markers()['red_cross'], (56, 56)) > 0
+        image[31:87, 28:84][red] = (3, 19, 122)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('shift', (0, 17))
+def test_white_mask_notice_and_live_fight_are_distinct(shift):
+    live = scene('masked_man', shift=shift)
+    assert final_stage(live)
+    assert not boss_notice(live)
+    labels = ('masked_man', 'battle_notice', 'battle_notice_ok')
+    notice = scene(*labels, shift=shift, dark=True)
+    assert boss_notice(notice)
+    assert not final_stage(notice)
+    for absent in labels:
+        assert not boss_notice(scene(*(t for t in labels if t != absent), dark=True))
+    assert not boss_notice(scene(*labels, 'cancel', dark=True))
+
+
+def test_revive_requires_full_count_defeat_and_current_target():
+    labels = ('masked_man', 'squad_revive', 'squad_lives', 'squad_full_lives')
+    assert full_revives(scene(*labels, dark=True, cross=True))
+    for absent in labels:
+        assert not full_revives(scene(*(t for t in labels if t != absent), dark=True, cross=True))
+    assert not full_revives(scene(*labels, dark=True))
+    assert not full_revives(scene(*labels, cross=True))
+    for action in ('cancel', 'confirm'):
+        assert not full_revives(scene(*labels, action, dark=True, cross=True))
+
+
+def test_approach_before_attacking_and_stop_adjusting_on_hit():
+    fight = StatueBattle()
+    f = scene('masked_man')
+    assert fight.step(f, .2, None) == 'wait'
+    assert fight.step(f, 1.3, (438, 0)) == (336, 557, 685)
+    assert fight.step(f, 2, None) is None
+    assert fight.step(f, 3, (482, 0)) is None
+    assert fight.step(f, 4, (482, 0)) is None
+    assert fight.step(f, 5, (482, 0)) is None
+    f.feet = (770, 691)
+    assert fight.step(f, 5.5, (482, 0)) == (336, 557, 636)
+    assert fight.step(f, 7, (438, 154)) is None
+    for second in range(10, 17):
+        assert fight.step(f, second, (438, 0)) is None
+
+
+@pytest.mark.parametrize('x,side', [(315, 1), (1008, -1)])
+def test_after_unknown_damage_wait_for_three_clear_reads(x, side):
+    fight = StatueBattle()
+    f = scene('masked_man')
+    f.feet = (x, 597)
+    assert fight.step(f, 1.3, (438, 0))
+    for t, damage in [(5, (438, 0)), (6, None), (7, (438, 0)), (8, (438, 0))]:
+        assert fight.step(f, t, damage) is None
+    target = fight.step(f, 9, (438, 0))
+    assert (target[0] - 328) * side > 0
+    assert fight.step(f, 10, (438, 0)) is None
+    assert StatueBattle().step(f, 1.5, (438, 133)) is None
+
+
+def test_four_beasts_require_the_second_stage_header():
+    f = scene('four_beasts')
+    assert second_stage(f)
+    assert not first_stage(f) and not final_stage(f)
+    for name in ('six_hosts', 'masked_man', 'beast_tails_header', 'phase_2', 'kinkaku_beast'):
+        assert not second_stage(scene(name))
+
+
+@pytest.mark.parametrize('x,side', [(454, 1), (890, -1)])
+def test_tail_opening_remembers_partial_ring_through_skill_flash(x, side):
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.feet = None
+    f.bgr[694:706, x:x + 34] = (255, 179, 60)
+    assert fight.step(f, .02, None) == 'wait'
+    clear = scene('four_beasts')
+    assert fight.step(clear, .97, (482, 0)) == 'wait'
+    move = fight.step(clear, 1.2, (482, 0))
+    assert (move[0] - 328) * side > 0 and move[1] < 826
+    assert fight.step(clear, 2, (482, 0)) is None
+    assert fight.step(clear, 6, (482, 73)) is None
+
+
+def test_tail_opening_stays_put_on_hit_or_ambiguous_blue_flash():
+    f = scene('four_beasts')
+    f.feet = (916, 690)
+    assert TailBattle().step(f, 1.2, (438, 81)) is None
+    assert TailBattle().step(f, 1.2, (438, 0))[0] < 328
+    f.feet = None
+    assert TailBattle().step(f, 1.2, (438, 0)) is None
+    for x in (462, 886):
+        f.bgr[688:701, x:x + 36] = (255, 179, 60)
+    assert TailBattle().step(f, 1.2, (438, 0)) is None
+
+
+@pytest.mark.parametrize('edge,sign', [(80, 1), (1360, -1)])
+def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, sign):
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.feet = (411, 751)
+    assert fight.step(f, 1.3, None)[0] > 328
+    for elapsed, feet in [(7, None), (8, (774, 598))]:
+        f.feet = feet
+        assert fight.step(f, elapsed, (438, 0)) is None
+    assert fight.step(f, 12, None) is None
+    f.feet = (edge, 692)
+    assert (fight.step(f, 13, None)[0] - 328) * sign > 0
+    assert fight.step(f, 14, None) is None
+    assert fight.step(f, 19, (438, 40)) is None
+    assert fight.step(f, 26, None) is None
+    assert (fight.step(f, 31, None)[0] - 328) * sign > 0
+
+
+def test_host_opening_and_stalled_damage_recovers_from_right():
+    frame = scene('six_hosts')
+    assert first_stage(frame)
+    assert not first_stage(scene('masked_man'))
+    assert not final_stage(frame)
+    fight = HostBattle()
+    assert fight.step(frame, 0, None) == 'wait'
+    assert fight.step(frame, 1.2, (438, 0))[0] > 328
+    assert fight.step(frame, 4, (438, 108)) is None
+    assert fight.step(frame, 6, (438, 160)) is None
+    assert fight.step(frame, 13, (438, 160)) is None
+    assert fight.step(frame, 17, None) is None
+    frame.feet = (1336, 460)
+    assert fight.step(frame, 18, (438, 160))[0] < 328
+    assert fight.step(frame, 21, (438, 160)) is None
+    frame.feet = (188, 460)
+    assert fight.step(frame, 28, (438, 160))[0] > 328
+
+
+def recovery_scene(*, missing=None, feet=(1270, 544), pad_x=755, long_notice=False):
+    names = ('six_hosts', 'roshi_burn', 'roshi_recovery')
+    image = scene(*(name for name in names if name != missing)).bgr
+    if long_notice:
+        image[194:232, 353:495] = image[194:232, 542:684]
+        image[194:232, 542:684] = 0
+    pad = image[488:556, pad_x-105:pad_x+105]
+    if missing != 'glow':
+        cv2.ellipse(pad, (105, 34), (90, 24), 0, 0, 360, (245, 226, 64), -1)
+    if missing != 'water':
+        pad[markers()['roshi_water'] > 0] = 255
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('x,sign', [(208, 1), (1260, -1)])
+def test_burning_player_moves_once_per_recovery_window(x, sign):
+    fight = HostBattle()
+    f = recovery_scene(feet=(x, 542), pad_x=650, long_notice=True)
+    move = fight.step(f, 13, (438, 72))
+    assert (move[0] - 328) * sign > 0 and 360 <= move[2] <= 1050
+    assert fight.step(f, 18, (438, 85)) is None
+    assert fight.step(f, 31, (438, 91)) == move
+
+
+@pytest.mark.parametrize('missing', ['six_hosts', 'roshi_burn', 'roshi_recovery', 'water', 'glow'])
+def test_no_detour_when_another_player_is_burning_or_pad_is_unclear(missing):
+    assert HostBattle().step(recovery_scene(missing=missing), 20, (438, 53)) is None
+
+
+@pytest.mark.parametrize('feet', [None, (758, 530)])
+def test_no_detour_when_feet_hidden_or_already_on_recovery_point(feet):
+    assert HostBattle().step(recovery_scene(feet=feet), 20, (438, 53)) is None
+
+
+def test_host_interrupted_opener_waits_for_feet_before_turning():
+    f = scene('six_hosts')
+    zero = (438, 0)
+    fight = HostBattle()
+    assert fight.step(f, .86, zero) == 'wait'
+    assert fight.step(f, 1.3, None)[0] > 328
+    assert fight.step(f, 4.3, zero) is None
+    assert fight.step(f, 7.45, zero) is None
+    f.feet = (172, 534)
+    assert fight.step(f, 9.1, zero)[0] > 328
+
+
+def test_host_obscured_opener_still_searches_within_ten_seconds():
+    f = scene('six_hosts')
+    fight = HostBattle()
+    assert fight.step(f, 1.3, None)[0] > 328
+    assert fight.step(f, 4, (438, 0)) is None
+    assert fight.step(f, 9.5, (438, 0)) is None
+    assert fight.step(f, 10, (438, 0)) is not None
+
+
+def host_rings(own, enemy=None):
+    frame = scene('six_hosts')
+    frame.feet = None
+    cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (252, 222, 85), 10)
+    if enemy:
+        cv2.ellipse(frame.bgr, enemy, (94, 34), 0, 0, 360, (58, 131, 243), -1)
+    return frame
+
+
+@pytest.mark.parametrize('own_x,side', [(1308, -1), (990, -1), (150, 1)])
+def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
+    frame = host_rings((own_x, 456))
+    battle = HostBattle()
+    battle.side = -side
+    assert battle.step(frame, 3, (438, 0)) is None
+    assert battle.step(frame, 9, None) is None
+    move = battle.step(frame, 10, (438, 0))
+    assert (move[0] - 328) * side > 0
+    assert battle.step(frame, 12, (438, 0)) is None
+
+
+def test_stalled_host_tracks_visible_target_before_turning_back():
+    battle = HostBattle()
+    battle.side = -1
+    frame = host_rings((680, 456), (1016, 444))
+    assert battle.step(frame, 3, (438, 0)) is None
+    x, y, duration = battle.step(frame, 9, (438, 0))
+    assert x > 328 and y == 826 and 390 < duration < 700
+    frame = host_rings((558, 398), (574, 676))
+    x, y, duration = battle.step(frame, 15, (438, 0))
+    assert abs(x - 328) < 35 and 990 < y < 1080
+
+
+def test_in_reach_stalled_host_attacks_in_place_then_rechecks():
+    frame = host_rings((615, 456), (720, 454))
+    battle = HostBattle()
+    battle.step(frame, 3, (438, 0))
+    assert battle.step(frame, 9, (438, 0)) is None
+    frame = host_rings((645, 456), (414, 454))
+    assert battle.step(frame, 10, (438, 0))[0] < 328
+
+
+def test_stalled_host_ignores_teammate_and_ambiguous_skill_light():
+    f = scene('six_hosts')
+    f.feet = None
+    cv2.ellipse(f.bgr, (1180, 455), (84, 28), 0, 0, 360, (197, 150, 32), 10)
+    cv2.circle(f.bgr, (1290, 610), 81, (250, 225, 50), -1)
+    battle = HostBattle()
+    battle.step(f, 3, (438, 0))
+    assert battle.step(f, 9, (438, 0))[0] > 328
+
+
+def test_host_hit_before_opening_or_an_interrupted_fight():
+    f = scene('six_hosts')
+    assert HostBattle().step(f, .8, (438, 31)) is None
+    assert HostBattle().step(f, 26, (438, 160)) is None
+    assert HostBattle().step(f, 26, None) is None
+
+
+@pytest.mark.parametrize('side,expected', [
+    (0, (566, 665, 1290)), (1390, (114, 649, 1570)),
+])
+def test_statue_knockback_requires_stalled_damage_and_same_edge(side, expected):
+    f = scene('masked_man')
+    f.bgr[750:783, side:side+45] = (245, 180, 24)
+    fight = StatueBattle()
+    assert fight.step(f, 3, (471, 35)) is None
+    assert fight.step(f, 9, (471, 42)) is None  # 伤害还在上升
+    assert fight.step(f, 14, None) is None
+    assert fight.step(f, 15, (471, 41)) is None
+    assert fight.step(f, 16, (471, 41)) == expected
+    assert fight.step(f, 17, (471, 41)) is None
+    assert fight.step(f, 20, (471, 45)) is None
+
+
+@pytest.mark.parametrize('center, expected', [(93, (566, 665, 1290)), (1346, (114, 649, 1570))])
+def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(center, expected):
+    f = scene('masked_man')
+    ring = markers()['ring']
+    h, w = ring.shape
+    x = center - w // 2
+    f.bgr[582:582+h, x:x+w][ring > 0] = (190, 172, 48)
+    other = 1370 if center < 720 else 30
+    f.bgr[752:797, other:other+42] = (248, 208, 42)
+    fight = StatueBattle()
+    assert fight.step(f, 3, (438, 80)) is None
+    assert fight.step(f, 8, (438, 80)) == expected
+
+
+def test_statue_ignores_dark_teammate_and_ambiguous_side_rings():
+    f = scene('masked_man')
+    f.bgr[748:798, 1370:1412] = (208, 131, 48)
+    both = scene('masked_man')
+    ring = markers()['ring']
+    h, w = ring.shape
+    for x in (8, 1440-w-8):
+        both.bgr[589:589+h, x:x+w][ring > 0] = (235, 204, 57)
+    for frame in (f, both):
+        fight = StatueBattle()
+        assert fight.step(frame, 2, (438, 80)) is None
+        assert fight.step(frame, 8, (438, 80)) is None
+
+
+def test_statue_ignore_both_edges_opposite_sides_and_unconfirmed_target():
+    fight = StatueBattle()
+    left, right, both, other = (scene('masked_man'), scene('masked_man'),
+                                scene('masked_man'), scene('six_hosts'))
+    for frame in (left, both, other):
+        frame.bgr[760:797, 18:64] = (255, 194, 17)
+    for frame in (right, both):
+        frame.bgr[760:797, 1370:1410] = (255, 194, 17)
+    for t, frame in enumerate([left, right, both, both, other, other, left, right, left]):
+        assert fight.step(frame, t * 3, (487, 36)) is None
+
+
+def target_map(phase, *labels, alive=()):
+    header = ('beast_hosts_header', 'beast_tails_header', 'beast_statue_header')[phase - 1]
+    f = scene('phase_time', 'phase_' + str(phase), header, *labels)
+    for x in alive:
+        f.bgr[18:58, x - 15:x + 15] = (27, 119, 190)
+    return f
+
+
+def test_hosts_rotate_only_through_colored_portraits():
+    frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(1008, 861))
+    assert select(frame, 1, 0) == ('羽高', (509, 176))
+    assert select(frame, 2, 0)[0] == '老紫'
+    assert select(frame, 1, 2)[0] == '找人柱力'
+    frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(861,))
+    assert select(frame, 1, 2)[0] == '老紫'
+    assert select(target_map(1, 'beast_utakata'), 1, 0) is None
+
+
+def test_mask_support_then_remaining_beasts_only():
+    frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(754, 821, 889))
+    assert select(frame, 4, 0)[0] == '白面具'
+    assert select(frame, 2, 0) == ('三尾矶抚', (725, 428))
+    assert select(frame, 4, 2)[0] == '三尾矶抚'
+    frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(889,))
+    assert select(frame, 1, 0)[0] == '三尾矶抚'
+    assert select(target_map(2, 'beast_isobu'), 3, 0) is None
+
+
+def test_stars_skip_completed_parts_and_respect_hidden_final_label():
+    labels = ('beast_head', 'beast_back', 'beast_trunk', 'beast_mask_final')
+    f = target_map(3, *labels)
+    assert [select(f, n, 0)[0] for n in range(1, 5)] == ['魔像头部', '魔像后背', '魔像躯干', '白面具主战']
+    for number in range(1, 4):
+        f = target_map(3, *labels)
+        for point in (782, 866, 949)[:number]:
+            f.bgr[45:68, point - 11:point + 11] = (0, 175, 255)
+        assert select(f, 1, 0)[0] == ['魔像后背', '魔像躯干', '白面具主战'][number - 1]
+    f = target_map(3, 'beast_head')
+    f.bgr[45:68, 771:793] = (0, 175, 255)
+    assert select(f, 4, 0) == ('白面具主战', (613, 407))
+
+
+def test_fourth_squad_can_unlock_parts_when_the_mask_label_is_covered():
+    f = target_map(3, 'beast_head', 'beast_back', 'beast_trunk')
+    assert select(f, 4, 0) == ('白面具主战', (613, 407))
+    assert select(f, 4, 1)[0] == '魔像头部'
+    assert select(f, 2, 0)[0] == '魔像后背'
+    assert select(target_map(3, 'beast_back'), 4, 0)[0] == '魔像后背'
+
+
+def test_locked_statue_avoids_the_mask_if_a_squad_has_already_entered():
+    f = target_map(3, 'beast_head', 'beast_back', 'beast_mask_final')
+    f.bgr[214:232, 230:304] = (20, 170, 235)
+    assert select(f, 3, 1, locked=True)[0] == '魔像头部'
+
+
+def test_locked_statue_without_a_head_anchor_requires_the_mask_label():
+    f = target_map(3, 'beast_back', 'beast_mask_final')
+    assert select(f, 1, 1, locked=True) == ('白面具主战', (614, 407))
+    assert select(target_map(3, 'beast_back'), 1, 1, locked=True) is None
+
+
+@pytest.mark.parametrize('extra', ['cancel', 'confirm'])
+def test_captain_map_does_not_choose_on_unrelated_screen(extra):
+    assert select(target_map(3, 'beast_head', extra), 2, 0) is None
+    assert select(target_map(3, 'beast_head'), None, 0) is None
+    assert select(scene('phase_3', 'phase_time', 'beast_head', 'beast_tails_header'), 1, 0) is None

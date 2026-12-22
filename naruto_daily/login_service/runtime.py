@@ -22,13 +22,15 @@ from typing import TYPE_CHECKING
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS
 from naruto_daily.common.environment import model_environment_for_child
 
+from naruto_weekly import ARENA_WEEKLY_SECONDS
+
 from .config import ServiceConfig
 from .ldplayer import LDPlayerError, LDPlayerPoolFull
 from .log_events import is_private_capture_message
 from .models import HttpError, ISO_PATTERN, TaskRecord, UUID_PATTERN, equal_secret, parse_submission
 from .queue import MockRedisQueue, RedisQueueError, RedisTaskQueue, SAFE_DRIVER_ERRORS, SAFE_TASK_ERROR
 from .run_logs import RedisRunReporter, TERMINAL as RUN_TERMINAL_STATUSES
-from .user_options import ARENA_WEEKLY_SECONDS
+from .user_options import task_message
 
 if TYPE_CHECKING:
     from .storage import ObjectStorage
@@ -275,7 +277,8 @@ class LoginRuntime:
         if self._redis_queue is None:
             if record.daily_status in {'failed', 'interrupted'}:
                 record.status = 'failed'
-                record.error = SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR)
+                record.error = task_message(record.user_options, record.daily_error_code,
+                                            SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR))
             return True
         try:
             # A false result means the lease/owner is gone; never recreate it.
@@ -611,7 +614,9 @@ class LoginRuntime:
                             raise ValueError("Unexpected daily completion")
                         action_count = count
                     elif event.get("type") == "error" and event.get("code") in SAFE_DRIVER_ERRORS:
-                        raise _WorkerError(SAFE_DRIVER_ERRORS[event["code"]], event["code"])
+                        code = event['code']
+                        raise _WorkerError(task_message(record.user_options,
+                                                        code, SAFE_DRIVER_ERRORS[code]), code)
                     elif daily:
                         raise ValueError("Invalid daily worker event")
                 exit_code = await asyncio.to_thread(child.wait)
@@ -895,6 +900,7 @@ class LoginRuntime:
                 secret_realm_completed=record.secret_realm_completed_at is not None,
                 **({'member_openid': member} if member else {}),
                 main_task=record.user_options.get('mainTask', 'daily'),
+                team_raid_mode=record.user_options.get('teamRaidMode', 'ten_tails'),
             )
             logger.info('QQ task notification sent for task %s (%s)', record.id, status,
                         extra={'backend_only': True})

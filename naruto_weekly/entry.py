@@ -9,7 +9,7 @@ from naruto_daily.common.model_workflow import ModelWorkflow
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError, _decode_png, find_template_in_png
 from naruto_daily.llm.client import MultimodalRequestError
 from naruto_daily.llm.diagnostics import model_request_context
-from naruto_daily.llm.prompts import arena_entry_prompt
+from .prompts import arena_entry_prompt
 
 LOGGER = logging.getLogger('naruto_daily')
 RESET_SWIPES = 5

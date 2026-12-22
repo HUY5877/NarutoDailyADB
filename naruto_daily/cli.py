@@ -22,12 +22,13 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     check = subparsers.add_parser("check", help="检查配置和设备")
     run = subparsers.add_parser("run", help="执行一个已配置任务")
-    run.add_argument("task", choices=(*TASK_ORDER, "login_only", "all"),
+    run.add_argument("task", choices=(*TASK_ORDER, "ten_tails", "login_only", "all"),
                      help="login 包含登录后的日常，login_only 仅做登录收尾")
     for command in (check, run):
         command.add_argument("--config", type=Path, required=True)
         command.add_argument("--adb-path", type=Path, help="本次使用的 adb.exe 路径，覆盖配置的 adb_path")
         command.add_argument("--serial", help="指定要操作的 ADB 设备，覆盖配置文件的 serial")
+    run.add_argument("--practice", action="store_true", help="仅限单独运行 ten_tails，只接受无奖励挑战")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--secret-mode", choices=("all", "once", "skip"), default="all",
                      help="有券逐场挑战、只完成今日首胜或不进秘境")
@@ -106,6 +107,8 @@ def main(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args = _parser().parse_args(argv)
     try:
+        if args.command == "run" and args.practice and args.task != "ten_tails":
+            raise TaskError("--practice 只能用于单独运行 ten_tails")
         if args.command == "run" and (args.resume_room or args.from_guide):
             if args.task != "secret_realm" or args.secret_mode == "skip":
                 option = "--resume-room" if args.resume_room else "--from-guide"
@@ -113,9 +116,10 @@ def main(
         preview = args.command == 'check' or args.dry_run
         settings = load_settings(args.config, preview=preview)
         if not preview:
+            configure_opencv_threads()
+        if not preview and args.task != "ten_tails":
             from naruto_daily.llm.gateway import initialize_gateway
             from naruto_daily.common.environment import EnvironmentConfigError
-            configure_opencv_threads()
             try:
                 initialize_gateway()
             except EnvironmentConfigError as error:
@@ -126,6 +130,8 @@ def main(
             print(f"ADB 设备已就绪，分辨率 {settings.screen_width}x{settings.screen_height}")
             return 0
         actions = _plan(settings, args)
+        if args.practice:
+            actions[0]["practice"] = True
         if args.task in ("all", "login") and not args.dry_run:
             print("完整流程将在 5 秒后开始，按 Ctrl+C 可取消。")
             for _ in range(5):

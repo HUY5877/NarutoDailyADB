@@ -1,0 +1,334 @@
+"""十二人团练习的难度、组队、切换地图和结算。不连接游戏。"""
+from types import SimpleNamespace
+
+import pytest
+
+from naruto_daily.common.visual import VisualError
+from naruto_team_raid.pain.raid import PainPractice
+from naruto_team_raid.shinobi_war.raid import WarPractice
+from naruto_team_raid.squad_raid import SquadFight
+from naruto_team_raid.tailed_beasts.raid import BeastPractice
+from naruto_team_raid.vision import markers
+from test_limbo import stamp
+from test_ten_tails import Device, hall, member, picture
+
+RAIDS = (PainPractice, WarPractice, BeastPractice)
+
+
+def scene(cls, *labels, **kwargs):
+    return cls.frame_type(picture(*labels, **kwargs).bgr)
+
+
+def victory(cls):
+    extra = () if cls == PainPractice else (cls.frame_type.selected_page + '_result',)
+    return scene(cls, 'back', 'clear_time', *extra)
+
+
+@pytest.mark.parametrize('cls,wrong', [(WarPractice, 'beast_result'), (BeastPractice, 'war_result')])
+def test_practice_needs_the_right_raid_title_even_with_back_and_clear_time(cls, wrong):
+    assert victory(cls).victory
+    for label in (wrong, 'limbo_result', 'victory'):
+        assert not scene(cls, 'back', 'clear_time', label).victory
+    assert not scene(cls, 'back', 'clear_time').victory
+    shura = victory(cls)
+    shura.mask[65:115] = 0
+    assert shura.victory
+    normal = scene(cls, 'back')
+    stamp(normal, 'clear_time', (608, 201))
+    stamp(normal, cls.frame_type.selected_page + '_result', (665, 76))
+    normal.mask[65:115] = 0
+    assert normal.victory
+
+
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_practice_cancels_a_ticket_cost_even_when_the_raid_name_is_obscured(cls):
+    chosen = selected(cls, '修罗')
+    prompt = scene(cls, 'cost', 'confirm', 'cancel')
+    r = setup_raid(cls, prompt, chosen, hall(), picture('ninja'), mode='修罗')
+    assert r.enter(chosen, True) is None
+    assert (1133, 680) in r.client.taps and (780, 680) not in r.client.taps
+    assert scene(cls, 'confirm', 'cancel').page is None
+
+
+def selected(cls, mode, *labels):
+    page = cls.frame_type.selected_page
+    f = scene(cls, 'menu', 'back', page + '_selected', page + '_story',
+              'challenge', 'tickets', *labels, cross=(1345, 46))
+    if mode:
+        x, y = (1011 if mode == '普通' else 1206), f.mode_y
+        f.bgr[y-12:y+12, x-10:x+10] = (0, 209, 248)
+    return f
+
+
+def lobby(cls, mode):
+    labels = {'普通': ['squad_normal'], '修罗': ['squad_shura'], None: []}
+    return scene(cls, cls.frame_type.selected_page + '_title', 'back', 'queue_button', *labels[mode])
+
+
+def setup_raid(cls, *frames, mode='普通'):
+    device = Device(*frames)
+    raid = cls(device, lambda: device.time, device.sleep, difficulty=mode)
+    raid.frame = device.frame
+    raid.member = SimpleNamespace(seat=lambda f: (3, 2), loading_position=lambda f: None,
+                                  damage_bar=lambda f: (42, 25), map_role=lambda f: (False, 3))
+    return raid
+
+
+def action(cls):
+    f = scene(cls, 'squad_pause', 'squad_clock')
+    f.attack_button = True
+    return f
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('mode', ['普通', '修罗'])
+def test_select_then_match_only_the_confirmed_difficulty(cls, mode):
+    other = '修罗' if mode == '普通' else '普通'
+    target = selected(cls, mode)
+    free = scene(cls, 'no_reward', 'cancel', 'confirm')
+    won = victory(cls)
+    team = scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
+    r = setup_raid(cls, selected(cls, other), target, free, lobby(cls, None), lobby(cls, mode),
+                   cls.frame_type(member('twelve').bgr), scene(cls, 'skip'), team, action(cls),
+                   won, won, hall(), picture('ninja'), mode=mode)
+    assert r.run(100, max_retries=0) == 'cleared'
+    assert r.seat == (3, 2)
+    assert r.client.taps == [
+        (1348 if mode == '普通' else 1608, round(target.mode_y * 4 / 3)),
+        (1693, 900), (780, 680), (1289, 885), (173, 1021), (1857, 51)]
+    assert r.client.skills > 0 and not r.client.connected
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_unknown_or_wrong_difficulty_cannot_start_queue(cls):
+    r = setup_raid(cls)
+    with pytest.raises(VisualError, match='难度'):
+        r.enter(selected(cls, None), True)
+    with pytest.raises(VisualError, match='难度'):
+        r.match(60, lobby(cls, '修罗'))
+    assert not r.client.taps
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_cannot_start_paid_or_previous_challenge(cls):
+    r = setup_raid(cls)
+    with pytest.raises(ValueError, match='难度'):
+        setup_raid(cls, mode='其他')
+    with pytest.raises(VisualError, match='仅支持无奖励'):
+        r.run(90, practice=False)
+    with pytest.raises(VisualError, match='无奖励'):
+        r.enter(selected(cls, '普通', 'active'), True)
+    r.member = None
+    with pytest.raises(VisualError, match='昵称'):
+        r.enter(selected(cls, '普通'), True)
+    assert not r.client.taps
+
+
+def test_even_after_mode_switch_a_cost_prompt_is_never_accepted():
+    cls = WarPractice
+    r = setup_raid(cls, selected(cls, '普通'), scene(cls, 'question', 'cost', 'confirm', 'cancel'),
+                   selected(cls, '普通'), hall(), picture('ninja'))
+    assert r.enter(selected(cls, '修罗'), True) is None
+    assert (780, 680) not in r.client.taps and (1133, 680) in r.client.taps
+
+
+def test_recognize_guide_and_high_seal_only_with_full_text_and_button():
+    fight = SquadFight(setup_raid(WarPractice))
+    assert fight.prompt(scene(WarPractice, 'squad_guide', 'squad_guide_page'))[1] == (751, 40)
+    assert not fight.prompt(scene(WarPractice, 'squad_guide'))
+    labels = ('war_seal', 'war_proceed', 'cancel')
+    prompt = scene(WarPractice, *labels)
+    assert fight.prompt(prompt)[1] == (582, 509)
+    for missing in labels:
+        assert not fight.prompt(scene(WarPractice, *(x for x in labels if x != missing)))
+    assert not SquadFight(setup_raid(BeastPractice)).prompt(prompt)
+
+
+def test_prompt_which_disappears_before_second_read_is_not_clicked():
+    finish = victory(WarPractice)
+    r = setup_raid(WarPractice, scene(WarPractice, 'phase_done', 'phase_ok'),
+                   scene(WarPractice, 'cancel'), finish)
+    assert SquadFight(r).run() is finish
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_confirmed_phase_notice_is_handled_before_the_next_battle(cls):
+    notice = scene(cls, 'phase_done', 'phase_ok')
+    assert notice.page == 'notice'
+    finish = victory(cls)
+    r = setup_raid(cls, notice, notice, action(cls), finish)
+    assert SquadFight(r).run() is finish
+    assert r.client.taps == [(960, 680)]
+    assert r.client.skills
+
+
+def test_white_mask_notice_is_specific_to_beast_raid():
+    f = scene(BeastPractice, 'battle_notice', 'battle_notice_ok')
+    mask = markers()['masked_man']
+    h, w = mask.shape
+    f.bgr[6:6+h, 626:626+w] = mask[..., None] * 56
+    assert f.page == 'notice'
+    assert SquadFight(setup_raid(BeastPractice)).prompt(f) == ('确认白面具提示', (716, 509))
+    assert not SquadFight(setup_raid(WarPractice)).prompt(f)
+
+
+@pytest.mark.parametrize('underneath', [('skip',), ('squad_pause', 'squad_clock'), ('squad_guide', 'squad_guide_page')])
+def test_unrelated_center_button_blocks_input_on_the_scene_below(underneath):
+    f = scene(WarPractice, 'phase_ok', *underneath)
+    f.attack_button = True
+    assert f.page == 'notice'
+    finish = victory(WarPractice)
+    r = setup_raid(WarPractice, f, f, finish)
+    assert SquadFight(r).run() is finish
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_room_closed_over_fight_blocks_skills_and_requeues_only_once(cls):
+    notice = scene(cls, 'phase_ok', 'room_expired', 'squad_pause', 'squad_clock')
+    notice.attack_button = True
+    assert notice.page == 'expired_room' and notice.stage == 'battle'
+    free = scene(cls, 'no_reward', 'cancel', 'confirm')
+    teams = lobby(cls, '修罗')
+    start = [selected(cls, '修罗'), free, teams, scene(cls, 'skip')]
+    won = victory(cls)
+    home = picture('ninja')
+    r = setup_raid(cls, *start, notice, notice, notice, teams, hall(), home,
+                   *start, won, won, hall(), home, mode='修罗')
+    assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((960, 679)) == 1
+    assert r.client.taps.count((1289, 885)) == 2
+    assert r.client.taps.count((173, 1021)) == 1
+    assert not r.client.skills and not r.client.moves
+
+
+def test_room_closed_flash_over_fight_cannot_hide_victory():
+    f = scene(WarPractice, 'phase_ok', 'room_expired', 'squad_pause', 'squad_clock')
+    f.attack_button = True
+    finish = victory(WarPractice)
+    r = setup_raid(WarPractice, f, finish, mode='修罗')
+    assert SquadFight(r).run() is finish
+    assert not r.client.skills and not r.client.taps
+
+
+def test_team_timeout_must_be_seen_twice_and_does_not_use_a_skill():
+    timeout = scene(PainPractice, 'raid_timeout')
+    stamp(timeout, 'confirm', (675, 484))
+    r = setup_raid(PainPractice, timeout, timeout)
+    assert SquadFight(r).run() is timeout and timeout.failure
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('mode', ['普通', '修罗'])
+def test_sent_back_to_list_after_loading_requeues_and_stops_after_one_win(cls, mode):
+    free = scene(cls, 'no_reward', 'cancel', 'confirm')
+    start = [selected(cls, mode), free, lobby(cls, mode), scene(cls, 'skip')]
+    teams = lobby(cls, mode)
+    won = victory(cls)
+    home = picture('ninja')
+    r = setup_raid(cls, *start, teams, teams, hall(), home,
+                   *start, action(cls), won, won, hall(), home, mode=mode)
+    assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1289, 885)) == 2
+    assert r.client.taps.count((173, 1021)) == 1
+    assert not r.client.connected
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_one_frame_of_the_lobby_cannot_hide_a_win(cls):
+    won = victory(cls)
+    r = setup_raid(cls, hall(), won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('labels', [('phase_done', 'phase_ok'), ('raid_timeout',)])
+def test_win_replacing_a_notice_cancels_the_pending_tap(labels):
+    notice = scene(PainPractice, *labels)
+    if 'raid_timeout' in labels:
+        stamp(notice, 'confirm', (675, 484))
+    won = victory(PainPractice)
+    r = setup_raid(PainPractice, notice, won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps
+
+
+def test_manual_disband_confirmation_never_counts_as_a_closed_room():
+    r = setup_raid(BeastPractice, scene(BeastPractice, 'confirm', 'cancel', 'disband'))
+    with pytest.raises(VisualError, match='解散团队'):
+        SquadFight(r).run()
+    assert not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_list_flash_during_play_does_not_count_as_leaving(cls):
+    won = victory(cls)
+    r = setup_raid(cls, lobby(cls, '普通'), action(cls), action(cls), won)
+    assert SquadFight(r).run() is won
+    assert not r.client.taps and r.client.skills
+
+
+def test_war_phase_four_survives_obscured_map_before_final_settlement(caplog):
+    raid = setup_raid(WarPractice)
+    fight = SquadFight(raid)
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_4'))
+        fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time'))
+    assert fight.phase == 4
+    assert [(r.action_index, r.action_total) for r in caplog.records if hasattr(r, 'action_index')] == [(5, 6)]
+
+
+def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
+    r = setup_raid(PainPractice)
+    fight = SquadFight(r)
+    fight.command(action(PainPractice), 0)
+    previous = fight.battle
+    fight.dead = True
+    fight.map_step(scene(PainPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1'))
+    assert fight.battle is None and not fight.dead
+    fight.command(action(PainPractice), 2)
+    assert fight.battle is not previous and fight.started == 2
+
+
+def test_long_cutscene_does_not_repeat_the_brothers_opening():
+    r = setup_raid(WarPractice)
+    r.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(r)
+    f = scene(WarPractice, 'kinkaku')
+    assert fight.command(f, 0) == 'wait'
+    assert fight.command(f, 1.4) == (602, 806, 860)
+    previous = fight.battle
+    assert fight.command(f, 7.8) is None
+    assert fight.battle is previous and fight.started == 0
+
+
+def test_flag_in_second_seat_overrides_order_even_after_two_loading_frames():
+    f = WarPractice.frame_type(member('twelve').bgr)
+    f.bgr[410:467, 267:324, 2] = markers()['room_captain_flag'] * 220
+    r = setup_raid(WarPractice)
+    for seat in ((3, 1), (3, 2), (3, 3)):
+        r.seat = seat
+        r.squad_leader = f.captain_at(seat)
+        captain = SquadFight(r).captain
+        captain.transition(seat[1])
+        captain.transition(seat[1])
+        assert bool(captain.is_captain) == (seat == (3, 2))
+
+
+def test_retry_waits_for_profile_to_slide_in_before_opening_hall():
+    home = picture('ninja')
+    ready = picture('ninja')
+    r = setup_raid(WarPractice, home, ready, hall(), selected(WarPractice, '普通'))
+    r.home_member = lambda f: 'verified' if f is ready else None
+    assert r.select(home).page == 'war'
+    assert r.member == 'verified' and len(r.client.taps) == 2
+
+
+def test_no_profile_returns_without_opening_any_room():
+    home = picture('ninja')
+    r = setup_raid(WarPractice, *[home] * 16)
+    with pytest.raises(VisualError, match='昵称'):
+        r.select(home)
+    assert not r.client.taps

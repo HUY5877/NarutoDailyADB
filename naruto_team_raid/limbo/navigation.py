@@ -1,0 +1,156 @@
+"""轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
+from math import hypot
+
+from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, player_ring, portal, respawn_feet
+
+# 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
+SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
+
+
+def return_from_lower_room(phase, pos, feet, arrow_x=None):
+    """第一阶段误入下方房间时，先到上沿，再根据新画面走到黄箭头。"""
+    if phase != 1 or pos != (0, 1) or feet is None:
+        return None
+    x, y = feet
+    if 350 < x < 690 and 600 < y < 750:
+        if arrow_x is not None and arrow_x > x + 90:
+            return 399, 580, 920
+        if x > 430:
+            return 255, 581, 777
+    if 590 < x < 770 and 455 < y < 580:
+        return 68, 760, 530
+    if 900 < x < 1130 and 455 < y < 580:
+        return 570, 696, 454
+
+
+def return_from_camp(frame, member):
+    """复活后脚下光圈消失时，用本号名牌修正右门高度。只在三阶段营地调用。"""
+    if frame.attack_button or cannot_leave_camp(frame) or player_ring(frame):
+        return None
+    feet = respawn_feet(frame, member)
+    if not feet or feet[0] < 1190:
+        return None
+    # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。
+    y = feet[1]
+    if y > 500:
+        return 485, 612, min(1340, max(343, int((y - 449) * 4.7)))
+    return 625, 825, 996
+
+
+class GhostRoom:
+    """击败轮墓后攻击键仍会亮。另有目标且此处连续四秒无图标、无血条才离开。"""
+
+    def __init__(self):
+        self.position = None
+        self.since = self.last = 0
+
+    def finished(self, frame, position, targets, now):
+        if (position not in CELLS or not targets or position in targets
+                or frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)):
+            self.position = None
+            return False
+        if position != self.position or now - self.last > 2.8:
+            self.position, self.since = position, now
+        self.last = now
+        return now - self.since >= 4
+
+
+def _ghost_target(pos, mobs, visited, cleared):
+    if pos == (0, 1):
+        return 1, 1
+    x, y = pos
+    alive = [tile for tile in mobs if tile not in cleared]
+    if alive:
+        return min(alive, key=lambda tile: abs(x - tile[0]) + 1.35 * abs(y - tile[1]))
+    for tile in SEARCH:
+        if tile not in visited and tile not in cleared and (tile[0] == x or tile[1] == y):
+            return tile
+    return (2, 1) if pos != (2, 1) else (1, 1)
+
+
+def direction(phase, pos, targets, *, visited=(), cleared=(), head_to_boss=False):
+    """第二阶段找轮墓，第三阶段清白绝后经中排营地去斑所在的房间。"""
+    if phase not in (2, 3) or (pos not in CELLS and (phase, pos) != (2, (0, 1))):
+        return None
+    x, y = pos
+    mobs = [tile for tile in targets if tile != pos and tile in CELLS]
+    if phase == 2:
+        goal = _ghost_target(pos, mobs, visited, cleared)
+    elif head_to_boss or not mobs:
+        goal = BOSS_ROOM
+        if x == CAMP[0] and y != CAMP[1]:
+            return 'up' if y > CAMP[1] else 'down'
+    else:
+        goal = min(mobs, key=lambda tile: abs(x - tile[0]) + 2 * abs(y - tile[1]))
+    if x != goal[0]:
+        return 'right' if x < goal[0] else 'left'
+    if y != goal[1]:
+        return 'down' if y < goal[1] else 'up'
+
+
+def _steer(dx, dy, limit):
+    if abs(dy) < 18:
+        dy = 0
+    if abs(dx) < 25:
+        dx = 0
+    dy *= 2.45
+    distance = max(1, hypot(dx, dy))
+    return (round(328 + 256 * dx / distance), min(1065, round(826 + 256 * dy / distance)),
+            round(max(195, min(limit, distance * 1.54 + 104))))
+
+
+def _horizontal(way, attempt, feet, gate, attack):
+    score, _, y = gate
+    sign = 1 if way == 'right' else -1
+    if not feet:
+        height, duration = ((821, 3130), (811, 2740), (858, 1730), (724, 900), (942, 1100))[attempt % 5]
+        return 328 + sign * 300, height, duration
+    x, foot_y = feet
+    if way == 'right' and x > 1350 and attack:
+        if foot_y > 612:
+            return 535, 595, min(1165, (foot_y - 555) * 5)
+        if foot_y < 505:
+            return 559, 989, 526
+        return 621, 823, 1070
+    remaining = 1440 - x if sign == 1 else x
+    if remaining > 240:
+        dy = (560 if score < .54 else y + 65) - foot_y
+        return _steer(sign * min(1560, remaining + 480), dy, 3100)
+    if score > .73 and abs(y + 61 - foot_y) > 34:
+        return _steer(sign * 51, y + 61 - foot_y, 605)
+    height, duration = ((817, 953), (670, 640), (975, 780), (548, 573), (818, 1520))[attempt % 5]
+    return 328 + sign * 298, height, duration
+
+
+def _vertical(way, attempt, feet, gate, attack):
+    score, x, _ = gate
+    if attack and way == 'down' and score < .88:
+        if feet and feet[0] < 830:
+            return 578, 893, 1194
+        return (577, 906, 782) if attempt % 4 == 3 else (328, 1065, 855)
+    sign = 1 if way == 'down' else -1
+    # 刚从侧门进房，横箭头有时也能匹配上箭头。先离门，再重新定位，避免走回上一格。
+    if feet and (score < .74 or x < 220 or x > 1220):
+        if feet[0] < 481:
+            return 580, 826 + sign * 40, 1520
+        if feet[0] > 980:
+            return 75, 826 + sign * 40, 1510
+    if score >= .73 and feet:
+        dx, dy = x - feet[0], (456 if way == 'up' else 792) - feet[1]
+        if abs(dx) < 126 and abs(dy) < 112:
+            return 328, 531 if way == 'up' else 1069, 560
+        return _steer(dx, dy, 2250)
+    if score >= .73:
+        if abs(x - 720) < 150:
+            return 328, 826 + sign * 239, 720
+        return 556 if x > 720 else 95, 826 + sign * 140, 548
+    dx, dy, duration = ((81, 121, 1320), (38, 66, 1610), (580, 71, 2302), (617, 90, 1530))[attempt % 4]
+    return dx, 826 + sign * dy, duration
+
+
+def travel(frame, way, attempt):
+    """每次只走一段。重新读小地图后，同一方向仍未过门时才增加尝试次数。"""
+    if way not in ('up', 'down', 'left', 'right'):
+        return None
+    steer = _horizontal if way in ('left', 'right') else _vertical
+    return steer(way, attempt, player_ring(frame), portal(frame, way), frame.attack_button)

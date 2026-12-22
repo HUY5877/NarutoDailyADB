@@ -16,7 +16,7 @@ import urllib.request
 
 from .run_logs import SAFE_RUN_ERRORS
 from .qq_bindings import OPENID_PATTERN
-from .user_options import MainTask
+from .user_options import MainTask, TeamRaidMode, task_message
 
 
 _TOKEN_URL = "https://api.bot.qq.com/app/getAppAccessToken"
@@ -177,6 +177,7 @@ class QQGroupNotifier:
         error_code: str | None = None, secret_realm_completed: bool = False,
         member_openid: str = '',
         main_task: MainTask = 'daily',
+        team_raid_mode: TeamRaidMode = 'ten_tails',
     ) -> None:
         if status not in {"completed", "failed", "expired"}:
             return
@@ -184,9 +185,10 @@ class QQGroupNotifier:
         _validate_member(member_openid)
 
         prefix = '' if member_openid else f'{_notification_name(user_name)}，'
+        options = {'mainTask': main_task, 'teamRaidMode': team_raid_mode}
         if status == "completed":
-            result = ("决斗场周胜任务结束啦！辛苦啦～" if main_task == 'arena_weekly'
-                      else "日常任务全部搞定啦！辛苦啦～")
+            result = task_message(options, status, '决斗场周胜任务结束啦！辛苦啦～'
+                                  if main_task == 'arena_weekly' else '日常任务全部搞定啦！辛苦啦～')
         elif status == "expired":
             result = "这次任务超时啦，重新申请后再试一次吧～"
         elif main_task == "daily" and error_code == "daily_timeout" and secret_realm_completed:
@@ -194,7 +196,7 @@ class QQGroupNotifier:
         else:
             safe_code = error_code if error_code in SAFE_RUN_ERRORS else "unexpected_error"
             result = "这次任务超时啦。" if safe_code.endswith("_timeout") else "这次任务没能完成。"
-            result += SAFE_RUN_ERRORS[safe_code]
+            result += task_message(options, safe_code, SAFE_RUN_ERRORS[safe_code])
 
         token = await self._access_token()
         await self._send_message(

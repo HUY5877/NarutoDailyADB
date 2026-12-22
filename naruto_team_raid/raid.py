@@ -1,0 +1,491 @@
+"""团本入口、组队和结算。只在本次进入时允许确认一次挑战。"""
+import logging
+
+from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
+from naruto_daily.common.visual import VisualError
+from .lobby import open_challenge_hall, open_team_menu
+from .member import RaidMember
+from .room import RetryBudget, RoomWait, same_room
+from .vision import live_frames
+
+LOGGER = logging.getLogger('naruto_daily')
+# 各次重试共用一个截止时间，预留匹配以外的实战和结算时间。
+MIN_BATTLE_SECONDS = 18 * 60
+
+
+class TeamRaid:
+    difficulty = None
+    final_step = 5
+
+    @property
+    def entry(self):
+        return 'home', 'hall', 'menu', self.frame_type.selected_page
+
+    def __init__(self, client, clock, sleep):
+        self.client = client
+        self.clock = clock
+        self.sleep = sleep
+        self.member = None
+        self.seat = None
+        self.squad_leader = False
+        self.avoided = set()
+        self.last_room = None
+        self._read_frame = None
+
+    def progress(self, step, message, *args):
+        """0 为进入，1 为组队，之后每个战斗阶段占一步，最后一步是结算。"""
+        LOGGER.info(message, *args, extra={'action_index': step, 'action_total': self.final_step})
+
+    def pause(self, seconds):
+        execution_sleep(seconds, self.sleep)
+
+    def frame(self):
+        check_execution()
+        if self._read_frame is not None:
+            return self._read_frame(verify_action=True)
+        return self.frame_type.capture(self.client)
+
+    def tap(self, x, y, delay=.75):
+        check_execution()
+        self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
+        self.pause(delay)
+
+    def wait(self, *pages, timeout=16):
+        end = self.clock() + timeout
+        while self.clock() < end:
+            frame = self.frame()
+            if frame.page == 'update_required':
+                raise VisualError('游戏要求重启更新，暂停团本')
+            if frame.page in pages:
+                return frame
+            self.pause(.4)
+        raise VisualError(f'{self.name}未识别到预期界面 {pages}，停止点击')
+
+    def home_member(self, frame):
+        return RaidMember.from_home(frame)
+
+    def select(self, frame):
+        if frame.page == 'home':
+            member = self.home_member(frame)
+            if self.member and not member and not frame.home_bar:
+                # 退队后挑战入口先于资料栏出现。等主页滑入后重新取本号昵称。
+                self.pause(.55)
+                frame = self.wait('home', timeout=3)
+                member = self.home_member(frame)
+            self.member = member
+            frame = open_challenge_hall(self, frame)
+        if frame.page == 'hall':
+            open_team_menu(self, frame)
+            frame = self.wait('menu', self.frame_type.selected_page)
+        if frame.page == 'menu':
+            self.tap(*self.selection_point)
+            frame = self.wait(self.frame_type.selected_page)
+        return frame
+
+    def return_home(self, frame):
+        # 重新匹配前回到已知入口，避免沿用上次房间里的状态。
+        for _ in range(5):
+            if frame.page == 'home':
+                return
+            if frame.page == 'covered_home':
+                LOGGER.info(f'{self.name}已返回主页，有遮挡，保留弹窗')
+                return
+            if frame.page in (self.frame_type.selected_page, 'menu', 'teams'):
+                self.tap(125, 766, delay=1.2)
+            elif frame.page == 'hall':
+                self.tap(1393, 38, delay=1.5)
+            elif frame.page == 'completed':
+                self.tap(1150, 620, delay=1.2)
+            else:
+                break
+            frame = self.wait(*self.entry, 'teams', 'covered_home')
+        raise VisualError(f'{self.name}结束后未能确认返回主界面')
+
+    def enter(self, frame, practice, *, retry=False):
+        """仅首次正式挑战可扣券。练习每次都要确认无奖励，正式重试只能续打。"""
+        if frame.page != self.frame_type.selected_page:
+            raise VisualError(f'未确认选中{self.name}，停止操作')
+        active = frame.has('active')
+        ticket = frame.has('tickets') and (frame.has('one', .90) or frame.has('two', .90))
+        if retry and not practice and not active:
+            self.return_home(frame)
+            raise VisualError(f'未确认{self.name}仍在挑战中，停止重试，避免再次消耗挑战券')
+        if not practice and not active and not ticket:
+            self.progress(0, f'{self.name}未确认有剩余挑战券，跳过')
+            self.return_home(frame)
+            return None
+        self.tap(1270, 675)
+        next_frame = self.wait('cost', 'free', 'missions', 'teams')
+        if next_frame.page in ('cost', 'free'):
+            paid = next_frame.page == 'cost'
+            if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
+                reason = '不允许本次扣券' if paid else '今日已无奖励'
+                if practice:
+                    reason = '检测到扣券提示，跳过本次练习'
+                self.progress(0, f'{self.name}%s，取消并返回', reason)
+                self.tap(850, 510)
+                self.return_home(self.wait(self.frame_type.selected_page, 'menu'))
+                return None
+            self.progress(0, f'{self.name}%s', '确认消耗一张挑战券' if paid else '确认无奖励练习')
+            # 首次扣券后会先显示队伍列表，挑战任务面板稍晚才出现。
+            self.tap(585, 510, delay=2.5 if paid else 1.2)
+            return self.wait('missions', 'teams')
+        if practice or not active:
+            # 未见确认框，不能把别的房间列表当作本次已确认的挑战。
+            if next_frame.page == 'missions':
+                next_frame = self.dismiss_missions()
+            self.return_home(next_frame)
+            return None
+        self.progress(0, f'{self.name}继续已开启的挑战')
+        return next_frame
+
+    def dismiss_missions(self):
+        # 点面板外的空白处，避开右上角「放弃」。
+        self.tap(1135, 435)
+        return self.wait('teams', *self.entry)
+
+    def collect(self, frame):
+        if frame.page in self.entry:
+            frame = self.select(frame)
+            if not frame.has('active'):
+                raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
+            self.tap(1270, 675)
+            frame = self.wait('missions', 'cost', 'free', 'completed')
+        if frame.page in ('cost', 'free'):
+            self.tap(850, 510)
+            self.return_home(self.wait(self.frame_type.selected_page))
+            raise VisualError('通关后出现二次挑战提示，已取消，奖励待核实')
+        # 领取后旧面板可能多停几秒，每一行只点一次。一键领取后只等完成提示。
+        pressed = set()
+        end = self.clock() + 16
+        while frame.page != 'completed':
+            if self.clock() >= end or frame.page in ('hall', 'home', 'teams', 'update_required'):
+                raise VisualError(f'{self.name}未确认挑战任务奖励，停止操作')
+            if frame.page == 'collect':
+                self.tap(585, 510, delay=.5)
+                frame = self.wait('completed')
+                break
+            if frame.page == 'missions' and frame.claim:
+                x, y = frame.claim
+                row = round((y - 314) / 133)
+                if row not in pressed:
+                    pressed.add(row)
+                    self.tap(x, y, delay=.5)
+                    frame = self.frame()
+                    continue
+            self.pause(.45)
+            frame = self.frame()
+        self.progress(self.final_step, f'{self.name}挑战任务已结算')
+        self.return_home(frame)
+
+    def leave(self, frame):
+        """团长可能紧接着又开准备。只在原房间的退出按钮可见时重试。"""
+        if frame.page != 'member':
+            raise VisualError('未确认队员退出入口，不操作团长菜单')
+        room = frame.room_code
+        deadline = self.clock() + 42
+        self.tap(1326, 744)
+        retry_at = self.clock() + 1.75
+        retries = 0
+        while self.clock() < deadline:
+            frame = self.frame()
+            if frame.page in ('teams', 'missions', *self.entry):
+                return frame
+            if frame.page == 'expired_room':
+                return self.wait_room_closed(frame)
+            if frame.page == 'leave':
+                self.tap(585, 510, delay=1.2)
+                frame = self.wait('teams', 'missions', 'expired_room', *self.entry)
+                return self.wait_room_closed(frame) if frame.page == 'expired_room' else frame
+            if frame.page in ('host', 'disband'):
+                raise VisualError('退队期间已是团长，停止点击')
+            if frame.page == 'member' and room is not None and frame.room_code is not None:
+                if not same_room(room, frame.room_code):
+                    raise VisualError('退队期间房间已变更，停止点击')
+                if self.clock() >= retry_at and retries < 2:
+                    LOGGER.info('回到原房，重试退出队伍')
+                    self.tap(1326, 744)
+                    retries += 1
+                    # 回房后会有数秒过场，保留最后一次机会给准备倒计时结束后。
+                    retry_at = self.clock() + 6
+                    continue
+            self.pause(.4)
+        raise VisualError('未确认离开原房间，停止点击')
+
+    def match(self, seconds, frame=None):
+        """在同一时限内换房。返回开战或结算画面，已退出需重进时返回 None。"""
+        if frame is None:
+            frame = self.frame()
+        with live_frames(self) as read:
+            return self._match(seconds, frame, read)
+
+    def _match(self, seconds, frame, read):
+        self.last_room = self.seat = None
+        self.squad_leader = False
+        end = self.clock() + seconds
+        room = RoomWait(self.avoided)
+        requested = False
+        last_queue = None
+        last_seen = self.clock()
+        returned = None
+        returned_at = None
+        dismissed = False
+        while True:
+            now = self.clock()
+            page = frame.page
+            if page == 'update_required':
+                raise VisualError('匹配时游戏要求重启更新，暂停团本')
+            if page in ('host', 'disband'):
+                raise VisualError('匹配后成为团长，已停止，未开团或解散团队')
+            if page == 'expired_room':
+                room.block()
+                frame = self.wait_room_closed(frame)
+                room = RoomWait(self.avoided)
+                requested = False
+                last_queue = None
+                last_seen = self.clock()
+                continue
+            # 加载或取图本身可能跨过超时点，先处理手里这张新画面。
+            if requested and page != 'notice' and (frame.victory or frame.stage or (
+                    frame.has('skip', .91) and not frame.has('confirm') and not frame.has('cancel'))):
+                self.last_room = room.code
+                return frame
+            if now - last_seen >= 65 and page not in ('teams', 'member'):
+                raise VisualError(f'{self.name}未能确认匹配结果或战斗画面')
+            if page == 'missions' and requested and room.joined is None and not dismissed:
+                # 弹窗晚于大厅出现时，重新读图核实。关掉一次后留在本轮匹配中。
+                frame = self.frame()
+                if frame.page != 'missions':
+                    continue
+                if frame.final_claim:
+                    return frame
+                frame = self.dismiss_missions()
+                dismissed = True
+                last_queue = None
+                continue
+            # 准备后可能直接被踢回列表，也可能只是转场。等画面稳定再丢弃原房间。
+            back_in_list = page == 'teams' and requested and (room.joined is not None or room.preparations > 0)
+            if back_in_list or page in (*self.entry, 'missions'):
+                if returned != page:
+                    returned, returned_at = page, now
+                if now - returned_at < 3:
+                    self.pause(.4)
+                    frame = read()
+                    continue
+                room.block()
+                if not back_in_list:
+                    return self.recover(frame)
+                self.progress(1, f'{self.name}已离开原队，回到组队列表')
+                room = RoomWait(self.avoided)
+                last_queue = None
+            returned = None
+            if page == 'teams':
+                if self.difficulty and frame.difficulty != self.difficulty:
+                    if frame.difficulty or now - last_seen >= 65:
+                        raise VisualError('大厅难度与选择不符，停止匹配')
+                    self.pause(.45)
+                    frame = read()
+                    continue
+                self.seat = None
+                self.squad_leader = False
+                last_seen = now
+                if now >= end:
+                    if frame.queued:
+                        self.tap(837, 54)
+                        frame = self.wait('teams', 'member', *self.entry)
+                        if frame.page == 'member':
+                            continue
+                        if frame.page == 'teams' and frame.queued:
+                            raise VisualError('未确认取消大厅匹配，停止操作')
+                    self.return_home(frame)
+                    return None
+                if frame.queued:
+                    requested = True
+                    last_queue = now
+                elif last_queue is None or now - last_queue >= 3:
+                    self.progress(1, f'{self.name}正在匹配，等待加入队伍')
+                    self.tap(967, 664)
+                    requested = True
+                    last_queue = now
+                    room = RoomWait(self.avoided)
+            elif page == 'member':
+                last_seen = now
+                requested = True
+                if (room.code is not None and frame.room_code is not None
+                        and not same_room(room.code, frame.room_code)):
+                    room = RoomWait(self.avoided)
+                    self.seat = None
+                    self.squad_leader = False
+                if self.difficulty and self.member:
+                    seat = self.member.seat(frame)
+                    if seat:
+                        self.seat = seat
+                        self.squad_leader = frame.captain_at(seat)
+                reason = room.check(frame, now)
+                if reason or now >= end:
+                    room.block()
+                    if self.clock() - now >= .25:
+                        # 文字识别期间可能已切换到准备界面。只能点当前房间的退出键。
+                        frame = self.frame()
+                        if frame.page != 'member' or not same_room(frame.room_code, room.code):
+                            room = RoomWait(self.avoided)
+                            continue
+                    self.progress(1, f'{self.name}%s，退出当前队伍', reason or '匹配超时')
+                    frame = self.leave(frame)
+                    if frame.page != 'teams':
+                        return self.recover(frame)
+                    last_queue = None
+                    requested = False
+                    continue
+                last_queue = now
+            elif page == 'notice':
+                self.pause(.4)
+            elif requested and frame.has('prepare') and frame.has('ready'):
+                room.prepare()
+                self.progress(1, f'{self.name}团长已开团，确认准备')
+                self.tap(710, 675)
+            elif (requested and frame.has('proceed') and frame.has('cancel')
+                  and (frame.has('ninja_stable') or frame.has('ninja_confirm'))):
+                LOGGER.info(f'{self.name}确认使用当前忍者')
+                self.tap(585, 512, delay=1.15)
+            else:
+                # 点过准备后，倒计时每秒才变化一次。过密取图会把静止画面误当成停帧。
+                countdown = room.preparations and room.joined is None and page is None
+                self.pause(1 if countdown else .4)
+            del frame
+            if page in ('member', 'teams'):
+                self.pause(.5)
+            frame = read()
+
+    def wait_room_closed(self, frame):
+        """复核离队通知。被转为团长时只等系统解散，不操作团队。"""
+        if frame.page == 'host':
+            origin = frame.room_code
+            if self.last_room is not None and origin is not None and not same_room(origin, self.last_room):
+                raise VisualError('失败后房间已变更，停止操作')
+            self.progress(1, '团本失败后已成为团长，等待原队自动解散')
+            end = self.clock() + min(24 * 60, stage_timeout(24 * 60))
+            while self.clock() < end:
+                self.pause(max(0, min(12, end - self.clock())))
+                frame = self.frame()
+                if frame.page != 'host':
+                    break
+                if origin and frame.room_code and not same_room(origin, frame.room_code):
+                    raise VisualError('等待期间房间已变更，停止操作')
+        if frame.page == 'expired_room':
+            # 只有单按钮的系统通知能进这里。再读一次，排除手动解散弹窗。
+            frame = self.frame()
+            if frame.page == 'expired_room':
+                self.tap(720, 509, delay=1.2)
+                return self.wait(*self.entry, 'teams', 'missions')
+        if frame.page in (*self.entry, 'teams', 'missions'):
+            return frame
+        raise VisualError('未确认原团队自动解散，未操作团长菜单')
+
+    def recover(self, frame):
+        """离开失效的房间。若发现本关通关奖励，保留任务页给调用方结算。"""
+        if frame.failure:
+            LOGGER.warning(f'{self.name}识别到失败结算')
+            if frame.timeout_confirm:
+                self.tap(*frame.timeout_confirm, delay=1.5)
+            elif frame.expired:
+                # 超时动画会自己消失，下面可能直接变成团长界面。
+                self.pause(.5)
+            elif frame.has('back'):
+                self.tap(130, 766, delay=1.5)
+            else:
+                self.tap(1080, 400, delay=1.5)
+            frame = self.wait(*self.entry, 'teams', 'missions', 'host', 'member', 'expired_room', timeout=30)
+        # 失败动画有时只出现一帧，战斗循环会直接返回复核过的房间或自动解散通知。
+        if frame.page in ('host', 'expired_room'):
+            frame = self.wait_room_closed(frame)
+        if frame.page == 'member':
+            frame = self.leave(frame)
+        if frame.page == 'missions':
+            if frame.final_claim:
+                return frame
+            frame = self.dismiss_missions()
+        self.return_home(frame)
+
+    def finish(self, practice):
+        self.pause(2.5)
+        # 通告淡出时金线已消失，下面的标题还被挡住。只在结算页等新画面。
+        end = self.clock() + 6
+        frame = self.frame()
+        while not frame.victory:
+            if self.clock() >= end or not frame.has('clear_time') or not frame.has('back'):
+                raise VisualError(f'未能再次确认{self.name}通关结算')
+            self.pause(.5)
+            frame = self.frame()
+        self.progress(self.final_step, f'已确认通关{self.name}')
+        self.tap(130, 766, delay=1.5)
+        frame = self.wait(*self.entry, 'missions', 'completed', timeout=30)
+        if practice:
+            self.return_home(frame)
+        else:
+            self.collect(frame)
+        return 'cleared'
+
+    def run(self, seconds, *, practice, max_retries=2):
+        # 进本、换房和结算也需要多次复核画面，和战斗共用同一个按需取图通道。
+        with live_frames(self):
+            return self._run(seconds, practice, max_retries)
+
+    def _run(self, seconds, practice, max_retries):
+        budget = RetryBudget(max_retries)
+        attempt = 0
+        matched = False
+        while budget.available:
+            if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
+                if attempt:
+                    raise VisualError('团本剩余时间不足，不再开新房间')
+                self.progress(0, f'剩余时间不足，跳过{self.name}')
+                return 'skipped'
+            if attempt:
+                kind = '战斗' if matched else '组队'
+                self.progress(0, f'{self.name}%s第 %d/%d 次重试，重新匹配进房', kind, attempt, max_retries)
+            else:
+                self.progress(0, f'正在进入团队副本「{self.name}」')
+            frame = self.wait(*self.entry, 'missions')
+            if frame.page == 'missions':
+                if practice or not frame.final_claim:
+                    raise VisualError('当前任务未完成，无法从任务面板判断房间状态')
+            else:
+                frame = self.enter(self.select(frame), practice, retry=attempt > 0)
+            if frame is None:
+                if attempt:
+                    raise VisualError(f'{self.name}没有可安全继续的挑战，已停止重试')
+                return 'skipped'
+            if frame.page == 'missions':
+                # 最后一行是通关奖励。前两阶段可能已单独领取。
+                if frame.final_claim:
+                    return self.claim_final(frame, practice)
+                frame = self.dismiss_missions()
+            if frame.page != 'teams':
+                raise VisualError(f'未进入{self.name}组队大厅')
+            result = self.match(seconds, frame)
+            del frame
+            matched = result is not None
+            if not matched:
+                reason = '组队未成功'
+            else:
+                if result.page != 'missions' and not result.victory:
+                    result = self.battle_type(self).run()
+                if result.victory:
+                    return self.finish(practice)
+                pending = result if result.page == 'missions' and result.final_claim else self.recover(result)
+                if pending is not None:
+                    return self.claim_final(pending, practice)
+                reason = '战斗失败或提前退回大厅'
+                if self.last_room is not None:
+                    self.avoided.add(self.last_room)
+                del result
+            attempt = budget.record(matched)
+            LOGGER.warning(f'{self.name}%s，累计组队失败 %d 次、战斗失败 %d 次', reason, budget.lobby, budget.battle)
+        raise VisualError(f'{self.name}{reason}，已达到 {max_retries} 次重试上限')
+
+    def claim_final(self, frame, practice):
+        if practice:
+            raise VisualError('练习中出现正式通关奖励，停止匹配，未领奖')
+        self.collect(frame)
+        return 'claimed'

@@ -26,7 +26,11 @@ from .survival_challenge import handle_survival_challenge
 from .squad_assault import handle_squad_assault
 from .ichiraku import handle_ichiraku_takeout
 from .equipment import handle_equipment_upgrade
-from .arena import enter_arena, prepare_arena_matchmaking
+from naruto_team_raid.handler import handle_team_raid
+from naruto_team_raid.messages import RAID_NAMES
+from naruto_team_raid.ten_tails import handle_ten_tails
+from naruto_weekly.entry import enter_arena
+from naruto_weekly.settings import prepare_arena_matchmaking
 
 
 LOGGER = logging.getLogger("naruto_daily")
@@ -41,6 +45,7 @@ ACTION_NAMES = {
     "handle_abundance": "挑战丰饶之间并执行通用战斗",
     "handle_survival_challenge": "执行生存挑战扫荡并按重置次数循环",
     "handle_squad_assault": "取消四倍奖励并循环匹配小队突袭",
+    "handle_ten_tails": "十尾人柱力团队副本",
     "wait": "等待",
     "popup_cleanup": "循环清理弹窗",
     "handle_login_return": "检查并领取回归礼包",
@@ -82,9 +87,12 @@ class ActionRunner:
             return self._run(actions)
 
     def _run(self, actions: Sequence[dict]) -> RunSummary:
+        # 团本只有一个入口动作，公开进度由组队、三阶段和结算分别上报。
+        raid = len(actions) == 1 and actions[0].get('type') == 'handle_ten_tails'
+        mode = self.user_options.get('teamRaidMode', 'ten_tails')
         LOGGER.info(
             "开始执行，共 %d 个动作", len(actions),
-            extra={"action_index": 0, "action_total": len(actions)},
+            extra=None if raid else {"action_index": 0, "action_total": len(actions)},
         )
         action_count = len(actions)
         skip_action_type: str | None = None
@@ -96,8 +104,9 @@ class ActionRunner:
             if action_type not in ACTION_NAMES:
                 raise ValueError(f"不支持的动作类型：{action_type!r}")
             LOGGER.info(
-                "动作 %d/%d：%s", index, len(actions), ACTION_NAMES[action_type],
-                extra={"action_index": index, "action_total": len(actions)},
+                "动作 %d/%d：%s", index, len(actions),
+                f'{RAID_NAMES[mode]}团队副本' if raid else ACTION_NAMES[action_type],
+                extra=None if raid else {"action_index": index, "action_total": len(actions)},
             )
             if self.dry_run:
                 LOGGER.info("模拟运行，不发送输入")
@@ -180,6 +189,12 @@ class ActionRunner:
                         self.client, action, template_matcher=self.template_matcher,
                         asset_root=self.asset_root, sleep=self.sleep,
                     )
+                elif action_type == "handle_ten_tails":
+                    # 复用已有配置中的匹配时限和重试次数，旧命令默认十尾人柱力。
+                    if mode == 'ten_tails':
+                        handle_ten_tails(self.client, action, sleep=self.sleep)
+                    else:
+                        handle_team_raid(self.client, action, sleep=self.sleep, mode=mode)
                 elif action_type == "enter_secret_realm":
                     entered = enter_secret_realm(self.client, action, template_matcher=self.template_matcher,
                                                  asset_root=self.asset_root, sleep=self.sleep)
@@ -230,6 +245,6 @@ class ActionRunner:
         check_execution()
         LOGGER.info(
             "执行结束：%d 个动作", action_count,
-            extra={"action_index": action_count, "action_total": action_count},
+            extra=None if raid else {"action_index": action_count, "action_total": action_count},
         )
         return RunSummary(action_count)

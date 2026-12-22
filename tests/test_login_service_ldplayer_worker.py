@@ -422,6 +422,10 @@ def test_secret_completion_stops_real_runner_and_preserves_worker_success_protoc
     ({'equipmentStamina': False, 'secretRealmMode': 'once'}, False, 'once'),
     ({'equipmentStamina': True, 'secretRealmMode': 'all'}, True, 'all'),
     ({'equipmentStamina': False, 'secretRealmMode': 'skip'}, False, 'skip'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True, 'skip'),
+    ({'mainTask': 'team_raid'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'}, True, 'all'),
 ])
 def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_login_finish(
     monkeypatch, tmp_path, options, enabled, mode,
@@ -440,10 +444,14 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
     class DailySession:
         def __init__(self, **kwargs):
             calls.append("configure")
+            expected = {"equipmentStamina": enabled, 'secretRealmMode': mode}
+            if options and options.get('mainTask') == 'team_raid':
+                expected.update(mainTask='team_raid', teamRaidMode='ten_tails')
+                expected.update(options)
             assert kwargs == {
                 "config_path": config_path, "adb_path": Path("C:/LDPlayer/adb.exe"),
                 "serial": "emulator-5570", "command_timeout": 23,
-                "user_options": {"equipmentStamina": enabled, 'secretRealmMode': mode},
+                "user_options": expected,
             }
             self.logged_in = False
 
@@ -498,6 +506,9 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
     {'secretRealmOnce': 1}, {'secretRealmOnce': []}, {'secretRealmOnce': {}},
     {'secretRealmMode': None}, {'secretRealmMode': True}, {'secretRealmMode': []},
     {'secretRealmMode': 'unknown'}, {'secretRealmMode': 'once', 'secretRealmOnce': False},
+    {'teamRaidMode': 'practice'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'other'},
+    {'mainTask': 'daily', 'teamRaidMode': 'ten_tails'},
 ])
 def test_invalid_user_options_fail_before_driver_initialization(monkeypatch, options):
     loaded = []

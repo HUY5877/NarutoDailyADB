@@ -1,0 +1,116 @@
+"""尾兽战场。队长根据地图上未变灰的头像和未点亮的星选择关卡。"""
+import cv2
+
+from ..gameplay import map_phase
+from ..squad import plate
+
+NAMES = {
+    '羽高': 'beast_utakata', '枫': 'beast_fu', '老紫': 'beast_roshi',
+    '汉': 'beast_han', '矢仓': 'beast_yagura', '二位由木人': 'beast_yugito',
+    '四尾孙悟空': 'beast_songoku', '六尾犀犬': 'beast_saiken', '三尾矶抚': 'beast_isobu',
+    '白面具': 'beast_mask', '七尾重明': 'beast_chomei', '魔像后背': 'beast_back',
+    '魔像头部': 'beast_head', '魔像躯干': 'beast_trunk', '白面具主战': 'beast_mask_final',
+}
+HOSTS = (('汉', 761), ('矢仓', 810), ('老紫', 861), ('二位由木人', 910), ('枫', 964), ('羽高', 1008))
+TAILS = (('四尾孙悟空', 754), ('六尾犀犬', 821), ('三尾矶抚', 889), ('七尾重明', 959))
+
+
+def _alive(frame, portraits, threshold):
+    return [name for name, x in portraits if frame.hsv[18:58, x - 15:x + 15, 1].mean() > threshold]
+
+
+def _rotate(items, start):
+    start %= len(items)
+    return items[start:] + items[:start]
+
+
+def _hosts(frame, squad, attempt):
+    alive = _alive(frame, HOSTS, 28)
+    if not alive:
+        return None
+    order = ('羽高', '老紫', '枫', '汉', '矢仓', '二位由木人')
+    if len(alive) == 1 or attempt % 3 != 2:
+        for name in _rotate(order, attempt + squad - 1):
+            if name in alive:
+                point = plate(frame, NAMES[name], .58)
+                if point:
+                    return name, point
+    left = '二位由木人' in alive and ('汉' not in alive or attempt % 2)
+    if attempt % 4 == 3:
+        left = not left
+    return '找人柱力', (42 if left else 602, 826, 1440)
+
+
+def _tails(frame, squad, attempt):
+    alive = _alive(frame, TAILS, 9)
+    if not alive:
+        return None
+    if squad in (1, 4) and len(alive) > 2 and attempt < 2:
+        point = plate(frame, NAMES['白面具'], .61)
+        if point:
+            return '白面具', point
+        if attempt == 0:
+            return '找白面具', (610, 826, 900)
+    if len(alive) == 1 or attempt % 4 != 3:
+        for name in _rotate(alive, attempt + squad):
+            point = plate(frame, NAMES[name], .57)
+            if point:
+                return name, point
+    if '四尾孙悟空' in alive:
+        anchor = plate(frame, NAMES['六尾犀犬'], .63)
+        if anchor and anchor[0] > 784:
+            return '四尾孙悟空', (anchor[0] - 652, 465)
+    if attempt % 4 == 3:
+        return '换一侧找尾兽', (610 if '四尾孙悟空' in alive else 38, 826, 1100)
+    if '七尾重明' in alive and attempt % 4 < 2:
+        dx = 609
+    elif '四尾孙悟空' in alive:
+        dx = 38
+    else:
+        dx = 605 if attempt % 2 else 45
+    return '找其余尾兽', (dx, 826, 1130)
+
+
+def _statue(frame, squad, attempt, locked):
+    parts = ('魔像头部', '魔像后背', '魔像躯干', '白面具主战')
+    completed = set()
+    for name, x in zip(parts, (782, 866, 949)):
+        star = cv2.inRange(frame.hsv[41:72, x - 13:x + 14], (10, 106, 152), (41, 255, 255))
+        if cv2.countNonZero(star) > 90:
+            completed.add(name)
+    order = _rotate(parts, squad - 1 + attempt)
+    unlock = locked and not completed
+    if unlock:
+        # 等待期间可能已有队友开战。左侧四行会从白色「待命中」变成金色挑战目标。
+        fighting = cv2.inRange(frame.hsv[58:262, 230:316], (10, 106, 152), (41, 255, 255))
+        if cv2.countNonZero(fighting) > 350:
+            order = [name for name in order if name != '白面具主战']
+        else:
+            order = ('白面具主战',)
+    for name in order:
+        if name in completed:
+            continue
+        point = plate(frame, NAMES[name], .56)
+        if name == '白面具主战':
+            # 解锁时先点露在称号上方的面具。平时仍优先点名牌。
+            if unlock or not point:
+                head = plate(frame, NAMES['魔像头部'], .58)
+                if head and head[0] > 337:
+                    return name, (head[0] - 125, 324) if unlock else (head[0] - 205, 407)
+            if point:
+                return name, (point[0], point[1] + 23)
+        elif point:
+            return name, point
+
+
+def select(frame, squad, attempt, *, locked=False):
+    """每个阶段同时检查阶段数字和本阶段专属目标文字。"""
+    if squad not in (1, 2, 3, 4) or frame.has('cancel') or frame.has('confirm'):
+        return None
+    phase = map_phase(frame)
+    if phase == 1 and frame.has('beast_hosts_header', .71):
+        return _hosts(frame, squad, attempt)
+    if phase == 2 and frame.has('beast_tails_header', .71):
+        return _tails(frame, squad, attempt)
+    if phase == 3 and frame.has('beast_statue_header', .71):
+        return _statue(frame, squad, attempt, locked)

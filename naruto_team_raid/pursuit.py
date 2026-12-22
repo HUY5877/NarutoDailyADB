@@ -1,0 +1,89 @@
+"""团本追击。亮青色脚圈定位本号，橙色箭头指向屏幕外的敌人。"""
+from math import hypot
+
+import cv2
+import numpy as np
+
+_ARROW = np.zeros((76, 62), np.uint8)
+cv2.fillPoly(_ARROW, [np.array([(2, 1), (60, 38), (2, 75), (15, 38)])], 255)
+PLAYER_RING = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
+
+
+def player_glow(hsv):
+    """本号脚下是亮青色。队友的深蓝色脚圈不参与定位。"""
+    return cv2.inRange(hsv, (85, 37, 203), (99, 255, 255))
+
+
+def field_circle(area, template):
+    """十二人小战从画面第 298 行截取场地，在半分辨率下匹配并返回原图坐标。"""
+    small = cv2.resize(area, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    h, w = template.shape
+    return score, 2 * x + w, 298 + 2 * y + h
+
+
+def squad_feet(frame):
+    """小战镜头拉近时，较大的青色脚圈会超出常规脚圈模板。"""
+    feet = frame.feet
+    if feet:
+        # 近景里队友的暗蓝圈也可能符合常规模板。先核对这个位置有没有本号的亮青色。
+        x, y = feet
+        local = frame.hsv[y - 35:y + 36, max(0, x - 90):x + 91]
+        if cv2.countNonZero(player_glow(local)) >= 150:
+            return feet
+    score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    if score > (.56 if feet else .42) and 425 <= y <= 704:
+        return x, y
+    return feet
+
+
+def approach(feet, target):
+    """按小战场地的纵向透视校正方向，近距离只走一小步。"""
+    dx = target[0] - feet[0]
+    dy = (target[1] - feet[1]) * 2.4
+    distance = hypot(dx, dy)
+    if distance < 80:
+        return
+    x = int(328 + 260 * dx / distance)
+    y = min(1057, int(826 + 260 * dy / distance))
+    return x, y, min(1050, max(360, int(1.32 * distance + 128)))
+
+
+def _visible(region):
+    orange = cv2.inRange(region, (4, 122, 98), (24, 255, 255))
+    if cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .76:
+        return True
+    # 忍界大战崖壁和火光会连上箭头。保留亮橙色部分后仍须完整匹配轮廓。
+    bright = cv2.inRange(region, (4, 143, 165), (24, 255, 255))
+    return cv2.matchTemplate(bright, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .86
+
+
+def enemy_side(frame):
+    left = _visible(cv2.flip(frame.hsv[355:466, 15:129], 1))
+    right = _visible(frame.hsv[355:466, 1202:1320])
+    if left != right:
+        return 'left' if left else 'right'
+
+
+class Pursuit:
+    """同一场战斗连续两帧指向同一侧才移动，避免特效闪过或连续冲过头。"""
+
+    def __init__(self):
+        self.side = None
+        self.last_seen = 0
+        self.next_move = 0
+
+    def observe(self, frame, now):
+        """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
+        side = enemy_side(frame)
+        confirmed = side is not None and side == self.side and 0 < now - self.last_seen < 2.8
+        self.side, self.last_seen = side, now
+        return confirmed
+
+    def follow(self, frame, now):
+        if not self.observe(frame, now) or now < self.next_move:
+            return None
+        self.next_move = now + 4
+        side, self.side = self.side, None
+        return (52 if side == 'left' else 603), 849, 920

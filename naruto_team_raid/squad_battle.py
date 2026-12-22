@@ -1,0 +1,136 @@
+"""十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
+from .combat import HealthWatch
+from .pain.battle import PainBattle, second_stage as pain_second_stage
+from .pursuit import Pursuit, approach, squad_feet
+from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, low_spawn, transformed
+from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
+
+
+class SquadBattle:
+    """每轮小战新建一份。使用本号当前的伤害行，返回摇杆参数、等待或原地出招。"""
+
+    def __init__(self, level):
+        if level not in (110, 130, 140):
+            raise ValueError('只支持十二人团本')
+        self.level = level
+        self.target = '小战'
+        self.strategy = None
+        self.charge = FugukiCharge() if level == 130 else None
+        self.health = HealthWatch() if level == 130 else None
+        self.chase = Pursuit()
+        self.opened = False
+        self.hit = False
+        self.zeroes = 0
+        self.last_width = 0
+        self.last_progress = 0
+        self.last_move = None
+        self.last_fireball = -10
+        self.side = 1
+        self.retries = 0
+        self.low_ring = None
+
+    def _identify(self, frame):
+        # 有些开场帧被字效挡住，能看清后才切换。确认目标后不因后续遮挡重做开场动作。
+        if self.level == 110:
+            if pain_second_stage(frame):
+                self.target, self.strategy = '佩恩第二阶段', PainBattle()
+        elif self.level == 130:
+            if transformed(frame):
+                self.target, self.strategy = '尾兽化金角', KinkakuBattle()
+            elif brothers(frame) is not None:
+                self.target = '金银角'
+        elif first_stage(frame):
+            self.target, self.strategy = '人柱力', HostBattle()
+        elif second_stage(frame):
+            self.target, self.strategy = '尾兽', TailBattle()
+        elif final_stage(frame):
+            self.target, self.strategy = '魔像', StatueBattle()
+
+    def _adjust(self, frame, *, edge_only=False):
+        feet = squad_feet(frame)
+        if edge_only and (not feet or abs(feet[0] - 720) <= 570):
+            return
+        if feet and abs(feet[0] - 724) > 145:
+            self.side = 1 if feet[0] < 724 else -1
+        elif self.retries:
+            self.side = -self.side
+        if self.target == '金银角' and not self.hit:
+            move = 328 + self.side * 275, 824, 740 if self.retries < 2 else 1180
+        else:
+            move = 328 + self.side * 276, 742 if feet and feet[1] > 608 else 834, 1370 if self.retries % 2 else 970
+        self.retries += 1
+        return move
+
+    def _remember_low_ring(self, frame, elapsed):
+        # 阿斯玛战会把角色打到场地下沿。技能白屏时仅沿用刚看到的脚圈，不反复横穿下沿。
+        previous, self.low_ring = self.low_ring, None
+        feet = squad_feet(frame)
+        if feet and feet[1] >= 640:
+            self.low_ring = elapsed, feet
+        elif not feet and previous and elapsed - previous[0] < 1.8:
+            self.low_ring = previous
+
+    def step(self, frame, elapsed, damage):
+        """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
+        if self.strategy is None:
+            self._identify(frame)
+        if self.strategy is not None:
+            return self.strategy.step(frame, elapsed, damage)
+        if self.target == '金银角' and elapsed - self.last_fireball >= 2:
+            dodge = fireball_dodge(frame)
+            if dodge:
+                self.last_fireball = self.last_move = self.last_progress = elapsed
+                self.zeroes = 0
+                return dodge
+        stuck = False
+        if self.charge and self.target == '小战':
+            stuck = self.health.stalled(frame, elapsed)
+            action = self.charge.step(frame, elapsed)
+            if (not action and elapsed < 1.8 and self.last_move is None and not self.hit
+                    and (damage is None or damage[1] == 0)):
+                action = low_spawn(frame, elapsed)
+            if action:
+                if action != 'wait':
+                    self.last_move = self.last_progress = elapsed
+                    self.zeroes = 0
+                return action
+        if damage is None:
+            self.zeroes = 0
+            self.low_ring = None
+        elif damage[1] > 0:
+            if not self.hit or damage[1] >= self.last_width + 2:
+                self.last_progress = elapsed
+            self.hit = True
+            self.last_width = damage[1]
+            self.zeroes = 0
+        elif not self.hit:
+            self.zeroes += 1
+            if self.level == 130 and self.target == '小战' and self.zeroes >= 2:
+                self._remember_low_ring(frame, elapsed)
+
+        if self.target == '金银角' and not self.opened and not self.hit and elapsed < 4:
+            if elapsed < 1.12:
+                return 'wait'
+            self.opened = True
+            move = 602, 806, 860
+        elif self.last_move is not None and elapsed - self.last_move <= 3.85:
+            self.chase.observe(frame, elapsed)
+            return
+        else:
+            move = self.chase.follow(frame, elapsed)
+            if not move and not self.chase.side and damage is not None:
+                if self.zeroes >= 3 and elapsed > 3.3:
+                    if self.low_ring and self.target == '小战':
+                        move = approach(self.low_ring[1], (724, 525))
+                    else:
+                        move = self._adjust(frame)
+                elif self.hit and elapsed - self.last_progress > 7.5:
+                    if self.last_width < 158:
+                        move = self._adjust(frame)
+                    elif stuck:
+                        move = self._adjust(frame, edge_only=True)
+        if move:
+            self.low_ring = None
+            self.last_move = self.last_progress = elapsed
+            self.zeroes = 0
+        return move

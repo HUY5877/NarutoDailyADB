@@ -1,0 +1,285 @@
+"""尾兽战场各阶段的开场走位、追击及白面具复活窗口。"""
+from math import hypot
+
+import cv2
+import numpy as np
+
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
+from ..vision import markers
+
+
+def first_stage(frame):
+    """第一阶段目标栏显示击败六个人柱力。第二阶段的四只尾兽使用相似布局。"""
+    return frame.find('six_hosts', (580, 0, 737, 56), .79) is not None
+
+
+def second_stage(frame):
+    # 只取“/4个尾兽”字样，左侧击败数和右侧头像均会在战斗中改变。
+    return frame.find('four_beasts', (580, 0, 728, 52), .80) is not None
+
+
+def final_stage(frame):
+    # 地图和战斗的目标栏相差约 17 像素。
+    return frame.find('masked_man', (615, 0, 865, 49), .78) is not None
+
+
+def _dark_header(frame):
+    # 游戏弹窗会把下层画面亮度降到四分之一。
+    gray = cv2.cvtColor(frame.bgr[:49, 615:865], cv2.COLOR_BGR2GRAY)
+    if cv2.countNonZero(cv2.inRange(gray[7:39, 36:202], 98, 255)) > 50:
+        return False
+    mask = cv2.inRange(gray, 34, 255)
+    return cv2.matchTemplate(mask, markers()['masked_man'], cv2.TM_CCOEFF_NORMED).max() > .80
+
+
+def boss_notice(frame):
+    """只识别第三阶段挑战白面具的说明，不点普通确认框。"""
+    return (frame.has('battle_notice_ok', .92) and frame.has('battle_notice', .90)
+            and not frame.has('cancel') and _dark_header(frame))
+
+
+def full_revives(frame):
+    """本号阵亡并明确显示 8/8。使用过次数、付费或覆盖弹窗均不符合条件。"""
+    if not (frame.has('squad_revive', .92) and frame.has('squad_lives', .90)
+            and frame.has('squad_full_lives', .94)):
+        return False
+    if frame.has('confirm') or frame.has('cancel') or not _dark_header(frame):
+        return False
+    red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 100, 37), (15, 255, 255))
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    return cv2.matchTemplate(red, cross, cv2.TM_CCOEFF_NORMED).max() > .57
+
+
+_HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
+
+
+def _clear_burn(frame):
+    """老紫战中本号被灼烧，且能同时看清回复点提示、水字、蓝光和自己的脚圈。"""
+    if not frame.has('roshi_burn', .84) or not first_stage(frame):
+        return
+    if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
+        return
+    feet = squad_feet(frame)
+    if not feet:
+        return
+    white = cv2.inRange(frame.bgr[298:759], (210, 210, 210), (255, 255, 255))
+    water = cv2.resize(markers()['roshi_water'] * 255, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    score, x, y = field_circle(white, water)
+    if score < .55 or (abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52):
+        return
+    if cv2.countNonZero(player_glow(frame.hsv[y-24:y+24, x-82:x+82])) > 380:
+        return approach(feet, (x, y))
+
+
+def _host_move(frame):
+    """只在伤害停滞时调用。看清敌我圈就靠近，否则只在能确定站位时回场。"""
+    field = frame.hsv[298:759]
+    blue = player_glow(field)
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .39:
+        # 右侧技能遮住半个脚圈，按钮外还会留下亮蓝弧。
+        if score < .29 or x < 1270 or cv2.countNonZero(blue[max(0, y - 334):y - 262, 1372:1420]) < 180:
+            return
+    orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
+    confidence, tx, ty = field_circle(orange, _HOST)
+    if confidence >= .63:
+        dx, dy = tx - x, ty - y
+        if abs(dx) < 125 and abs(dy) < 55:
+            return 'attack'
+        # 斜向移动时，画面上的纵向位移约为横向的一半。
+        dy = 0 if abs(dy) < 36 else dy * 2
+        distance = hypot(dx, dy)
+        return (round(328 + 260 * dx / distance), min(1060, round(826 + 260 * dy / distance)),
+                round(min(1100, max(280, distance * 1.58))))
+    if abs(x - 720) > 220:
+        return (52 if x > 720 else 604), 843, 965
+
+
+class HostBattle:
+    """首轮人柱力在右侧出场。长时间没有新伤害时先从屏幕边缘回到战斗区。"""
+
+    def __init__(self):
+        self.opened = False
+        self.hit = False
+        self.width = None
+        self.last_progress = 0
+        self.last_move = 0
+        self.last_recovery = -10
+        self.side = 1
+        self.pursuit = Pursuit()
+
+    def _opening(self, frame, elapsed):
+        if elapsed < 1.15:
+            return 'wait'
+        return 606, 841, 1150
+
+    def step(self, frame, elapsed, damage):
+        if damage is not None:
+            width = damage[1]
+            if width > 0:
+                self.hit = True
+            if width != self.width:
+                self.width = width
+                self.last_progress = elapsed
+        if not self.opened and not self.hit and elapsed < 3:
+            move = self._opening(frame, elapsed)
+            if move == 'wait':
+                return move
+            self.opened = True
+            if move:
+                self.last_move = elapsed
+                self.side = -1 if move[0] > 328 else 1
+            return move
+        if elapsed - self.last_move < 4:
+            self.pursuit.observe(frame, elapsed)
+            return
+        if elapsed - self.last_recovery > 9:
+            recovery = _clear_burn(frame)
+            if recovery:
+                self.last_recovery = self.last_move = elapsed
+                return recovery
+        move = self.pursuit.follow(frame, elapsed)
+        if self.pursuit.side:
+            return
+        stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
+        if not move and stalled and damage is None and second_stage(frame):
+            # 低于 1% 的短条常读不出长度。只在本号的脚圈明确贴边时向场内走。
+            feet = frame.feet
+            if feet and abs(feet[0] - 720) > 570:
+                move = (604 if feet[0] < 720 else 52), 843, 965
+        if not move and damage is not None and stalled:
+            host = first_stage(frame)
+            if host:
+                move = _host_move(frame)
+                if move == 'attack':
+                    return
+            if not move:
+                feet = frame.feet
+                # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
+                if feet and abs(feet[0] - 720) > 220:
+                    self.side = 1 if feet[0] < 720 else -1
+                elif self.opened and not self.hit and elapsed < 10:
+                    return
+                move = (328 + self.side * 276, 843, 965)
+        if move:
+            self.side = 1 if move[0] < 328 else -1
+            self.last_move = elapsed
+        return move
+
+
+def _spawn_side(frame):
+    feet = frame.feet
+    if feet and 625 < feet[1] < 790 and 370 < feet[0] < 1070:
+        return 1 if feet[0] < 720 else -1
+    # 右侧技能按钮会盖住半个蓝圈。仅在开场两块出生区域寻找剩余的亮蓝弧。
+    blue = cv2.inRange(frame.hsv[660:780], (87, 49, 177), (111, 255, 255))
+    left = cv2.countNonZero(blue[:, 375:710])
+    right = cv2.countNonZero(blue[:, 804:946])
+    if 310 < left < 2600 and right < 160:
+        return 1
+    if 280 < right < 2100 and left < 160:
+        return -1
+
+
+class TailBattle(HostBattle):
+    """第二阶段可能从任一侧出生，先朝场内靠近再出招。"""
+
+    def __init__(self):
+        super().__init__()
+        self.direction = None
+
+    def _opening(self, frame, elapsed):
+        if self.direction is None:
+            self.direction = _spawn_side(frame)
+        if elapsed < 1.1:
+            return 'wait'
+        if self.direction:
+            return 328 + 264 * self.direction, 738, 830
+
+
+def _corner(frame):
+    # 白面具常把人击退到伤害栏下方。先找两侧完整的脚圈，排除右侧技能按钮的蓝光。
+    blue = cv2.inRange(frame.hsv[446:734], (85, 40, 122), (106, 255, 255))
+    blue[16:130, 1228:1360] = 0
+
+    def ring(strip):
+        if cv2.countNonZero(strip) > 9000:
+            return 0
+        return max(cv2.matchTemplate(strip, markers()[key], cv2.TM_CCOEFF_NORMED).max()
+                   for key in ('ring', 'glow'))
+
+    left, right = ring(blue[:, :285]), ring(blue[:, -285:])
+    if max(left, right) > .34:
+        if abs(left - right) > .08:
+            return 'left' if left > right else 'right'
+        return
+
+    # 下沿只露出半圈时，暗蓝色队友和整片特效都不能触发回场。
+    bottom = player_glow(frame.hsv[738:])
+    left, right = cv2.countNonZero(bottom[:, :114]), cv2.countNonZero(bottom[:, -115:])
+    if 235 < left < 5000 and right < 180:
+        return 'left'
+    if 235 < right < 5000 and left < 180:
+        return 'right'
+
+
+class StatueBattle:
+    """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
+
+    def __init__(self):
+        self.opened = False
+        self.hit = False
+        self.zeros = 0
+        self.moves = 0
+        self.side = 1
+        self.next_move = 0
+        self.last_width = 0
+        self.last_progress = 0
+        self.corner = None
+        self.pursuit = Pursuit()
+
+    def step(self, frame, elapsed, damage):
+        """返回摇杆终点和持续毫秒数，'wait' 表示等待开场，None 表示正常出招。"""
+        previous = self.corner
+        self.corner = None
+        if damage is None:
+            self.zeros = 0
+        elif damage[1] > 0:
+            if not self.hit or damage[1] > self.last_width:
+                self.last_progress = elapsed
+            self.last_width = damage[1]
+            self.hit = True
+            self.zeros = 0
+        elif not self.hit:
+            self.zeros += 1
+        if elapsed < self.next_move:
+            self.pursuit.observe(frame, elapsed)
+            return
+        if not self.hit and not self.opened and elapsed < 3.6:
+            if elapsed < 1.14:
+                return 'wait'
+            self.opened = True
+            move = (336, 557, 685)
+        else:
+            move = self.pursuit.follow(frame, elapsed)
+            if self.pursuit.side:
+                return
+            if not move and self.hit and damage and damage[1] and final_stage(frame):
+                self.corner = _corner(frame)
+                if self.corner and self.corner == previous and elapsed - self.last_progress >= 5:
+                    self.last_progress = elapsed
+                    move = (566, 665, 1290) if self.corner == 'left' else (114, 649, 1570)
+            if not move and self.zeros >= 3 and elapsed > 3.3:
+                feet = frame.feet
+                if (feet and feet[1] > 680) or self.moves % 3 == 2:
+                    move = (336, 557, 636)
+                else:
+                    if feet and abs(feet[0] - 724) > 145:
+                        self.side = 1 if feet[0] < 724 else -1
+                    move = (328 + self.side * 268, 771, 810 if self.moves % 2 == 0 else 1220)
+                    self.side = -self.side
+                self.moves += 1
+        if move:
+            self.zeros = 0
+            self.next_move = elapsed + 3.85
+        return move

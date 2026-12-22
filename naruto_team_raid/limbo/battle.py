@@ -1,0 +1,140 @@
+"""六人团轮墓边狱。根据当前房间和战斗画面决定一步操作，不在这里发送按键。"""
+from ..pursuit import Pursuit
+from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
+from .vision import BOSS_ROOM, CAMP, cannot_leave_camp, player_ring, portal, respawn_feet
+
+WAIT = ('waiting', None)
+
+
+class MadaraBattle:
+    """斑瞬移到屏内另一侧时没有箭头。脚圈持续贴墙才向场中走。"""
+
+    def __init__(self):
+        self.chase = Pursuit()
+        self.edge = None
+        self.since = self.last = self.next_move = 0
+
+    def move(self, frame, now):
+        step = self.chase.follow(frame, now)
+        if step or self.chase.side or now < self.next_move:
+            self.edge = None
+            if step:
+                self.next_move = now + 4
+            return step
+        feet = player_ring(frame)
+        if not feet or 115 <= feet[0] <= 1330:
+            self.edge = None
+            return None
+        side = 'left' if feet[0] < 115 else 'right'
+        if self.edge != side or now - self.last > 2.7:
+            self.edge, self.since = side, now
+        self.last = now
+        if now - self.since < 1.9:
+            return None
+        self.edge = None
+        self.next_move = now + 4
+        return (610 if side == 'left' else 46), 818, 970
+
+
+class BattlePlan:
+    """每场新建一份。地图变化后先确认下一帧，战斗和传送各自计数。"""
+
+    def __init__(self, member=None):
+        self.member = member
+        self.phase = self.pos = None
+        self.visited = set()
+        self.cleared = set()
+        self.hold = False
+
+    def _enter(self, phase, pos, now):
+        if self.phase != phase:
+            self.visited.clear()
+        self.phase, self.pos = phase, pos
+        self.visited.add(pos)
+        self.arrived = now
+        self.way = None
+        self.attempt = 0
+        self.zetsu_gone = None
+        self.ghost = GhostRoom()
+        self.chase = Pursuit()
+        self.boss = MadaraBattle()
+
+    def _finished(self, frame, targets, now):
+        if self.phase == 2:
+            if self.pos in self.cleared:
+                return True
+            if frame.attack_button and self.ghost.finished(frame, self.pos, targets, now):
+                self.cleared.add(self.pos)
+                return True
+        elif self.phase == 3 and self.pos not in (CAMP, BOSS_ROOM) and frame.attack_button:
+            if self.pos in targets:
+                self.zetsu_gone = None
+            elif self.zetsu_gone is None:
+                self.zetsu_gone = now
+            else:
+                return now - self.zetsu_gone > 5
+        return False
+
+    def _fight(self, frame, now):
+        move = None
+        if self.phase == 1:
+            move = self.chase.follow(frame, now)
+        elif self.phase == 3 and self.pos == BOSS_ROOM:
+            move = self.boss.move(frame, now)
+        elif self.way != 'fight':
+            feet = player_ring(frame)
+            if feet and (feet[0] < 392 or feet[0] > 997):
+                move = (629 if feet[0] < 392 else 26), 833, 893
+        self.way = 'fight'
+        return ('adjust', move) if move else ('fight', None)
+
+    def _return(self, frame, elapsed):
+        if (self.pos != (0, 1) or elapsed < 1.38
+                or not frame.has('guide', .69) or not frame.has('members', .68)):
+            return WAIT
+        feet = respawn_feet(frame, self.member) or frame.feet or player_ring(frame)
+        score, x, y = portal(frame, 'up')
+        arrow = x if score > .75 and 450 < y < 544 else None
+        step = return_from_lower_room(1, self.pos, feet, arrow)
+        return ('return', step) if step else WAIT
+
+    def step(self, frame, phase, pos, targets, now):
+        if phase not in (1, 2, 3) or pos is None or (self.phase and phase < self.phase):
+            return WAIT
+        if frame.defeated():
+            if phase == 2:
+                self.cleared.add(pos)
+            return 'downed', None
+        if (phase, pos) != (self.phase, self.pos):
+            self._enter(phase, pos, now)
+            return WAIT
+        if phase == 3 and pos == CAMP:
+            self.hold = self.hold or (not frame.attack_button and cannot_leave_camp(frame))
+            if self.hold:
+                return 'camp', None
+        elif phase == 3 and pos == BOSS_ROOM:
+            self.hold = False
+        clear = self._finished(frame, targets, now)
+        if frame.attack_button and not clear:
+            return self._fight(frame, now)
+        elapsed = now - self.arrived
+        if phase == 1:
+            return self._return(frame, elapsed)
+        if clear or (phase, pos) in ((2, (0, 1)), (3, CAMP)):
+            if elapsed < 2:
+                return WAIT
+        elif elapsed < 1.22 or not (frame.has('guide', .65) or frame.has('members', .65)):
+            return WAIT
+        way = direction(phase, pos, targets, visited=self.visited, cleared=self.cleared,
+                        head_to_boss=phase == 3)
+        if not way:
+            return WAIT
+        if phase == 3 and pos == CAMP:
+            step = return_from_camp(frame, self.member)
+            if step:
+                return 'return', step
+        if self.way != way:
+            self.way, self.attempt = way, 0
+        step = travel(frame, way, self.attempt)
+        self.attempt += 1
+        return way, step

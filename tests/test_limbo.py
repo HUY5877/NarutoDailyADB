@@ -1,0 +1,309 @@
+"""轮墓边狱的阶段与小地图。仅构造局部游戏标记，不依赖玩家数据。"""
+import cv2
+import numpy as np
+import pytest
+
+from naruto_team_raid.limbo.battle import BattlePlan, MadaraBattle
+from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
+from naruto_team_raid.limbo.vision import (
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, respawn_feet, player_ring, portal, stage, targets,
+    victory,
+)
+from naruto_team_raid.member import RaidMember
+from naruto_team_raid.vision import ORIGINS, Frame, markers
+
+
+def stamp(frame, name, xy=None):
+    x, y = xy or ORIGINS[name]
+    mark = markers()[name]
+    h, w = mark.shape
+    frame.mask[y:y+h, x:x+w] = mark
+
+
+def scene(*names):
+    frame = Frame(np.zeros((810, 1440, 3), np.uint8))
+    for name in names:
+        stamp(frame, name)
+    return frame
+
+
+@pytest.mark.parametrize('number,header', [(1, 'limbo_one'), (2, 'limbo_two'), (3, 'limbo_three')])
+def test_header_needs_both_map_and_lives(number, header):
+    frame = scene(header)
+    assert stage(frame) is None
+    stamp(frame, 'revive')
+    assert stage(frame) is None
+    stamp(frame, 'map')
+    assert stage(frame) is None
+    stamp(frame, 'map', (970, 120))
+    assert stage(frame) == number
+
+
+def test_inconsistent_phase_waits_for_a_clear_frame():
+    frame = scene('limbo_one', 'limbo_two', 'revive')
+    stamp(frame, 'map', (970, 120))
+    assert stage(frame) is None
+
+
+def ring(frame, x, y):
+    cv2.rectangle(frame.bgr, (x - 26, y - 26), (x + 26, y + 26), (20, 220, 238), 3)
+
+
+@pytest.mark.parametrize('phase,position', [(1, (0, 0)), (1, (0, 1)), (2, (0, 1)), (2, (2, 0)),
+                                             (3, (1, 2)), (3, CAMP), (3, BOSS_ROOM)])
+def test_find_current_tile_by_outer_ring(phase, position):
+    frame = scene()
+    point = (1012, 195 + 61 * position[1]) if phase == 1 else center(position)
+    ring(frame, *point)
+    assert current_tile(frame, phase) == position
+    assert current_tile(frame, None) is None
+
+
+def test_boss_door_only_exists_in_third_stage():
+    frame = scene()
+    ring(frame, *center(BOSS_ROOM))
+    assert current_tile(frame, 2) is None
+    ring(frame, *center(CAMP))
+    assert current_tile(Frame(frame.bgr), 3) is None
+
+
+def test_scan_different_icons_for_each_stage():
+    frame = scene()
+    for name, pos in [('limbo_ghost', (3, 1)), ('limbo_zetsu', (1, 2))]:
+        x, y = center(pos)
+        stamp(frame, name, (x - 21, y - 21))
+    assert targets(frame, 1) == []
+    assert targets(frame, 2) == [(3, 1)]
+    assert targets(frame, 3) == [(1, 2)]
+
+
+def test_ten_revives_are_not_mistaken_for_zero():
+    assert cannot_leave_camp(scene('limbo_blocked'))
+    assert cannot_leave_camp(scene('limbo_empty'))
+    frame = scene('revive')
+    stamp(frame, 'limbo_empty', (799, 127))
+    assert not cannot_leave_camp(frame)
+    assert not cannot_leave_camp(scene())
+
+
+def test_victory_needs_the_correct_title_time_and_back():
+    labels = ('back', 'clear_time', 'limbo_result')
+    assert victory(scene(*labels))
+    for missing in labels:
+        assert not victory(scene(*(name for name in labels if name != missing)))
+    assert not victory(scene('back', 'clear_time', 'victory'))
+
+
+def test_lower_room_uses_current_player_label_if_ring_is_missing():
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    f = scene()
+    assert respawn_feet(f, player) is None
+    f.bgr[451:483, 369:526] = player.map_name[:, :, None]
+    assert respawn_feet(f, player) == (414, 692)
+    assert respawn_feet(f, None) is None
+    f.bgr[280:312, 776:933] = player.map_name[:, :, None]
+    assert respawn_feet(f, player) is None
+
+
+@pytest.mark.parametrize('y,expected', [(556, (485, 612, 1340)), (310, (485, 612, 479)), (231, (625, 825, 996))])
+def test_camp_return_follows_own_name_at_right_wall_when_ring_is_gone(y, expected):
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    f = scene()
+    f.bgr[y:y+32, 1260:1417] = player.map_name[:, :, None]
+    assert respawn_feet(f, player) == (1305, y + 241)
+    assert return_from_camp(f, player) == expected
+    f.attack_button = True
+    assert return_from_camp(f, player) is None
+    f.attack_button = False
+    stamp(f, 'limbo_blocked')
+    assert return_from_camp(f, player) is None
+
+
+def test_no_camp_correction_for_teammate_or_active_blue_ring():
+    f = scene()
+    player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
+    assert return_from_camp(f, player) is None
+    f.bgr[310:342, 1260:1417] = player.map_name[:, :, None]
+    cv2.ellipse(f.bgr, (482, 602), (97, 31), 0, 0, 360, (246, 199, 42), 8)
+    assert return_from_camp(Frame(f.bgr), player) is None
+
+
+def test_lower_room_return_requires_current_phase_and_location():
+    assert return_from_lower_room(1, (0, 1), (414, 692), 560) == (399, 580, 920)
+    assert return_from_lower_room(1, (0, 1), (672, 508)) == (68, 760, 530)
+    assert return_from_lower_room(1, (0, 1), (414, 692)) is None
+    assert return_from_lower_room(1, (0, 1), (504, 687)) == (255, 581, 777)
+    assert return_from_lower_room(1, (0, 1), (1009, 522)) == (570, 696, 454)
+    for phase, pos, feet in [(2, (0, 1), (504, 687)), (1, (0, 0), (504, 687)),
+                             (1, (0, 1), None), (1, None, (1009, 522)), (1, (0, 1), (780, 581))]:
+        assert return_from_lower_room(phase, pos, feet) is None
+
+
+def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
+    room = GhostRoom()
+    cell, other = (1, 2), (3, 2)
+    empty = scene()
+    for at in (0, 2, 5, 7):
+        assert not room.finished(empty, cell, [other], at)
+    assert room.finished(empty, cell, [other], 9)
+    # 轮墓头像随受击画面上下偏移，技能按钮仍然亮时也需要检查。
+    assert not room.finished(scene('limbo_ghost_health'), cell, [other], 10)
+    live = scene()
+    stamp(live, 'limbo_ghost_health', (802, 697))
+    assert not room.finished(live, cell, [other], 11)
+    assert not room.finished(empty, cell, [other], 12)
+    assert not room.finished(empty, cell, [other], 14)
+    assert not room.finished(empty, (2, 1), [other], 16)
+
+
+@pytest.mark.parametrize('targets', [[], [(2, 0)], [(2, 0), (3, 2)]])
+def test_do_not_abandon_unrevealed_or_partly_obscured_ghost(targets):
+    room = GhostRoom()
+    cell = (2, 0)
+    for at in (0, 2, 4, 6):
+        assert not room.finished(scene(), cell, targets, at)
+
+
+def test_explore_when_hidden_and_follow_new_ghost_icons():
+    assert direction(2, (0, 1), []) == 'right'
+    assert direction(2, (1, 1), [], visited={(1, 1)}) == 'right'
+    assert direction(2, (3, 1), [], visited={(1, 1), (2, 1), (3, 1)}) == 'up'
+    targets = [(1, 1), (2, 1), (2, 2)]
+    assert direction(2, (2, 1), targets) == 'left'
+    assert direction(2, (2, 1), targets, cleared={(1, 1)}) == 'down'
+
+
+def test_clear_zetsu_then_approach_boss_through_camp():
+    assert direction(3, CAMP, [(2, 1), (3, 2)]) == 'left'
+    assert direction(3, CAMP, [(2, 1)], head_to_boss=True) == 'right'
+    assert direction(3, (3, 0), []) == 'down'
+    assert direction(3, (3, 2), []) == 'up'
+    for phase, tile in [(3, BOSS_ROOM), (2, BOSS_ROOM), (1, (0, 1)), (3, (0, 1)), (3, None)]:
+        assert direction(phase, tile, []) is None
+
+
+@pytest.mark.parametrize('way,location,size', [
+    ('left', (75, 402), (101, 100)), ('right', (1220, 428), (87, 141)),
+    ('up', (697, 405), (144, 93)), ('down', (637, 681), (127, 94)),
+])
+@pytest.mark.parametrize('scale', [1, .8])
+def test_door_detection_uses_direction_and_zoom(way, location, size, scale):
+    frame = scene()
+    ref = cv2.resize(markers()['limbo_gate_' + way] * 8, size)
+    arrow = cv2.resize(ref, None, fx=scale, fy=scale)
+    x, y = location
+    h, w = arrow.shape
+    frame.bgr[y:y + h, x:x + w, 2] = arrow
+    score, ax, ay = portal(frame, way)
+    assert score > .98
+    assert (ax, ay) == (x + w // 2, y + h // 2)
+
+
+@pytest.mark.parametrize('x,side', [(365, 1), (1118, -1)])
+def test_new_side_room_search_moves_away_from_door_before_going_up(x, side):
+    frame = scene()
+    cv2.ellipse(frame.bgr, (x, 468), (98, 32), 0, 0, 360, (230, 180, 30), 8)
+    frame.attack_button = False
+    feet = player_ring(frame)
+    assert abs(feet[0] - x) < 3 and abs(feet[1] - 468) < 3
+    end_x, end_y, ms = travel(frame, 'up', 0)
+    assert (end_x - 328) * side > 220
+    assert end_y < 826 and 1000 <= ms <= 1700
+    assert travel(frame, 'fight', 1) is None
+
+
+def test_side_arrow_does_not_send_player_back_and_real_upper_door_still_works(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    frame = scene()
+    frame.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (338, 470))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.76, 181, 457))
+    assert travel(frame, 'up', 0)[0] > 328
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.98, 302, 435))
+    assert travel(frame, 'up', 0) == (328, 531, 560)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1131, 484))
+    assert travel(frame, 'up', 0)[0] < 328
+
+
+def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    frame = scene()
+    frame.attack_button = True
+    assert travel(frame, 'right', 0) == (628, 821, 3130)
+    assert travel(frame, 'left', 0) == (28, 821, 3130)
+    for y, expected in [(690, 595), (465, 989), (555, 823)]:
+        monkeypatch.setattr(navigation, 'player_ring', lambda _, row=y: (1391, row))
+        assert travel(frame, 'right', 1)[1] == expected
+
+
+def test_limbo_plan_rechecks_room_then_leaves_an_empty_ghost_room():
+    p = BattlePlan()
+    empty = scene()
+    empty.attack_button = True
+    cell, next_target = (1, 2), (3, 2)
+    assert p.step(empty, 2, cell, [next_target], 0) == ('waiting', None)
+    for now in (1, 3):
+        assert p.step(empty, 2, cell, [next_target], now) == ('fight', None)
+    assert p.step(empty, 2, cell, [next_target], 5)[0] == 'right'
+    assert cell in p.cleared
+    assert p.step(empty, 2, (2, 2), [next_target], 6) == ('waiting', None)
+    assert p.step(empty, 2, next_target, [next_target], 8) == ('waiting', None)
+    assert p.step(empty, 2, next_target, [], 10) == ('fight', None)
+    assert p.step(empty, 1, (0, 0), [], 12) == ('waiting', None)
+
+
+def test_limbo_plan_holds_in_camp_until_reentry_even_if_blocking_message_fades():
+    p = BattlePlan()
+    f = scene('limbo_blocked')
+    assert p.step(f, 3, CAMP, [], 0) == ('waiting', None)
+    assert p.step(f, 3, CAMP, [], 1) == ('camp', None)
+    assert p.step(scene(), 3, CAMP, [], 4) == ('camp', None)
+    assert p.step(scene(), 3, None, [], 5) == ('waiting', None)
+    attack = scene()
+    attack.attack_button = True
+    assert p.step(attack, 3, BOSS_ROOM, [], 10) == ('waiting', None)
+    assert p.step(attack, 3, BOSS_ROOM, [], 11) == ('fight', None)
+    assert not p.hold
+
+
+def test_limbo_plan_rejoins_madara_when_camp_name_is_visible():
+    member = RaidMember(np.random.default_rng(3).integers(0, 255, (29, 143), dtype=np.uint8))
+    camp = scene()
+    camp.bgr[310:342, 1260:1417] = member.map_name[:, :, None]
+    p = BattlePlan(member)
+    assert p.step(camp, 3, CAMP, [], 0) == ('waiting', None)
+    assert p.step(camp, 3, CAMP, [], 1) == ('waiting', None)
+    assert p.step(camp, 3, CAMP, [], 3) == ('return', (485, 612, 479))
+
+
+@pytest.mark.parametrize('x,sign', [(36, 1), (1391, -1)])
+def test_madara_recovers_from_a_persistent_edge_only(monkeypatch, x, sign):
+    from naruto_team_raid.limbo import battle
+
+    f = scene()
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (x, 527))
+    boss = MadaraBattle()
+    for now in (0, 1, 5, 6):
+        assert boss.move(f, now) is None
+    assert (boss.move(f, 7)[0] - 328) * sign > 0
+    assert boss.move(f, 8) is None
+    assert boss.move(f, 10) is None
+    assert boss.move(f, 11) is None
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (481, 529))
+    assert boss.move(f, 13) is None
+
+
+def test_madara_follows_arrow_before_falling_back_to_the_center(monkeypatch):
+    from naruto_team_raid.limbo import battle
+    from naruto_team_raid import pursuit
+
+    f = scene()
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (36, 536))
+    boss = MadaraBattle()
+    assert boss.move(f, 0) is None
+    assert boss.move(f, 1) is None
+    monkeypatch.setattr(pursuit, 'enemy_side', lambda _: 'left')
+    assert boss.move(f, 2) is None
+    assert boss.move(f, 3)[0] < 328

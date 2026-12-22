@@ -22,6 +22,7 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
 
 [tool.setuptools.package-data]
 "naruto_daily.assets" = [
+    "secret_poison_failure.png",
     "qq_android_button.png", "qq_account_switch_account.png", "start_game_button.png", "announcement_close.png",
     "login_add_account.png", "login_game_back.png", "login_other_login.png", "login_startup_ad_close.png",
     "login_qr_heading.png", "login_scan_login.png", "login_web_qr_heading.png",
@@ -33,6 +34,7 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
     "secret_reward_overlay.png", "abundance_result_dismiss.png",
 ]
 "naruto_daily.llm" = ["README.md"]
+"naruto_team_raid" = ["markers.npz", "room_names.ps1"]
 "naruto_daily.llm.agent" = ["README.md"]
 "naruto_daily.secret_realm" = ["markers.npz"]
 "naruto_daily.login_service" = ["README.md"]

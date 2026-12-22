@@ -100,6 +100,27 @@ def published(reporter, task_id):
             if event["message"] != "登录申请已提交，等待执行服务器领取任务。"]
 
 
+@pytest.mark.parametrize('outcome', ['completed', 'daily_failed', 'daily_timeout'])
+@pytest.mark.parametrize('extra,name', [
+    ({}, '十尾人柱力'), ({'teamRaidMode': 'limbo'}, '轮墓边狱'),
+    ({'teamRaidMode': 'shinobi_war'}, '忍界大战'), ({'teamRaidMode': 'tailed_beasts'}, '尾兽战场'),
+])
+def test_team_raid_uses_its_own_log_messages(outcome, extra, name):
+    from types import SimpleNamespace
+
+    record = parse_queue_task(body() | {'userOptions': {'mainTask': 'team_raid', **extra}}, 'login')
+    reporter = make_reporter(config(), SimpleNamespace(owner='worker'))
+    reporter.emit(record, status='running_daily')
+    if outcome == 'completed':
+        reporter.emit(record, status='completed')
+    else:
+        reporter.emit(record, status='failed', error_code=outcome)
+    events = published(reporter, record.id)
+    assert len(events) == 2
+    for _, event in events:
+        assert name in event['message'] and '日常' not in event['message']
+
+
 def test_direct_publication_does_not_wait_for_redis_and_coalesces_summaries():
     async def scenario():
         client, cfg = fake_client(), config()

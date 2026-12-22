@@ -1,0 +1,117 @@
+"""十二人团本。分清选关难度、小队战、团队地图、切换画面和通关结算。"""
+from functools import cached_property
+
+import cv2
+import numpy as np
+
+from .gameplay import map_phase
+from .vision import Frame, ORIGINS, markers
+
+
+class SquadFrame(Frame):
+    mode_y = 395
+    result_label = None
+
+    def ticket_prompt(self):
+        # 十二人本仅允许练习。确认、取消和「消耗团本挑战券」同时出现就取消，不依赖副本名。
+        return self.has('cost', .92)
+
+    def captain_at(self, seat):
+        """红旗在本号卡片的左上角。团长能调整队内顺序，一号位不一定有旗。"""
+        squad, position = seat
+        x = (52 if squad % 2 else 734) + (position - 1) * 215
+        y = 144 if squad <= 2 else 410
+        b, g, r = cv2.split(self.bgr[y-7:y+64, x-9:x+66].astype(np.int16))
+        red = np.uint8((r > 118) & (r - g > 68) & (r - b > 68) & (g < 112))
+        score = cv2.matchTemplate(red, markers()['room_captain_flag'], cv2.TM_CCOEFF_NORMED).max()
+        return bool(score > .82)
+
+    @property
+    def selected_label(self):
+        return self.selected_page + '_selected'
+
+    @property
+    def story_label(self):
+        return self.selected_page + '_story'
+
+    @property
+    def lobby_label(self):
+        return self.selected_page + '_title'
+
+    @cached_property
+    def difficulty(self):
+        """选择页看金色对勾。进组队大厅后按副本标题右侧的红章再核对一次。"""
+        if self.page == 'teams':
+            region = (308, 22, 372, 125)
+            normal, shura = (self.locate(name, region)[0] for name in ('squad_normal', 'squad_shura'))
+            if max(normal, shura) > .75 and abs(normal - shura) > .12:
+                return '普通' if normal > shura else '修罗'
+        elif self.page == self.selected_page:
+            y = self.mode_y
+            gold = cv2.inRange(self.hsv[y-19:y+19], (15, 120, 120), (40, 255, 255))
+            normal, shura = (cv2.countNonZero(gold[:, x-20:x+20]) for x in (1011, 1206))
+            if min(normal, shura) < 100 and max(normal, shura) > 350:
+                return '普通' if normal > shura else '修罗'
+
+    @cached_property
+    def stage(self):
+        if in_squad_battle(self):
+            return 'battle'
+        if on_team_map(self):
+            return 'map'
+
+    @property
+    def victory(self):
+        if not cleared(self):
+            return False
+        if not self.result_label:
+            return True
+        # 横幅可能挡住标题中间。修罗标题靠上，普通标题下移约 47 像素。
+        title = markers()[self.result_label]
+        top = cv2.matchTemplate(self.mask[22:68, 655:949], title[:32], cv2.TM_CCOEFF_NORMED)
+        bottom = cv2.matchTemplate(self.mask[115:164, 655:949], title[-33:], cv2.TM_CCOEFF_NORMED)
+        return max(top.max(), bottom.max()) >= .80
+
+    @property
+    def guide_open(self):
+        return (self.has('squad_guide', .86) and self.has('squad_guide_page', .76)
+                and not self.has('cancel') and not self.has('confirm'))
+
+
+def waiting_for_result(frame):
+    """打完后技能、暂停和倒计时仍在。等待结算字样亮起时停止操作。"""
+    return frame.find('squad_settling', (541, 160, 827, 237), .86) is not None
+
+
+def in_squad_battle(frame):
+    """暂停键及倒计时或团队目标必须同时存在，不能仅凭右下角的拳头出招。"""
+    if not frame.attack_button or frame.has('confirm') or frame.has('cancel'):
+        return False
+    return (not waiting_for_result(frame) and frame.has('squad_pause', .45)
+            and (frame.has('squad_clock', .47) or frame.has('squad_objective', .52)))
+
+
+def on_team_map(frame):
+    """地图右侧有统计和更换按钮，左侧能看见四支队伍。"""
+    if frame.has('confirm') or frame.has('cancel'):
+        return False
+    # 海面的亮光容易盖住「统计」。同时要求有更换键、四个队号和阶段倒计时。
+    return (frame.has('squad_switch', .58) and frame.has('squad_stats', .26)
+            and frame.has('squad_column', .65) and map_phase(frame) is not None)
+
+
+def cleared(frame):
+    return bool(frame.has('back') and frame.find('clear_time', (520, 85, 960, 270), .86)
+                and not frame.has('challenge'))
+
+
+def plate_score(frame, key):
+    """竖排名牌横向随视角移动，纵向只允许少量偏差。保留分数，用于区分相似的字。"""
+    y = ORIGINS[key][1]
+    height = markers()[key].shape[0]
+    return frame.locate(key, (88, y - 24, 1392, y + height + 24))
+
+
+def plate(frame, key, minimum=.62):
+    score, point = plate_score(frame, key)
+    return point if score >= minimum else None

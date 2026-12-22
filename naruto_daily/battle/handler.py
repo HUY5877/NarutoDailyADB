@@ -26,15 +26,6 @@ from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 LOGGER = logging.getLogger('naruto_daily')
 # 默认连续点击30秒后检查；秘境单独逐帧观察。
 BATTLE_CHECK_INTERVAL_SECONDS = 30.0
-# 1920×1080 战斗画面的按钮内点击位置；字母仅用于对应用户指定的六个区域。
-_DUEL_BUTTON_CENTERS = (
-    ('秘卷', 1730, 445),   # E
-    ('通灵', 1680, 260),   # R：靠左避开决斗场大厅的决斗季大奖入口
-    ('二技能', 1530, 750),  # I
-    ('普攻', 1715, 885),   # K
-    ('替身', 1300, 965),   # SPACE
-    ('大招', 1730, 650),   # L
-)
 
 
 @dataclass(frozen=True)
@@ -59,7 +50,7 @@ def run_battle(
             or not math.isfinite(check_interval_seconds) or check_interval_seconds <= 0):
         raise ValueError('战斗检查间隔必须是正数')
     if prefer_fast_taps and _tap_batch is None:
-        return _run_fast_battle(
+        return run_fast_battle(
             client, battle, template_matcher=template_matcher, asset_root=asset_root,
             sleep=sleep, clock=clock, model=model, check_interval_seconds=check_interval_seconds,
             end_detector=end_detector, before_attack=before_attack,
@@ -235,7 +226,7 @@ def run_battle(
     raise VisualError(f'战斗等待结束超时（{timeout:g} 秒），已停止点击')
 
 
-def _run_fast_battle(client, battle: dict, **options) -> BattleSummary:
+def run_fast_battle(client, battle: dict, **options) -> BattleSummary:
     """整场战斗共用通道；暂停观察时保持连接，返回或异常退出时关闭。"""
     points = tuple((button['x'], button['y']) for button in battle['buttons'])
     factory = getattr(client, 'battle_taps', None)
@@ -268,25 +259,3 @@ def run_battle_without_first_skill(
     return run_battle(client, filtered_battle, template_matcher=template_matcher,
                       asset_root=asset_root, sleep=sleep, clock=clock, model=model,
                       check_interval_seconds=check_interval_seconds, _recover_adb_server=True)
-
-
-def run_duel_battle(
-    client, battle: dict, *, template_matcher: Callable = find_template_in_png,
-    asset_root: Path = Path('.'), sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-    model: MultimodalClient | None = None,
-    check_interval_seconds: float = BATTLE_CHECK_INTERVAL_SECONDS,
-    end_detector: Callable[[bytes], str | None] | None = None,
-    before_attack: Callable[[bytes], BattleSummary | None] | None = None,
-) -> BattleSummary:
-    """决斗场专用：循环并发点击六个按钮内的位置，不包含一技能。"""
-    if client.screen_size() != (1920, 1080):
-        raise VisualError('决斗场战斗只支持 1920×1080 安卓画面，已停止点击')
-    duel_battle = dict(battle, buttons=[
-        dict(name=name, x=x, y=y) for name, x, y in _DUEL_BUTTON_CENTERS
-    ])
-    return _run_fast_battle(
-        client, duel_battle, template_matcher=template_matcher, asset_root=asset_root,
-        sleep=sleep, clock=clock, model=model, check_interval_seconds=check_interval_seconds,
-        end_detector=end_detector, before_attack=before_attack,
-    )
