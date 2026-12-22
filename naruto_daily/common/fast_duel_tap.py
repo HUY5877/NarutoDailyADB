@@ -113,6 +113,8 @@ class DuelTapChannel:
         self._reader = None
         self._responses = Queue()
         self._closed = False
+        self._batches = 0
+        self._total_ms = self._slowest_ms = 0.0
 
     def __enter__(self):
         return self
@@ -148,6 +150,20 @@ class DuelTapChannel:
         self._response(b'READY')
 
     def tap(self, can_send=lambda: True):
+        return self._send(self.down, self.up, can_send)
+
+    __call__ = tap
+
+    def tap_at(self, points, *, can_send):
+        if points == self.points:
+            return self.tap(can_send)
+        # 触点从最高槽位向下分配，退出时的释放包必须覆盖用过的每个槽位。
+        if len(points) > len(self.points):
+            raise ValueError('本批按键数超过已核对的触点数量')
+        down, up = touch_frames(self.device, points)
+        return self._send(down, up, can_send)
+
+    def _send(self, down, up, can_send):
         if self._closed:
             raise AdbError('高速战斗点击通道已关闭')
         check_execution()
@@ -157,20 +173,29 @@ class DuelTapChannel:
         if not can_send():
             return False
         started = self._clock()
-        packet = base64.b64encode(self.down) + b' ' + base64.b64encode(self.up) + b'\n'
-        LOGGER.info('[ADB高速战斗点击开始] time=%s serial=%s points=%s',
-                    datetime.now().astimezone().isoformat(timespec='microseconds'), self.serial,
-                    self.points, extra={'backend_only': True, 'file_only': True})
+        packet = base64.b64encode(down) + b' ' + base64.b64encode(up) + b'\n'
+        if self._batches == 0:
+            LOGGER.info('[ADB高速战斗点击开始] time=%s serial=%s points=%s',
+                        datetime.now().astimezone().isoformat(timespec='microseconds'), self.serial,
+                        self.points, extra={'backend_only': True, 'file_only': True})
         try:
             self._process.stdin.write(packet)
             self._process.stdin.flush()
         except OSError:
             raise AdbError('高速战斗点击发送失败，已停止发送') from None
         self._response(b'OK')
-        LOGGER.info('[ADB高速战斗点击完成] serial=%s points=%s elapsed_ms=%.2f',
-                    self.serial, self.points, (self._clock() - started) * 1000,
-                    extra={'backend_only': True, 'file_only': True})
+        elapsed = (self._clock() - started) * 1000
+        self._batches += 1
+        self._total_ms += elapsed
+        self._slowest_ms = max(self._slowest_ms, elapsed)
+        if self._batches == 1 or self._batches % 100 == 0:
+            self._log_stats()
         return True
+
+    def _log_stats(self):
+        LOGGER.info('[ADB高速战斗点击完成] serial=%s points=%s batches=%d mean_elapsed_ms=%.2f max_elapsed_ms=%.2f',
+                    self.serial, self.points, self._batches, self._total_ms / self._batches, self._slowest_ms,
+                    extra={'backend_only': True, 'file_only': True})
 
     def __exit__(self, error_type, *_):
         try:
@@ -184,6 +209,8 @@ class DuelTapChannel:
         if self._closed:
             return
         self._closed = True
+        if self._batches > 1 and self._batches % 100:
+            self._log_stats()
         process = self._process
         if process is None:
             return
@@ -229,4 +256,4 @@ def fast_duel_taps(client, points):
     LOGGER.info('战斗启用持续 ADB 多点触摸：整轮抬起后确认',
                 extra={'backend_only': True})
     with channel:
-        yield channel.tap
+        yield channel

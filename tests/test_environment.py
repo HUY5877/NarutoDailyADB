@@ -1,5 +1,8 @@
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -8,6 +11,30 @@ from naruto_daily.config import ConfigError, load_settings
 
 
 ENV_NAMES = ("ADB_PATH",)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='仅 Windows 调整默认线程数')
+@pytest.mark.parametrize('module', ['naruto_daily.cli', 'naruto_daily.login_service.__main__',
+                                    'naruto_daily.login_service.ldplayer_worker'])
+@pytest.mark.parametrize('threads', [None, '3'])
+def test_image_process_thread_limit_precedes_numpy(module, threads):
+    env = os.environ.copy()
+    if threads is None:
+        env.pop('OPENBLAS_NUM_THREADS', None)
+    else:
+        env['OPENBLAS_NUM_THREADS'] = threads
+    # 用干净的子进程检查实际导入顺序。测试进程已经加载了 NumPy。
+    code = f"""
+import os, sys
+def inspect(event, args):
+    if event == 'import' and args[0] == 'numpy':
+        print(os.getenv('OPENBLAS_NUM_THREADS'))
+        raise SystemExit(0)
+sys.addaudithook(inspect)
+import {module}
+"""
+    output = subprocess.check_output([sys.executable, '-B', '-c', code], env=env, timeout=10)
+    assert output.strip() == (threads or '1').encode()
 
 
 @pytest.fixture(autouse=True)

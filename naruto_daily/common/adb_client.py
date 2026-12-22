@@ -3,13 +3,16 @@ from __future__ import annotations
 import logging
 import re
 import socket
+import struct
 import subprocess
 import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 from .execution import (
     DailyDeadlineExceeded, PhaseDeadlineExceeded, check_execution, current_execution, current_phase_execution,
+    execution_phase_scope,
 )
 from .input_logging import log_adb_input
 from .adb_server_lock import battle_server_lock
@@ -56,7 +59,13 @@ def _run_subprocess(command: Sequence[str]) -> CommandResult:
 
 
 def _run_subprocess_binary(command: Sequence[str]) -> tuple[int, bytes, bytes]:
-    completed = _bounded_subprocess(command)
+    # 本地直接运行时也给普通截图设上限。显式阶段使用自己的截止时间，
+    # 扫码服务注入的执行器则自行管理每条命令的超时和错误类型。
+    budget = current_execution()
+    if current_phase_execution() is None and (budget is None or budget.remaining() > 20):
+        completed = subprocess.run(command, capture_output=True, timeout=20)
+    else:
+        completed = _bounded_subprocess(command)
     return completed.returncode, completed.stdout, completed.stderr
 
 
@@ -90,6 +99,10 @@ class AdbClient:
         self._run_command = run_command
         self._run_binary = run_binary
         self._screen_size: tuple[int, int] | None = None
+        self._raw_capture_available = True
+        self._battle_reader = None
+        self._restart_battle_capture = None
+        self._room_capture = False
 
     def _command(self, *arguments: str, use_serial: bool = True,
                  server_host: str | None = None) -> CommandResult:
@@ -125,16 +138,34 @@ class AdbClient:
             check_execution()
             return self._screen_size
         output = self._command("shell", "wm", "size").stdout
-        match = re.search(r"Physical size:\s*(\d+)x(\d+)", output)
+        # 安卓设置了覆盖分辨率时，截图和 input 的坐标系使用覆盖值。
+        match = re.search(r"Override size:\s*(\d+)x(\d+)", output)
+        if not match:
+            match = re.search(r"Physical size:\s*(\d+)x(\d+)", output)
         if not match:
             match = re.search(r"(\d+)x(\d+)", output)
-        if not match:
+        if not match or min(int(match[1]), int(match[2])) <= 0:
             raise AdbError(f"无法解析屏幕尺寸：{output.strip()!r}")
         self._screen_size = int(match.group(1)), int(match.group(2))
         return self._screen_size
 
     def tap(self, x: int, y: int) -> None:
         self._command("shell", "input", "tap", str(x), str(y))
+
+    def android_memory_mib(self) -> tuple[int, int] | None:
+        """安卓总内存和可用内存，包含可回收缓存。旧内核可能没有 MemAvailable。"""
+        try:
+            with execution_phase_scope(2):
+                text = self._command('shell', 'cat', '/proc/meminfo').stdout
+        except (PhaseDeadlineExceeded, subprocess.TimeoutExpired, AdbError):
+            check_execution()
+            return None
+        values = dict(re.findall(r'^(MemTotal|MemAvailable):[ \t]+(\d+)[ \t]+kB\s*$', text, re.M))
+        total = int(values.get('MemTotal', 0))
+        available = int(values.get('MemAvailable', -1))
+        if not 0 <= available <= total or total < 1024:
+            return None
+        return total // 1024, available // 1024
 
     def battle_tap(self, x: int, y: int) -> None:
         # A numeric -H makes adb return on connection failure instead of
@@ -176,8 +207,142 @@ class AdbClient:
     def back(self) -> None:
         self._command("shell", "input", "keyevent", "4")
 
+    def _capture_raw(self, command):
+        """单次截图卡住不能占满日常总时限，也不能覆盖调用方更短的截止时间。"""
+        seconds = 3
+        parent = current_execution()
+        if parent is not None and parent.remaining() <= seconds:
+            return self._run_binary(command)
+        try:
+            with execution_phase_scope(seconds):
+                return self._run_binary(command)
+        except PhaseDeadlineExceeded as exc:
+            check_execution()
+            raise subprocess.TimeoutExpired(command, seconds) from exc
+
+    def battle_capture(self, verify_first):
+        """已确认战斗后，用首帧地图核对雷电截图。"""
+        return self._native_capture(verify_first, room=False)
+
+    def secret_room_capture(self, verify_first):
+        """在秘境房间复查、加载和结算回房时让普通截图走雷电通道。"""
+        return self._native_capture(verify_first, room=True)
+
+    @contextmanager
+    def _native_capture(self, verify_first, *, room):
+        from .ldplayer_capture import open_frames
+
+        with ExitStack() as source:
+            def start():
+                self._battle_reader = source.enter_context(open_frames(self.adb_path, self.serial))
+                self._verify_first = verify_first
+
+            def restart(adb_frame):
+                source.close()
+                check_execution()
+                same_map = verify_first(adb_frame)
+                check_execution()
+                if not same_map:
+                    return
+                start()
+                # 首张只作为去重基准，下一次观察必须取得不同画面并再次通过地图核对。
+                if self._battle_reader is not None and not self._ld_data(1):
+                    self._battle_reader = None
+
+            start()
+            self._room_capture = room
+            self._restart_battle_capture = restart if verify_first and not room else None
+            try:
+                yield
+            finally:
+                self._battle_reader = self._verify_first = self._restart_battle_capture = None
+                self._room_capture = False
+
+    def _ld_data(self, timeout):
+        from .ldplayer_capture import FRAME_SIZE
+
+        budget = current_execution()
+        data = self._battle_reader.capture(min(timeout, budget.remaining()) if budget else timeout)
+        check_execution()
+        return data if data and len(data) == FRAME_SIZE else None
+
+    def _ld_frame(self) -> bytes | None:
+        from .ldplayer_capture import BMP_HEADER
+
+        data = self._ld_data(3 if self._verify_first else 1)
+        if data:
+            if self._room_capture:
+                import cv2
+                import numpy as np
+
+                bgr = np.frombuffer(data, np.uint8).reshape(1080, 1920, 3)[::-1]
+                ok, encoded = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+                frame = encoded.tobytes() if ok else None
+            else:
+                frame = BMP_HEADER + data
+            if frame and (self._verify_first is None or self._verify_first(frame)):
+                if self._verify_first:
+                    logging.getLogger(__name__).info('雷电原生截图已核对%s，本阶段启用',
+                                                     '秘境页面' if self._room_capture else '地图')
+                    self._verify_first = None
+                check_execution()
+                return frame
+        self._battle_reader = None
+        logging.getLogger(__name__).info('未取得可信的新画面，改用 ADB 重新截图')
+        return None
+
+    def battle_screenshot(self) -> bytes:
+        """战斗内部用无损 BMP，避免每次观察都做 PNG 滤波。普通截图回退仍为 PNG。"""
+        check_execution()
+        if self._battle_reader is not None:
+            frame = self._ld_frame()
+            if frame is not None:
+                return frame
+            # 首帧也可能丢失或还在加载。只在 ADB 复核同一地图后重建一次，本帧始终用 ADB。
+            if self._restart_battle_capture is not None:
+                restart, self._restart_battle_capture = self._restart_battle_capture, None
+                frame = self._adb_battle_screenshot()
+                restart(frame)
+                return frame
+        return self._adb_battle_screenshot()
+
+    def _adb_battle_screenshot(self) -> bytes:
+        if not self._raw_capture_available:
+            return self.screenshot()
+        import cv2
+        import numpy as np
+
+        command = [str(self.adb_path)]
+        if self.serial:
+            command.extend(["-s", self.serial])
+        try:
+            returncode, raw, _ = self._capture_raw([*command, 'exec-out', 'screencap'])
+        except subprocess.TimeoutExpired:
+            check_execution()
+            logging.getLogger(__name__).warning('秘境快速截图超时，丢弃旧数据，改取一张普通截图')
+            return self.screenshot()
+        _check_command_deadline(returncode)
+        if returncode == 0 and len(raw) >= 12:
+            width, height, pixel_format = struct.unpack_from('<3I', raw)
+            header = len(raw) - width * height * 4
+            # Android 版本不同，颜色空间字段可能缺失。只接受 RGBA/RGBX 的完整帧。
+            if (width, height) == (1920, 1080) and header in (12, 16) and pixel_format in (1, 2):
+                rgba = np.frombuffer(raw, np.uint8, offset=header).reshape(height, width, 4)
+                bgr = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+                ok, encoded = cv2.imencode('.bmp', bgr)
+                if ok:
+                    check_execution()
+                    return encoded.tobytes()
+        self._raw_capture_available = False
+        logging.getLogger(__name__).info('原始截图格式不适用，后续使用普通截图')
+        return self.screenshot()
+
     def screenshot(self) -> bytes:
         check_execution()
+        if self._room_capture and self._battle_reader is not None:
+            frame = self._ld_frame()
+            if frame is not None:
+                return frame
         command = [str(self.adb_path)]
         if self.serial:
             command.extend(["-s", self.serial])

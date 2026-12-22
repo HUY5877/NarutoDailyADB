@@ -79,7 +79,9 @@ def fake_battle_after_prepare(args, kwargs, attack):
     return attack()
 
 
-def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_main(monkeypatch, caplog):
+@pytest.mark.parametrize('waits,total', [({}, 20.7), (dict(pre_click_wait_seconds=3, post_click_wait_seconds=5,
+                                                         poll_seconds=3), 42)])
+def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_main(monkeypatch, caplog, waits, total):
     import logging
     from naruto_daily import runner
     from naruto_daily.secret_realm import handler
@@ -90,16 +92,19 @@ def test_secret_realm_runs_two_battles_then_zero_completes_without_returning_to_
     monkeypatch.setattr(runner, "return_to_main", lambda *a, **kw: returned.append(True))
     caplog.set_level(logging.INFO, logger='naruto_daily')
     summary = runner.ActionRunner(client, template_matcher=secret_matcher, sleep=sleeps.append).run([
-        secret_action(), {"type": "return_to_main"}, {"type": "wait", "seconds": 99}])
+        dict(secret_action(), **waits), {"type": "return_to_main"}, {"type": "wait", "seconds": 99}])
     assert client.taps == [(1443, 791), (1787, 920), (1787, 920)]
     assert len(battles) == 2 and returned == [] and len(calls) == 5
+    assert '共结束 2 场战斗' in caplog.text
+    assert '本次未出战' not in caplog.text
     assert summary.action_count == 1
     final = caplog.records[-1]
     assert final.getMessage() == '执行结束：1 个动作'
     assert final.action_index == final.action_total == 1
-    assert all(kwargs['check_interval_seconds'] == 18 for _, kwargs in battles)
+    assert all('check_interval_seconds' not in kwargs for _, kwargs in battles)
+    assert battles[0][1]['strategy'] is not battles[1][1]['strategy']
     # 两次9秒加载现在分段等待，期间检查出战提示。
-    assert sum(sleeps) == pytest.approx(42, abs=.1)
+    assert sum(sleeps) == pytest.approx(total, abs=.1)
 
 
 def test_zero_tickets_never_deploys_or_starts_battle(monkeypatch):
@@ -114,13 +119,14 @@ def test_zero_tickets_never_deploys_or_starts_battle(monkeypatch):
 
 
 @pytest.mark.parametrize('counts', [[0], [1, 0]], ids=['initial-zero', 'pre-deploy-zero'])
-def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts):
+def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts, caplog):
     from naruto_daily import runner
     from naruto_daily.secret_realm import handler
 
     client = SecretClient()
     waits = []
     calls = fake_model(monkeypatch, counts)
+    caplog.set_level('INFO', logger='naruto_daily')
 
     def unexpected(*args, **kwargs):
         raise AssertionError('确认零券后不能出战、调用回主界面或继续后续动作')
@@ -136,6 +142,9 @@ def test_confirmed_zero_finishes_run_without_closing_room(monkeypatch, counts):
     assert client.taps == [(1443, 791)]
     assert len(calls) == len(counts)
     assert 99 not in waits
+    assert '显示 0 张挑战券，本次未出战' in caplog.text
+    assert '秘境挑战券已用完' not in caplog.text
+    assert not any(getattr(r, 'secret_realm_completed', False) for r in caplog.records)
 
 
 def test_failed_battle_does_not_repeat_deploy(monkeypatch):
@@ -157,9 +166,8 @@ def test_failed_battle_does_not_repeat_deploy(monkeypatch):
 @pytest.mark.parametrize('counts, expected_battles', [
     ([31, 31, 31, 31, 0], 2),
     ([31, 31, 32, 32, 0], 2),
-    ([31] * 8 + [0], 4),
-], ids=['unchanged', 'increased', 'repeated-unchanged'])
-def test_positive_tickets_continue_without_requiring_a_decrease(monkeypatch, counts, expected_battles):
+], ids=['unchanged', 'increased'])
+def test_positive_tickets_allow_one_refresh_without_a_decrease(monkeypatch, counts, expected_battles):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     calls = fake_model(monkeypatch, counts)
@@ -170,6 +178,95 @@ def test_positive_tickets_continue_without_requiring_a_decrease(monkeypatch, cou
     assert len(battles) == expected_battles
     assert client.taps.count((1787, 920)) == expected_battles
     assert len(calls) == expected_battles * 2 + 1
+
+
+def test_no_progress_after_two_rounds_never_redeploys(monkeypatch):
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+    client = SecretClient()
+    fake_model(monkeypatch, [31] * 8 + [0])
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: fake_battle_after_prepare(a, kw, lambda: None))
+    with pytest.raises(NonRetryableVisualError, match='连续两场'):
+        handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == 2
+
+
+@pytest.mark.parametrize('first, confirmed', [('秘境失败结算', True), ('秘境胜利动画', False), (None, False)])
+def test_two_confirmed_defeats_explain_the_stop_without_counting_an_unknown_result(
+        monkeypatch, first, confirmed):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [8] * 6)
+    rounds = iter([('落岩秘境', first), ('烈炎秘境', '秘境失败结算')])
+
+    def fight(*args, **kwargs):
+        kwargs['strategy'].realm, target = next(rounds)
+        return BattleSummary(12, target)
+
+    monkeypatch.setattr(handler, 'run_battle', fight)
+    with pytest.raises(NonRetryableVisualError, match='连续两场') as error:
+        handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
+    if confirmed:
+        assert '落岩秘境、烈炎秘境' in str(error.value)
+        assert '剩余 8 张' in str(error.value)
+    else:
+        assert '请检查战斗结果和券数' in str(error.value)
+    assert client.taps.count((1787, 920)) == 2
+
+
+@pytest.mark.parametrize('limit', [1, 4, 10])
+def test_secret_stops_exactly_at_configured_defeat_limit(monkeypatch, limit):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [8] * (2 * (limit + 1)))
+    action = dict(secret_action(), max_consecutive_defeats=limit)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, handler.DEFEAT))
+    with pytest.raises(NonRetryableVisualError, match=f'连续{limit}场秘境挑战失败'):
+        handler.handle_secret_realm(client, action, template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == limit
+
+
+@pytest.mark.parametrize('counts, first, reward', [
+    ([8, 8, 8], None, False), ([8, 8, 8], '秘境胜利动画', False),
+    ([8, 8, 8], '秘境失败结算', True), ([8, 9, 9], '秘境失败结算', False),
+    ([8, 8, 9], '秘境失败结算', False),
+])
+def test_extra_retries_require_consistent_tickets_and_only_losses(monkeypatch, counts, first, reward):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.common.visual import NonRetryableVisualError
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    fake_model(monkeypatch, [n for n in counts for _ in range(2)])
+    targets = iter([first, handler.DEFEAT])
+    action = dict(secret_action(), max_consecutive_defeats=4)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, next(targets)))
+    if reward:
+        monkeypatch.setattr(handler, 'finish_secret_result', lambda *a, **kw: kw['on_success']())
+    with pytest.raises(NonRetryableVisualError, match='请检查战斗结果和券数'):
+        handler.handle_secret_realm(client, action, template_matcher=secret_matcher, sleep=lambda _: None)
+    assert client.taps.count((1787, 920)) == 2
+
+
+@pytest.mark.parametrize('once', [False, True])
+def test_three_defeats_then_a_reward_resets_the_streak_or_completes_once(monkeypatch, once):
+    from naruto_daily.battle import BattleSummary
+    from naruto_daily.secret_realm import handler
+
+    client = SecretClient()
+    action = dict(secret_action(), max_consecutive_defeats=4)
+    fake_model(monkeypatch, [2] * 8 + ([] if once else [1] * 8 + [0]))
+    targets = iter(([handler.DEFEAT] * 3 + [action['reward_overlay']['name']]) * 2)
+    monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw: BattleSummary(12, next(targets)))
+    count = handler.handle_secret_realm(client, action, template_matcher=secret_matcher,
+                                        sleep=lambda _: None, secret_realm_once=once)
+    assert count == client.taps.count((1787, 920)) == (4 if once else 8)
 
 
 def test_unreadable_count_never_becomes_zero_or_deploys(monkeypatch):
@@ -231,7 +328,7 @@ def test_each_battle_result_returns_before_next_ticket_read(monkeypatch):
     assert client.taps == [(1443, 791), (1787, 920), (209, 1010), (1787, 920), (209, 1010)]
 
 
-def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_reads_tickets(monkeypatch):
+def test_finished_battle_with_unmatched_overlay_waits_for_fresh_result_evidence(monkeypatch):
     from types import SimpleNamespace
     from naruto_daily.secret_realm import handler
 
@@ -254,6 +351,9 @@ def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_re
     def complete(png, prompt, **kwargs):
         calls.append(png)
         if png == b'countdown-overlay':
+            from naruto_daily.llm.scene_choices import SECRET_RESULT_FALLBACK
+            if prompt is SECRET_RESULT_FALLBACK:
+                return {'page': 'reward'}
             return {'page': 'finished', 'finished': True, 'reason': '倒计时遮挡奖励标题，战斗已结束'}
         assert png == b'room', '必须先回到房间，再读取挑战券'
         return {'page': 'room', 'tickets': next(counts)}
@@ -262,39 +362,39 @@ def test_model_finished_battle_with_unmatched_result_templates_dismisses_then_re
                         lambda *args, **kwargs: SimpleNamespace(complete_json=complete))
     monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *args, **kwargs: BattlePreparation.READY)
     config = secret_action()
-    config['timeout_seconds'] = 8
+    config['timeout_seconds'] = 60
 
     # 保留真实战斗检查、结算和读券链路；本地模板均不能识别倒计时遮挡的奖励弹层。
     assert handler.handle_secret_realm(client, config, template_matcher=secret_matcher,
                                        sleep=lambda _: None) == 1
     assert client.taps == [(1443, 791), (1787, 920), (960, 900)]
-    assert calls == [b'room', b'room', b'countdown-overlay', b'room']
+    assert calls == [b'room', b'room', b'countdown-overlay', b'countdown-overlay', b'room']
 
 
-def test_skipped_yinyang_does_not_require_ticket_decrease_or_count_as_completed(monkeypatch):
+def test_yinyang_still_battles_after_one_unchanged_read(monkeypatch):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     fake_model(monkeypatch, [1, 1, 1, 1, 0])
-    skipped = iter([BattlePreparation.EXITED, BattlePreparation.READY])
-    monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *a, **kw: next(skipped), raising=False)
+    preparations = iter([BattlePreparation.READY, BattlePreparation.READY])
+    monkeypatch.setattr(handler, 'prepare_secret_battle', lambda *a, **kw: next(preparations), raising=False)
     monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw:
                         fake_battle_after_prepare(a, kw, lambda: battles.append(True)))
     assert handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher,
-                                       sleep=lambda _: None) == 1
+                                       sleep=lambda _: None) == 2
     assert client.taps == [(1443, 791), (1787, 920), (1787, 920)]
-    assert len(battles) == 1
+    assert len(battles) == 2
 
 
-def test_failed_yinyang_detection_or_exit_never_starts_attacking(monkeypatch):
+def test_failed_yinyang_detection_never_starts_attacking(monkeypatch):
     from naruto_daily.secret_realm import handler
     client, battles = SecretClient(), []
     fake_model(monkeypatch, [1, 1])
     def fail(*a, **kw):
-        raise MultimodalError('退出未确认')
+        raise MultimodalError('副本未确认')
     monkeypatch.setattr(handler, 'prepare_secret_battle', fail, raising=False)
     monkeypatch.setattr(handler, 'run_battle', lambda *a, **kw:
                         fake_battle_after_prepare(a, kw, lambda: battles.append(True)))
-    with pytest.raises(MultimodalError, match='退出未确认'):
+    with pytest.raises(MultimodalError, match='副本未确认'):
         handler.handle_secret_realm(client, secret_action(), template_matcher=secret_matcher, sleep=lambda _: None)
     assert client.taps == [(1443, 791), (1787, 920)] and battles == []
 

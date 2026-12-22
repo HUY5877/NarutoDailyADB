@@ -169,7 +169,9 @@ def test_shutdown_still_flushes_sls_after_auxiliary_cleanup_failure(failure):
 
 
 def test_config_defaults_and_project_relative_state(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+    other = tmp_path / 'cwd'
+    other.mkdir()
+    monkeypatch.chdir(other)
     config = load_config(OSS_ENV)
     assert config.port == 4320
     assert config.concurrency == 2
@@ -178,7 +180,9 @@ def test_config_defaults_and_project_relative_state(monkeypatch, tmp_path):
     assert config.ldplayer_console_path is None
     assert config.ldplayer_template == ""
     assert config.ldplayer_pool_indices == ()
-    assert config.ldplayer_state_dir == PROJECT_ROOT / ".data/login-service/ldplayer"
+    assert config.ldplayer_state_dir == tmp_path / ".data/login-service/ldplayer"
+    assert ServiceConfig().ldplayer_state_dir == config.ldplayer_state_dir
+    assert config.ldplayer_state_dir != PROJECT_ROOT / ".data/login-service/ldplayer"
     assert config.ldplayer_package == "com.tencent.KiHan"
     assert config.ldplayer_command_timeout_seconds == 20
 
@@ -200,7 +204,7 @@ def test_ldplayer_config_resolves_paths_and_redacts_oss_secrets(tmp_path):
     })
     assert config.ldplayer_console_path == console
     assert config.ldplayer_template == "clean-login-template"
-    assert config.ldplayer_state_dir == PROJECT_ROOT / "relative-state"
+    assert config.ldplayer_state_dir == tmp_path / "relative-state"
     assert config.ldplayer_package == "example.game"
     assert config.ldplayer_command_timeout_seconds == 31
     assert "private-oss-secret" not in repr(config)
@@ -640,6 +644,7 @@ def test_ldplayer_worker_protocol_is_secret_free_and_completed_instance_is_relea
     for name in ("YUWAN_API_KEY", "YUWAN_MODEL", "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"):
         monkeypatch.setenv(name, "cloud-model-value")
     windows_paths = {
+        "OPENBLAS_NUM_THREADS": "3",
         "SYSTEMDRIVE": "C:", "COMSPEC": r"C:\Windows\System32\cmd.exe",
         "PATHEXT": ".COM;.EXE;.BAT;.CMD", "APPDATA": r"C:\Users\test\AppData\Roaming",
         "LOCALAPPDATA": r"C:\Users\test\AppData\Local", "PROGRAMDATA": r"C:\ProgramData",

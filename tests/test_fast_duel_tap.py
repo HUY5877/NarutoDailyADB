@@ -146,6 +146,53 @@ def test_persistent_connection_reuses_one_process():
     assert not process.killed
 
 
+def test_secret_combos_substitution_and_scroll_share_one_confirmed_channel():
+    from contextlib import ExitStack
+    from naruto_daily.secret_realm.combat import Controls
+    from naruto_daily.secret_realm.strategy import Command
+
+    processes = []
+    def open_channel(points):
+        process = FakeProcess()
+        processes.append(process)
+        return fast.DuelTapChannel('adb.exe', 'device', fast.TouchDevice('/dev/input/event2', 64, 15),
+                                   points, popen=lambda *args, **kwargs: process)
+
+    client = SimpleNamespace(battle_taps=open_channel)
+    keys = ('一技能', '二技能', '大招', '普攻')
+    battle = {'buttons': [dict(name=k, x=x, y=y) for k, (x, y) in zip(keys, PVE_POINTS)]}
+    with ExitStack() as stack:
+        controls = Controls(client, battle, stack, True)
+        for group in (keys, ('替身',), ('特殊秘卷',), keys[:2], keys):
+            assert controls.send(Command('实测组合', keys=group), lambda: True) == len(group)
+        assert controls.send(Command('过期', keys=('替身',)), lambda: False) == 0
+        with pytest.raises(ValueError, match='超过'):
+            controls.shared.tap_at(POINTS, can_send=lambda: True)
+        with pytest.raises(ValueError, match='坐标'):
+            controls.shared.tap_at(((1920, 10),), can_send=lambda: True)
+    assert len(processes) == 1
+    lines = processes[0].lines
+    assert len(lines) == 6 and lines[-1] == b'STOP\n'
+    groups = (PVE_POINTS, ((1302, 965),), ((1730, 442),), PVE_POINTS[:2], PVE_POINTS)
+    for line, group in zip(lines, groups):
+        down, up = [base64.b64decode(part) for part in line.split()]
+        assert (down, up) == fast.touch_frames(fast.TouchDevice('/dev/input/event2', 64, 15), group)
+
+
+def test_click_logs_are_summarized_without_losing_batches(caplog):
+    caplog.set_level(logging.INFO)
+    process = FakeProcess()
+    with fast.DuelTapChannel('adb.exe', 'device', fast.TouchDevice('/dev/input/event2', 64, 15),
+                             POINTS, popen=lambda *args, **kwargs: process) as channel:
+        for _ in range(209):
+            assert channel.tap()
+    assert len(process.lines) == 210
+    summaries = [r for r in caplog.records if '高速战斗点击完成' in r.getMessage()]
+    assert len(summaries) == 4
+    assert 'batches=209' in summaries[-1].getMessage()
+    assert all(r.file_only and r.backend_only for r in summaries)
+
+
 def test_batch_details_are_written_to_file_without_terminal_output(tmp_path, caplog):
     caplog.set_level(logging.INFO)
     terminal = io.StringIO()

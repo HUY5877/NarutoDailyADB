@@ -24,7 +24,7 @@ from naruto_daily.llm.scene_choices import BATTLE_COMPLETION
 
 
 LOGGER = logging.getLogger('naruto_daily')
-# 默认连续点击30秒后检查；秘境调用时缩短为18秒。
+# 默认连续点击30秒后检查；秘境单独逐帧观察。
 BATTLE_CHECK_INTERVAL_SECONDS = 30.0
 # 1920×1080 战斗画面的按钮内点击位置；字母仅用于对应用户指定的六个区域。
 _DUEL_BUTTON_CENTERS = (

@@ -16,11 +16,12 @@ from naruto_daily.llm.prompts import SECRET_BATTLE_REALM, SECRET_REALM_TICKETS
 from naruto_daily.secret_realm import handler as secret
 from test_battle import Clock
 from test_fast_duel_tap import CAPS, FakeProcess, events
+from test_secret_combat import battle_frame
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY, CHALLENGE = (1787, 920), (800, 950)
-PAUSE, EXIT, CONFIRM, RESULT_RETURN = (1860, 50), (780, 680), (790, 690), (209, 1010)
+PAUSE, RESULT_RETURN = (1860, 50), (209, 1010)
 
 
 class Device(AdbClient):
@@ -37,6 +38,8 @@ class Device(AdbClient):
         self.active_taps, self.input_lock = set(), Lock()
         self.ordinary_barrier = Barrier(3, action=self._finish_ordinary_batch, timeout=3)
         self.model_checks, self.realm_checks, self.paused_batches = [], [], None
+        self.moves, self.pending_checks, self.capture_counts = [], [], []
+        self.memory_checks = []
         payload = json.loads((ROOT / 'config.example.json').read_text(encoding='utf-8'))
         task = 'abundance' if kind == 'abundance' else 'secret_realm'
         self.action = deepcopy(next(action for action in payload['tasks'][task]
@@ -54,6 +57,9 @@ class Device(AdbClient):
         self.clock.advance(seconds)
 
     def _command(self, *arguments, **kwargs):
+        if arguments == ('shell', 'cat', '/proc/meminfo'):
+            self.memory_checks.append(self.state)
+            return CommandResult(0, 'MemTotal: 4040328 kB\nMemAvailable: 2048000 kB\n', '')
         if arguments[:3] == ('shell', 'getevent', '-lp'):
             return CommandResult(0, CAPS, '')
         if arguments[:2] == ('shell', 'od'):
@@ -68,6 +74,31 @@ class Device(AdbClient):
         png = f'{self.state}:{len(self.frames)}'.encode()
         self.frames[png] = self.state
         return png
+
+    def battle_screenshot(self):
+        assert self.kind == 'secret'
+        self.clock.advance(.36)
+        count = len(self.batches)
+        self.capture_counts.append((count, len(self.moves)))
+        if count == 4 or (self.realm == '落岩秘境' and self.moves):
+            self.state = 'result'
+        if self.state != 'battle':
+            return self.screenshot()
+        pending = count == 2 and len(self.pending_checks) < 2
+        if pending:
+            if self.failure == 'observation':
+                raise RuntimeError('结算观察失败')
+            assert len(self.processes) == 1 and self.processes[0].poll() is None
+            self.pending_checks.append(len(self.capture_counts) - 1)
+        png = battle_frame(None if self.settle_after_name else self.realm, pending=pending,
+                           controls=self.settle_after_name, serial=len(self.capture_counts))
+        self.frames[png] = self.state
+        return png
+
+    def swipe(self, x1, y1, x2, y2, duration):
+        assert self.state == 'battle' and (x1, y1) == (327, 825)
+        self.moves.append((x2, y2, duration))
+        self.clock.advance(duration / 1000)
 
     def tap(self, x, y):
         point = (x, y)
@@ -92,8 +123,7 @@ class Device(AdbClient):
         self.taps.append(point)
         transitions = {
             CHALLENGE: ('challenge', 'battle'), DEPLOY: ('room', self.after_deploy),
-            PAUSE: ('battle', 'pause'), EXIT: ('pause', 'confirm'),
-            CONFIRM: ('confirm', 'room'), RESULT_RETURN: ('result', 'room'),
+            RESULT_RETURN: ('result', 'room'),
         }
         assert point in transitions, f'战斗输入必须走高速通道，不能退回普通点击：{point}'
         expected, next_state = transitions[point]
@@ -111,8 +141,6 @@ class Device(AdbClient):
             'completed': {'abundance_completed': (960, 800)},
             'room': {'secret_deploy': DEPLOY},
             'battle': {'secret_battle_pause': PAUSE},
-            'pause': {'secret_exit_battle': EXIT},
-            'confirm': {'secret_exit_question': (960, 480), 'secret_exit_confirm': CONFIRM},
             'result': {'secret_result_marker': (537, 837), 'secret_result_return': RESULT_RETURN},
         }
         point = targets.get(self.frames[png], {}).get(path.stem)
@@ -128,14 +156,10 @@ class Device(AdbClient):
             if self.settle_after_name:
                 self.state = 'result'
             return {'page': 'battle', 'realm_name': self.realm}
-        assert prompt == BATTLE_COMPLETION
+        assert prompt == BATTLE_COMPLETION and self.kind == 'abundance'
         self.model_checks.append(self.clock())
-        inputs = self.ordinary_batches if self.kind == 'abundance' else self.batches
-        if self.kind == 'abundance':
-            assert not self.processes and not self.batches
-        elif len(self.model_checks) > 1:
-            assert len(self.processes) == 1 and self.processes[0].poll() is None
-            assert b'STOP\n' not in self.processes[0].lines, '暂停检查时应保留同一个连接'
+        inputs = self.ordinary_batches
+        assert not self.processes and not self.batches
         if len(self.model_checks) == 2:
             if self.failure == 'observation':
                 raise RuntimeError('结算观察失败')
@@ -145,7 +169,7 @@ class Device(AdbClient):
             assert len(inputs) == self.paused_batches, '观察期间不能继续发送战斗输入'
         finished = len(self.model_checks) == 4
         if finished:
-            self.state = 'completed' if self.kind == 'abundance' else 'room'
+            self.state = 'completed'
         return {'finished': finished, 'page': 'finished' if finished else 'battle', 'reason': '回放'}
 
 
@@ -165,7 +189,7 @@ def execute(monkeypatch, device):
         process.write = send
 
         def launch(*args, **kwargs):
-            assert device.state == 'battle' and len(device.model_checks) >= 1
+            assert device.state == 'battle' and device.moves
             device.processes.append(process)
             return process
 
@@ -213,45 +237,53 @@ def test_real_abundance_uses_three_ordinary_threads_without_rate_floor_or_fast_c
     assert device.taps[0] == CHALLENGE
     assert set(device.taps[1:]) == expected
     assert summary.taps == len(device.taps) - 1 == 1440
+    assert device.memory_checks == []
     assert device.processes == device.batches == []
     assert not device.active_taps
     assert device.action == original
 
 
-def test_real_secret_handler_keeps_one_touch_connection_across_result_check_pauses(monkeypatch):
+def test_real_secret_handler_keeps_one_touch_connection_across_pending_frames(monkeypatch):
     device = Device('secret')
     original = deepcopy(device.action)
 
     summary = execute(monkeypatch, device)
 
-    assert device.model_checks == pytest.approx([0, 18, 19, 37])
+    assert device.model_checks == device.realm_checks == []
+    assert device.memory_checks[:2] == ['room', 'battle']
+    assert device.memory_checks.count('room') == 1
+    assert len(device.pending_checks) == 2
+    first, second = device.pending_checks
+    assert second == first + 1 and device.capture_counts[first][0] == 2
+    assert device.capture_counts[first] == device.capture_counts[second] == device.capture_counts[second + 1]
     assert len(device.processes) == 1
     assert device.processes[0].lines[-1] == b'STOP\n'
     assert device.processes[0].poll() == 0 and not device.processes[0].killed
     expected = [(button['x'], button['y']) for button in device.action['battle']['buttons']]
-    assert len(expected) == 4 and len(device.batches) == 36
+    assert len(expected) == 4 and len(device.batches) == 4
     for _, packet in device.batches:
         down, up = [events(base64.b64decode(part)) for part in packet.split()]
         assert list(zip([v for t, c, v in down if (t, c) == (3, 53)],
                         [v for t, c, v in down if (t, c) == (3, 54)])) == expected
         assert [v for t, c, v in up if (t, c) == (3, 57)] == [-1] * 4
-    assert device.taps == [DEPLOY]
+    assert device.taps == [DEPLOY, RESULT_RETURN]
     assert summary == 1
     assert device.action == original
 
 
-@pytest.mark.parametrize('scenario', ['exit', 'entry-result', 'settle-during-name'])
+@pytest.mark.parametrize('scenario', ['settle-during-move', 'entry-result', 'settle-during-name'])
 def test_real_secret_entry_or_local_result_never_opens_touch_transport(monkeypatch, scenario):
     device = Device('secret', after_deploy='result' if scenario == 'entry-result' else 'battle',
-                    realm='落岩秘境' if scenario == 'exit' else '烈炎秘境',
+                    realm='落岩秘境' if scenario == 'settle-during-move' else '烈炎秘境',
                     settle_after_name=scenario == 'settle-during-name')
 
     completed = execute(monkeypatch, device)
 
-    assert completed == (0 if scenario == 'exit' else 1)
+    assert completed == 1
+    assert len(device.moves) == int(scenario == 'settle-during-move')
+    assert len(device.realm_checks) == int(scenario == 'settle-during-name')
     assert device.processes == device.batches == device.model_checks == []
-    assert device.taps == ([DEPLOY, PAUSE, EXIT, CONFIRM] if scenario == 'exit'
-                           else [DEPLOY, RESULT_RETURN])
+    assert device.taps == [DEPLOY, RESULT_RETURN]
 
 
 @pytest.mark.parametrize('failure', ['packet', 'observation'])
@@ -264,7 +296,7 @@ def test_secret_input_or_observation_failure_closes_channel_without_individual_t
 
     assert len(device.processes) == 1 and device.processes[0].lines[-1] == b'STOP\n'
     assert device.processes[0].poll() == 0
-    assert len(device.batches) == (1 if failure == 'packet' else 18)
+    assert len(device.batches) == (1 if failure == 'packet' else 2)
     assert device.taps == [DEPLOY]
 
 

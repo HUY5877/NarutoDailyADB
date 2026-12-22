@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 import io
 import json
@@ -32,9 +32,11 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_SCREENSHOT_BYTES = 16 * 1024 * 1024
 _LIST2_MAX_RETRIES = 3
 _LIST2_RETRY_INTERVAL = 1.5
+_WINDOWS_ACCESS_VIOLATION = 0xC0000005
 _GAME_LAUNCH_RETRIES = 2
 _GAME_LAUNCH_WAIT = 10.0
 _GAME_PROCESS_POLL = 1.0
+_logger = logging.LoggerAdapter(logging.getLogger(__name__), {"backend_only": True})
 
 
 def _binding_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -48,6 +50,10 @@ def _binding_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 class LDPlayerError(RuntimeError):
     """A safe, actionable LDPlayer failure suitable for task status output."""
+
+
+class _ConsoleCrash(LDPlayerError):
+    """The console exited without a reliable command result."""
 
 
 class LDPlayerPoolFull(LDPlayerError):
@@ -71,6 +77,55 @@ class _ListedInstance:
     index: int
     name: str
     running: bool
+    fully_stopped: bool
+
+
+def configured_pool(values) -> LDPlayerManager | None:
+    """扫码服务和命令行共用同一份实例编号及状态目录。"""
+    from naruto_daily.common import environment
+
+    indices = (values.get("LDPLAYER_POOL_INDICES") or "").strip()
+    if values.get("EMULATOR_DRIVER", "mock") != "ldplayer" or not indices:
+        return None
+    parts = [part.strip() for part in indices.split(",")]
+    if any(not re.fullmatch(r"\d+", part) for part in parts):
+        raise environment.EnvironmentConfigError("Invalid LDPLAYER_POOL_INDICES")
+    console_value = (values.get("LDPLAYER_CONSOLE_PATH") or "").strip()
+    if not console_value:
+        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
+    console = Path(console_value)
+    if not console.is_absolute():
+        console = environment.PROJECT_ROOT / console
+    if not console.is_file():
+        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
+    state_dir = Path(environment.require_environment(values, 'LDPLAYER_STATE_DIR'))
+    if not state_dir.is_absolute():
+        state_dir = environment.PROJECT_ROOT / state_dir
+    return LDPlayerManager(console.resolve(), "", state_dir.resolve(),
+                           pool_indices=tuple(int(part) for part in parts))
+
+
+def manual_session(serial: str | None):
+    """只为雷电核实过序列号的固定池实例加锁。其他设备沿用原流程。"""
+    if not serial or not serial.startswith("emulator-"):
+        return nullcontext()
+    from naruto_daily.common.environment import EnvironmentConfigError
+    from naruto_daily.common.ldplayer_capture import _device
+
+    try:
+        pool = configured_pool(os.environ)
+    except EnvironmentConfigError as exc:
+        raise LDPlayerError(str(exc)) from None
+    if pool is None:
+        return nullcontext()
+    try:
+        # 只核实实例和序列号。使用普通 ADB 截图的其他分辨率也要独占池中实例。
+        device = _device(pool.console_path, serial, for_capture=False)
+    except (OSError, subprocess.SubprocessError):
+        raise LDPlayerError("无法核对雷电固定池的设备，请检查雷电控制台后重试") from None
+    if not device or device[0] not in pool.pool_indices:
+        return nullcontext()
+    return pool.manual_use(device[0])
 
 
 class LDPlayerManager:
@@ -132,7 +187,7 @@ class LDPlayerManager:
         action: str,
         *,
         full_deadline: bool = False,
-        accepted_returncodes: tuple[int, ...] = (0,),
+        check: bool = True,
         max_output_bytes: int | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         remaining = self._remaining(deadline)
@@ -169,22 +224,24 @@ class LDPlayerManager:
             raise LDPlayerError(f"LDPlayer {action} timed out; retry or close the login task.") from None
         except OSError:
             raise LDPlayerError(f"Could not run LDPlayer {action}; check the configured installation.") from None
-        if result.returncode not in accepted_returncodes:
-            raise LDPlayerError(
-                f"LDPlayer {action} failed (exit code {result.returncode}); check the emulator and retry."
-            )
+        if check and result.returncode != 0:
+            message = f"LDPlayer {action} failed (exit code {result.returncode}); check the emulator and retry."
+            if arguments[0] == self.console_path and result.returncode & 0xFFFFFFFF == _WINDOWS_ACCESS_VIOLATION:
+                raise _ConsoleCrash(message)
+            raise LDPlayerError(message)
         return result
 
     @contextmanager
-    def _exclusive(self, deadline: float):
-        """Serialize threads and processes through separately opened file handles."""
+    def _exclusive(self, deadline: float, *, manual_index: int | None = None):
+        """总锁只覆盖分配过程。手动任务另持有一把独立的实例锁，进程结束时系统会释放。"""
         self._remaining(deadline)
         handle = None
         locked = False
         try:
             try:
                 self.state_dir.mkdir(parents=True, exist_ok=True)
-                lock_path = self.state_dir / "bindings.lock"
+                lock_path = self.state_dir / ("bindings.lock" if manual_index is None
+                                              else f"manual-{manual_index}.lock")
                 try:
                     descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 except FileExistsError:
@@ -215,6 +272,8 @@ class LDPlayerManager:
                         locked = True
                         break
                     except OSError:
+                        if manual_index is not None:
+                            raise LDPlayerPoolFull(f"雷电 {manual_index} 号已有命令行任务在运行") from None
                         time.sleep(min(0.05, self._remaining(deadline)))
             except LDPlayerError:
                 raise
@@ -237,7 +296,7 @@ class LDPlayerManager:
                 handle.close()
 
     def _list(self, deadline: float) -> list[_ListedInstance]:
-        # ldconsole can crash while an instance starts. Retry only the read-only query.
+        # 实例启动时控制台可能暂时不可用。这里只重试只读查询。
         for attempt in range(_LIST2_MAX_RETRIES + 1):
             try:
                 output = self._run([self.console_path, "list2"], deadline, "instance listing")
@@ -245,10 +304,9 @@ class LDPlayerManager:
             except LDPlayerError as error:
                 if attempt == _LIST2_MAX_RETRIES or deadline - time.time() <= _LIST2_RETRY_INTERVAL:
                     raise
-                logging.getLogger(__name__).warning(
+                _logger.warning(
                     "雷电 list2 查询失败，%.1f 秒后重试（%d/%d）：%s",
                     _LIST2_RETRY_INTERVAL, attempt + 1, _LIST2_MAX_RETRIES, error,
-                    extra={"backend_only": True},
                 )
                 time.sleep(_LIST2_RETRY_INTERVAL)
 
@@ -264,7 +322,9 @@ class LDPlayerManager:
                 state = fields[4].strip()
                 if not name or state not in {"0", "1", "2"}:
                     raise ValueError
-                rows.append(_ListedInstance(index, name, state != "0"))
+                # Android can still be at state 0 while the player or VM is starting.
+                stopped = state == "0" and all(pid.strip() in {"0", "-1"} for pid in fields[5:7])
+                rows.append(_ListedInstance(index, name, state != "0", stopped))
         except (ValueError, csv.Error):
             raise LDPlayerError("LDPlayer returned invalid instance information; update or restart LDPlayer.") from None
         return rows
@@ -331,20 +391,32 @@ class LDPlayerManager:
                 pass
             raise LDPlayerError("Could not save LDPlayer binding state; check the state directory.") from None
 
+    def _pool_rows(self, deadline: float) -> dict[int, _ListedInstance]:
+        # list2 有时以成功状态退出，却漏报仍在运行的实例。只接受同一次返回的完整名单。
+        for attempt in range(2):
+            if attempt:
+                time.sleep(min(.2, self._remaining(deadline)))
+            rows = {}
+            for row in self._list(deadline):
+                if row.index not in self.pool_indices:
+                    continue
+                if row.index in rows:
+                    raise LDPlayerError("LDPlayer returned a duplicate pool index; check this machine's instances.")
+                rows[row.index] = row
+            if len(rows) == len(self.pool_indices):
+                return rows
+        raise LDPlayerError("Configured LDPlayer pool instance is unavailable; check this machine's pool indices.")
+
     def reset_pool(self) -> None:
         """Rebuild idle slots for an explicitly started worker, ignoring old task state."""
         if not self.pool_indices:
             raise LDPlayerError("Only a configured LDPlayer fixed pool can be reset.")
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
-            rows_by_index = {row.index: row for row in self._list(deadline)}
+            rows = self._pool_rows(deadline)
             bindings: dict[str, dict[str, Any]] = {}
             for index in self.pool_indices:
-                row = rows_by_index.get(index)
-                if row is None:
-                    raise LDPlayerError(
-                        "Configured LDPlayer pool instance is unavailable; check this machine's pool indices."
-                    )
+                row = rows[index]
                 bindings[str(index)] = {
                     "name": row.name, "serial": None, "taskId": None, "state": "idle",
                 }
@@ -410,16 +482,13 @@ class LDPlayerManager:
             raise LDPlayerError("LDPlayer pool is not initialized; restart the login worker to register its instances.")
         return slots
 
-    def _pool_state(self, deadline: float) -> tuple[dict[str, dict[str, Any]], list[_ListedInstance]]:
+    def _pool_state(self, deadline: float) -> tuple[dict[str, dict[str, Any]], dict[int, _ListedInstance]]:
         """Reconcile real instances for device operations, preserving active owners."""
         slots, version = self._read_pool_slots()
-        rows = self._list(deadline)
-        rows_by_index = {row.index: row for row in rows}
+        rows = self._pool_rows(deadline)
         configured: dict[str, dict[str, Any]] = {}
         for index in self.pool_indices:
-            row = rows_by_index.get(index)
-            if row is None:
-                raise LDPlayerError("Configured LDPlayer pool instance is unavailable; check this machine's pool indices.")
+            row = rows[index]
             key = str(index)
             binding = slots.get(key)
             if binding is not None and binding["state"] != "idle":
@@ -488,28 +557,52 @@ class LDPlayerManager:
                 deadline,
                 "instance copy",
                 full_deadline=True,
-                accepted_returncodes=(0, 1),
+                check=False,
             )
-            if copy_result.returncode == 1:
-                created = self._find(self._list(deadline), expected_name)
-                if created is None:
-                    raise LDPlayerError(
-                        "LDPlayer instance copy did not create the requested instance; retry the login request."
-                    )
-                self._check_managed(created)
-                binding["index"] = created.index
-                binding["serial"] = None
-                self._save_state(bindings)
-                return LDPlayerInstance(created.name, created.index)
-            while True:
-                created = self._find(self._list(deadline), expected_name)
-                if created is not None:
-                    self._check_managed(created)
-                    binding["index"] = created.index
-                    binding["serial"] = None
-                    self._save_state(bindings)
-                    return LDPlayerInstance(created.name, created.index)
+            # 雷电 9 的 copy 可能返回新建实例的编号。先按完整任务名复查 list2，
+            # 只在退出码为 0 时等列表刷新。其他退出码必须立即验证，不能当成另一台设备的编号。
+            code = copy_result.returncode
+            created = self._find(self._list(deadline), expected_name)
+            while created is None and code == 0:
                 time.sleep(min(0.2, self._remaining(deadline)))
+                created = self._find(self._list(deadline), expected_name)
+            if created is None or code not in (0, 1, created.index):
+                raise LDPlayerError(
+                    "LDPlayer instance copy did not create the requested instance; retry the login request."
+                )
+            self._check_managed(created)
+            binding["index"] = created.index
+            binding["serial"] = None
+            self._save_state(bindings)
+            return LDPlayerInstance(created.name, created.index)
+
+    @contextmanager
+    def manual_use(self, index: int):
+        """在已打开的实例里跑命令行任务，不创建扫码任务，结束时不关模拟器。"""
+        if index not in self.pool_indices:
+            raise LDPlayerError("实例不在当前雷电固定池中")
+        deadline = time.time() + self.command_timeout
+        with ExitStack() as held:
+            with self._exclusive(deadline):
+                slots, _ = self._read_pool_slots()
+                if str(index) in slots and slots[str(index)]["state"] != "idle":
+                    raise LDPlayerPoolFull(f"雷电 {index} 号正在执行扫码任务，请改用空闲实例")
+                held.enter_context(self._exclusive(deadline, manual_index=index))
+            yield
+
+    def _manual_busy(self, index: int) -> bool:
+        # 调用方已拿到总锁。文件可以保留，只有进程持有锁才算占用。
+        if not (self.state_dir / f"manual-{index}.lock").exists():
+            return False
+        try:
+            with self._exclusive(time.time() + self.command_timeout, manual_index=index):
+                return False
+        except LDPlayerPoolFull:
+            return True
+
+    def _available_index(self, bindings):
+        return next((i for i in self.pool_indices
+                     if bindings[str(i)]["state"] == "idle" and not self._manual_busy(i)), None)
 
     def _allocate_pool(
         self,
@@ -521,10 +614,9 @@ class LDPlayerManager:
         if binding is not None:
             return LDPlayerInstance(binding["name"], int(key), binding.get("serial"), task_id)
 
-        free = [index for index in self.pool_indices if bindings[str(index)]["state"] == "idle"]
-        if not free:
+        index = self._available_index(bindings)
+        if index is None:
             raise LDPlayerPoolFull("All LDPlayer login instances are busy; retry later.")
-        index = free[0]
         name = bindings[str(index)]["name"]
         bindings[str(index)] = {
             "name": name,
@@ -541,7 +633,7 @@ class LDPlayerManager:
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
             bindings = self._registered_pool_slots()
-            return any(slot["state"] == "idle" for slot in bindings.values())
+            return self._available_index(bindings) is not None
 
     def pool_status(self) -> list[dict[str, object]]:
         if not self.pool_indices:
@@ -549,18 +641,15 @@ class LDPlayerManager:
         deadline = time.time() + self.command_timeout
         with self._exclusive(deadline):
             bindings, rows = self._pool_state(deadline)
-            rows_by_index = {row.index: row for row in rows}
             status: list[dict[str, object]] = []
             for index in self.pool_indices:
-                row = rows_by_index.get(index)
-                if row is None:
-                    raise LDPlayerError("Configured LDPlayer pool instance is unavailable.")
+                row = rows[index]
                 binding = bindings[str(index)]
                 status.append({
                     "name": row.name,
                     "index": index,
                     "taskId": binding["taskId"],
-                    "state": binding["state"],
+                    "state": "manual" if self._manual_busy(index) else binding["state"],
                 })
             return status
 
@@ -591,8 +680,7 @@ class LDPlayerManager:
                     or binding["state"] not in {"reserved", "qr_ready"}
                     or binding["name"] != instance.name):
                 raise LDPlayerError("LDPlayer pool instance owner no longer holds this slot.")
-            row = next(candidate for candidate in rows if candidate.index == instance.index)
-            return key, bindings, row, "pool"
+            return key, bindings, rows[instance.index], "pool"
         bindings = self._load_state()
         if instance.task_id is not None:
             raise LDPlayerError("LDPlayer pool instance owner no longer holds this slot.")
@@ -611,15 +699,29 @@ class LDPlayerManager:
         binding["index"] = row.index
         return task_id, bindings, row, "clone"
 
+    def _launch(self, instance: LDPlayerInstance, deadline: float) -> None:
+        for attempt in range(2):
+            try:
+                self._run([self.console_path, "launch", "--name", instance.name], deadline, "instance launch")
+                return
+            except _ConsoleCrash:
+                # A crashed launcher may have already started the VM. Keep the
+                # binding lock and verify ownership and both PIDs before replay.
+                _logger.warning("雷电 launch 异常退出（0xC0000005），正在复查实例 %d 的启动状态", instance.index)
+                for delay in (.5, 1.):
+                    time.sleep(min(delay, self._remaining(deadline)))
+                    _, _, current, _ = self._tracked(instance, deadline)
+                    if not current.fully_stopped:
+                        return
+                if attempt:
+                    raise
+                _logger.warning("雷电实例 %d 仍未启动，重试一次 launch", instance.index)
+
     def start(self, instance: LDPlayerInstance, deadline: float) -> str:
         with self._exclusive(deadline):
             binding_key, bindings, current, mode = self._tracked(instance, deadline)
             if not current.running:
-                self._run(
-                    [self.console_path, "launch", "--name", instance.name],
-                    deadline,
-                    "instance launch",
-                )
+                self._launch(instance, deadline)
                 while True:
                     rows = self._list(deadline)
                     current = (next((row for row in rows if row.index == instance.index), None)
@@ -876,7 +978,7 @@ class LDPlayerManager:
             result = self._run_result(
                 [self.adb_path, "-s", serial, "shell", "pidof", package],
                 min(deadline, time.time() + _GAME_PROCESS_POLL), "game process check",
-                accepted_returncodes=(0, 1), max_output_bytes=4096,
+                check=False, max_output_bytes=4096,
             )
         except LDPlayerError:
             self._remaining(deadline)
@@ -1002,7 +1104,7 @@ class LDPlayerManager:
                 if binding is None:
                     return
                 index = int(key)
-                current = next(row for row in rows if row.index == index)
+                current = rows[index]
                 if current.running:
                     self._close_pool_instance(current, deadline)
                 binding["state"] = "idle"

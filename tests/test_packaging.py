@@ -18,9 +18,13 @@ SERVICE_TEMPLATES = {
     "qq_ios", "wechat_android", "wechat_ios", "wechat_qr_instruction", "wechat_qr_cancel",
 }
 PACKAGED_TEMPLATES = {
-    **SHARED_TEMPLATES,
-    **{name: f"login_{name}.png" for name in SERVICE_TEMPLATES},
-    "announcement_close": "announcement_close.png",
+    *SHARED_TEMPLATES.values(),
+    *(f"login_{name}.png" for name in SERVICE_TEMPLATES),
+    "announcement_close.png",
+    "secret_ninja_confirm.png", "secret_ninja_info.png", "secret_ninja_outfit.png", "secret_ninja_return.png",
+    "secret_poison_failure.png", "secret_poison_boss_name.png", "secret_poison_boss_wind.png",
+    "secret_exit_battle.png", "secret_exit_question.png", "secret_result_marker.png",
+    "secret_reward_overlay.png", "abundance_result_dismiss.png",
 }
 
 
@@ -73,7 +77,7 @@ def test_sdist_rebuilds_wheel_with_shared_templates_usable_outside_checkout(tmp_
     source_root = next(extracted_source.iterdir())
     assert (source_root / "setup.py").is_file()
     assert (source_root / "assets" / "__init__.py").is_file()
-    for filename in PACKAGED_TEMPLATES.values():
+    for filename in PACKAGED_TEMPLATES:
         assert (source_root / "assets" / filename).read_bytes() == (
             build_root / "assets" / filename
         ).read_bytes()
@@ -86,11 +90,11 @@ def test_sdist_rebuilds_wheel_with_shared_templates_usable_outside_checkout(tmp_
     installed_root = tmp_path / "安装副本"
     with ZipFile(wheel) as archive:
         expected_pngs = {
-            f"naruto_daily/assets/{filename}" for filename in PACKAGED_TEMPLATES.values()
+            f"naruto_daily/assets/{filename}" for filename in PACKAGED_TEMPLATES
         }
         actual_pngs = {name for name in archive.namelist() if name.endswith(".png")}
         assert actual_pngs == expected_pngs
-        for filename in PACKAGED_TEMPLATES.values():
+        for filename in PACKAGED_TEMPLATES:
             assert archive.read(f"naruto_daily/assets/{filename}") == (
                 build_root / "assets" / filename
             ).read_bytes()
@@ -109,6 +113,16 @@ import numpy as np
 installed_root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(installed_root))
 from naruto_daily.login_service import qr_navigation
+from naruto_daily.secret_realm import boss_detection, hud, ninja_selection, result_detection
+
+assert Path(hud.__file__).resolve().is_relative_to(installed_root)
+assert all(hud._templates()[name].size for name in hud.REALMS)
+assert result_detection._failure_templates()
+assert boss_detection._ending_templates()
+for filename in ("secret_poison_boss_wind.png", "secret_poison_boss_name.png"):
+    assert boss_detection._template(filename) is not None
+for name in ninja_selection._TARGETS:
+    assert ninja_selection._template(name) is not None
 
 assert Path(qr_navigation.__file__).resolve().is_relative_to(installed_root)
 names = ('qq_android', 'start_game', 'switch_account', 'add_account',

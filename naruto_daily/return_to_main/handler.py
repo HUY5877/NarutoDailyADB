@@ -55,6 +55,14 @@ def return_to_main(
     completed_rounds = 0
     main_target = action["main_page_marker"]
     close_target = action["close_target"]
+    targets = [main_target]
+    if Path(close_target["template"]).name == "promo_close.png":
+        # 居中弹窗的叉随展开动画向右上移动。只在回主界面时优先检查这一层。
+        targets.append({
+            "name": "弹窗关闭按钮", "template": close_target["template"], "threshold": close_target["threshold"],
+            "left": 960, "top": 0, "right": 1760, "bottom": 540,
+        })
+    targets.append(close_target)
     pre_click_wait = float(action.get("pre_click_wait_seconds", 1))
     post_click_wait = float(action.get("post_click_wait_seconds", 1))
     poll_seconds = float(action["poll_seconds"])
@@ -70,7 +78,7 @@ def return_to_main(
         else:
             LOGGER.info('[回主界面 第%d/%d轮] 先找主界面标记，找到即结束；否则找关闭按钮并复查点击；都未找到则等待，连续空闲 %d 轮后停止',
                         round_number, action['max_rounds'], action['idle_rounds'])
-        page, matches = images.either([main_target, close_target])
+        target_index, matches = images.either(targets)
         main_center, main_score = matches[0]
         if 'main_menu' in main_target:
             LOGGER.info('主界面模型核对：%s', '已确认' if main_center is not None else '未确认')
@@ -87,7 +95,7 @@ def return_to_main(
             )
             break
 
-        center, score = matches[1]
+        center, score = matches[-1]
         if center is None:
             if "dismiss_popup" in action and _dismiss_popup(
                 images, action["dismiss_popup"], pre_click_wait, post_click_wait,
@@ -115,13 +123,14 @@ def return_to_main(
             continue
 
         LOGGER.info(
-            "回主界面第 %d 轮：发现关闭按钮，相似度 %.3f，点击前等待 %.2f 秒",
+            "回主界面第 %d 轮：发现%s，相似度 %.3f，点击前等待 %.2f 秒",
             round_number,
+            targets[target_index].get("name", "关闭按钮"),
             score,
             pre_click_wait,
         )
         images.sleep(pre_click_wait)
-        page, matches = images.either([main_target, close_target])
+        confirmed_index, matches = images.either(targets)
         confirmed_main_center, confirmed_main_score = matches[0]
         if 'main_menu' in main_target:
             LOGGER.info('点击关闭前模型复查主界面：%s', '已确认' if confirmed_main_center is not None else '未确认')
@@ -136,7 +145,7 @@ def return_to_main(
             )
             break
 
-        confirmed_center, confirmed_score = matches[1]
+        confirmed_center, confirmed_score = matches[-1]
         if confirmed_center is None:
             LOGGER.info(
                 "等待后关闭按钮已消失，相似度 %.3f，本轮不点击旧坐标",
@@ -154,6 +163,11 @@ def return_to_main(
             images.sleep(poll_seconds)
             continue
 
+        if confirmed_index != target_index:
+            LOGGER.info("复查时关闭按钮所在页面已变化，取消本次点击，重新识别")
+            idle_count = 0
+            continue
+
         LOGGER.info(
             "再次确认关闭按钮，相似度 %.3f，点击坐标：(%d, %d)",
             confirmed_score,
@@ -163,7 +177,7 @@ def return_to_main(
         client.tap(*confirmed_center)
         click_count += 1
         idle_count = 0
-        LOGGER.info("关闭一层界面后等待 %.2f 秒", post_click_wait)
+        LOGGER.info("已点击关闭按钮，等待 %.2f 秒", post_click_wait)
         images.sleep(post_click_wait)
     else:
         message = (

@@ -6,42 +6,21 @@ from contextlib import ExitStack
 import logging
 import os
 from pathlib import Path
-import re
 import signal
 from urllib.parse import urlsplit
 
 from naruto_daily.common import environment
-from .ldplayer import LDPlayerError
+from .ldplayer import LDPlayerError, configured_pool
 from .log_events import local_log_file
 
 
 def reset_pool_on_startup(env_file: Path) -> None:
     """Reset bindings in the selected profile's configured state directory."""
-    from .ldplayer import LDPlayerManager
-
     local = environment._read_local_dotenv(env_file)
-    values = {**local, **os.environ}
-    indices = (values.get("LDPLAYER_POOL_INDICES") or "").strip()
-    if values.get("EMULATOR_DRIVER", "mock") != "ldplayer" or not indices:
-        return
-    parts = [part.strip() for part in indices.split(",")]
-    if any(not re.fullmatch(r"\d+", part) for part in parts):
-        raise environment.EnvironmentConfigError("Invalid LDPLAYER_POOL_INDICES")
-    console_value = (values.get("LDPLAYER_CONSOLE_PATH") or "").strip()
-    if not console_value:
-        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
-    console = Path(console_value)
-    if not console.is_absolute():
-        console = environment.PROJECT_ROOT / console
-    if not console.is_file():
-        raise environment.EnvironmentConfigError("LDPLAYER_CONSOLE_PATH must name an existing file")
-    state_dir = Path(environment.require_environment(values, 'LDPLAYER_STATE_DIR'))
-    if not state_dir.is_absolute():
-        state_dir = environment.PROJECT_ROOT / state_dir
-    manager = LDPlayerManager(console.resolve(), "", state_dir.resolve(),
-                              pool_indices=tuple(int(part) for part in parts))
-    manager.reset_pool()
-    logging.info("雷电实例登记已重置为空闲：indices=%s", indices)
+    manager = configured_pool({**local, **os.environ})
+    if manager is not None:
+        manager.reset_pool()
+        logging.info("雷电扫码实例登记已重置，命令行仍在使用的实例保持占用。编号 %s", manager.pool_indices)
 
 
 async def run_worker(config) -> None:

@@ -1,19 +1,19 @@
 """毒风 BOSS 的本地 HUD 快检；不确定时交回原导航模型。"""
 from functools import lru_cache
-from pathlib import Path
 
 import cv2
 import numpy as np
 
+from naruto_daily.common.visual import bundled_template, is_memory_error
 
-_ASSETS = Path(__file__).resolve().parents[2] / 'assets'
+
 _MATCH_THRESHOLD = 0.82
 
 
 @lru_cache(maxsize=16)
 def _template(name: str) -> np.ndarray | None:
     try:
-        data = (_ASSETS / name).read_bytes()
+        data = bundled_template(name).read_bytes()
     except OSError:
         return None
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -91,5 +91,7 @@ def poison_boss_visible(png: bytes) -> bool:
             return False
         # 失败/暂停时底部 HUD 可能还在；结束提示优先于 BOSS 血条。
         return not _ended_or_covered(gray)
-    except (cv2.error, ValueError, TypeError):
+    except (cv2.error, ValueError, TypeError) as exc:
+        if is_memory_error(exc):
+            raise
         return False

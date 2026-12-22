@@ -303,6 +303,171 @@ def test_pool_start_allows_configured_index_zero_and_tracks_serial(tmp_path, mon
     assert (fake.console, "adb", "--index", "0", "--command", "get-serialno") in fake.calls
 
 
+@pytest.fixture
+def stopped_pool(tmp_path, monkeypatch):
+    fake = FakeLDPlayer(tmp_path / "ldconsole.exe")
+    fake.instances = {"phone": [0, 0]}
+    service = pool_manager(tmp_path, monkeypatch, fake, (0,))
+    clock = Clock()
+    monkeypatch.setattr(time, "time", clock.time)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    service.reset_pool()
+    instance = service.allocate(TASK_ID, clock.time() + 10)
+    return service, instance, fake, clock
+
+
+def pool_list_responses(monkeypatch, *outputs):
+    responses = iter(outputs)
+    calls = []
+
+    def run(args, **kwargs):
+        assert args[1:] == ["list2"]
+        calls.append(kwargs["timeout"])
+        return command_result(kwargs, next(responses).encode("utf-8"))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("first", ["", row(3, "outside", 1)])
+def test_pool_rereads_missing_slot_without_changing_owner(stopped_pool, monkeypatch, first):
+    service, _, _, clock = stopped_pool
+    calls = pool_list_responses(monkeypatch, first, row(0, "phone", 1))
+    before = service._state_path.read_bytes()
+    started = clock.time()
+    slot, = service.pool_status()
+    assert slot["index"] == 0 and slot["taskId"] == TASK_ID
+    assert service._state_path.read_bytes() == before
+    assert clock.time() - started == pytest.approx(.2)
+    assert calls == pytest.approx([20, 19.8])
+
+
+def test_pool_reset_uses_only_the_second_complete_listing(tmp_path, monkeypatch):
+    service = pool_manager(tmp_path, monkeypatch, FakeLDPlayer(tmp_path / "ldconsole.exe"))
+    fresh = "\n".join([row(3, "outside"), row(2, "second"), row(0, "current")])
+    calls = pool_list_responses(monkeypatch, row(0, "old"), fresh)
+    service.reset_pool()
+    slots = json.loads(service._state_path.read_bytes())["bindings"]
+    assert {k: v["name"] for k, v in slots.items()} == {"0": "current", "2": "second"}
+    assert len(calls) == 2
+
+
+def test_pool_cannot_combine_two_partial_listings(tmp_path, monkeypatch):
+    service = pool_manager(tmp_path, monkeypatch, FakeLDPlayer(tmp_path / "ldconsole.exe"))
+    calls = pool_list_responses(monkeypatch, row(0, "first"), row(2, "second"))
+    with pytest.raises(LDPlayerError, match="pool instance is unavailable"):
+        service.reset_pool()
+    assert len(calls) == 2 and not service._state_path.exists()
+
+
+def test_pool_incomplete_listing_respects_deadline(stopped_pool, monkeypatch):
+    service, _, _, clock = stopped_pool
+    calls = pool_list_responses(monkeypatch, "")
+    service.command_timeout = .08
+    start = clock.time()
+    with pytest.raises(LDPlayerError, match="deadline"):
+        service.pool_status()
+    assert clock.time() == pytest.approx(start + .08, rel=0, abs=.0001)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("responses, error", [
+    (["", ""], "pool instance is unavailable"),
+    (["", row(0, "another", 1)], "renamed"),
+    ([row(0, "phone", 1) + "\n" + row(0, "phone", 0)], "duplicate pool index"),
+    ([row(0, "phone", 3)], "invalid instance information"),
+])
+def test_pool_close_preserves_binding_on_unusable_listing(stopped_pool, monkeypatch, responses, error):
+    service, _, _, _ = stopped_pool
+    before = service._state_path.read_bytes()
+    calls = pool_list_responses(monkeypatch, *responses)
+    with pytest.raises(LDPlayerError, match=error):
+        service.close(TASK_ID)
+    assert len(calls) == len(responses)
+    assert service._state_path.read_bytes() == before
+
+
+def test_list2_retries_mixed_errors_within_the_same_budget(stopped_pool, monkeypatch, caplog):
+    service, _, fake, clock = stopped_pool
+    codes = iter([3221225477, -1073741819, 1, 0])
+
+    def run(args, **kwargs):
+        assert args[1:] == ["list2"]
+        code = next(codes)
+        return command_result(kwargs, b"PRIVATE", b"TOKEN", code) if code else fake(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    start = clock.time()
+    assert service._list(start + 10)[0].name == "phone"
+    assert clock.time() - start == pytest.approx(4.5)
+    assert len(caplog.records) == 3
+    assert all(record.backend_only for record in caplog.records)
+    assert "PRIVATE" not in caplog.text and "TOKEN" not in caplog.text
+
+
+@pytest.mark.parametrize("fail_first", [True, False])
+def test_pool_rereads_only_the_listing_when_crash_and_missing_slot_coincide(stopped_pool, monkeypatch, fail_first):
+    service, _, _, clock = stopped_pool
+    before = service._state_path.read_bytes()
+    responses = [(b"", 1), (b"", 0)]
+    if not fail_first:
+        responses.reverse()
+    responses.append((row(0, "phone", 1).encode(), 0))
+    timeouts = []
+
+    def run(args, **kwargs):
+        assert args[1:] == ["list2"]
+        timeouts.append(kwargs["timeout"])
+        data, code = responses.pop(0)
+        return command_result(kwargs, data, returncode=code)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    slot, = service.pool_status()
+    assert slot["taskId"] == TASK_ID
+    assert timeouts == pytest.approx([20, 18.5 if fail_first else 19.8, 18.3])
+    assert service._state_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("outcome, launches", [
+    ("stopped", 2), ("starting", 1), ("running", 1), ("process", 1), ("delayed", 1),
+    ("renamed", 1), ("permanent", 2), ("nonzero", 1), ("deadline", 1),
+])
+def test_launch_crash_rechecks_instance_before_retry(stopped_pool, monkeypatch, outcome, launches):
+    service, instance, fake, clock = stopped_pool
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args[1])
+        if args[1] == "launch" and (commands.count("launch") == 1 or outcome == "permanent"):
+            if outcome == "renamed":
+                fake.instances["other"] = fake.instances.pop("phone")
+            elif outcome in ("starting", "running"):
+                fake.instances["phone"][1] = 2 if outcome == "starting" else 1
+            return command_result(kwargs, returncode=1 if outcome == "nonzero" else 3221225477)
+        if outcome == "process" and commands[-2:] == ["launch", "list2"]:
+            # The player PID can appear before Android enters its starting state.
+            fake.instances["phone"][1] = 1
+            return command_result(kwargs, b"0,phone,0,0,0,1234,-1,1920,1080,280\n")
+        if outcome == "delayed" and commands[-3:] == ["launch", "list2", "list2"]:
+            fake.instances["phone"][1] = 2
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    deadline = clock.time() + (.2 if outcome == "deadline" else 10)
+    errors = {"renamed": "renamed", "permanent": "3221225477", "nonzero": "exit code 1", "deadline": "deadline"}
+    if outcome in errors:
+        with pytest.raises(LDPlayerError, match=errors[outcome]):
+            service.start(instance, deadline)
+        assert "adb" not in commands
+    else:
+        assert service.start(instance, deadline) == "emulator-5570"
+    assert commands.count("launch") == launches
+    if launches == 2:
+        first = commands.index("launch")
+        assert commands[first:first + 4] == ["launch", "list2", "list2", "launch"]
+    assert clock.time() <= deadline
+
+
 def test_launch_game_requires_serial_before_any_force_stop_or_runapp(tmp_path, monkeypatch):
     console = tmp_path / "LDPlayer9" / "ldconsole.exe"
     fake = FakeLDPlayer(console)
@@ -330,6 +495,21 @@ def game_launch(tmp_path, monkeypatch):
     service.start(instance, clock.time() + 10)
     fake.calls.clear()
     return service, instance, fake, clock
+
+
+@pytest.mark.parametrize("code,pids,expected", [
+    (0, b"5823 5824\r\n", True), (1, b"5823", False), (7, b"5823", False), (0, b"0", False),
+])
+def test_game_pid_probe_requires_both_success_and_valid_process_ids(
+        game_launch, monkeypatch, code, pids, expected):
+    service, instance, fake, clock = game_launch
+
+    def probe(args, **kwargs):
+        assert tuple(map(str, args)) == (fake.adb, "-s", instance.serial, "shell", "pidof", "com.tencent.KiHan")
+        return command_result(kwargs, pids, returncode=code)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", probe)
+    assert service._game_running(instance.serial, "com.tencent.KiHan", clock.time() + 5) is expected
 
 
 @pytest.mark.parametrize("appears_at,expected_attempts", [
@@ -490,7 +670,7 @@ def test_start_retries_crashed_list2_without_relaunching(tmp_path, monkeypatch, 
     assert all(1 <= later - earlier <= 2 for earlier, later in zip(polls, polls[1:]))
 
 
-@pytest.mark.parametrize("budget, attempts", [(10, 4), (0.5, 1)])
+@pytest.mark.parametrize("budget, attempts", [(10, 4), (3, 2), (1.5, 1), (0.5, 1)])
 def test_list2_stops_at_retry_limit_or_deadline(tmp_path, monkeypatch, caplog, budget, attempts):
     service = LDPlayerManager(tmp_path / "ldconsole.exe", "template", tmp_path / "state")
     clock = Clock()
@@ -918,6 +1098,33 @@ def test_copy_uses_task_deadline_and_exit_one_succeeds_only_when_target_exists(t
         service.allocate(second_task, time.time() + 10)
     assert "PRIVATE" not in str(exc.value)
     assert "TOKEN" not in str(exc.value)
+
+
+@pytest.mark.parametrize("index, code, valid", [(3, 3, True), (8, 8, True), (8, 3, False),
+                                                (None, 3, False), (0, 3, False), (3, -1, False)])
+def test_copy_accepts_instance_number_only_after_matching_list2(tmp_path, monkeypatch, index, code, valid):
+    console = tmp_path / "LDPlayer9" / "ldconsole.exe"
+    fake = FakeLDPlayer(console)
+
+    def copy_index(args, **kwargs):
+        if args[1] != "copy":
+            return fake(args, **kwargs)
+        fake.copy_count += 1
+        if index is not None:
+            fake.instances[NAME] = [index, 0]
+        return command_result(kwargs, b"private output", b"private detail", code)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", copy_index)
+    service = LDPlayerManager(console, fake.template, tmp_path / "state")
+    if valid:
+        for _ in range(2):
+            assert service.allocate(TASK_ID, time.time() + 10) == LDPlayerInstance(NAME, index, None)
+    else:
+        with pytest.raises(LDPlayerError) as error:
+            service.allocate(TASK_ID, time.time() + 10)
+        assert "private" not in str(error.value)
+        assert service._load_state()[TASK_ID]["index"] is None
+    assert fake.copy_count == 1
 
 
 def test_list2_accepts_gb18030_and_errors_never_expose_process_output(tmp_path, monkeypatch):
