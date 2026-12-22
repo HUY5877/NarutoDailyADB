@@ -119,12 +119,16 @@ class HostBattle:
             return
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
         if not move and damage is not None and stalled:
-            if first_stage(frame):
+            host = first_stage(frame)
+            if host:
                 move = _host_move(frame)
                 if move == 'attack':
                     return
             if not move:
                 feet = frame.feet
+                # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
+                if host and self.opened and not self.hit and not feet and elapsed < 10:
+                    return
                 if feet and abs(feet[0] - 720) > 220:
                     self.side = 1 if feet[0] < 720 else -1
                 move = (328 + self.side * 276, 843, 965)

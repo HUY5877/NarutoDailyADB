@@ -135,6 +135,27 @@ def test_host_opening_and_stalled_damage_recovers_from_right():
     assert fight.step(frame, 28, (438, 160))[0] > 328
 
 
+def test_host_interrupted_opener_waits_for_feet_before_turning():
+    f = scene('six_hosts')
+    zero = (438, 0)
+    fight = HostBattle()
+    assert fight.step(f, .86, zero) == 'wait'
+    assert fight.step(f, 1.3, None)[0] > 328
+    assert fight.step(f, 4.3, zero) is None
+    assert fight.step(f, 7.45, zero) is None
+    f.feet = (172, 534)
+    assert fight.step(f, 9.1, zero)[0] > 328
+
+
+def test_host_obscured_opener_still_searches_within_ten_seconds():
+    f = scene('six_hosts')
+    fight = HostBattle()
+    assert fight.step(f, 1.3, None)[0] > 328
+    assert fight.step(f, 4, (438, 0)) is None
+    assert fight.step(f, 9.5, (438, 0)) is None
+    assert fight.step(f, 10, (438, 0)) is not None
+
+
 def host_rings(own, enemy=None):
     frame = scene('six_hosts')
     frame.feet = None
