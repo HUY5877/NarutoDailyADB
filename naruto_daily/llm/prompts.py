@@ -104,7 +104,7 @@ EQUIPMENT_SWEEP_RESULT = _EQUIPMENT_BASE + '''只读取最前方的扫荡结果�
 优先规则：最前方出现“某某已足够”（如“海之玉已足够”，材料名不限），就确认本次扫荡成功结束，
 必须返回page="sweep_result"、animation_finished=true；不要求显示“第N次”列表或“继续扫荡”按钮，不能因它们缺失返回unknown。
 扫荡设置中的“材料足够后自动停止”选项说明不属于“某某已足够”的结果提示。
-这只表示本次扫荡结束，不代表所有合成材料都已齐全；即使背景仍显示“一键扫荡”，前景也仍是sweep_result。
+这只表示本次扫荡结束，不代表所有合成材料都已齐全。即使背景仍显示“扫荡”或“一键扫荡”，前景也仍是sweep_result。
 completed_runs读取左上“扫荡N次”的N；stamina读取右上体力碗旁分数的分子。
 例如前景显示“扫荡1次”、体力“7/200”和“海之玉已足够”，返回{"page":"sweep_result","completed_runs":1,"stamina":7,"animation_finished":true}。
 次数和体力必须按当前截图读取，不照抄示例；字段看不清返回null，但不得因此否定已确认的结果页面或“已足够”完成状态。
