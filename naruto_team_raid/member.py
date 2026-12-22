@@ -133,7 +133,8 @@ class RaidMember:
         white = (blue > 145) & (green > 145) & (red > 145)
         if np.count_nonzero(white) > 80 and np.count_nonzero(red < 45) > 45:
             return None, squad
-        if cv2.countNonZero(mask[5:12, 5:16]) < 12:
+        # 昵称只挡住旗面时，底下仍能看见旗杆。两处都缺少红色才确认不是队长。
+        if cv2.countNonZero(mask[5:12, 5:16]) < 12 and cv2.countNonZero(mask[12:22, 4:9]) < 16:
             return False, squad
         return None, squad
 

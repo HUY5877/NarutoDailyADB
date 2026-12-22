@@ -162,6 +162,17 @@ def test_overlapping_name_hides_the_flag_but_not_the_squad_number(member):
     assert member.map_role(Frame(f.bgr)) == (False, 4)
 
 
+def test_partial_name_over_flag_leaves_the_pole_visible(member):
+    f = map_view(member)
+    stamp(f.bgr, markers()['squad_digit_3'] * 255, 482, 422)
+    # 白字只覆盖旗面，下面还露着红色旗杆。单凭旗杆也不能把普通队员认成队长。
+    f.bgr[423:435, 448:468] = 18
+    f.bgr[423:433, 454:460] = 223
+    assert member.map_role(Frame(f.bgr)) == (None, 3)
+    f.bgr[435:449, 448:468] = 18
+    assert member.map_role(Frame(f.bgr)) == (False, 3)
+
+
 def test_captain_ambiguous_or_obscured_is_inconclusive(member):
     assert member.map_captain(Frame(blank())) is None
     assert member.map_captain(map_view(member, 5, badge=False, flag=False)) is None
