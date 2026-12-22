@@ -135,6 +135,6 @@ class BattlePlan:
                 return 'return', step
         if self.way != way:
             self.way, self.attempt = way, 0
-        step = travel(frame, way, self.attempt)
+        step = travel(frame, way, self.attempt, spawn=(phase, pos) == (2, (0, 1)))
         self.attempt += 1
         return way, step

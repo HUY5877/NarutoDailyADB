@@ -238,6 +238,37 @@ def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypat
         assert travel(frame, 'right', 1)[1] == expected
 
 
+def test_bottom_door_ignores_statistics_icon_and_moves_away_from_right_edge(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    f = scene()
+    f.attack_button = False
+    icon = cv2.resize(markers()['limbo_gate_down'] * 8, (127, 94))
+    f.bgr[681:775, 1278:1405, 2] = icon
+    assert portal(f, 'down')[0] < .73
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (966, 740))
+    assert travel(f, 'down', 2)[0] < 328
+    f.bgr[681:775, 392:519, 2] = icon
+    assert portal(f, 'down')[1] == 455
+
+
+def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    f = scene('members')
+    f.attack_button = False
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.66, 1070, 513))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1326, 601))
+    x, y, ms = travel(f, 'right', 2, spawn=True)
+    assert x > 328 and y < 700 and ms <= 605
+    assert travel(f, 'right', 2)[1] > 826
+    assert travel(f, 'right', 7, spawn=True) == travel(f, 'right', 7)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1318, 559))
+    assert travel(f, 'right', 3, spawn=True) == (626, 818, 1050)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.94, 1310, 425))
+    assert travel(f, 'right', 3, spawn=True) == travel(f, 'right', 3)
+
+
 def test_limbo_plan_rechecks_room_then_leaves_an_empty_ghost_room():
     p = BattlePlan()
     empty = scene()

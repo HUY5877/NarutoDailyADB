@@ -133,7 +133,7 @@ def _vertical(way, attempt, feet, gate, attack):
     if feet and (score < .74 or x < 220 or x > 1220):
         if feet[0] < 481:
             return 580, 826 + sign * 40, 1520
-        if feet[0] > 980:
+        if feet[0] > 960:
             return 75, 826 + sign * 40, 1510
     if score >= .73 and feet:
         dx, dy = x - feet[0], (456 if way == 'up' else 792) - feet[1]
@@ -148,9 +148,17 @@ def _vertical(way, attempt, feet, gate, attack):
     return dx, 826 + sign * dy, duration
 
 
-def travel(frame, way, attempt):
+def travel(frame, way, attempt, *, spawn=False):
     """每次只走一段。重新读小地图后，同一方向仍未过门时才增加尝试次数。"""
     if way not in ('up', 'down', 'left', 'right'):
         return None
+    feet, gate = player_ring(frame), portal(frame, way)
+    # 第二阶段出生房只有右门。人物遮住箭头时先沿墙向上靠拢，避免在门下反复横移。
+    if (spawn and way == 'right' and 0 < attempt < 5 and not frame.attack_button
+            and feet and feet[0] > 1200 and gate[0] < .75):
+        if feet[1] > 590:
+            return _steer(66, 555 - feet[1], 605)
+        if feet[1] >= 525:
+            return 626, 818, 1050
     steer = _horizontal if way in ('left', 'right') else _vertical
-    return steer(way, attempt, player_ring(frame), portal(frame, way), frame.attack_button)
+    return steer(way, attempt, feet, gate, frame.attack_button)
