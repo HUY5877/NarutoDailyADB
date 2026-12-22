@@ -3,8 +3,9 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.shinobi_war.battle import KinkakuBattle, brothers, transformed
+from naruto_team_raid.shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
 from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
+from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -17,6 +18,42 @@ def screen(*labels, offset=0):
         h, w = mark.shape
         picture[y:y + h, x:x + w] = mark[..., None] * 255
     return picture
+
+
+def charge(*rows, warning=True, feet=None):
+    image = screen('war_charge') if warning else screen()
+    for y in rows:
+        image[y:y + 7, 200:1270] = (60, 54, 135)
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('start,goal', [(522, 555), (403, 1057)])
+def test_charge_waits_for_two_red_edges_then_dodges_once(start, goal):
+    fight = SquadBattle(130)
+    assert fight.step(charge(), 12, (386, 140)) == 'wait'
+    assert fight.step(charge(start), 13, (386, 140)) == 'wait'
+    band = charge(start, start + 116)
+    assert fight.step(band, 15, (386, 140)) == (328, goal, 840)
+    assert fight.step(band, 16, (386, 140)) == 'wait'
+    assert fight.step(charge(warning=False), 17, (386, 140)) is None
+    assert fight.step(band, 17.5, (386, 140)) is None
+    assert fight.step(band, 38, (386, 140)) == (328, goal, 840)
+
+
+def test_charge_does_not_cross_back_into_the_band_or_block_forever():
+    charge_move = FugukiCharge()
+    assert charge_move.step(charge(522, 638, warning=False), 1) is None
+    assert charge_move.step(charge(522, 638, feet=(570, 413)), 2) == 'wait'
+    assert charge_move.step(charge(522, 569), 3) == 'wait'
+    assert charge_move.step(charge(522, 596, 706), 4) == 'wait'
+    assert charge_move.step(charge(), 7) is None
+
+
+@pytest.mark.parametrize('level', [110, 140])
+def test_other_raids_ignore_war_charge(level):
+    assert SquadBattle(level).step(charge(522, 638), 0, None) is None
 
 
 @pytest.mark.parametrize('shift', [0, 17])

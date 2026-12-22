@@ -4,7 +4,37 @@ import math
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow
+from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow, squad_feet
+
+
+class FugukiCharge:
+    """西瓜山先预警，约三秒后才锁定横向红带。等锁定再纵向躲一次。"""
+
+    def __init__(self):
+        self.warned = None
+        self.dodged = None
+
+    def step(self, frame, elapsed):
+        if not frame.has('war_charge', .87):
+            self.warned = None
+            return
+        if self.dodged is not None and elapsed - self.dodged < 6:
+            # 提示可能连续显示近半分钟，撞完即可还手，不等整条提示消失。
+            return 'wait' if elapsed - self.dodged < 2 else None
+        if self.warned is None:
+            self.warned = elapsed
+        blue, green, red = cv2.split(frame.bgr[350:751, ::4].astype(np.int16))
+        bright = (red > 77) & (red - green > 41) & (red - blue > 35)
+        rows = np.flatnonzero(bright.sum(axis=1) >= 170) + 350
+        # 上下两条长边相距约 120 像素。单条血条、技能红光都不能触发走位。
+        if (len(rows) < 8 or not 98 <= rows[-1] - rows[0] <= 145
+                or rows[3] - rows[0] > 15 or rows[-1] - rows[-4] > 15):
+            return 'wait' if elapsed - self.warned < 4.2 else None
+        feet = squad_feet(frame)
+        if feet and not rows[0] - 15 <= feet[1] <= rows[-1] + 15:
+            return 'wait'
+        self.dodged = elapsed
+        return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
 
 
 def transformed(frame):

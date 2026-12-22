@@ -61,6 +61,7 @@ ORIGINS = {
     'war_delay_10': (571, 387), 'war_delay_9': (579, 387),
     'war_delay_8': (579, 387),
     'war_swords': (506, 6), 'war_fuguki': (778, 132),
+    'war_charge': (499, 174),
     'war_zabuza': (1015, 150), 'war_ameyuri': (1248, 149),
     'war_mangetsu': (603, 168), 'war_asuma': (332, 176),
     'war_gold': (1091, 194), 'war_silver': (559, 192),
