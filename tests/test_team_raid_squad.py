@@ -303,6 +303,22 @@ def test_large_ring_does_not_pick_team_mate_or_sky_effect(y, color):
     assert squad_feet(f) is None
 
 
+@pytest.mark.parametrize('color,expected', [((106, 200, 192), 1012), ((92, 145, 244), 501)])
+def test_only_override_a_dim_ring_when_a_clear_player_ring_is_visible(color, expected):
+    hsv = np.zeros((810, 1440, 3), np.uint8)
+    ring = markers()['ring']
+    h, w = ring.shape
+    hsv[652:652 + h, 437:437 + w][ring > 0] = color
+    cv2.ellipse(hsv, (1012, 560), (84, 28), 0, 0, 360, (92, 145, 244), 10)
+    f = Frame(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR))
+    assert f.feet == (501, 679)
+    assert abs(squad_feet(f)[0] - expected) <= 2
+    fight = SquadBattle(130)
+    for t in (6, 7):
+        assert fight.step(f, t, (480, 0)) is None
+    assert (fight.step(f, 8, (480, 0))[0] - 328) * (expected - 720) < 0
+
+
 def test_missing_name_is_never_proof_of_stalled_damage():
     f = draw()
     fight = SquadBattle(130)

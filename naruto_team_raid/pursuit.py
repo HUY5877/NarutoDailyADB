@@ -25,11 +25,17 @@ def field_circle(area, template):
 
 def squad_feet(frame):
     """小战镜头拉近时，较大的青色脚圈会超出常规脚圈模板。"""
-    if frame.feet:
-        return frame.feet
+    feet = frame.feet
+    if feet:
+        # 近景里队友的暗蓝圈也可能符合常规模板。先核对这个位置有没有本号的亮青色。
+        x, y = feet
+        local = frame.hsv[y - 35:y + 36, max(0, x - 90):x + 91]
+        if cv2.countNonZero(player_glow(local)) >= 150:
+            return feet
     score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
-    if score > .42 and 425 <= y <= 704:
+    if score > (.56 if feet else .42) and 425 <= y <= 704:
         return x, y
+    return feet
 
 
 def approach(feet, target):
