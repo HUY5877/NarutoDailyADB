@@ -50,6 +50,20 @@ def test_victory_title_under_last_team_notice():
         assert not Frame(incomplete).victory
 
 
+def test_victory_during_fading_notice_still_requires_the_whole_title():
+    image = picture('victory', 'clear_time', 'back').bgr
+    image[68:110] //= 2
+    frame = Frame(image)
+    assert not frame.has('victory')
+    mask = frame.mask.copy()
+    assert frame.victory and not frame.failure
+    assert np.array_equal(frame.mask, mask)
+    for area in (np.s_[22:65], np.s_[68:110], np.s_[130:182], np.s_[730:805]):
+        incomplete = image.copy()
+        incomplete[area] = 0
+        assert not Frame(incomplete).victory
+
+
 def menu(*extra):
     return picture('menu', 'back', 'selected', 'story', 'challenge', 'tickets', *extra, cross=(1345, 46))
 

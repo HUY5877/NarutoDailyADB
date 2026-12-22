@@ -363,12 +363,21 @@ class Frame:
         if self.has('victory'):
             return True
         # 「队伍 X 击败了带土三阶段」可能留在结算页，挡住标题下半部。
-        # 只在金色通告横线存在时，复核「通关十尾人柱力」上半部。
-        gold = cv2.inRange(self.hsv[66:75, 422:1008], (12, 82, 95), (33, 255, 255))
-        if np.count_nonzero(gold, axis=1).max() < 540:
+        title = markers()['victory']
+        scores = cv2.matchTemplate(self.mask[26:70, 485:977], title[:32], cv2.TM_CCOEFF_NORMED)
+        _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+        if score < .90:
             return False
-        top = markers()['victory'][:32]
-        return cv2.matchTemplate(self.mask[26:70, 485:977], top, cv2.TM_CCOEFF_NORMED).max() >= .90
+        gold = cv2.inRange(self.hsv[66:75, 422:1008], (12, 82, 95), (33, 255, 255))
+        if np.count_nonzero(gold, axis=1).max() >= 540:
+            return True
+        # 通告淡出时金线先消失。仅提亮被压暗的下半部，再比对完整标题。
+        x, y = 485 + dx, 26 + dy
+        h, w = title.shape
+        region = self.mask[y:y+h, x:x+w].copy()
+        gray = cv2.cvtColor(self.bgr[y+36:y+h, x:x+w], cv2.COLOR_BGR2GRAY)
+        region[36:] = gray > 104
+        return cv2.matchTemplate(region, title, cv2.TM_CCOEFF_NORMED)[0, 0] >= .80
 
     @cached_property
     def timeout_confirm(self):
