@@ -11,17 +11,24 @@ _DISCHARGE_MARGIN = 40
 
 def _discharge(plan, s, t):
     seen, feet = plan.lightning_feet
+    if s.bolt_y is not None:
+        plan.last_bolt = t, s.bolt_y
+    nearby = (s.player and feet and t-seen <= .32
+              and abs(s.player[0]-feet[0]) < 105 and abs(s.player[1]-feet[1]) < 20)
     if s.player:
         plan.lightning_feet = t, s.player
+        # 地走的余光和放电时的电弧都可能像场边脚环。只限制失去目标时的长走。
+        at, row = plan.last_bolt
+        on_bolt = t-at <= 1.2 and abs(s.player[1]-row) <= 24
+        plan.edge_flash = bool((s.danger or on_bolt) and not nearby)
     if s.danger:
         plan.last_lightning_lane = t, s.danger
         return s.danger
     # 预警消失时，放电线也可能被当成脚环。只在短时间内两次看到相邻的脚环，
     # 位置仍在红带内且没有走动或替身时补躲。
     at, row = plan.last_lightning_lane
-    if (s.player and feet and s.cue in (None, 'countdown') and t-at < _DISCHARGE_WINDOW
-            and at > max(plan.last_move, plan.last_escape) and abs(s.player[1]-row) < _DISCHARGE_MARGIN
-            and t-seen <= .32 and abs(s.player[0]-feet[0]) < 105 and abs(s.player[1]-feet[1]) < 20):
+    if (nearby and s.cue in (None, 'countdown') and t-at < _DISCHARGE_WINDOW
+            and at > max(plan.last_move, plan.last_escape) and abs(s.player[1]-row) < _DISCHARGE_MARGIN):
         return row
 
 
@@ -145,4 +152,11 @@ def search(plan, s, t):
         # 只露出半个脚环时沿用刚看到的位置。短滑常被技能后摇吃掉，反向试走会退回墙角。
         player = s.player or (plan.last_position if t - plan.position_at < 2 else None)
         if player and abs(player[0] - 480) > 210:
+            if plan.edge_flash:
+                # 横走没找到首领还挨了电击，先往回短走，别沿着电光继续顶墙。
+                if (s.player and not s.danger and t < plan.under_attack_until
+                        and plan.last_move_horizontal and t-plan.last_move < 5
+                        and plan._inward(player) == plan.facing):
+                    return walk('横走后仍受电击，回头短走', -plan.facing, 0, 760)
+                return strike('电光遮住场边脚环，等站位确认')
             return walk('雷霆长时间没打中，离开场边向内找首领', plan._inward(player), 0, 1580)

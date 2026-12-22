@@ -104,6 +104,8 @@ class Strategy:
         self.last_lightning_lane = (-100., 0)
         self.last_lane_correction = -100.
         self.lightning_feet = (-100., None)
+        self.last_bolt = (-100., 0)
+        self.edge_flash = False
         self.edge_boss = (-100., 0, 0)
         self.checking_fire_escape = False
         self.cleanse_until = -100.
