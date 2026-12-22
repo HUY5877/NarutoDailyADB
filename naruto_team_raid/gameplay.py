@@ -1,4 +1,4 @@
-"""团本「玩法」频道。按游戏阶段去重，发言内容只由当前执行者提供。"""
+"""团本「玩法」频道。每局最多尝试一次，发言内容只由当前执行者提供。"""
 from pathlib import Path
 
 import cv2
@@ -48,25 +48,25 @@ def ready_to_send(frame):
 
 
 class StageMessages:
-    """一个目录只对应一局。先标记再点发送，结果不明时也不连发。"""
+    """进本后首次可用时才发。换阶段、重连和结果不明都不能重发。"""
 
     def __init__(self, match_dir):
         self.match_dir = Path(match_dir)
 
-    def _record(self, phase):
-        if type(phase) is int and 1 <= phase <= 4:
-            return self.match_dir / f'play-stage-{phase}'
-
     def attempted(self, phase):
-        record = self._record(phase)
-        return record is not None and record.exists()
+        if type(phase) is not int or not 1 <= phase <= 4:
+            return False
+        # 旧版本分阶段存记录。更新后接着同一局时，任一阶段已发送都算发过。
+        return (self.match_dir / 'play-sent').exists() or any(
+            (self.match_dir / f'play-stage-{i}').exists() for i in range(1, 5))
 
     def send_once(self, phase, frame, send):
-        record = self._record(phase)
-        if record is None or not ready_to_send(frame):
+        if type(phase) is not int or not 1 <= phase <= 4:
+            return False
+        if self.attempted(phase) or not ready_to_send(frame):
             return False
         try:
-            record.touch(exist_ok=False)
+            (self.match_dir / 'play-sent').touch(exist_ok=False)
         except FileExistsError:
             return False
         send()

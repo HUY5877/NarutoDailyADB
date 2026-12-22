@@ -77,7 +77,7 @@ def test_unselected_tab_empty_field_and_blocked_panel():
     assert not ready_to_send(frame)
 
 
-def test_same_phase_survives_reconnect_but_another_match_can_send(tmp_path):
+def test_reconnect_and_stage_changes_share_one_attempt(tmp_path):
     sent = []
     match = StageMessages(tmp_path)
     for phase in (1, 2, 3, 4):
@@ -86,14 +86,25 @@ def test_same_phase_survives_reconnect_but_another_match_can_send(tmp_path):
             sent.append(phase)
 
         assert not match.send_once(phase, panel(typed=False), send)
-        assert not match.attempted(phase)
-        assert match.send_once(phase, panel(), send)
+        assert match.attempted(phase) == (phase > 1)
+        assert match.send_once(phase, panel(), send) == (phase == 1)
         assert not StageMessages(tmp_path).send_once(phase, panel(), send)
-    assert sent == [1, 2, 3, 4]
+    assert sent == [1]
     second = tmp_path / 'second'
     second.mkdir()
     assert StageMessages(second).send_once(1, panel(), lambda: sent.append(1))
-    assert sent == [1, 2, 3, 4, 1]
+    assert sent == [1, 1]
+
+
+def test_late_first_opportunity_and_legacy_record(tmp_path):
+    msg = StageMessages(tmp_path)
+    assert not msg.send_once(1, panel(selected=False), pytest.fail)
+    assert msg.send_once(2, panel(), lambda: None)
+    assert not msg.send_once(3, panel(), pytest.fail)
+    old = tmp_path / 'old'
+    old.mkdir()
+    (old / 'play-stage-2').touch()
+    assert not StageMessages(old).send_once(1, panel(), pytest.fail)
 
 
 def test_do_not_retry_if_tap_result_unknown(tmp_path):
@@ -103,6 +114,7 @@ def test_do_not_retry_if_tap_result_unknown(tmp_path):
     with pytest.raises(TimeoutError):
         StageMessages(tmp_path).send_once(1, panel(), lost_response)
     assert not StageMessages(tmp_path).send_once(1, panel(), lost_response)
+    assert not StageMessages(tmp_path).send_once(2, panel(), lost_response)
 
 
 def test_invalid_stage_never_produces_a_record(tmp_path):
