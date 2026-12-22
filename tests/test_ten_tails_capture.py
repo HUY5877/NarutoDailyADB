@@ -93,6 +93,36 @@ def test_native_capture_is_upright_and_falls_back_to_new_png_once_broken(live):
     assert not list(live.iterdir())
 
 
+def test_native_saves_only_recognition_size_and_matches_adb_pixels(live, monkeypatch):
+    image = picture()
+    image[302:722:3, 71:1556:2] = (152, 78, 9)
+    raw = image[::-1].tobytes()
+    reader = SimpleNamespace(capture=lambda timeout: raw, failed=False, previous=None, was_black=False)
+    shapes = []
+
+    def decode(data):
+        assert isinstance(data, mmap)
+        result = visual.decode_frame_once(data)
+        shapes.append(result.shape[:2])
+        return result
+
+    monkeypatch.setattr(capture, 'decode_frame_once', decode)
+    native = Frame.capture(None, reader)
+    adb = Frame.capture(SimpleNamespace(screenshot=lambda: png(image)))
+    assert shapes == [(810, 1440), (1080, 1920)]
+    assert np.array_equal(native.bgr, adb.bgr)
+    assert np.array_equal(native.mask, adb.mask)
+    assert not list(live.iterdir())
+
+
+def test_bad_native_frame_cannot_disguise_wrong_adb_resolution(live):
+    reader = SimpleNamespace(capture=lambda timeout: b'short', failed=False, previous=None)
+    client = SimpleNamespace(screenshot=lambda: png(picture()[:810, :1440]))
+    with pytest.raises(visual.VisualError, match='1920×1080'):
+        Frame.capture(client, reader)
+    assert reader.failed and not list(live.iterdir())
+
+
 def test_native_timeout_respects_task_deadline_before_fallback(live):
     now = [0.]
 

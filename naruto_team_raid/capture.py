@@ -15,7 +15,7 @@ LOGGER = logging.getLogger('naruto_daily')
 LIVE_DIR = Path('E:/NarutoDailyADB/replays/team-raids-live')
 
 
-def native_png(reader):
+def native_png(reader, *, size=None):
     """仅请求当前一帧。通道不可用时由调用方决定是否重取。"""
     if reader is None or reader.failed:
         return None
@@ -27,31 +27,45 @@ def native_png(reader):
         return None
     if reader.was_black:
         return None
-    # 雷电的第一行是屏幕底部。用无损图暂存，识别不受回放 JPG 压缩的影响。
-    bgr = np.frombuffer(pixels, np.uint8).reshape(1080, 1920, 3)[::-1]
+    # 雷电的第一行是屏幕底部。先在连续的原始数据上缩放，释放原图再原地翻转。
+    bgr = np.frombuffer(pixels, np.uint8).reshape(1080, 1920, 3)
+    if size is not None:
+        bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
+        del pixels
+        cv2.flip(bgr, 0, dst=bgr)
+    else:
+        bgr = bgr[::-1]
     ok, png = cv2.imencode('.png', bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])
     if not ok:
         raise VisualError('雷电团本画面编码失败')
     return png
 
 
-def read_screen(client, reader=None):
+def read_screen(client, reader=None, *, size=None):
     check_execution()
-    png = native_png(reader)
-    if png is None:
+    png = native_png(reader, size=size)
+    adb = png is None
+    if adb:
         png = client.screenshot()
     if len(png) == 0:
         raise VisualError('无法解析空白团本截图')
     # 没有 E 盘的设备只处理当前帧，不在别的盘上创建截图目录。
     if not LIVE_DIR.is_absolute() or not Path(LIVE_DIR.anchor).is_dir():
-        return decode_frame_once(png)
-    try:
-        LIVE_DIR.mkdir(parents=True, exist_ok=True)
-        with TemporaryFile(dir=LIVE_DIR, suffix='.png') as file:
-            file.write(png)
-            del png
-            file.flush()
-            with mmap(file.fileno(), 0, access=ACCESS_READ) as data:
-                return decode_frame_once(data)
-    except OSError as exc:
-        raise VisualError(f'团本临时截图读写失败，请检查 {LIVE_DIR}') from exc
+        image = decode_frame_once(png)
+    else:
+        try:
+            LIVE_DIR.mkdir(parents=True, exist_ok=True)
+            with TemporaryFile(dir=LIVE_DIR, suffix='.png') as file:
+                file.write(png)
+                del png
+                file.flush()
+                with mmap(file.fileno(), 0, access=ACCESS_READ) as data:
+                    image = decode_frame_once(data)
+        except OSError as exc:
+            raise VisualError(f'团本临时截图读写失败，请检查 {LIVE_DIR}') from exc
+    if adb and size is not None:
+        # ADB 返回的是独立原图，必须先验分辨率，不能把错误画面缩成可点击尺寸。
+        if image.shape[:2] != (1080, 1920):
+            raise VisualError('团队副本仅支持 1920×1080 横屏，已停止操作')
+        return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+    return image
