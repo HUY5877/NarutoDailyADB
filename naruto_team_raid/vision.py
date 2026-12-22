@@ -19,7 +19,7 @@ from .capture import read_screen
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
-    'hall_detail': (995, 67), 'hall_gear': (1351, 721),
+    'hall_detail': (995, 67), 'hall_gear': (1351, 721), 'hall_rank': (661, 263),
     'match_success': (654, 384),
     'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
     'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
@@ -86,6 +86,8 @@ ORIGINS = {
     'limbo_gate_up': (6, 330), 'limbo_gate_down': (6, 638),
     'limbo_ghost_health': (793, 688),
     'limbo_result': (511, 24), 'limbo_blocked': (367, 388), 'limbo_empty': (795, 127),
+    'limbo_mission': (576, 148), 'limbo_question': (535, 318), 'limbo_selected': (116, 548),
+    'limbo_story': (1030, 199), 'limbo_title': (19, 18),
     'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
 }
 
@@ -120,6 +122,7 @@ def live_frames(raid):
     if getattr(raid, '_read_frame', None) is not None:
         yield raid._read_frame
         return
+    frame_type = getattr(raid, 'frame_type', Frame)
     with ExitStack() as stack:
         reader = stack.enter_context(open_frames(client.adb_path, client.serial))
         worked = False
@@ -136,13 +139,13 @@ def live_frames(raid):
             if retry_at is not None and monotonic() >= retry_at:
                 reader = stack.enter_context(open_frames(client.adb_path, client.serial))
                 retry_at = None
-            frame = Frame.capture(client, reader)
+            frame = frame_type.capture(client, reader)
             if reader is not None and not reader.failed:
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
                 if (verify_action and not reader.was_black
                         and frame.page in ('cost', 'free', 'leave', 'expired_room', 'missions', 'collect')):
-                    return Frame.capture(client)
+                    return frame_type.capture(client)
             return frame
 
         raid._read_frame = read
@@ -153,6 +156,14 @@ def live_frames(raid):
 
 
 class Frame:
+    # 扣券提示、任务标题、组队大厅和选择页都按同一个副本识别。
+    selected_page = 'ten'
+    question_label = 'question'
+    mission_label = 'ten'
+    lobby_label = 'title'
+    selected_label = 'selected'
+    story_label = 'story'
+
     def __init__(self, bgr):
         self.bgr = bgr
         self.mask = np.uint8(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) > 137)
@@ -161,7 +172,7 @@ class Frame:
     def capture(cls, client, reader=None):
         image = read_screen(client, reader)
         if image.shape[:2] != (1080, 1920):
-            raise VisualError('十尾人柱力仅支持 1920×1080 横屏，已停止操作')
+            raise VisualError('团队副本仅支持 1920×1080 横屏，已停止操作')
         return cls(cv2.resize(image, (1440, 810), interpolation=cv2.INTER_AREA))
 
     @cached_property
@@ -265,7 +276,7 @@ class Frame:
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
         if self.has('confirm') and self.has('cancel'):
-            if self.has('question', .89) and self.has('cost', .92):
+            if self.has(self.question_label, .89) and self.has('cost', .92):
                 return 'cost'
             if self.has('no_reward', .89):
                 return 'free'
@@ -280,15 +291,15 @@ class Frame:
             return 'update_required'
         if self.has('claim_dialog', .89) and self.has('collect'):
             return 'collect'
-        if self.has('mission') and self.has('ten'):
+        if self.has('mission') and self.has(self.mission_label):
             return 'missions'
         if self.has('completed'):
             return 'completed'
         if self.has('menu') and self.has('back') and self.orange_x(1345, 46):
-            if self.has('selected') and self.has('story') and self.has('challenge'):
-                return 'ten'
+            if self.has(self.selected_label) and self.has(self.story_label) and self.has('challenge'):
+                return self.selected_page
             return 'menu'
-        if self.has('title') and self.has('queue_button') and self.has('back'):
+        if self.has(self.lobby_label) and self.has('queue_button') and self.has('back'):
             return 'teams'
         if self.has('room_id'):
             if self.has('start') and self.has('more'):
@@ -304,7 +315,9 @@ class Frame:
             # 退队后两块入口牌可能同时被挡。排行榜详情和设置只能确认在大厅，不能当入口点。
             if self.find('hall_left', (0, 145, 950, 367), .78):
                 return 'hall'
-            if self.has('hall_gear', .76) and self.find('hall_detail', (0, 52, 1440, 138), .72):
+            # 入场公告会遮住「详情」，这时还可以核对排行榜底部的第一名图标。
+            if self.has('hall_gear', .76) and (self.find('hall_detail', (0, 52, 1440, 138), .72)
+                                                or self.find('hall_rank', (0, 248, 1440, 329), .89)):
                 return 'hall'
         if self.ninja or self.home_bar:
             return 'home'
@@ -314,6 +327,14 @@ class Frame:
             scores = cv2.matchTemplate(np.uint8(gray > 35), markers()['ninja'], cv2.TM_CCOEFF_NORMED)
             if scores.max() >= .83:
                 return 'covered_home'
+
+    @cached_property
+    def claim(self):
+        return self.find('claim', (782, 270, 916, 625), .88)
+
+    @cached_property
+    def final_claim(self):
+        return self.find('claim', (782, 545, 916, 625), .88)
 
     @property
     def victory(self):

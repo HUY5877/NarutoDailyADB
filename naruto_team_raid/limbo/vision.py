@@ -2,11 +2,31 @@
 import cv2
 import numpy as np
 
-from ..vision import markers
+from ..vision import Frame, markers
 
 CELLS = tuple((x, y) for x in range(1, 4) for y in range(3))
 CAMP = (3, 1)
 BOSS_ROOM = (4, 1)
+
+
+class LimboFrame(Frame):
+    selected_page = 'limbo'
+    question_label = 'limbo_question'
+    mission_label = 'limbo_mission'
+    lobby_label = 'limbo_title'
+    selected_label = 'limbo_selected'
+    story_label = 'limbo_story'
+
+    @property
+    def stage(self):
+        return stage(self)
+
+    def tile(self, phase):
+        return current_tile(self, phase)
+
+    @property
+    def victory(self):
+        return victory(self)
 
 
 def stage(frame):
