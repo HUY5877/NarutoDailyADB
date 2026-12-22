@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
+from naruto_team_raid.shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, transformed
 from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
 from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -18,6 +18,34 @@ def screen(*labels, offset=0):
         h, w = mark.shape
         picture[y:y + h, x:x + w] = mark[..., None] * 255
     return picture
+
+
+def solo_scene(x, green=91):
+    frame = Frame(screen())
+    frame.bgr[749:757, 269:810] = (22, green, 243)
+    frame.feet = (x, 560) if x is not None else None
+    return frame
+
+
+@pytest.mark.parametrize('x,expected', [(1310, 52), (98, 604), (803, None), (None, None)])
+def test_full_personal_bar_allows_reposition_only_at_edge_after_health_stalls(x, expected):
+    fight = SquadBattle(130)
+    frame = solo_scene(x)
+    for t in (0, 2, 4, 6):
+        assert fight.step(frame, t, (386, 189)) is None
+    move = fight.step(frame, 8, (386, 189))
+    assert (move[0] if move else None) == expected
+    assert fight.step(frame, 10, (386, 189)) is None
+
+
+def test_health_progress_and_missing_frames_break_stall_observation():
+    health = HealthWatch()
+    for t in (0, 2, 4, 6):
+        assert not health.stalled(solo_scene(1316), t)
+    assert not health.stalled(solo_scene(1316, 158), 8)
+    assert not health.stalled(Frame(screen()), 9)
+    for t in (10, 12, 14, 16, 21):
+        assert not health.stalled(solo_scene(1316, 158), t)
 
 
 def charge(*rows, warning=True, feet=None):

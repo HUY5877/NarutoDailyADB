@@ -7,6 +7,27 @@ import numpy as np
 from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow, squad_feet
 
 
+class HealthWatch:
+    """单人小战的个人占比始终是 100%。看首领血条是否变化，只保存颜色均值。"""
+
+    def __init__(self):
+        self.value = None
+        self.since = self.seen = 0
+
+    def stalled(self, frame, elapsed):
+        bar = frame.bgr[749:757, 269:810]
+        colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
+        if cv2.countNonZero(colored) < colored.size * .88:
+            self.value = None
+            return False
+        # 血条在红、橙、黄之间逐层变化，绿色通道可以区分这三种颜色。
+        value = cv2.mean(bar)[1]
+        if self.value is None or elapsed - self.seen > 3 or abs(value - self.value) > 1.4:
+            self.value, self.since = value, elapsed
+        self.seen = elapsed
+        return elapsed - self.since > 7.5
+
+
 class FugukiCharge:
     """西瓜山先预警，约三秒后才锁定横向红带。等锁定再纵向躲一次。"""
 

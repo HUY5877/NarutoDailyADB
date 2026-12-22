@@ -1,7 +1,7 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, squad_feet
-from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
+from .shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 
@@ -15,6 +15,7 @@ class SquadBattle:
         self.target = '小战'
         self.strategy = None
         self.charge = FugukiCharge() if level == 130 else None
+        self.health = HealthWatch() if level == 130 else None
         self.chase = Pursuit()
         self.opened = False
         self.hit = False
@@ -42,8 +43,10 @@ class SquadBattle:
         elif final_stage(frame):
             self.target, self.strategy = '魔像', StatueBattle()
 
-    def _adjust(self, frame):
+    def _adjust(self, frame, *, edge_only=False):
         feet = squad_feet(frame)
+        if edge_only and (not feet or abs(feet[0] - 720) <= 570):
+            return
         if feet and abs(feet[0] - 724) > 145:
             self.side = 1 if feet[0] < 724 else -1
         elif self.retries:
@@ -61,7 +64,9 @@ class SquadBattle:
             self._identify(frame)
         if self.strategy is not None:
             return self.strategy.step(frame, elapsed, damage)
+        stuck = False
         if self.charge and self.target == '小战':
+            stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
             if action:
                 if action != 'wait':
@@ -90,9 +95,13 @@ class SquadBattle:
         else:
             move = self.chase.follow(frame, elapsed)
             if not move and not self.chase.side and damage is not None:
-                stalled = self.hit and self.last_width < 158 and elapsed - self.last_progress > 7.5
-                if stalled or (self.zeroes >= 3 and elapsed > 3.3):
+                if self.zeroes >= 3 and elapsed > 3.3:
                     move = self._adjust(frame)
+                elif self.hit and elapsed - self.last_progress > 7.5:
+                    if self.last_width < 158:
+                        move = self._adjust(frame)
+                    elif stuck:
+                        move = self._adjust(frame, edge_only=True)
         if move:
             self.last_move = self.last_progress = elapsed
             self.zeroes = 0
