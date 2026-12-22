@@ -7,6 +7,7 @@ from tempfile import TemporaryFile
 import cv2
 import numpy as np
 
+from naruto_daily.common.adb_client import AdbScreenshotInterrupted
 from naruto_daily.common.execution import PhaseDeadlineExceeded, check_execution, execution_phase_scope, stage_timeout
 from naruto_daily.common.ldplayer_capture import FRAME_SIZE
 from naruto_daily.common.visual import VisualError, decode_frame_once
@@ -47,6 +48,11 @@ def _adb_png(client):
         try:
             with execution_phase_scope(5):
                 return client.screenshot()
+        except AdbScreenshotInterrupted:
+            check_execution()
+            if attempt:
+                raise
+            LOGGER.warning('团本 ADB 截图中断，重新获取当前画面')
         except PhaseDeadlineExceeded as exc:
             check_execution()
             if attempt:

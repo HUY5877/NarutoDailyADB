@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from naruto_daily.common import ldplayer_capture as ld, visual
-from naruto_daily.common.adb_client import AdbClient
+from naruto_daily.common.adb_client import AdbClient, AdbError, AdbScreenshotInterrupted
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope, stage_timeout
 from naruto_team_raid import capture, vision
 from naruto_team_raid.ten_tails.raid import Raid
@@ -91,6 +91,44 @@ def test_failed_frame_does_not_survive_or_replace_a_new_capture(live, data):
     with pytest.raises(visual.VisualError):
         Frame.capture(client)
     assert not list(live.iterdir())
+
+
+@pytest.mark.parametrize('exit_code', [-1, 0xFFFFFFFF])
+def test_interrupted_raid_settlement_rechecks_screen_without_repeating_input(live, exit_code):
+    from test_ten_tails import hall, picture as screen
+
+    def full(frame):
+        return 0, png(cv2.resize(frame.bgr, (1920, 1080), interpolation=cv2.INTER_NEAREST)), b''
+
+    responses = iter([full(screen('victory', 'clear_time', 'back')), (exit_code, b'', b''),
+                      full(hall()), full(screen('ninja'))])
+    events = []
+
+    def read(command):
+        assert command[-3:] == ['exec-out', 'screencap', '-p']
+        events.append('read')
+        return next(responses)
+
+    client = AdbClient(Path('adb'), 'test-device', run_binary=read)
+    client.tap = lambda *point: events.append(point)
+    assert Raid(client, iter(range(60)).__next__, lambda _: None).finish(practice=True) == 'cleared'
+    assert events == ['read', (173, 1021), 'read', 'read', (1857, 51), 'read']
+
+
+@pytest.mark.parametrize('code,stderr,attempts', [
+    (0xFFFFFFFF, b'', 2), (0xFFFFFFFF, b'device offline', 1), (1, b'', 1),
+])
+def test_only_unexplained_minus_one_can_retry_and_never_more_than_once(live, code, stderr, attempts):
+    calls = []
+
+    def read(command):
+        calls.append(command)
+        return code, b'', stderr
+
+    with pytest.raises(AdbError) as exc:
+        Frame.capture(AdbClient(Path('adb'), 'test-device', run_binary=read))
+    assert len(calls) == attempts
+    assert isinstance(exc.value, AdbScreenshotInterrupted) == (attempts == 2)
 
 
 def test_write_failure_stops_instead_of_using_another_drive(live):

@@ -22,6 +22,10 @@ class AdbError(RuntimeError):
     """ADB 命令失败或返回内容无法使用。"""
 
 
+class AdbScreenshotInterrupted(AdbError):
+    """screencap 以 -1 退出，且没有给出设备错误信息。"""
+
+
 class AdbServerConnectionError(AdbError):
     """战斗命令未连接到主机 ADB 服务，可以在本批输入结束后检查服务。"""
 
@@ -354,7 +358,11 @@ class AdbClient:
             returncode, stdout, stderr = self._run_binary(command)
             _check_command_deadline(returncode)
             if returncode != 0:
-                detail = stderr.decode("utf-8", errors="replace").strip() or f"退出码 {returncode}"
+                detail = stderr.decode("utf-8", errors="replace").strip()
+                # Windows 可能把 -1 报成无符号退出码。明确的设备错误仍原样上报。
+                if returncode in (-1, 0xFFFFFFFF) and not detail:
+                    raise AdbScreenshotInterrupted(f"ADB 截图失败：退出码 {returncode}")
+                detail = detail or f"退出码 {returncode}"
                 raise AdbError(f"ADB 截图失败：{detail}")
             if stdout:
                 return stdout
