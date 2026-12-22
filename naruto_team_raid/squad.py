@@ -1,6 +1,68 @@
-"""十二人团本。分清小队战、团队地图、切换画面和通关结算。"""
+"""十二人团本。分清选关难度、小队战、团队地图、切换画面和通关结算。"""
+from functools import cached_property
+
+import cv2
+import numpy as np
+
 from .gameplay import map_phase
-from .vision import ORIGINS, markers
+from .vision import Frame, ORIGINS, markers
+
+
+class SquadFrame(Frame):
+    mode_y = 395
+
+    def captain_at(self, seat):
+        """红旗在本号卡片的左上角。团长能调整队内顺序，一号位不一定有旗。"""
+        squad, position = seat
+        x = (52 if squad % 2 else 734) + (position - 1) * 215
+        y = 144 if squad <= 2 else 410
+        b, g, r = cv2.split(self.bgr[y-7:y+64, x-9:x+66].astype(np.int16))
+        red = np.uint8((r > 118) & (r - g > 68) & (r - b > 68) & (g < 112))
+        score = cv2.matchTemplate(red, markers()['room_captain_flag'], cv2.TM_CCOEFF_NORMED).max()
+        return bool(score > .82)
+
+    @property
+    def selected_label(self):
+        return self.selected_page + '_selected'
+
+    @property
+    def story_label(self):
+        return self.selected_page + '_story'
+
+    @property
+    def lobby_label(self):
+        return self.selected_page + '_title'
+
+    @cached_property
+    def difficulty(self):
+        """选择页看金色对勾。进组队大厅后按副本标题右侧的红章再核对一次。"""
+        if self.page == 'teams':
+            region = (308, 22, 372, 125)
+            normal, shura = (self.locate(name, region)[0] for name in ('squad_normal', 'squad_shura'))
+            if max(normal, shura) > .75 and abs(normal - shura) > .12:
+                return '普通' if normal > shura else '修罗'
+        elif self.page == self.selected_page:
+            y = self.mode_y
+            gold = cv2.inRange(self.hsv[y-19:y+19], (15, 120, 120), (40, 255, 255))
+            normal, shura = (cv2.countNonZero(gold[:, x-20:x+20]) for x in (1011, 1206))
+            if min(normal, shura) < 100 and max(normal, shura) > 350:
+                return '普通' if normal > shura else '修罗'
+
+    @cached_property
+    def stage(self):
+        if in_squad_battle(self):
+            return 'battle'
+        if on_team_map(self):
+            return 'map'
+
+    @property
+    def victory(self):
+        return cleared(self)
+
+    @property
+    def guide_open(self):
+        return (self.has('squad_guide', .86) and self.has('squad_guide_page', .76)
+                and not self.has('cancel') and not self.has('confirm'))
 
 
 def waiting_for_result(frame):

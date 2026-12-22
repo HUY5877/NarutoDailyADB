@@ -1,4 +1,4 @@
-"""六人团本入口、组队和结算。只在本次进入时允许确认一次挑战。"""
+"""团本入口、组队和结算。只在本次进入时允许确认一次挑战。"""
 import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
@@ -14,6 +14,8 @@ MIN_BATTLE_SECONDS = 18 * 60
 
 
 class TeamRaid:
+    difficulty = None
+
     @property
     def entry(self):
         return 'home', 'hall', 'menu', self.frame_type.selected_page
@@ -23,6 +25,8 @@ class TeamRaid:
         self.clock = clock
         self.sleep = sleep
         self.member = None
+        self.seat = None
+        self.squad_leader = False
         self.avoided = set()
         self.last_room = None
         self._read_frame = None
@@ -57,9 +61,12 @@ class TeamRaid:
             self.pause(.4)
         raise VisualError(f'{self.name}未识别到预期界面 {pages}，停止点击')
 
+    def home_member(self, frame):
+        return RaidMember.from_home(frame)
+
     def select(self, frame):
         if frame.page == 'home':
-            self.member = RaidMember.from_home(frame)
+            self.member = self.home_member(frame)
             frame = open_challenge_hall(self, frame)
         if frame.page == 'hall':
             open_team_menu(self, frame)
@@ -241,6 +248,14 @@ class TeamRaid:
             else:
                 returned = None
             if page == 'teams':
+                if self.difficulty and frame.difficulty != self.difficulty:
+                    if frame.difficulty:
+                        raise VisualError('大厅难度与选择不符，停止匹配')
+                    self.pause(.45)
+                    frame = read()
+                    continue
+                self.seat = None
+                self.squad_leader = False
                 last_seen = now
                 if now >= end:
                     if frame.queued:
@@ -267,6 +282,13 @@ class TeamRaid:
                 if (room.code is not None and frame.room_code is not None
                         and not same_room(room.code, frame.room_code)):
                     room = RoomWait(self.avoided)
+                    self.seat = None
+                    self.squad_leader = False
+                if self.difficulty and self.member:
+                    seat = self.member.seat(frame)
+                    if seat:
+                        self.seat = seat
+                        self.squad_leader = frame.captain_at(seat)
                 reason = room.check(frame, now)
                 if reason or now >= end:
                     room.block()

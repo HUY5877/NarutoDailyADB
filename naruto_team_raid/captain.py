@@ -18,10 +18,10 @@ def _avoid_menu(action):
 
 
 class SquadCaptain:
-    def __init__(self, level, seat):
+    def __init__(self, level, seat, *, is_captain=False):
         self.level = level
-        self.squad, position = seat or (None, None)
-        self.is_captain = self.squad in (1, 2, 3, 4) and position == 1
+        self.squad, self.position = seat or (None, None)
+        self.is_captain = self.squad in (1, 2, 3, 4) and is_captain
         self.phase = None
         self.attempt = 0
         self.support = 0
@@ -42,11 +42,12 @@ class SquadCaptain:
             self.next_move = 0
 
     def transition(self, position=None):
-        """加载页可能显示新的队内位置。两帧一致才更新权限，不能据此猜测小队编号。"""
+        """加载页连续两次确认换位后，等地图上的红旗重新确认队长。"""
         self.flags = self.stable = 0
         self.pending_squad = None
-        if self.squad in (1, 2, 3, 4) and position in (1, 2, 3) and position == self.loading:
-            self._assign(position == 1)
+        if position in (1, 2, 3) and position == self.loading and position != self.position:
+            self.position = position
+            self._assign(False)
         self.loading = position
 
     def battle(self):

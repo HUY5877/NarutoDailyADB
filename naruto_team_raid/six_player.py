@@ -1,33 +1,14 @@
-"""六人团本共用的技能通道和战斗结束判断。"""
-from naruto_daily.common.execution import check_execution
+"""六人团本共用的战斗结束判断，具体移动和出招由各关卡决定。"""
 from naruto_daily.common.visual import VisualError
+from .combat import Combat, SKILLS
 from .vision import live_frames
 
-SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
 
-
-class SixPlayerBattle:
-    def __init__(self, raid):
-        self.raid = raid
-        self.client = raid.client
-        self.clock = raid.clock
-        self.stage = None
+class SixPlayerBattle(Combat):
+    stage = None
 
     def actionable(self, frame, stage, pos):
         return frame.attack_button or frame.has('guide', .63) or frame.has('members', .70)
-
-    def attack(self, tap):
-        # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。
-        if tap is None:
-            for point in SKILLS:
-                check_execution()
-                self.client.tap(*point)
-        else:
-            end = self.clock() + .86
-            while self.clock() < end:
-                check_execution()
-                tap()
-                self.raid.pause(.035)
 
     def run(self):
         last_seen = self.clock()

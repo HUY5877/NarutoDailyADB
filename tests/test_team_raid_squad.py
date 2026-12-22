@@ -87,7 +87,7 @@ def test_member_requires_two_positive_flags_then_a_stable_map():
 
 @pytest.mark.parametrize('name', ['squad_wait_captain', 'squad_not_captain'])
 def test_explicit_lost_permission_overrides_old_position_and_flag(name):
-    captain = SquadCaptain(110, (1, 1))
+    captain = SquadCaptain(110, (1, 1), is_captain=True)
     assert captain.step(pain_map(), 1, None) is None
     assert captain.step(pain_map(name), 2, True) is None
     assert not captain.is_captain
@@ -95,13 +95,13 @@ def test_explicit_lost_permission_overrides_old_position_and_flag(name):
 
 
 def test_loading_twice_and_unconfirmed_squad_cannot_assign_authority():
-    captain = SquadCaptain(130, (2, 3))
+    captain = SquadCaptain(130, (2, 3), is_captain=True)
     captain.transition(1)
     captain.transition()
     captain.transition(1)
-    assert not captain.is_captain
-    captain.transition(1)
     assert captain.is_captain
+    captain.transition(1)
+    assert not captain.is_captain
     captain.transition(2)
     captain.transition(2)
     assert not captain.is_captain
@@ -124,7 +124,7 @@ def test_two_clear_map_readings_can_recover_a_missing_seat():
 
 
 def test_squad_change_drops_old_assignment_and_waits_for_new_flag():
-    captain = SquadCaptain(110, (1, 1))
+    captain = SquadCaptain(110, (1, 1), is_captain=True)
     f = pain_map()
     captain.support = 2
     assert captain.step(f, 1, None) is None
@@ -152,7 +152,7 @@ def test_map_squad_change_cannot_join_unrelated_frames():
 
 
 def test_battle_reentry_requires_fresh_map_and_does_not_keep_cooldown():
-    captain = SquadCaptain(110, (1, 1))
+    captain = SquadCaptain(110, (1, 1), is_captain=True)
     frame = pain_map()
     for moment, f in enumerate((frame, pain_map('confirm'), frame)):
         assert captain.step(f, moment, None) is None
@@ -169,7 +169,7 @@ def test_reentry_delay_does_not_stack_or_count_as_a_real_battle():
     def view(*more):
         return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_3',
                     'kinkaku', 'ginkaku', 'war_gold', 'war_silver', *more)
-    captain = SquadCaptain(130, (1, 1))
+    captain = SquadCaptain(130, (1, 1), is_captain=True)
     f = view()
     for now in (1, 2, 3):
         assert captain.step(f, now, True) is None

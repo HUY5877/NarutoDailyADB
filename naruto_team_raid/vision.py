@@ -88,6 +88,12 @@ ORIGINS = {
     'limbo_result': (511, 24), 'limbo_blocked': (367, 388), 'limbo_empty': (795, 127),
     'limbo_mission': (576, 148), 'limbo_question': (535, 318), 'limbo_selected': (116, 548),
     'limbo_story': (1030, 199), 'limbo_title': (19, 18),
+    'pain_selected': (121, 173), 'pain_story': (1034, 199), 'pain_title': (19, 29),
+    'war_selected': (121, 269), 'war_story': (1034, 199), 'war_title': (19, 29),
+    'beast_selected': (121, 359), 'beast_story': (1034, 199), 'beast_title': (19, 29),
+    'squad_normal': (320, 36), 'squad_shura': (320, 36),
+    'squad_guide': (85, 298), 'squad_guide_page': (1269, 623),
+    'war_seal': (426, 317), 'war_proceed': (535, 484),
     'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
 }
 

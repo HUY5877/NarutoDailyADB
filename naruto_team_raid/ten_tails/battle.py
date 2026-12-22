@@ -4,7 +4,8 @@ import logging
 from naruto_daily.common.execution import check_execution
 from .navigation import JOYSTICK, cover, direction, travel
 from ..pursuit import Pursuit
-from ..six_player import SKILLS, SixPlayerBattle
+from ..combat import SKILLS as SKILLS
+from ..six_player import SixPlayerBattle
 
 LOGGER = logging.getLogger('naruto_daily')
 
