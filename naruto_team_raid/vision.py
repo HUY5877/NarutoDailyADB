@@ -15,6 +15,7 @@ from .capture import read_screen
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
 # ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
+# roshi_water 仅取回复点上水字和火苗的白色部分，三个通道均不低于 210。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
@@ -82,6 +83,7 @@ ORIGINS = {
     'squad_not_captain': (620, 380), 'squad_wait_captain': (570, 383),
     'four_beasts': (604, 12),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
+    'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
     'limbo_gate_left': (6, 302), 'limbo_gate_right': (850, 302),

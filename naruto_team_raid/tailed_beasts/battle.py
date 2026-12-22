@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, field_circle, player_glow
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
 from ..vision import markers
 
 
@@ -53,6 +53,24 @@ def full_revives(frame):
 _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
 
 
+def _clear_burn(frame):
+    """老紫战中本号被灼烧，且能同时看清回复点提示、水字、蓝光和自己的脚圈。"""
+    if not frame.has('roshi_burn', .84) or not first_stage(frame):
+        return
+    if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
+        return
+    feet = squad_feet(frame)
+    if not feet:
+        return
+    white = cv2.inRange(frame.bgr[298:759], (210, 210, 210), (255, 255, 255))
+    water = cv2.resize(markers()['roshi_water'] * 255, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    score, x, y = field_circle(white, water)
+    if score < .55 or (abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52):
+        return
+    if cv2.countNonZero(player_glow(frame.hsv[y-24:y+24, x-82:x+82])) > 380:
+        return approach(feet, (x, y))
+
+
 def _host_move(frame):
     """只在伤害停滞时调用。看清敌我圈就靠近，否则只在能确定站位时回场。"""
     field = frame.hsv[298:759]
@@ -86,6 +104,7 @@ class HostBattle:
         self.width = None
         self.last_progress = 0
         self.last_move = 0
+        self.last_recovery = -10
         self.side = 1
         self.pursuit = Pursuit()
 
@@ -114,6 +133,11 @@ class HostBattle:
         if elapsed - self.last_move < 4:
             self.pursuit.observe(frame, elapsed)
             return
+        if elapsed - self.last_recovery > 9:
+            recovery = _clear_burn(frame)
+            if recovery:
+                self.last_recovery = self.last_move = elapsed
+                return recovery
         move = self.pursuit.follow(frame, elapsed)
         if self.pursuit.side:
             return

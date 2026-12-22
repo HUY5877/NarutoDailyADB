@@ -153,6 +153,42 @@ def test_host_opening_and_stalled_damage_recovers_from_right():
     assert fight.step(frame, 28, (438, 160))[0] > 328
 
 
+def recovery_scene(*, missing=None, feet=(1270, 544), pad_x=755, long_notice=False):
+    names = ('six_hosts', 'roshi_burn', 'roshi_recovery')
+    image = scene(*(name for name in names if name != missing)).bgr
+    if long_notice:
+        image[194:232, 353:495] = image[194:232, 542:684]
+        image[194:232, 542:684] = 0
+    pad = image[488:556, pad_x-105:pad_x+105]
+    if missing != 'glow':
+        cv2.ellipse(pad, (105, 34), (90, 24), 0, 0, 360, (245, 226, 64), -1)
+    if missing != 'water':
+        pad[markers()['roshi_water'] > 0] = 255
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('x,sign', [(208, 1), (1260, -1)])
+def test_burning_player_moves_once_per_recovery_window(x, sign):
+    fight = HostBattle()
+    f = recovery_scene(feet=(x, 542), pad_x=650, long_notice=True)
+    move = fight.step(f, 13, (438, 72))
+    assert (move[0] - 328) * sign > 0 and 360 <= move[2] <= 1050
+    assert fight.step(f, 18, (438, 85)) is None
+    assert fight.step(f, 31, (438, 91)) == move
+
+
+@pytest.mark.parametrize('missing', ['six_hosts', 'roshi_burn', 'roshi_recovery', 'water', 'glow'])
+def test_no_detour_when_another_player_is_burning_or_pad_is_unclear(missing):
+    assert HostBattle().step(recovery_scene(missing=missing), 20, (438, 53)) is None
+
+
+@pytest.mark.parametrize('feet', [None, (758, 530)])
+def test_no_detour_when_feet_hidden_or_already_on_recovery_point(feet):
+    assert HostBattle().step(recovery_scene(feet=feet), 20, (438, 53)) is None
+
+
 def test_host_interrupted_opener_waits_for_feet_before_turning():
     f = scene('six_hosts')
     zero = (438, 0)
