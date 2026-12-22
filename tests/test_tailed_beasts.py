@@ -285,6 +285,34 @@ def test_statue_knockback_requires_stalled_damage_and_same_edge(side, expected):
     assert fight.step(f, 20, (471, 45)) is None
 
 
+@pytest.mark.parametrize('center, expected', [(93, (566, 665, 1290)), (1346, (114, 649, 1570))])
+def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(center, expected):
+    f = scene('masked_man')
+    ring = markers()['ring']
+    h, w = ring.shape
+    x = center - w // 2
+    f.bgr[582:582+h, x:x+w][ring > 0] = (190, 172, 48)
+    other = 1370 if center < 720 else 30
+    f.bgr[752:797, other:other+42] = (248, 208, 42)
+    fight = StatueBattle()
+    assert fight.step(f, 3, (438, 80)) is None
+    assert fight.step(f, 8, (438, 80)) == expected
+
+
+def test_statue_ignores_dark_teammate_and_ambiguous_side_rings():
+    f = scene('masked_man')
+    f.bgr[748:798, 1370:1412] = (208, 131, 48)
+    both = scene('masked_man')
+    ring = markers()['ring']
+    h, w = ring.shape
+    for x in (8, 1440-w-8):
+        both.bgr[589:589+h, x:x+w][ring > 0] = (235, 204, 57)
+    for frame in (f, both):
+        fight = StatueBattle()
+        assert fight.step(frame, 2, (438, 80)) is None
+        assert fight.step(frame, 8, (438, 80)) is None
+
+
 def test_statue_ignore_both_edges_opposite_sides_and_unconfirmed_target():
     fight = StatueBattle()
     left, right, both, other = (scene('masked_man'), scene('masked_man'),

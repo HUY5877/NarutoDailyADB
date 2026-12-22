@@ -198,12 +198,25 @@ class TailBattle(HostBattle):
 
 
 def _corner(frame):
-    """击退后脚下的蓝圈只剩一侧。两边同时亮或整片特效时不判断。"""
-    def area(strip):
-        return cv2.countNonZero(cv2.inRange(strip, (86, 40, 168), (113, 255, 255)))
+    # 白面具常把人击退到伤害栏下方。先找两侧完整的脚圈，排除右侧技能按钮的蓝光。
+    blue = cv2.inRange(frame.hsv[446:734], (85, 40, 122), (106, 255, 255))
+    blue[16:130, 1228:1360] = 0
 
-    bottom = frame.hsv[738:]
-    left, right = area(bottom[:, :114]), area(bottom[:, -115:])
+    def ring(strip):
+        if cv2.countNonZero(strip) > 9000:
+            return 0
+        return max(cv2.matchTemplate(strip, markers()[key], cv2.TM_CCOEFF_NORMED).max()
+                   for key in ('ring', 'glow'))
+
+    left, right = ring(blue[:, :285]), ring(blue[:, -285:])
+    if max(left, right) > .34:
+        if abs(left - right) > .08:
+            return 'left' if left > right else 'right'
+        return
+
+    # 下沿只露出半圈时，暗蓝色队友和整片特效都不能触发回场。
+    bottom = player_glow(frame.hsv[738:])
+    left, right = cv2.countNonZero(bottom[:, :114]), cv2.countNonZero(bottom[:, -115:])
     if 235 < left < 5000 and right < 180:
         return 'left'
     if 235 < right < 5000 and left < 180:
