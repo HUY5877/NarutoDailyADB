@@ -975,6 +975,39 @@ def test_hand_damage_or_unknown_health_never_triggers_a_correction():
     assert device.moves == [(328, 826, 48, 820, 820)]
 
 
+@pytest.mark.parametrize('col', [0, 2])
+def test_no_hand_bar_and_repeated_clipped_player_ring_move_inward_once(col):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda tap: None
+    pos = col, 1
+    image = combat(1, pos).bgr
+    cv2.ellipse(image, (0 if col == 0 else 1439, 672), (44, 15), 0, 0, 360, (247, 228, 54), 5)
+    for t in range(9):
+        device.time = t
+        battle.step(Frame(image), 1, pos, None)
+        if t < 3:
+            assert len(device.moves) <= 1
+    assert device.moves[1:] == [(328, 826, 607 if col == 0 else 49, 772, 1220)]
+
+
+def test_no_hand_bar_requires_two_fresh_matching_rings_and_no_gate():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda tap: None
+    pos = 2, 1
+    for t, y in enumerate([0, 0, 670, 570, 0, 670, 670, 670, 670]):
+        device.time = t
+        image = combat(1, pos).bgr
+        cv2.ellipse(image, (1439, y), (44, 15), 0, 0, 360, (247, 228, 54), 5)
+        if t in (5, 6):
+            image[749:757, 269:810] = (17, 115, 255)
+        if t >= 7:
+            image[503:617, :88] = (217, 130, 14)
+        battle.step(Frame(image), 1, pos, None)
+    assert device.moves == [(328, 826, 600, 787, 850)]
+
+
 def test_red_skill_effect_is_not_a_defeated_hand():
     f = combat(1, (0, 1))
     f.bgr[690:720, 830:855] = (0, 0, 255)

@@ -15,6 +15,7 @@ class Battle(SixPlayerBattle):
         super().__init__(raid)
         self.pursuit = Pursuit()
         self.hand_health = HealthWatch()
+        self.hand_edge = None
         self.pos = self.previous = None
         self.way = None
         self.attempt = 0
@@ -25,6 +26,25 @@ class Battle(SixPlayerBattle):
     def move(self, command):
         check_execution()
         self.client.swipe(*JOYSTICK, *command)
+
+    def hand_move(self, frame, now):
+        left_room = self.pos == (0, 1)
+        stalled = self.hand_health.stalled(frame, now)
+        previous, self.hand_edge = self.hand_edge, None
+        if stalled:
+            # 手房两端都能打空。传送门在靠营地一端，往反方向短移。
+            near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
+            self.hand_health = HealthWatch()
+            return (602 if left_room != near_gate else 54), 804, 570
+        if self.hand_health.value is not None or self.attempt != 1:
+            return
+        # 第一击始终没打中时根本不显示血条。连续两帧看到同一截脚圈才往内走一次。
+        y = frame.hand_edge_ring(left_room)
+        if y and not frame.near_blue_door(1380 if left_room else 80, 650):
+            self.hand_edge = now, y
+            if previous and 0 < now - previous[0] < 2.8 and abs(y - previous[1]) < 24:
+                self.attempt += 1
+                return (607 if left_room else 49), 772, 1220
 
     def fight(self, frame, tap):
         now = self.clock()
@@ -59,15 +79,12 @@ class Battle(SixPlayerBattle):
                 self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
-        if self.stage == 1 and self.pos in ((0, 1), (2, 1)) and self.hand_health.stalled(frame, now):
-            # 手房两端都能打空。传送门在靠营地一端，往反方向短移，不能走回营地。
-            left_room = self.pos == (0, 1)
-            near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
-            right = left_room != near_gate
-            LOGGER.info('十尾手部血条持续未变，向%s调整一次', '右' if right else '左')
-            self.move((602 if right else 54, 804, 570))
-            self.hand_health = HealthWatch()
-            return
+        if self.stage == 1 and self.pos in ((0, 1), (2, 1)):
+            command = self.hand_move(frame, now)
+            if command:
+                LOGGER.info('十尾手部未见伤害进展，向%s调整站位', '右' if command[0] > JOYSTICK[0] else '左')
+                self.move(command)
+                return
         if self.stage == 3 and self.pos == (4, 4):
             command = self.pursuit.follow(frame, now)
             if command:
@@ -86,6 +103,7 @@ class Battle(SixPlayerBattle):
             self.way = None
             self.pursuit = Pursuit()
             self.hand_health = HealthWatch()
+            self.hand_edge = None
             self.cover_until = 0
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)

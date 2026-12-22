@@ -465,6 +465,15 @@ class Frame:
         blue = cv2.inRange(self.hsv[450:630, 1398:], (87, 49, 177), (111, 255, 255))
         return 300 < cv2.countNonZero(blue) < 1000
 
+    def hand_edge_ring(self, left):
+        """手房外墙处只能看到半个脚圈。只取本号亮青色弧线，排除竖长的蓝门和大块特效。"""
+        edge = self.hsv[450:790, :60] if left else self.hsv[450:790, -60:]
+        glow = cv2.inRange(edge, (85, 37, 203), (99, 255, 255))
+        x, y, w, h = cv2.boundingRect(glow)
+        if (x < 22 if left else x + w > 38) and 18 <= w <= 60 and 15 <= h <= 44:
+            if 120 < cv2.countNonZero(glow) < 840:
+                return 450 + y + h // 2
+
     def left_ring_bottom(self):
         # 左门的蓝光止于 y=700 左右。角色贴边时只剩半圈，用下沿判断离门多远。
         blue = cv2.inRange(self.hsv[700:, :112], (87, 49, 177), (111, 255, 255))
