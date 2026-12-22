@@ -17,7 +17,6 @@ class SixPlayerBattle(Combat):
             while self.clock() - last_seen < 90:
                 f = frame()
                 if f.victory:
-                    self.raid.progress(5, f'已确认通关{self.raid.name}')
                     return f
                 if f.page == 'update_required':
                     raise VisualError('游戏要求重启更新，暂停团本')

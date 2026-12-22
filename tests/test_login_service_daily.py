@@ -142,6 +142,42 @@ def test_team_raid_runs_only_ten_tails_after_login(tmp_path, monkeypatch):
     assert not commands
 
 
+@pytest.mark.parametrize('mode,difficulty,name,selected', [
+    ('shinobi_war', None, '忍界大战', '普通'),
+    ('shinobi_war', 'shura', '忍界大战', '修罗'),
+    ('tailed_beasts', 'normal', '尾兽战场', '普通'),
+    ('tailed_beasts', 'shura', '尾兽战场', '修罗'),
+    ('ten_tails', None, '十尾人柱力', None),
+    ('limbo', None, '轮墓边狱', None),
+])
+def test_selected_raid_uses_the_same_single_task_and_budget(
+        tmp_path, monkeypatch, mode, difficulty, name, selected):
+    from naruto_team_raid.raid import TeamRaid
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [
+            {'type': 'handle_ten_tails', 'match_wait_seconds': 260, 'max_retries': 1},
+        ]
+
+    options = {'mainTask': 'team_raid', 'teamRaidMode': mode}
+    if difficulty:
+        options['teamRaidDifficulty'] = difficulty
+    session, clock, commands = session_for(tmp_path, change=configure, user_options=options)
+    deadline = clock() + 1800
+    calls = []
+
+    def run(self, seconds, *, practice, max_retries):
+        assert self.client is session.client and current_execution().deadline == deadline
+        calls.append((self.name, self.difficulty, seconds, practice, max_retries))
+        return 'cleared'
+
+    monkeypatch.setattr(TeamRaid, 'run', run)
+    session._logged_in = True
+    assert session.run_daily(deadline, on_arena_started=lambda _: pytest.fail('意外进入周胜')) == 1
+    assert calls == [(name, selected, 260, selected is not None, 1)]
+    assert not commands
+
+
 def test_scan_settings_need_no_saved_account_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("LOGIN_ACCOUNT_NAME", raising=False)
     path = config_file(tmp_path)

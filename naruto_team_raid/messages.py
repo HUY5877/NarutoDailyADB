@@ -1,9 +1,22 @@
-"""团本与扫码服务共用状态码，单独定义给玩家看的提示。"""
+"""扫码服务支持的副本、难度及玩家提示。"""
+from typing import Literal
+
+
+TeamRaidMode = Literal['shinobi_war', 'tailed_beasts', 'ten_tails', 'limbo']
+TeamRaidDifficulty = Literal['normal', 'shura']
+RAID_NAMES = {
+    'shinobi_war': '忍界大战',
+    'tailed_beasts': '尾兽战场',
+    'ten_tails': '十尾人柱力',
+    'limbo': '轮墓边狱',
+}
+PRACTICE_MODES = ('shinobi_war', 'tailed_beasts')
+DIFFICULTIES = {'normal': '普通', 'shura': '修罗'}
 
 MESSAGES = {
-    'running_daily': '登录成功，开始执行团队副本「十尾人柱力」',
-    'completed': '团队副本「十尾人柱力」任务已结束，请查看任务记录。',
-    'daily_failed': '团队副本「十尾人柱力」执行失败，请查看任务记录。',
-    'daily_timeout': '团队副本「十尾人柱力」已达到执行时限，任务已停止。',
+    'running_daily': '登录成功，开始执行团队副本「{name}」',
+    'completed': '团队副本「{name}」任务已结束，请查看任务记录。',
+    'daily_failed': '团队副本「{name}」执行失败，请查看任务记录。',
+    'daily_timeout': '团队副本「{name}」已达到执行时限，任务已停止。',
     'login_finish_timeout': '团队副本登录收尾超时，任务已停止。',
 }

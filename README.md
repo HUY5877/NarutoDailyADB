@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 日常 | [naruto_daily](naruto_daily/) | 按日常清单执行，从奖励页的「完成秘境探险」卡片进入秘境 |
 | 周胜 | [naruto_weekly](naruto_weekly/) | 决斗场设置、入口、战斗和独立计时 |
-| 团队副本 | [naruto_team_raid](naruto_team_raid/) | 共用取图、匹配和房间识别。对外开放 [十尾人柱力](naruto_team_raid/ten_tails/) |
+| 团队副本 | [naruto_team_raid](naruto_team_raid/) | 忍界大战、尾兽战场可练习，十尾人柱力、轮墓边狱可正式挑战 |
 
 三类任务共用登录、设备和配置。命令行入口仍为 `naruto_daily.cli`。从旧目录结构升级时，在项目虚拟环境运行一次 `python -m pip install -e . --no-deps`，让现有命令也能找到新目录。
 
@@ -91,15 +91,24 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 旧配置可以不包含 `squad_assault`。使用新版配置时，也可运行 `python -m naruto_daily.cli run squad_assault --config config.example.json` 单独执行。
 
-### 十尾人柱力团队副本
+### 团队副本
 
-团队副本、日常任务和决斗场周胜三选一。团队副本目前只开放十尾人柱力。扫码后清理弹窗并回到主页，随后只执行团本。命令行的 `run all` 和 `run login` 均不会打团本。
+团队副本、日常任务和决斗场周胜三选一。扫码后清理弹窗并回到主页，随后只执行团本。命令行的 `run all` 和 `run login` 均不会打团本。
 
 正式任务不在游戏里发言。玩法频道的检查和单局去重只用于测试，扫码和命令行都没有发言选项。
 
-扫码任务使用 `"userOptions": {"mainTask": "team_raid", "teamRaidMode": "ten_tails"}`。选了团队副本但省略 `teamRaidMode` 时自动选十尾人柱力。给日常或周胜附加 `teamRaidMode` 会被拒绝。扫码服务不接受练习模式。
+扫码任务使用 `"userOptions": {"mainTask": "team_raid", "teamRaidMode": "shinobi_war", "teamRaidDifficulty": "shura"}`。省略 `teamRaidMode` 时沿用十尾人柱力。四档共用 `tasks.ten_tails` 的匹配时间和重试次数。日常和周胜不能携带团本选项。
 
-本地运行前确认已登录。把下表的 `config.example.json` 换成自己的配置文件，`adb_path` 填本机的 ADB 路径。多开时用 `serial` 指定实例。即使用了 `--dry-run`，也会检查设备是否在线和分辨率是否为 1920×1080 横屏。实战使用当前忍者。旧配置需要从示例复制 `tasks.ten_tails`。
+| 等级 | 副本 | teamRaidMode | 挑战规则 |
+| --- | --- | --- | --- |
+| 130 | 忍界大战 | `shinobi_war` | 只练习，不扣券、不领奖 |
+| 140 | 尾兽战场 | `tailed_beasts` | 只练习，不扣券、不领奖 |
+| 150 | 十尾人柱力 | `ten_tails` | 正式挑战或续打 |
+| 160 | 轮墓边狱 | `limbo` | 正式挑战或续打 |
+
+只允许在两项练习中传 `teamRaidDifficulty`。默认 `normal`（普通），可选 `shura`（修罗）。遇到扣券提示会取消并返回主页。未确认无奖励时不进队。请求方无法指定支付或领奖。
+
+本地命令仍只开放十尾人柱力。运行前确认已登录。把下表的 `config.example.json` 换成自己的配置文件，`adb_path` 填本机的 ADB 路径。多开时用 `serial` 指定实例。即使用了 `--dry-run`，也会检查设备是否在线和分辨率是否为 1920×1080 横屏。实战使用当前忍者。旧配置需要从示例复制 `tasks.ten_tails`。
 
 | 用途 | 命令 |
 | --- | --- |
@@ -117,9 +126,9 @@ OpenAI 和 DeepSeek 由 Cloudflare 配置。每个渠道的 `*_API_KEY` 可使�
 
 十尾人柱力和轮墓边狱共用[进本、匹配与领奖流程](naruto_team_raid/raid.py)，分别核对副本名称和通关画面。首次进场的任务面板可能晚于队伍列表出现。脚本会点面板外的空白处，继续本轮匹配。正式挑战通关后，有多项奖励时选「一键领取」，看到「挑战任务完成」才报告已结算。旧面板停留时不重复点击。再次运行时如果已能领取最后一行的通关奖励，会直接补领，不用再进队。
 
-[佩恩入侵](naruto_team_raid/pain/)、[忍界大战](naruto_team_raid/shinobi_war/)、[尾兽战场](naruto_team_raid/tailed_beasts/)和[轮墓边狱](naruto_team_raid/limbo/)仍在实测。它们的识别和战斗代码独立存放，未加入扫码选项、日常或周胜。
+[佩恩入侵](naruto_team_raid/pain/)暂不开放。
 
-十二人团本的内部练习只接受「无奖励」确认。选关时识别普通或修罗，进大厅后再看一次难度。系统会在队伍卡片上给小队长标红旗，队内顺序可以调整。脚本根据本号卡片和地图上的红旗决定谁能选关，队员等小队长选关。小战结束后回到地图，继续核对本号队伍和权限。
+十二人团本练习只接受「无奖励」确认。选关时识别普通或修罗，进大厅后再看一次难度。系统会在队伍卡片上给小队长标红旗，队内顺序可以调整。脚本根据本号卡片和地图上的红旗决定谁能选关，队员等小队长选关。小战结束后回到地图，继续核对本号队伍和权限。
 
 团本按需取图。有 E 盘时，当前画面临时写入 `E:\NarutoDailyADB\replays\team-raids-live`，从文件读取后自动清除。不同任务使用独立文件。没有 E 盘时只处理当前画面，其他盘不留图。正式任务不保存整场录像。
 

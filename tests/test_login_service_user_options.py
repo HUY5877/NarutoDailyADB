@@ -30,6 +30,15 @@ INVALID_OPTIONS = [
     {'secretRealmMode': 'ONCE'}, {'secretRealmMode': ''}, {'secretRealmMode': 'other'},
     {'teamRaidMode': None}, {'teamRaidMode': True}, {'teamRaidMode': []},
     {'teamRaidMode': 'practice'}, {'teamRaidMode': 'all'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'pain'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'practice': False},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'paid': True},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'team_raid', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'daily', 'teamRaidDifficulty': 'normal'},
+    {'mainTask': 'arena_weekly', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'},
+    *[{'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'teamRaidDifficulty': difficulty}
+      for difficulty in (None, True, 1, [], {}, 'skip', 'practice', 'all', 'other')],
     {'teamRaidMode': 'ten_tails'}, {'mainTask': 'daily', 'teamRaidMode': 'ten_tails'},
     {'mainTask': 'arena_weekly', 'teamRaidMode': 'ten_tails'},
     *[{'mainTask': 'team_raid', 'teamRaidMode': mode} for mode in
@@ -60,6 +69,14 @@ def parse_http(body):
 
 def parse_queue(body):
     return parse_queue_task(body, "login")
+
+
+@pytest.mark.parametrize('parse', [parse_queue, parse_http])
+@pytest.mark.parametrize('mode', ['shinobi_war', 'tailed_beasts'])
+def test_new_raid_practice_defaults_to_normal(parse, mode):
+    record = parse(queue_body() | {'userOptions': {'mainTask': 'team_raid', 'teamRaidMode': mode}})
+    assert record.user_options['teamRaidMode'] == mode
+    assert record.user_options['teamRaidDifficulty'] == 'normal'
 
 
 def test_user_options_defaults_are_independent():
@@ -130,7 +147,12 @@ def test_http_submission_rejects_invalid_options(value):
 
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-@pytest.mark.parametrize('raid', [{}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'}])
+@pytest.mark.parametrize('raid', [
+    {}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'teamRaidDifficulty': 'normal'},
+])
 def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mode, raid):
     options = {"equipmentStamina": enabled, 'secretRealmMode': mode, **raid}
     record = parse_queue(queue_body() | {"userOptions": options})
@@ -159,7 +181,12 @@ def test_runtime_passes_complete_options_to_daily_child(monkeypatch, enabled, mo
 
 
 @pytest.mark.parametrize('mode', ['once', 'all', 'skip'])
-@pytest.mark.parametrize('raid', [{}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'}])
+@pytest.mark.parametrize('raid', [
+    {}, {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'limbo'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'tailed_beasts', 'teamRaidDifficulty': 'normal'},
+])
 def test_redis_claim_and_requeue_keep_complete_user_options(mode, raid):
     fakeredis = pytest.importorskip("fakeredis.aioredis")
     pytest.importorskip("lupa")

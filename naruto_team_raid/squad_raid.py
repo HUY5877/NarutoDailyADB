@@ -1,4 +1,4 @@
-"""十二人团内部练习。只在确认无奖励后进场，不接受正式挑战。"""
+"""十二人团练习。只在确认无奖励后进场，不接受正式挑战。"""
 import logging
 
 from naruto_daily.common.execution import check_execution
@@ -30,9 +30,9 @@ class SquadFight(Combat):
         self.battle = None
         self.dead = False
         phase = map_phase(frame)
-        if phase != self.phase:
+        if phase and phase != self.phase and phase + 1 < self.raid.final_step:
             self.phase = phase
-            self.raid.progress(min(4, phase + 1), '%s进入第 %d 阶段', self.raid.name, phase)
+            self.raid.progress(phase + 1, '%s进入第 %d 阶段', self.raid.name, phase)
         flag, squad = self.raid.member.map_role(frame)
         action = self.captain.step(frame, self.clock(), flag, squad)
         if not action:
@@ -56,6 +56,9 @@ class SquadFight(Combat):
         return self.battle.step(frame, now - self.started, damage)
 
     def fight(self, frame, tap):
+        if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
+            self.phase = 1
+            self.raid.progress(2, '%s进入第 1 阶段', self.raid.name)
         self.captain.battle()
         # 左上角是自己。底部红叉也会在击败敌人时出现，不能据此锁死下一轮。
         self.dead = self.dead or player_defeated(frame)

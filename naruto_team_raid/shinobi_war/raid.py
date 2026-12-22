@@ -1,4 +1,4 @@
-"""忍界大战。仅供内部无奖励练习。"""
+"""忍界大战。仅支持无奖励练习。"""
 from ..squad import SquadFrame
 from ..squad_raid import SquadPractice
 
@@ -10,6 +10,7 @@ class WarFrame(SquadFrame):
 
 class WarPractice(SquadPractice):
     level = 130
+    final_step = 6  # 忍界大战有四个战斗阶段。
     name = '忍界大战'
     selection_point = (178, 297)
     frame_type = WarFrame

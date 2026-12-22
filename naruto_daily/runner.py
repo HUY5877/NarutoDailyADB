@@ -26,6 +26,8 @@ from .survival_challenge import handle_survival_challenge
 from .squad_assault import handle_squad_assault
 from .ichiraku import handle_ichiraku_takeout
 from .equipment import handle_equipment_upgrade
+from naruto_team_raid.handler import handle_team_raid
+from naruto_team_raid.messages import RAID_NAMES
 from naruto_team_raid.ten_tails import handle_ten_tails
 from naruto_weekly.entry import enter_arena
 from naruto_weekly.settings import prepare_arena_matchmaking
@@ -85,6 +87,7 @@ class ActionRunner:
     def _run(self, actions: Sequence[dict]) -> RunSummary:
         # 团本只有一个入口动作，公开进度由组队、三阶段和结算分别上报。
         raid = len(actions) == 1 and actions[0].get('type') == 'handle_ten_tails'
+        mode = self.user_options.get('teamRaidMode', 'ten_tails')
         LOGGER.info(
             "开始执行，共 %d 个动作", len(actions),
             extra=None if raid else {"action_index": 0, "action_total": len(actions)},
@@ -99,7 +102,8 @@ class ActionRunner:
             if action_type not in ACTION_NAMES:
                 raise ValueError(f"不支持的动作类型：{action_type!r}")
             LOGGER.info(
-                "动作 %d/%d：%s", index, len(actions), ACTION_NAMES[action_type],
+                "动作 %d/%d：%s", index, len(actions),
+                f'{RAID_NAMES[mode]}团队副本' if raid else ACTION_NAMES[action_type],
                 extra=None if raid else {"action_index": index, "action_total": len(actions)},
             )
             if self.dry_run:
@@ -184,7 +188,12 @@ class ActionRunner:
                         asset_root=self.asset_root, sleep=self.sleep,
                     )
                 elif action_type == "handle_ten_tails":
-                    handle_ten_tails(self.client, action, sleep=self.sleep)
+                    # 复用已有配置中的匹配时限和重试次数，旧命令默认十尾人柱力。
+                    if mode == 'ten_tails':
+                        handle_ten_tails(self.client, action, sleep=self.sleep)
+                    else:
+                        handle_team_raid(self.client, action, sleep=self.sleep, mode=mode,
+                                         difficulty=self.user_options.get('teamRaidDifficulty', 'normal'))
                 elif action_type == "enter_secret_realm":
                     entered = enter_secret_realm(self.client, action, template_matcher=self.template_matcher,
                                                  asset_root=self.asset_root, sleep=self.sleep)

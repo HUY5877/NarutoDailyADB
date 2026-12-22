@@ -1,4 +1,4 @@
-"""尾兽战场。仅供内部无奖励练习。"""
+"""尾兽战场。仅支持无奖励练习。"""
 from ..squad import SquadFrame
 from ..squad_raid import SquadPractice
 

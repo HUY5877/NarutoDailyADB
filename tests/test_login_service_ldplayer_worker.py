@@ -416,6 +416,8 @@ def test_secret_completion_stops_real_runner_and_preserves_worker_success_protoc
     ({'equipmentStamina': False, 'secretRealmMode': 'skip'}, False, 'skip'),
     ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True, 'skip'),
     ({'mainTask': 'team_raid'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidDifficulty': 'shura'}, True, 'all'),
 ])
 def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_login_finish(
     monkeypatch, tmp_path, options, enabled, mode,
@@ -437,6 +439,7 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
             expected = {"equipmentStamina": enabled, 'secretRealmMode': mode}
             if options and options.get('mainTask') == 'team_raid':
                 expected.update(mainTask='team_raid', teamRaidMode='ten_tails')
+                expected.update(options)
             assert kwargs == {
                 "config_path": config_path, "adb_path": Path("C:/LDPlayer/adb.exe"),
                 "serial": "emulator-5570", "command_timeout": 23,

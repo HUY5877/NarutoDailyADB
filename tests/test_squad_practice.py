@@ -242,6 +242,16 @@ def test_list_flash_during_play_does_not_count_as_leaving(cls):
     assert not r.client.taps and r.client.skills
 
 
+def test_war_phase_four_survives_obscured_map_before_final_settlement(caplog):
+    raid = setup_raid(WarPractice)
+    fight = SquadFight(raid)
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_4'))
+        fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time'))
+    assert fight.phase == 4
+    assert [(r.action_index, r.action_total) for r in caplog.records if hasattr(r, 'action_index')] == [(5, 6)]
+
+
 def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     r = setup_raid(PainPractice)
     fight = SquadFight(r)

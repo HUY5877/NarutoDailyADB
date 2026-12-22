@@ -220,7 +220,7 @@ class RedisRunReporter:
             SAFE_RUN_ERRORS.get(error_code, STAGE_MESSAGES[state["status"]])
             if state["status"] in {"failed", "interrupted"} else STAGE_MESSAGES[state["status"]]
         )
-        default_message = task_message(record.user_options.get('mainTask', 'daily'),
+        default_message = task_message(record.user_options,
                                        error_code or state['status'], default_message)
         event = {
             "time": timestamp or now, "level": level,

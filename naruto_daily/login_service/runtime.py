@@ -277,7 +277,7 @@ class LoginRuntime:
         if self._redis_queue is None:
             if record.daily_status in {'failed', 'interrupted'}:
                 record.status = 'failed'
-                record.error = task_message(record.user_options.get('mainTask', 'daily'), record.daily_error_code,
+                record.error = task_message(record.user_options, record.daily_error_code,
                                             SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR))
             return True
         try:
@@ -615,7 +615,7 @@ class LoginRuntime:
                         action_count = count
                     elif event.get("type") == "error" and event.get("code") in SAFE_DRIVER_ERRORS:
                         code = event['code']
-                        raise _WorkerError(task_message(record.user_options.get('mainTask', 'daily'),
+                        raise _WorkerError(task_message(record.user_options,
                                                         code, SAFE_DRIVER_ERRORS[code]), code)
                     elif daily:
                         raise ValueError("Invalid daily worker event")
@@ -900,6 +900,7 @@ class LoginRuntime:
                 secret_realm_completed=record.secret_realm_completed_at is not None,
                 **({'member_openid': member} if member else {}),
                 main_task=record.user_options.get('mainTask', 'daily'),
+                team_raid_mode=record.user_options.get('teamRaidMode', 'ten_tails'),
             )
             logger.info('QQ task notification sent for task %s (%s)', record.id, status,
                         extra={'backend_only': True})

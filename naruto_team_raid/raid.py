@@ -15,6 +15,7 @@ MIN_BATTLE_SECONDS = 18 * 60
 
 class TeamRaid:
     difficulty = None
+    final_step = 5
 
     @property
     def entry(self):
@@ -31,10 +32,9 @@ class TeamRaid:
         self.last_room = None
         self._read_frame = None
 
-    @staticmethod
-    def progress(step, message, *args):
-        """沿用扫码任务的进度字段。0 为进入，1 为组队，2 至 4 为战斗，5 为结算。"""
-        LOGGER.info(message, *args, extra={'action_index': step, 'action_total': 5})
+    def progress(self, step, message, *args):
+        """0 为进入，1 为组队，之后每个战斗阶段占一步，最后一步是结算。"""
+        LOGGER.info(message, *args, extra={'action_index': step, 'action_total': self.final_step})
 
     def pause(self, seconds):
         execution_sleep(seconds, self.sleep)
@@ -119,7 +119,10 @@ class TeamRaid:
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
             if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
-                self.progress(0, f'{self.name}%s，取消并返回', '不允许本次扣券' if paid else '今日已无奖励')
+                reason = '不允许本次扣券' if paid else '今日已无奖励'
+                if practice:
+                    reason = '检测到扣券提示，跳过本次练习'
+                self.progress(0, f'{self.name}%s，取消并返回', reason)
                 self.tap(850, 510)
                 self.return_home(self.wait(self.frame_type.selected_page, 'menu'))
                 return None
@@ -172,7 +175,7 @@ class TeamRaid:
                     continue
             self.pause(.45)
             frame = self.frame()
-        self.progress(5, f'{self.name}挑战任务已结算')
+        self.progress(self.final_step, f'{self.name}挑战任务已结算')
         self.return_home(frame)
 
     def leave(self, frame):
@@ -414,6 +417,7 @@ class TeamRaid:
                 raise VisualError(f'未能再次确认{self.name}通关结算')
             self.pause(.5)
             frame = self.frame()
+        self.progress(self.final_step, f'已确认通关{self.name}')
         self.tap(130, 766, delay=1.5)
         frame = self.wait(*self.entry, 'missions', 'completed', timeout=30)
         if practice:
