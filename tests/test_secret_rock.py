@@ -51,6 +51,71 @@ def test_rock_accepts_the_edge_again_when_the_last_known_position_expires():
     assert plan.last_position == (955, 405)
 
 
+def test_rock_does_not_follow_a_high_skill_flash_twice_when_the_feet_disappear():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    for t, feet in [(36.48, (270, 437)), (36.62, (388, 325)), (37.44, None), (37.59, None)]:
+        scene = Scene(cue='statues', statues=((343, 411),), player=feet, hp=90, bars=7, ultimate_points=0)
+        cmd = plan.decide(scene, t)
+        assert cmd.move is None and '普攻' in cmd.keys
+        assert plan.last_position == (270, 437)
+        assert plan.position_at == 36.48
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('old_y, dx, dy, high, ignored', [
+    (437, 180, 45, 96, True),
+    (437, 181, 45, 96, False),
+    (437, 180, 46, 96, False),
+    (437, 180, 45, 95, False),
+    (320, 75, 10, -110, False),
+])
+def test_rock_rechecks_a_jump_only_from_beside_a_statue(side, old_y, dx, dy, high, ignored):
+    from naruto_daily.secret_realm.tactics import rock
+
+    plan = Strategy('落岩秘境')
+    plan.last_position, plan.position_at = (480, old_y), 30.
+    scene = Scene(cue='statues', statues=((50, 300), (480+side*dx, old_y+dy)),
+                  player=(480+side*100, old_y-high))
+    checked = rock.observe(plan, scene, 30.15)
+    assert checked.player == (None if ignored else scene.player)
+    assert checked.statues == scene.statues
+
+
+@pytest.mark.parametrize('change, state', [
+    ({'cue': None}, {}),
+    ({'statues': ()}, {}),
+    ({'danger': 325}, {}),
+    ({'hit_from': 90}, {}),
+    ({}, {'last_move': 30.}),
+    ({}, {'last_escape': 30.}),
+    ({}, {'last_impact': 30.}),
+    ({}, {'under_attack_until': 31.}),
+    ({}, {'last_position': None}),
+    ({}, {'position_at': 29.7}),
+])
+def test_rock_allows_a_new_row_after_moving_or_being_hit(change, state):
+    from naruto_daily.secret_realm.tactics import rock
+
+    plan = Strategy('落岩秘境')
+    plan.last_position, plan.position_at = (270, 437), 30.
+    for field, value in state.items():
+        setattr(plan, field, value)
+    scene = Scene(player=(388, 325), **{'cue': 'statues', 'statues': ((343, 411),), **change})
+    assert rock.observe(plan, scene, 30.15).player == scene.player
+
+
+def test_rock_rechecks_the_new_row_only_until_the_last_good_position_expires():
+    plan = Strategy('落岩秘境')
+    plan.opening = 2
+    plan.last_position, plan.position_at = (270, 437), 30.
+    scene = Scene(player=(388, 325), cue='statues', statues=((343, 411),), hp=90)
+    plan.decide(scene, 30.15)
+    assert plan.last_position == (270, 437)
+    plan.decide(scene, 30.43)
+    assert plan.last_position == (388, 325)
+
+
 def test_rock_blue_bottle_is_not_a_player_and_can_be_picked_up():
     screen = np.zeros((540, 960, 3), np.uint8)
     screen[343:489, :155] = PATCHES['blue_bottle']
