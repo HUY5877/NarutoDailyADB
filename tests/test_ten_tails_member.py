@@ -151,6 +151,17 @@ def test_captain_can_change_during_the_raid(member):
     assert member.map_captain(map_view(member, 819, 263)) is True
 
 
+def test_overlapping_name_hides_the_flag_but_not_the_squad_number(member):
+    f = map_view(member)
+    stamp(f.bgr, markers()['squad_digit_4'] * 255, 482, 422)
+    # 其他人的昵称压在本号菱形左侧，仍然可以认出队号。
+    f.bgr[423:449, 448:468] = 19
+    f.bgr[430:444, 451:465] = 227
+    assert member.map_role(Frame(f.bgr)) == (None, 4)
+    f.bgr[423:449, 448:468] = 227
+    assert member.map_role(Frame(f.bgr)) == (False, 4)
+
+
 def test_captain_ambiguous_or_obscured_is_inconclusive(member):
     assert member.map_captain(Frame(blank())) is None
     assert member.map_captain(map_view(member, 5, badge=False, flag=False)) is None

@@ -129,6 +129,10 @@ class RaidMember:
         mask = np.uint8((red - green > 50) & (red - blue > 52) & (red > 85))
         if _match(mask, _FLAG)[0] > .69:
             return True, squad
+        # 名牌重叠时，队友的白字黑边会盖住红旗。此时能读出队号，不能据此撤销队长。
+        white = (blue > 145) & (green > 145) & (red > 145)
+        if np.count_nonzero(white) > 80 and np.count_nonzero(red < 45) > 45:
+            return None, squad
         if cv2.countNonZero(mask[5:12, 5:16]) < 12:
             return False, squad
         return None, squad
