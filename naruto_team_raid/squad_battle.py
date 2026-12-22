@@ -1,7 +1,7 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, squad_feet
-from .shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, transformed
+from .shinobi_war.battle import FugukiCharge, HealthWatch, KinkakuBattle, brothers, fireball_dodge, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 
@@ -23,6 +23,7 @@ class SquadBattle:
         self.last_width = 0
         self.last_progress = 0
         self.last_move = None
+        self.last_fireball = -10
         self.side = 1
         self.retries = 0
 
@@ -64,6 +65,12 @@ class SquadBattle:
             self._identify(frame)
         if self.strategy is not None:
             return self.strategy.step(frame, elapsed, damage)
+        if self.target == '金银角' and elapsed - self.last_fireball >= 2:
+            dodge = fireball_dodge(frame)
+            if dodge:
+                self.last_fireball = self.last_move = self.last_progress = elapsed
+                self.zeroes = 0
+                return dodge
         stuck = False
         if self.charge and self.target == '小战':
             stuck = self.health.stalled(frame, elapsed)

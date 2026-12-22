@@ -27,6 +27,46 @@ def solo_scene(x, green=91):
     return frame
 
 
+def fire_scene(x, y, *, notice=True, sign=True, feet=None, arcs=0):
+    image = screen('kinkaku', *(['war_fireball'] if notice else []))
+    if sign:
+        glyph = markers()['war_fire_sign']
+        h, w = glyph.shape
+        image[y-32:y-32+h, x-29:x-29+w][glyph > 0] = (11, 119, 245)
+    for dx in (-52, 48)[:arcs]:
+        image[y+340:y+352, x+dx:x+dx+18] = (251, 224, 70)
+    frame = Frame(image)
+    frame.feet = feet
+    return frame
+
+
+@pytest.mark.parametrize('x,y,sign', [(467, 126, 1), (1115, 91, -1), (995, 246, -1)])
+def test_tracked_fireball_overrides_attack_and_moves_inward(x, y, sign):
+    f = fire_scene(x, y, feet=(x + 5, y + 345))
+    fight = SquadBattle(130)
+    move = fight.step(f, 16, (433, 78))
+    assert (move[0] - 328) * sign > 0
+    assert (move[1] > 826) == (y < 185)
+    assert fight.step(f, 17, (433, 78)) is None
+    assert fight.step(f, 18.5, (433, 78)) == move
+
+
+@pytest.mark.parametrize('options', [
+    {'notice': False, 'arcs': 2}, {'sign': False, 'arcs': 2}, {'feet': (410, 470)},
+    {'feet': (1115, 638)}, {'arcs': 1}, {},
+])
+def test_fireball_ignores_teammates_other_notices_and_missing_glow(options):
+    f = fire_scene(1115, 91, **options)
+    assert SquadBattle(130).step(f, 16, (433, 63)) is None
+
+
+def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
+    f = fire_scene(1115, 91, arcs=2)
+    assert SquadBattle(130).step(f, 16, (433, 63))[0] < 328
+    for level in (110, 140):
+        assert SquadBattle(level).step(f, 16, (433, 63)) is None
+
+
 @pytest.mark.parametrize('x,expected', [(1310, 52), (98, 604), (803, None), (None, None)])
 def test_full_personal_bar_allows_reposition_only_at_edge_after_health_stalls(x, expected):
     fight = SquadBattle(130)

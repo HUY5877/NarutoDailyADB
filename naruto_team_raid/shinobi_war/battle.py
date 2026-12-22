@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 
 from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
+from ..vision import markers
 
 
 class HealthWatch:
@@ -54,6 +55,31 @@ class FugukiCharge:
             return 'wait'
         self.dodged = elapsed
         return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
+
+
+def fireball_dodge(frame):
+    """金角追踪火球只标记一人。确认橙色火字在自己的亮蓝脚圈正上方，再斜向跑开。"""
+    if not frame.has('war_fireball', .90):
+        return
+    sign = markers()['war_fire_sign']
+    orange = cv2.inRange(frame.hsv[15:458], (10, 122, 175), (31, 255, 255))
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(orange, sign, cv2.TM_CCOEFF_NORMED))
+    if score < .74:
+        return
+    x += sign.shape[1] // 2
+    y += 15 + sign.shape[0] // 2
+    feet = squad_feet(frame)
+    if feet:
+        if abs(feet[0] - x) > 72 or not 304 <= feet[1] - y <= 398:
+            return
+    else:
+        # 红色预警圈会盖住蓝圈中间。两边都能看见弧光才允许走位。
+        blue = player_glow(frame.hsv[y+303:y+398])
+        left = cv2.countNonZero(blue[:, max(0, x-93):x-27])
+        right = cv2.countNonZero(blue[:, x+28:x+94])
+        if min(left, right) < 70:
+            return
+    return 554 if x < 720 else 102, 977 if y < 185 else 675, 1350
 
 
 def transformed(frame):

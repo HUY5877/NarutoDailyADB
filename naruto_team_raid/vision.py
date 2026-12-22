@@ -16,6 +16,7 @@ from .capture import read_screen
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
 # ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
 # roshi_water 仅取回复点上水字和火苗的白色部分，三个通道均不低于 210。
+# war_fire_sign 使用金角追踪火球在角色头顶标出的橙色“火”字。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
@@ -64,6 +65,7 @@ ORIGINS = {
     'war_delay_8': (579, 387),
     'war_swords': (506, 6), 'war_fuguki': (778, 132),
     'war_charge': (499, 174),
+    'war_fireball': (287, 192), 'war_fire_sign': (438, 94),
     'war_zabuza': (1015, 150), 'war_ameyuri': (1248, 149),
     'war_mangetsu': (603, 168), 'war_asuma': (332, 176),
     'war_gold': (1091, 194), 'war_silver': (559, 192),
