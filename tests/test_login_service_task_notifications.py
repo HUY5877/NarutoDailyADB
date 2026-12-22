@@ -273,12 +273,12 @@ def test_secret_completion_changes_only_daily_timeout_group_message(
             content = messages[-1]
             assert content.startswith('雪花，') and record.id not in content
             if secret_completed and code == 'daily_timeout':
-                assert '日常全流程已经跑通' in content
-                assert '秘境探险' in content and '扫荡券还没用完' in content
-                assert '时间' in content
+                assert '秘境探险已成功结算至少一次' in content
+                assert '运行时间已用完' in content and '剩余挑战券数量未确认' in content
+                assert '日常全流程' not in content and '扫荡' not in content
                 assert '这次任务超时' not in content and '没能完成' not in content
             else:
-                assert '日常全流程已经跑通' not in content
+                assert '秘境探险已成功结算' not in content
                 assert ('超时' if code == 'daily_timeout' else '没能完成') in content
         finally:
             await runtime.stop()

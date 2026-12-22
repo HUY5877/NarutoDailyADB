@@ -52,7 +52,7 @@ def test_active_exit_never_reports_success_even_with_result_markers():
     (BattlePreparation.READY, {'failure'}, 'multimodal', False),
     (BattlePreparation.READY, ROOM, '秘境房间出战', False),
     (BattlePreparation.READY, ROOM, '秘境更换忍者页', False),
-    (BattlePreparation.EXITED, ROOM, None, False),
+    (BattlePreparation.READY, ROOM, '秘境胜利动画', False),
 ])
 def test_first_success_reports_once_and_remaining_tickets_continue(
         monkeypatch, caplog, preparation, result_frame, end_target, expected):
@@ -98,7 +98,7 @@ def test_first_success_reports_once_and_remaining_tickets_continue(
                   if getattr(record, 'secret_realm_completed', False)]
     assert len(milestones) == (1 if expected else 0)
     assert client.deployments == 2
-    assert completed == (0 if preparation is BattlePreparation.EXITED else 2)
+    assert completed == 2
 
 
 def test_failure_before_first_battle_has_no_completion_milestone(monkeypatch, caplog):

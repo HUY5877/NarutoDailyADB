@@ -1,9 +1,12 @@
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from naruto_daily.common.adb_client import AdbClient, AdbError, CommandResult
-from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.execution import (
+    DailyDeadlineExceeded, PhaseDeadlineExceeded, execution_phase_scope, execution_scope,
+)
 
 
 class FakeRunner:
@@ -16,6 +19,57 @@ class FakeRunner:
         return self.results.pop(0)
 
 
+@pytest.mark.parametrize('available, expected', [
+    ('MemAvailable:    2176292 kB', (3945, 2125)),
+    ('MemAvailable:\t0 kB', (3945, 0)),
+    ('MemAvailable: 5040328 kB', None),
+    ('MemAvailable: 200 bytes', None),
+    ('', None),
+])
+def test_android_memory_reads_available_instead_of_free(available, expected):
+    text = f'MemTotal:        4040328 kB\r\nMemFree:    12504 kB\r\n{available}\r\nBuffers: 50 kB\r\n'
+    runner = FakeRunner([CommandResult(0, text, '')])
+    client = AdbClient(Path('adb.exe'), 'emulator-5554', run_command=runner)
+    assert client.android_memory_mib() == expected
+    assert runner.commands == [['adb.exe', '-s', 'emulator-5554', 'shell', 'cat', '/proc/meminfo']]
+
+
+def test_android_memory_probe_cannot_swallow_outer_deadline():
+    now = [0]
+
+    def expire(command):
+        now[0] += 3
+        raise subprocess.TimeoutExpired(command, 2)
+
+    client = AdbClient(Path('adb.exe'), run_command=expire)
+    assert client.android_memory_mib() is None
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(4, clock=lambda: now[0]):
+        client.android_memory_mib()
+
+
+@pytest.mark.parametrize('extra, fmt', [(b'', 1), (bytes(4), 2)])
+def test_battle_capture_checks_layout_and_converts_rgba(extra, fmt):
+    import struct
+    import cv2
+    import numpy as np
+    frame = struct.pack('<3I', 1920, 1080, fmt) + extra + bytes([11, 22, 33, 255]) * (1920 * 1080)
+    runner = FakeRunner([(0, frame, b'')])
+    client = AdbClient(Path('adb.exe'), 'emulator-5554', run_binary=runner)
+    png = client.battle_screenshot()
+    im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    assert im.shape == (1080, 1920, 3) and list(im[0, 0]) == [33, 22, 11]
+    assert runner.commands == [['adb.exe', '-s', 'emulator-5554', 'exec-out', 'screencap']]
+
+
+@pytest.mark.parametrize('raw', [b'', b'truncated', bytes(16), b'unsupported' * 32])
+def test_unsupported_raw_capture_stays_on_normal_screenshot(raw):
+    runner = FakeRunner([(0, raw, b''), (0, b'png1', b''), (0, b'png2', b'')])
+    client = AdbClient(Path('adb.exe'), run_binary=runner)
+    assert client.battle_screenshot() == b'png1'
+    assert client.battle_screenshot() == b'png2'
+    assert [cmd[-1] for cmd in runner.commands] == ['screencap', '-p', '-p']
+
+
 def test_devices_returns_only_online_serials():
     runner = FakeRunner([CommandResult(0, "List of devices attached\nemulator-5554\tdevice\noffline-1\toffline\n", "")])
     client = AdbClient(Path("adb.exe"), run_command=runner)
@@ -24,12 +78,12 @@ def test_devices_returns_only_online_serials():
     assert runner.commands == [["adb.exe", "devices"]]
 
 
-def test_screen_size_prefers_physical_size_and_caches_success():
+def test_screen_size_uses_effective_size_and_caches_success():
     runner = FakeRunner([CommandResult(0, "Physical size: 1280x720\nOverride size: 960x540\n", "")])
     client = AdbClient(Path("adb.exe"), serial="emulator-5554", run_command=runner)
 
-    assert client.screen_size() == (1280, 720)
-    assert client.screen_size() == (1280, 720)
+    assert client.screen_size() == (960, 540)
+    assert client.screen_size() == (960, 540)
     assert runner.commands == [["adb.exe", "-s", "emulator-5554", "shell", "wm", "size"]]
 
 
@@ -70,6 +124,7 @@ def test_nonzero_exit_raises_adb_error():
 
 @pytest.mark.parametrize(('failure', 'message'), [
     (CommandResult(0, "unknown", ""), "屏幕尺寸"),
+    (CommandResult(0, "Physical size: 1920x1080\nOverride size: 0x0", ""), "屏幕尺寸"),
     (CommandResult(1, "", "device unavailable"), "device unavailable"),
 ])
 def test_failed_screen_size_query_can_retry(failure, message):
@@ -105,6 +160,60 @@ class ScreenshotClock:
 
     def sleep(self, seconds):
         self.now += seconds
+
+
+def test_hung_raw_capture_falls_back_without_repeating_input(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs["timeout"]))
+        if command[-1] == 'screencap':
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=b'partial')
+        return subprocess.CompletedProcess(command, 0, b'fresh', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    client = AdbClient(Path('adb.exe'), serial='emulator-5554')
+    assert client.battle_screenshot() == b'fresh'
+    base = ['adb.exe', '-s', 'emulator-5554', 'exec-out', 'screencap']
+    assert [cmd for cmd, _ in calls] == [base, [*base, '-p']]
+    assert 0 < calls[0][1] <= 3
+    assert 0 < calls[1][1] <= 20
+
+
+def test_late_raw_frame_is_discarded_and_fallback_uses_only_remaining_time(monkeypatch):
+    clock = ScreenshotClock()
+    timeouts = []
+
+    def run(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        if command[-1] == 'screencap':
+            clock.sleep(3.1)
+            return subprocess.CompletedProcess(command, 0, b'late', b'')
+        return subprocess.CompletedProcess(command, 0, b'fresh', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    with execution_scope(4, clock=clock, sleep=clock.sleep):
+        assert AdbClient(Path('adb.exe')).battle_screenshot() == b'fresh'
+    assert timeouts == pytest.approx([3, .9])
+
+
+@pytest.mark.parametrize('phase', [False, True])
+def test_screenshot_cannot_restart_a_shorter_deadline(monkeypatch, phase):
+    clock = ScreenshotClock()
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(kwargs["timeout"])
+        clock.sleep(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    scope = execution_phase_scope if phase else execution_scope
+    with pytest.raises(DailyDeadlineExceeded) as exc:
+        with scope(1, clock=clock, sleep=clock.sleep):
+            AdbClient(Path('adb.exe')).battle_screenshot()
+    assert isinstance(exc.value, PhaseDeadlineExceeded) == phase
+    assert calls == [1]
 
 
 @pytest.mark.parametrize('empty_frames', [1, 2])

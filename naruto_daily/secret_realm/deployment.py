@@ -6,6 +6,8 @@ import time
 
 from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import check_execution, current_execution
+from .hud import gray_frame, has_dialog, realm_title
+from .memory import wait_for_windows_memory
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -29,17 +31,27 @@ def wait_after_deploy(images, action, *, confirmed_tickets, clock=time.monotonic
 
     def inspect():
         check_execution()
+        # 出战后到首帧战斗之间也会反复取图。等过内存恢复后仍要重读提示，不能沿用旧坐标。
+        if wait_for_windows_memory(images.sleep, fighting=True):
+            check_execution()
         png = images.client.screenshot()
+        gray = gray_frame(png)
+        if not has_dialog(gray) and realm_title(gray):
+            return False, None, True
         visible = images.match(png, WARNING)[0] is not None
         center = images.match(png, CONFIRM)[0] if visible else None
         check_execution()
-        return visible, center
+        return visible, center, False
 
     while True:
-        visible, center = inspect()
+        visible, center, loaded = inspect()
+        if loaded:
+            return clicked
         if center is not None and not clicked:
             images.sleep(action['pre_click_wait_seconds'])
-            visible, center = inspect()
+            visible, center, loaded = inspect()
+            if loaded:
+                return clicked
             if center is not None:
                 images.client.tap(*center)
                 clicked = True
@@ -56,4 +68,4 @@ def wait_after_deploy(images, action, *, confirmed_tickets, clock=time.monotonic
                 left = execution.remaining()
             else:
                 return clicked
-        images.sleep(min(float(action['poll_seconds']), left))
+        images.sleep(min(float(action['poll_seconds']), .5, left))

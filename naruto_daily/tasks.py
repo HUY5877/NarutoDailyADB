@@ -13,12 +13,22 @@ class TaskError(ValueError):
     """请求的任务不存在。"""
 
 
-def build_task(settings: Settings, name: TaskName) -> list[dict]:
+def task_groups(name: str) -> tuple[str, ...]:
+    if name == "login_only":
+        return ("login",)
+    if name == "all":
+        return TASK_ORDER
+    if name == "login":
+        # 旧启动脚本的 login 包含扫码后的常规日常，保持原有范围。
+        return tuple(group for group in TASK_ORDER if group not in ("sign_in", "stamina"))
     if name not in TASK_ORDER:
         raise TaskError(f"未知任务：{name!r}")
-    task_names = ("login", "ichiraku_takeout", "equipment_upgrade", "organization_pray", "recruit", "abundance", "survival_challenge", "squad_assault", "secret_realm") if name == "login" else (name,)
-    return [dict(action) for task_name in task_names for action in settings.tasks.get(task_name, [])]
+    return (name,)
+
+
+def build_task(settings: Settings, name: str) -> list[dict]:
+    return [dict(action) for group in task_groups(name) for action in settings.tasks.get(group, [])]
 
 
 def build_all(settings: Settings) -> list[dict]:
-    return [dict(action) for name in TASK_ORDER for action in settings.tasks.get(name, [])]
+    return build_task(settings, "all")

@@ -14,8 +14,6 @@ ROOT = Path(__file__).parents[1]
 
 @pytest.fixture(autouse=True)
 def model_connection(monkeypatch, agent_server):
-    # 显式恢复毒风导航，继续验证暂时跳过名单后保留的 agent 路径。
-    monkeypatch.setattr(pre_battle, 'SKIPPED_REALMS', pre_battle.SKIPPED_REALMS - {'毒风秘境'})
     monkeypatch.setattr(Scenario, 'agent_connection',
                         lambda self: agent_server.connection(self.agent_reply), raising=False)
 
@@ -102,6 +100,7 @@ class Scenario:
         state = png.decode().split(':')[0]
         targets = {
             'room': {'secret_deploy': (1787, 920)},
+            'result': {'secret_reward_overlay': (960, 260)},
             'battle': {'secret_battle_pause': (1860, 50)},
             'pause': {'secret_exit_battle': (780, 680)},
             'confirm': {'secret_exit_question': (960, 480), 'secret_exit_confirm': (790, 690)},
@@ -145,11 +144,13 @@ def test_poison_realm_navigates_then_battles_only_after_fresh_confirmation(monke
 
 
 @pytest.mark.parametrize('final_tool', ['move', 'finish'])
-def test_poison_step_limit_exits_then_rereads_tickets_without_counting_completion(monkeypatch, final_tool):
+def test_poison_step_limit_never_exits_or_redeploys(monkeypatch, final_tool):
     scenario = Scenario(reach_after=None, finish_steps=(50,) if final_tool == 'finish' else ())
-    assert execute(monkeypatch, scenario) == 0
+    with pytest.raises(VisualError, match='50 步仍未确认解封'):
+        execute(monkeypatch, scenario)
     assert scenario.moves == 50 and len(scenario.nav_frames) == 51
-    assert [e[0] for e in scenario.events if e[0] != 'screenshot'][-4:] == ['pause', 'exit', 'confirm', 'tickets']
+    assert not {'pause', 'exit', 'confirm'} & {e[0] for e in scenario.events}
+    assert scenario.events.count(('deploy',)) == 1
     assert ('battle',) not in scenario.events
 
 
@@ -162,12 +163,12 @@ def test_poison_ready_evidence_starts_battle_without_an_extra_move(monkeypatch, 
     assert ('battle',) in scenario.events and ('pause',) not in scenario.events
 
 
-def test_yinyang_uses_same_exit_without_navigation_or_attack(monkeypatch):
+def test_yinyang_enters_battle_without_poison_navigation(monkeypatch):
     scenario = Scenario(realm='阴阳秘境')
-    assert execute(monkeypatch, scenario) == 0
+    assert execute(monkeypatch, scenario) == 1
     assert not scenario.nav_frames and scenario.moves == 0
-    assert ('battle',) not in scenario.events
-    assert [e[0] for e in scenario.events if e[0] != 'screenshot'][-4:] == ['pause', 'exit', 'confirm', 'tickets']
+    assert ('battle',) in scenario.events
+    assert not {'pause', 'exit', 'confirm'} & {e[0] for e in scenario.events}
 
 
 def test_other_realm_battles_without_navigation(monkeypatch):

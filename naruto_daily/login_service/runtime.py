@@ -44,7 +44,7 @@ CANCELLATION_CHECK_SECONDS = 2.0
 _CHILD_ENV_ALLOWLIST = frozenset({
     "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
     "COMSPEC", "HOME", "HOMEDRIVE", "HOMEPATH", "LANG", "LC_ALL", "LOCALAPPDATA",
-    "PATH", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PUBLIC",
+    "OPENBLAS_NUM_THREADS", "PATH", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PUBLIC",
     "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
 })
 
@@ -211,7 +211,9 @@ class LoginRuntime:
             return
         record._user_cancelled = user_cancelled
         record._admin_interrupted = not user_cancelled
-        self._pending_deletes.add(task_id)
+        # 过期清理已经登记。删除失败会重试，延迟上传也会再次登记。
+        if not record._qr_expiry_scheduled:
+            self._pending_deletes.add(task_id)
         if record._interrupt_event is not None:
             record._interrupt_event.set()
         self._set_daily_status(record, "interrupted", error_code=record.interruption_code)

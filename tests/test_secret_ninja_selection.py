@@ -73,6 +73,25 @@ def test_invalid_screenshot_does_not_authorize_click(png):
     assert find_ninja_selection_return(png) is None
 
 
+def test_confirmation_crop_matches_full_resize_on_1080p(monkeypatch):
+    from naruto_daily.secret_realm import ninja_selection
+
+    image = cv2.resize(selected_image(), (1920, 1080))
+    original = ninja_selection._find
+    confirm = []
+
+    def record(screen, name, origin=(0, 0)):
+        if name == 'confirm':
+            x, y = origin
+            confirm.append(screen[267-y:310-y, 430-x:550-x])
+        return original(screen, name, origin)
+
+    monkeypatch.setattr(ninja_selection, '_find', record)
+    assert find_ninja_selection_return(encode(image))
+    assert len(confirm) == 2
+    np.testing.assert_array_equal(*confirm)
+
+
 def test_portrait_or_partial_capture_does_not_authorize_click():
     image = selected_image()
     assert find_ninja_selection_return(encode(image[:, :350])) is None

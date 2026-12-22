@@ -849,10 +849,11 @@
       },
       {
         "type": "handle_secret_realm",
+        "max_consecutive_defeats": 2,
         "timeout_seconds": 90,
-        "poll_seconds": 3,
-        "pre_click_wait_seconds": 3,
-        "post_click_wait_seconds": 5,
+        "poll_seconds": 1,
+        "pre_click_wait_seconds": 0.25,
+        "post_click_wait_seconds": 0.65,
         "load_wait_seconds": 9,
         "create_room": {
           "name": "创建房间",
@@ -878,15 +879,15 @@
         },
         "battle": {
           "start_timeout_seconds": 60,
-          "timeout_seconds": 300,
+          "timeout_seconds": 600,
           "tap_interval_seconds": 0,
           "battle_marker": {
             "name": "战斗暂停按钮",
-            "template": "assets/battle_pause.png",
-            "left": 1750,
+            "template": "assets/secret_battle_pause.png",
+            "left": 1760,
             "top": 0,
-            "right": 1880,
-            "bottom": 140,
+            "right": 1920,
+            "bottom": 150,
             "threshold": 0.85
           },
           "end_targets": [
@@ -903,7 +904,7 @@
               "name": "秘境结算翻牌说明",
               "template": "assets/secret_result_marker.png",
               "left": 280,
-              "top": 790,
+              "top": 630,
               "right": 1120,
               "bottom": 885,
               "threshold": 0.9
@@ -945,7 +946,7 @@
           "name": "秘境结算翻牌说明",
           "template": "assets/secret_result_marker.png",
           "left": 280,
-          "top": 790,
+          "top": 630,
           "right": 1120,
           "bottom": 885,
           "threshold": 0.9

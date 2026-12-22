@@ -38,6 +38,8 @@ class PoisonEvidence(NavigationEvidence):
             return 'blocked'
         # 仅检查模型已抄写文字和事实字段是否矛盾，不增加 OCR 或模型请求。
         text = re.sub(r'\W+', '', self.visible_text).casefold()
+        if '等待结算' in text or '结算中' in text:
+            return 'blocked'
         if any(marker in text for marker in ('失败', '胜利', '结算', '点击任意位置关闭')):
             return 'finished'
         if self.seal_prompt_visible != 'no':

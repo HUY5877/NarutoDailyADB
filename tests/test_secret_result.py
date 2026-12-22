@@ -51,14 +51,15 @@ RESULT = {'secret_result_marker', 'secret_result_return'}
 ROOM = {'secret_deploy'}
 
 
-def test_result_return_is_rechecked_then_taps_screen_until_room():
+def test_result_return_is_rechecked_then_waits_through_unknown_frames():
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([RESULT, RESULT, set(), set(), ROOM])
     sleeps = []
     images = ImageRecognition(client, matcher, sleep=sleeps.append)
-    finish_secret_result(client, images, action())
-    assert client.taps == [(209, 1010), (960, 900)]
-    assert 5 in sleeps
+    config = action()
+    finish_secret_result(client, images, config)
+    assert client.taps == [(209, 1010)]
+    assert sleeps[:2] == [config['pre_click_wait_seconds'], config['post_click_wait_seconds']]
 
 
 def test_countdown_auto_return_during_click_wait_does_not_click_room_back():
@@ -98,6 +99,48 @@ def test_confirmed_return_disappears_into_room_during_recheck_without_click():
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([{'secret_result_return'}, ROOM])
     finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None),
+                         action(), result_confirmed=True)
+    assert client.taps == []
+
+
+@pytest.mark.parametrize('offset', [0, 156, 520])
+def test_room_sliding_in_does_not_authorize_result_return(offset):
+    import cv2
+    import numpy as np
+    from naruto_daily.secret_realm.handler import finish_secret_result
+    from naruto_daily.secret_realm.hud import ticket_row
+
+    room = (ROOT / 'tests/fixtures/secret_reward_room.png').read_bytes()
+    # 回房动画中左下角返回已出现，挑战券一栏还在横移，出战按钮尚未进屏。
+    frame = cv2.imdecode(np.frombuffer(room, np.uint8), cv2.IMREAD_COLOR)
+    frame[920:, 440+offset:] = frame[920:, 440:1920-offset].copy()
+    frame[920:, 440:440+offset] = 0
+    frame[750:, 1630:] = 0
+    moving = cv2.imencode('.png', frame)[1].tobytes()
+    config = action()
+    client = Client([moving] * 10 + [room])
+    waits = []
+    images = ImageRecognition(client, asset_root=ROOT, sleep=waits.append)
+    assert images.match(moving, config['result_return'])[0]
+    assert images.match(moving, config['deploy_button'])[0] is None
+    if offset:
+        assert ticket_row(moving) is None
+    finish_secret_result(client, images, config, result_confirmed=True)
+    assert client.last == room
+    assert client.taps == []
+    assert waits == [config['pre_click_wait_seconds']] * 10
+
+
+def test_return_moving_between_checks_must_settle_before_tap():
+    from naruto_daily.secret_realm.handler import finish_secret_result
+
+    def sliding_match(frame, path, *args):
+        if 'sliding' in frame and path.stem == 'secret_result_return':
+            return (155, 1011), .96
+        return matcher(frame, path, *args)
+
+    client = Client([{'secret_result_return'}, {'sliding'}, ROOM])
+    finish_secret_result(client, ImageRecognition(client, sliding_match, sleep=lambda _: None),
                          action(), result_confirmed=True)
     assert client.taps == []
 
@@ -162,31 +205,33 @@ def test_overlay_requires_multiple_taps_and_room_stops_further_taps():
         def screenshot(self):
             if not self.taps:
                 return RESULT
-            return ROOM if len(self.taps) >= 3 else set()
+            return ROOM if len(self.taps) >= 3 else {'secret_reward_overlay'}
     client = OverlayClient([])
     finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None), action())
     assert client.taps == [(209, 1010), (960, 900), (960, 900)]
 
 
-def test_screen_taps_stop_at_timeout_if_room_never_appears():
+@pytest.mark.parametrize('poll,timeout', [(1, 8), (3, 13)])
+def test_screen_taps_stop_at_timeout_if_room_never_appears(poll, timeout):
     from naruto_daily.secret_realm.handler import finish_secret_result
-    client = Client([RESULT, RESULT, set()])
+    client = Client([RESULT, RESULT, {'secret_reward_overlay'}])
     config = action()
-    config['timeout_seconds'] = 13
+    # 先覆盖第十轮模型复查之前的本地点击上限，复查另由 test_secret_result_fallback 覆盖。
+    config.update(poll_seconds=poll, timeout_seconds=timeout)
     waits = []
     with pytest.raises(VisualError, match='结算返回房间超时'):
         finish_secret_result(client, ImageRecognition(client, matcher, sleep=waits.append), config)
     assert client.taps[0] == (209, 1010)
-    assert 1 < len(client.taps) <= 4
+    assert len(client.taps) == 4
     assert all(point == (960, 900) for point in client.taps[1:])
 
 
-def test_exit_confirmation_allows_dismissing_overlay_until_room():
+def test_exit_confirmation_alone_never_authorizes_a_tap():
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([set(), set(), ROOM])
     finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None),
                          action(), exited_battle=True)
-    assert client.taps == [(960, 900)]
+    assert client.taps == []
 
 
 def test_reward_overlay_stops_battle_then_blank_area_tap_returns_to_room():
@@ -215,6 +260,14 @@ def test_reward_overlay_before_card_result_still_clicks_return_button():
         return matcher(frame, path, roi, threshold)
     finish_secret_result(client, ImageRecognition(client, detect, sleep=lambda _: None), action())
     assert client.taps == [(960, 900), (209, 1010)]
+
+
+def test_rechecked_return_resets_throttling_for_next_reward():
+    from naruto_daily.secret_realm.handler import finish_secret_result
+    reward = {'secret_reward_overlay'}
+    client = Client([reward] * 4 + [RESULT, RESULT, reward, ROOM])
+    finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None), action())
+    assert client.taps == [(960, 900)] * 3 + [(209, 1010), (960, 900)]
 
 
 def test_reward_overlay_after_card_result_closes_without_second_return():
@@ -251,12 +304,12 @@ def test_local_failure_rejects_unreadable_images(png):
     assert not secret_failure_visible(png)
 
 
-def test_confirmed_navigation_result_taps_blank_until_room():
+def test_confirmed_navigation_result_waits_through_unknown_frames():
     from naruto_daily.secret_realm.handler import finish_secret_result
     client = Client([set(), set(), ROOM])
     finish_secret_result(client, ImageRecognition(client, matcher, sleep=lambda _: None),
                          action(), result_confirmed=True)
-    assert client.taps == [(960, 900)]
+    assert client.taps == []
 
 
 def test_confirmed_result_already_returned_to_room_does_not_tap():

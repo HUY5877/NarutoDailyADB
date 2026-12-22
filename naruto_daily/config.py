@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -53,7 +54,8 @@ ACTION_KEYS = {
     "enter_secret_realm": {"type", "method", "return_to_main", "reward_button", "card"},
     "handle_secret_realm": {
         "type", "timeout_seconds", "poll_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
-        "load_wait_seconds", "create_room", "deploy_button", "result_marker", "result_return", "reward_overlay", "multimodal", "battle",
+        "load_wait_seconds", "max_consecutive_defeats", "create_room", "deploy_button",
+        "result_marker", "result_return", "reward_overlay", "multimodal", "battle",
     },
     "handle_abundance": {
         "type", "timeout_seconds", "pre_click_wait_seconds", "post_click_wait_seconds",
@@ -240,6 +242,18 @@ def _normalize_action(action: Any, task_name: str) -> Any:
 
     if not isinstance(action, dict):
         return action
+    if action.get('type') == 'handle_secret_realm':
+        # 旧示例只覆盖双人翻牌说明。同步迁移战斗、结算两处，保留自定义区域。
+        battle = action.get('battle')
+        if isinstance(battle, dict) and isinstance(battle.get('end_targets'), list):
+            pause = battle.get('battle_marker')
+            if (isinstance(pause, dict) and pause.get('template') == 'assets/battle_pause.png'
+                    and pause.get('left') == 1750 and pause.get('right') == 1880):
+                pause.update(template='assets/secret_battle_pause.png', left=1760, right=1920, bottom=150)
+            for target in [action.get('result_marker'), *battle['end_targets']]:
+                if (isinstance(target, dict) and target.get('template') == 'assets/secret_result_marker.png'
+                        and target.get('top') == 790 and target.get('bottom') == 885):
+                    target['top'] = 630
     if task_name == "login" and action.get("type") == "required_template_tap":
         # 登录按钮保留较长等待；日常动作由执行器默认使用 1 秒。
         action = dict(action)
@@ -313,6 +327,8 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
         optional_keys = optional_keys | {"dismiss_popup"}
     if action_type == "handle_survival_challenge":
         optional_keys = optional_keys | {"sweep_prompt"}
+    if action_type == "handle_secret_realm":
+        optional_keys = optional_keys | {"max_consecutive_defeats"}
     if action_type == "handle_free_recruit":
         optional_keys = optional_keys | {"ninja_result_confirm"}
     if action_type == "handle_squad_assault":
@@ -523,6 +539,9 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
     elif action_type == "handle_secret_realm":
         if (width, height) != (1920, 1080):
             raise ConfigError(f"{context} 的秘境探险只支持 1920×1080")
+        limit = action.get("max_consecutive_defeats", 2)
+        if type(limit) is not int or not 1 <= limit <= 10:
+            raise ConfigError(f"{context}.max_consecutive_defeats 必须是 1 到 10 之间的整数")
         for key, lower, upper in (("timeout_seconds", 1, 120), ("poll_seconds", 1, 10), ("load_wait_seconds", 5, 60)):
             value = action[key]
             if type(value) not in (int, float) or not lower <= value <= upper:
@@ -781,7 +800,7 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
     return
 
 
-def load_settings(path: Path) -> Settings:
+def load_settings(path: Path, *, preview: bool = False) -> Settings:
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -796,7 +815,9 @@ def load_settings(path: Path) -> Settings:
                 for index, action in enumerate(actions):
                     _validate_action_type(action, f'{task_name}[{index}]')
     try:
-        payload = resolve_environment(payload, read_environment())
+        # 只读命令遇到第一个变量才取配置，且本次解析只读一次。实际运行仍先校验环境。
+        values = cache(read_environment) if preview else read_environment()
+        payload = resolve_environment(payload, values)
     except EnvironmentConfigError as exc:
         raise ConfigError(str(exc)) from None
     if not isinstance(payload, dict):
