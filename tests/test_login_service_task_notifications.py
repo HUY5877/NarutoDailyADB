@@ -469,6 +469,26 @@ def test_notification_dependencies_cannot_fail_the_task_or_leak_secrets(monkeypa
     assert 'private-db-password' not in caplog.text and 'private-db-host' not in caplog.text
 
 
+@pytest.mark.parametrize('status', ['completed', 'failed', 'expired'])
+def test_local_raid_practice_skips_qq_group_result(monkeypatch, tmp_path, status):
+    async def scenario():
+        record = record_with_ttl()
+        record.user_options = {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'}
+        record.username = '雪花'
+        record.local_raid_login = True
+        record.daily_started_at = time.time()
+        runtime, _, queue, _ = make_runtime(tmp_path, monkeypatch, record, [])
+        _, notifications = enable_notifications(runtime, queue)
+        try:
+            runtime._notify_task_finished(record, status)
+            await drain_notifications(runtime)
+            assert notifications.attempts == []
+            assert not record._terminal_notification_scheduled
+        finally:
+            await runtime.stop()
+    asyncio.run(scenario())
+
+
 def test_pending_failure_session_retry_and_repeated_finish_do_not_repeat_message(monkeypatch, tmp_path):
     async def scenario():
         record = record_with_ttl()

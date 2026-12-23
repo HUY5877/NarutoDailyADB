@@ -891,7 +891,8 @@ class LoginRuntime:
                            extra={'backend_only': True})
 
     def _notify_task_finished(self, record: TaskRecord, status: str) -> None:
-        if (self._qq_notifier is None or self._stopping
+        # 本机免扫码团本会连续练习多局，照常记录结果，避免每局都往群里发通知。
+        if (self._qq_notifier is None or self._stopping or record.local_raid_login
                 or status not in {'completed', 'failed', 'expired'}
                 or record.daily_error_code == 'worker_stopped'
                 or record._terminal_notification_scheduled
