@@ -83,12 +83,20 @@ class RaidMember:
             matches.append((score, position))
         return _unique(matches, .67)
 
-    def six_feet(self, frame, height, *, under_map=False):
+    def six_feet(self, frame, height, *, under_map=False, right_edge=False):
         """六人团过门时蓝圈可能消失。用本号名牌和该场景的角色高度估计脚底。"""
         area = cv2.cvtColor(frame.bgr[198:612, 60:], cv2.COLOR_BGR2GRAY)
+        dx, dy = 60 + self.map_name.shape[1] // 2 - 33, 198 + height
         matches = cv2.matchTemplate(area, self.map_name, cv2.TM_CCOEFF_NORMED)
         _, score, _, (x, y) = cv2.minMaxLoc(matches)
-        if score < .69:
+        if score < .69 and right_edge and self.map_name.shape[1] >= 56:
+            # 带土变身后从营地再进右门，贴墙时昵称的后半截被屏幕边缘或攻略按钮遮住。
+            # 只认右下角的清晰前缀，并在下方排除画面中有第二个同名前缀的情况。
+            matches = cv2.matchTemplate(area, self.map_name[:, :56], cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(matches)
+            if score < .82 or not (1240 <= x + dx <= 1450 and 700 <= y + dy <= 820):
+                return None
+        elif score < .69:
             # 十尾二阶段营地的半透明小地图会盖住昵称中间。两端都要在相同位置匹配。
             width = self.map_name.shape[1]
             if not under_map or width < 100:
@@ -104,7 +112,7 @@ class RaidMember:
         matches[max(0, y - 23):y + 23, max(0, x - 100):x + 100] = 0
         if matches.max() > score - .10:
             return None
-        return x + 60 + self.map_name.shape[1] // 2 - 33, y + 198 + height
+        return x + dx, y + dy
 
     def _map_name_position(self, frame):
         """只用本号昵称左侧完整的金色菱形，跳过重叠或缺角的名牌。"""

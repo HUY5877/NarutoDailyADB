@@ -870,6 +870,50 @@ def test_second_stage_recovers_when_ring_is_cut_off_at_right_edge():
     assert not Frame(image).clipped_ring_on_right()
 
 
+def test_third_stage_uses_own_name_when_the_right_door_is_ahead_and_ring_is_hidden():
+    member = RaidMember(np.random.default_rng(61).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (2, 4)
+    image = combat(3, pos, 'guide', fist=False).bgr
+    image[562:585, 1271:1293] = (30, 240, 30)
+    image[287:319, 901:1058] = member.map_name[:, :, None]
+    f = Frame(image)
+    assert f.feet is None and member.six_feet(f, 344) == (946, 631)
+    gate_x, gate_y = f.doors(3)['right']
+    assert gate_y == 649
+    expected = steer(gate_x - 946 - 28, 0)
+    assert travel(f, 3, pos, (1, 4), 'right', 2, member) == expected
+    assert travel(f, 3, pos, (1, 4), 'right', 3, member) == expected
+    f.attack_button = True
+    assert travel(f, 3, pos, (1, 4), 'right', 3, member) == travel(f, 3, pos, (1, 4), 'right', 3)
+
+
+def test_right_portal_after_transformation_uses_clipped_name_to_leave_bottom_edge():
+    member = RaidMember(np.random.default_rng(123).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (3, 4)
+    image = combat(3, pos, 'guide', fist=False).bgr
+    image[562:585, 1246:1268] = (30, 240, 30)
+    image[444:476, 1380:] = member.map_name[:, :60, None]
+    f = Frame(image)
+    assert f.feet is None and member.six_feet(f, 344) is None
+    assert member.six_feet(f, 344, right_edge=True) == (1425, 788)
+    for attempt in range(1, 6):
+        x, y, duration = travel(f, 3, pos, (3, 3), 'right', attempt, member)
+        assert x < 328 and y < 650 and 400 <= duration < 700
+
+
+@pytest.mark.parametrize('case', ['duplicate', 'high', 'center', 'short'])
+def test_clipped_name_fallback_requires_a_unique_match_at_lower_right(case):
+    member = RaidMember(np.random.default_rng(127).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(3, (3, 4), 'guide', fist=False).bgr
+    x = 735 if case == 'center' else 1380
+    y = 235 if case == 'high' else 444
+    width = 22 if case == 'short' else 60
+    image[y:y+32, x:x+width] = member.map_name[:, :width, None]
+    if case == 'duplicate':
+        image[312:344, 665:725] = member.map_name[:, :60, None]
+    assert member.six_feet(Frame(image), 344, right_edge=True) is None
+
+
 def test_third_stage_respawn_near_left_door_moves_right_to_find_lower_portal():
     pos = (3, 3)
     image = combat(3, pos, 'guide', fist=False).bgr

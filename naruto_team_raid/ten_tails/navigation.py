@@ -98,6 +98,8 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
         if (stage, way) in ((2, 'left'), (3, 'down')):
             feet = member.six_feet(frame, 344)
+        elif stage == 3 and way == 'right':
+            feet = member.six_feet(frame, 344, right_edge=True)
         elif stage == 2 and way == 'up' and pos == (1, 3) and attempt >= 2:
             feet = member.six_feet(frame, 344, under_map=True)
     if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
