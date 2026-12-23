@@ -946,6 +946,38 @@ def test_visible_arrow_prevents_searching_in_the_opposite_direction():
         assert battle.step(arrow, 15.5, (438, 0)) == (603, 849, 920)
 
 
+def with_text_input(frame):
+    # 系统输入条盖住底边，但小地图、摇杆和技能键仍然可见。
+    image = frame.bgr.copy()
+    image[744:] = 255
+    image[770:782, 1386:1391] = 0
+    image[770:782, 1403:1408] = 0
+    return type(frame)(image)
+
+
+def test_text_input_blocks_movement_and_skills_until_a_fresh_frame():
+    fight = combat(3, (4, 4))
+    typing = with_text_input(fight)
+    assert typing.stage == 3 and typing.attack_button
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(typing, typing, typing, finish)
+    assert Battle(device.raid()).run() is finish
+    assert not device.moves and not device.skills and not device.taps
+    device = Device(typing, fight, fight, fight, finish)
+    assert Battle(device.raid()).run() is finish
+    assert len(device.moves) == 1 and device.skills
+
+
+def test_battle_flash_and_dark_text_alone_do_not_block_input():
+    image = combat(3, (4, 4)).bgr
+    image[744:] = 255
+    assert Frame(image).page is None
+    image[744:, :1200] = 0
+    image[770:782, 1386:1391] = 0
+    image[770:782, 1403:1408] = 0
+    assert Frame(image).page is None
+
+
 def test_unknown_and_warning_frames_suspend_skill_input():
     fight = combat(3, (4, 4))
     warning = combat(3, (4, 4), 'warning')

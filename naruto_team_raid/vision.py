@@ -325,9 +325,19 @@ class Frame:
     def ticket_prompt(self):
         return self.has(self.question_label, .89) and self.has('cost', .92)
 
+    def text_input_open(self):
+        # 输入时地图和技能键都还在。检查底部白色输入条和右下角的深色「确定」，排除全屏白光。
+        button = self.bgr[767:787, 1381:1422, 1]
+        if not 45 < np.count_nonzero(button < 110) < 230:
+            return False
+        bar = self.bgr[751:807:3, ::5]
+        return np.mean(np.all(bar > 240, axis=2)) > .84
+
     @cached_property
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
+        if self.text_input_open():
+            return 'notice'
         if self.has('confirm') and self.has('cancel'):
             if self.ticket_prompt():
                 return 'cost'

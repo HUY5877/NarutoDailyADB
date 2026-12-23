@@ -10,7 +10,7 @@ from naruto_team_raid.squad_raid import SquadFight
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.vision import markers
 from test_limbo import stamp
-from test_ten_tails import Device, hall, member, picture
+from test_ten_tails import Device, hall, member, picture, with_text_input
 
 RAIDS = (PainPractice, WarPractice, BeastPractice)
 
@@ -178,6 +178,16 @@ def test_unrelated_center_button_blocks_input_on_the_scene_below(underneath):
     f = scene(WarPractice, 'phase_ok', *underneath)
     f.attack_button = True
     assert f.page == 'notice'
+    finish = victory(WarPractice)
+    r = setup_raid(WarPractice, f, f, finish)
+    assert SquadFight(r).run() is finish
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
+def test_text_input_covers_the_squad_scene_without_triggering_commands():
+    f = with_text_input(scene(WarPractice, 'squad_pause', 'squad_clock'))
+    f.attack_button = True
+    assert f.stage == 'battle'
     finish = victory(WarPractice)
     r = setup_raid(WarPractice, f, f, finish)
     assert SquadFight(r).run() is finish
