@@ -209,10 +209,22 @@ class TailBattle(HostBattle):
             return 328 + 264 * self.direction, 738, 830
 
 
+def _bottom_ring(hsv):
+    """贴底时只能看到上半圈。先找弧形，再确认弧线上有本号的亮青色。"""
+    ring = markers()['ring']
+    arc = ring[:ring.shape[0] // 2]
+    cyan = cv2.inRange(hsv, (85, 40, 122), (99, 255, 255))
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, arc, cv2.TM_CCOEFF_NORMED))
+    if score < .45:
+        return False
+    part = hsv[y:y + arc.shape[0], x:x + arc.shape[1]]
+    return cv2.countNonZero(player_glow(part) & arc) >= 20
+
+
 def _corner(frame):
     # 白面具常把人击退到伤害栏下方。先找两侧完整的脚圈，排除右侧技能按钮的蓝光。
     blue = cv2.inRange(frame.hsv[446:734], (85, 40, 122), (106, 255, 255))
-    blue[16:130, 1228:1360] = 0
+    blue[10:151, 1216:1377] = 0
 
     def ring(strip):
         if cv2.countNonZero(strip) > 9000:
@@ -226,7 +238,14 @@ def _corner(frame):
             return 'left' if left > right else 'right'
         return
 
-    # 下沿只露出半圈时，暗蓝色队友和整片特效都不能触发回场。
+    left = _bottom_ring(frame.hsv[-52:, :285])
+    right = _bottom_ring(frame.hsv[-52:, -285:])
+    if left and right:
+        return
+    if left or right:
+        return 'left' if left else 'right'
+
+    # 脚圈被遮住时，仍可根据紧贴屏幕边缘的亮青色回场。
     bottom = player_glow(frame.hsv[738:])
     left, right = cv2.countNonZero(bottom[:, :114]), cv2.countNonZero(bottom[:, -115:])
     if 235 < left < 5000 and right < 180:

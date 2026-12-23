@@ -330,6 +330,42 @@ def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(cent
     assert fight.step(f, 8, (438, 80)) == expected
 
 
+def clipped_ring(f, x, *, bright=True):
+    # 被击退时中心在画面最下方，只有上半圈露出，中间一小段仍是亮青色。
+    ring = markers()['ring']
+    h, w = ring.shape
+    arc = ring[:h // 2] > 0
+    area = f.bgr[-h // 2:, x:x+w]
+    area[arc] = (181, 172, 60)
+    if bright:
+        area[arc & (np.arange(w) < 27)] = (246, 223, 85)
+
+
+@pytest.mark.parametrize('x,expected', [(11, (566, 665, 1290)), (1301, (114, 649, 1570))])
+def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
+    f = scene('masked_man')
+    clipped_ring(f, x)
+    fight = StatueBattle()
+    assert fight.step(scene('masked_man'), 3, (438, 91)) is None
+    assert fight.step(f, 9, (438, 88)) is None
+    assert fight.step(f, 10, (438, 86)) == expected
+    assert fight.step(f, 11, (438, 86)) is None
+
+
+def test_statue_rejects_dark_or_ambiguous_clipped_rings_and_skill_glow():
+    dark, both, button = [scene('masked_man') for _ in range(3)]
+    clipped_ring(dark, 11, bright=False)
+    clipped_ring(both, 11)
+    clipped_ring(both, 1301)
+    ring = markers()['ring']
+    h, w = ring.shape
+    button.bgr[549:549+h, 1241:1241+w][ring > 0] = (235, 204, 57)
+    for frame in (dark, both, button):
+        fight = StatueBattle()
+        assert fight.step(frame, 2, (438, 80)) is None
+        assert fight.step(frame, 8, (438, 80)) is None
+
+
 def test_statue_ignores_dark_teammate_and_ambiguous_side_rings():
     f = scene('masked_man')
     f.bgr[748:798, 1370:1412] = (208, 131, 48)
