@@ -1405,11 +1405,31 @@ def test_entry_can_pause_before_the_camera_reaches_the_playable_height():
     assert device.taps == [(1821, 325)]
 
 
+@pytest.mark.parametrize('pause_frames', [1, 5])
+def test_slow_hall_entry_checks_the_last_fresh_frame_before_giving_up(pause_frames):
+    entry = moving_hall(1054, 282)
+    # 旧实现最后一次读到固定位置，仍因相邻两帧的横向距离超过 5 而报错。
+    device = Device(*[entry] * pause_frames, moving_hall(1226, 244), moving_hall(1314, 244),
+                    moving_hall(1349, 244), hall(), menu('one'))
+    assert device.raid().select(entry).page == 'ten'
+    assert device.taps == [(1821, 325)]
+    assert not device.moves
+
+
+def test_unfinished_hall_entry_cannot_be_mistaken_for_a_stationary_sign():
+    entry = moving_hall(1054, 282)
+    device = Device(*[entry] * 20)
+    with pytest.raises(VisualError, match='入口仍在移动'):
+        device.raid().select(entry)
+    assert not device.taps and not device.moves
+    assert device.time <= 8.5
+
+
 def test_stationary_offset_entrance_uses_fresh_position_and_never_taps_a_moving_one():
     device = Device(moving_hall(1023, 243), menu('one'))
     assert device.raid().select(moving_hall(1022, 244)).page == 'ten'
     assert device.taps == [(1364, 324)]
-    device = Device(*(moving_hall(980 + 30 * n, 244) for n in range(5)))
+    device = Device(*(moving_hall(980 + 15 * n, 244) for n in range(20)))
     with pytest.raises(VisualError, match='入口仍在移动'):
         device.raid().select(moving_hall(924, 244))
     assert not device.taps and not device.moves

@@ -23,17 +23,21 @@ def open_challenge_hall(raid, frame):
 
 
 def _settled_hall(raid, frame):
-    # 进场镜头先向上再向右移动。入口不在固定位置时，用新画面确认已停稳。
-    for _ in range(5):
-        before = frame.hall
-        if not before or frame.has('hall', .74):
+    # 镜头先向上再向右。按实际时间等待，每张新图都先检查是否已经到达固定位置。
+    end = raid.clock() + 8
+    previous = None
+    while True:
+        point = frame.hall
+        if not point or frame.has('hall', .74):
             return frame
+        # 入场时镜头可能在 y=282 暂停，尚未移到可点击的高度。
+        if previous and point[1] <= 255 and max(abs(a - b) for a, b in zip(previous, point)) <= 5:
+            return frame
+        if raid.clock() + .45 >= end:
+            raise VisualError(f'团队副本入口仍在移动，停止点击（最后两次位置 {previous}、{point}）')
+        previous = point
         raid.pause(.45)
-        frame = raid.wait('hall')
-        # 入场时镜头会先在 y=282 停留两帧，再移到 y=244。此时牌子可见但还不能点。
-        if frame.hall and frame.hall[1] <= 255 and max(abs(a - b) for a, b in zip(before, frame.hall)) <= 5:
-            return frame
-    raise VisualError('团队副本入口仍在移动，停止点击')
+        frame = raid.wait('hall', timeout=end - raid.clock())
 
 
 def open_team_menu(raid, frame):
