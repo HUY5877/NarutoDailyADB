@@ -134,6 +134,35 @@ def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, s
     assert (fight.step(f, 31, None)[0] - 328) * sign > 0
 
 
+def test_tail_retries_interrupted_diagonal_before_searching_blindly():
+    f = scene('four_beasts')
+    f.feet = (440, 751)
+    fight = TailBattle()
+    assert fight.step(f, 1.34, (438, 0))[0] > 328
+    assert fight.step(f, 9.34, (438, 0))[1] < 826
+    f.feet = (393, 751)
+    assert fight.step(f, 10.75, (438, 0)) is None
+    x, y, _ = fight.step(f, 13.91, (438, 0))
+    assert x > 328 and y < 826
+    assert fight.step(f, 15, (438, 0)) is None
+    assert fight.step(f, 18, (438, 35)) is None
+
+
+@pytest.mark.parametrize('width,expected', [(0, (603, 849, 920)), (30, None), (None, None)])
+def test_tail_follows_repeated_arrow_after_missed_move_only_on_confirmed_zero(width, expected):
+    f = scene('four_beasts')
+    f.feet = (886, 751)
+    fight = TailBattle()
+    assert fight.step(f, 1.34, (438, 0))[0] < 328
+    arrow = scene('four_beasts')
+    points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+    cv2.fillPoly(arrow.bgr, [points], (11, 121, 250))
+    damage = None if width is None else (438, width)
+    assert fight.step(arrow, 2.9, damage) is None
+    assert fight.step(arrow, 3.96, damage) == expected
+    assert fight.step(arrow, 4.9, damage) is None
+
+
 def test_host_opening_and_stalled_damage_recovers_from_right():
     frame = scene('six_hosts')
     assert first_stage(frame)

@@ -139,7 +139,9 @@ class HostBattle:
                 self.last_move = elapsed
                 self.side = -1 if move[0] > 328 else 1
             return move
-        if elapsed - self.last_move < 4:
+        # 尾兽会在第一次走位时把人击退。仍是零伤害时，允许提前跟随连续出现的方向箭头。
+        missed_tail = not self.hit and damage is not None and damage[1] == 0 and second_stage(frame)
+        if elapsed - self.last_move < (2 if missed_tail else 4):
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
@@ -151,6 +153,9 @@ class HostBattle:
         if self.pursuit.side:
             return
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
+        if not move and missed_tail and elapsed - self.last_move >= 4 and frame.feet and frame.feet[1] >= 650:
+            # 开场斜移被打断时，趁脚圈还露在下沿先回场，不等它消失后再随意平移。
+            move = approach(frame.feet, (724, 560))
         if not move and stalled and damage is None and second_stage(frame):
             # 低于 1% 的短条常读不出长度。只在本号的脚圈明确贴边时向场内走。
             feet = frame.feet
@@ -162,9 +167,6 @@ class HostBattle:
                 move = _host_move(frame)
                 if move == 'attack':
                     return
-            if not move and not self.hit and frame.feet and frame.feet[1] >= 650 and second_stage(frame):
-                # 尾兽战可能被击退至场地下沿。平移会一直打空，先斜向回到场中。
-                move = approach(frame.feet, (724, 560))
             if not move:
                 feet = frame.feet
                 # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
