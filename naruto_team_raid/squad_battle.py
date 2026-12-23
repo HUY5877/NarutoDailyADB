@@ -2,7 +2,9 @@
 from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet
-from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, low_spawn, transformed
+from .shinobi_war.battle import (
+    FugukiCharge, KinkakuBattle, brothers, fireball_dodge, gourd_dodge, low_spawn, transformed,
+)
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 
@@ -25,6 +27,7 @@ class SquadBattle:
         self.last_progress = 0
         self.last_move = None
         self.last_fireball = -10
+        self.last_gourd = -10
         self.side = 1
         self.retries = 0
         self.low_ring = None
@@ -79,6 +82,15 @@ class SquadBattle:
             self._identify(frame)
         if self.strategy is not None:
             return self.strategy.step(frame, elapsed, damage)
+        if self.target == '金银角' and frame.has('war_gourd', .90):
+            # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
+            fresh = elapsed - self.last_gourd > 3
+            self.last_gourd = elapsed
+            if fresh:
+                self.last_move = self.last_progress = elapsed
+                self.zeroes = 0
+                return gourd_dodge(frame)
+            return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
             dodge = fireball_dodge(frame)
             if dodge:

@@ -68,6 +68,29 @@ def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
         assert SquadBattle(level).step(f, 16, (433, 63)) is None
 
 
+@pytest.mark.parametrize('y,goal', [(524, 555), (584, 1057), (None, 555)])
+def test_silver_gourd_overrides_horizontal_pursuit_and_dodges_once(y, goal):
+    frame = Frame(screen('ginkaku', 'war_gourd'))
+    if y:
+        cv2.ellipse(frame.hsv, (898, y), (84, 28), 0, 0, 360, (92, 140, 244), 10)
+    fight = SquadBattle(130)
+    fight.last_move = 38
+    assert fight.step(frame, 39, (386, 189)) == (328, goal, 840)
+    assert fight.step(frame, 40, (386, 189)) == 'wait'
+    for t in (41, 43, 45, 47, 49, 51):
+        assert fight.step(frame, t, (433, 40)) is None
+    assert fight.step(frame, 75, (433, 40)) == (328, goal, 840)
+
+
+def test_gourd_uses_identified_silver_fight_when_portrait_is_covered():
+    prompt = Frame(screen('war_gourd'))
+    fight = SquadBattle(130)
+    assert fight.step(Frame(screen('ginkaku')), 10, (386, 189)) is None
+    assert fight.step(prompt, 11, (386, 189)) == (328, 555, 840)
+    for level in (110, 130, 140):
+        assert SquadBattle(level).step(prompt, 11, (386, 189)) is None
+
+
 @pytest.mark.parametrize('x,expected', [(1310, 52), (98, 604), (803, None), (None, None)])
 def test_full_personal_bar_allows_reposition_only_at_edge_after_health_stalls(x, expected):
     fight = SquadBattle(130)

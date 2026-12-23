@@ -43,6 +43,12 @@ class FugukiCharge:
         return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
 
 
+def gourd_dodge(frame):
+    """银角的红葫芦沿横向吸人。看清下半场的亮蓝脚圈时向下避开，其余向上。"""
+    score, _, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    return 328, 1057 if score > .42 and 560 <= y <= 704 else 555, 840
+
+
 def fireball_dodge(frame):
     """金角追踪火球只标记一人。确认橙色火字在自己的亮蓝脚圈正上方，再斜向跑开。"""
     if not frame.has('war_fireball', .90):
