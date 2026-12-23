@@ -498,6 +498,29 @@ def test_statue_does_not_steer_on_stale_or_conflicting_edge_evidence(gap):
     assert fight.step(right, 12.5 if gap == 'stale' else 11.2, (438, 62)) is None
 
 
+@pytest.mark.parametrize('case', ['fading', 'alone', 'stale', 'ally', 'center', 'progress', 'opposite', 'unknown'])
+def test_statue_only_uses_dim_lower_left_arc_to_confirm_a_recent_bright_ring(case):
+    initial, first, dim = [scene('masked_man') for _ in range(3)]
+    clipped_ring(first, 11)
+    ring = markers()['ring']
+    h, w = ring.shape
+    dim.bgr[750:750+h, 16:16+w][ring > 0] = (180, 114, 40) if case == 'ally' else (172, 155, 62)
+    if case == 'center':
+        dim.feet = (710, 580)
+    if case == 'opposite':
+        clipped_ring(dim, 1301)
+    fight = StatueBattle()
+    assert fight.step(initial, 1, (433, 13)) is None
+    assert fight.step(dim if case == 'alone' else first, 6, (433, 12)) is None
+    damage = None if case == 'unknown' else (433, 15 if case == 'progress' else 10)
+    action = fight.step(dim, 10 if case == 'stale' else 8, damage)
+    if case == 'fading':
+        assert action == (566, 665, 1290)
+        assert fight.step(dim, 9, damage) is None
+    else:
+        assert action is None
+
+
 def right_wall_arc(color=(247, 220, 76)):
     f = scene('masked_man')
     cv2.ellipse(f.bgr, (1350, 547), (58, 17), 0, -65, 65, color, 8)

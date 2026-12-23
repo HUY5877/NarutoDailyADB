@@ -299,6 +299,17 @@ def _corner(frame):
         return 'right'
 
 
+def _dim_left_ring(frame):
+    # 白面具的烟雾会压暗左下角脚圈。只用完整的青色弧线复核刚看见的亮圈。
+    if (frame.feet and frame.feet[0] >= 285) or cv2.countNonZero(player_glow(frame.hsv[720:, -224:])) >= 180:
+        return False
+    cyan = cv2.inRange(frame.hsv[720:, :224], (85, 40, 122), (99, 255, 255))
+    ring = markers()['ring']
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED))
+    h, w = ring.shape
+    return score > .34 and y + h // 2 >= 45 and cv2.countNonZero(cyan[y:y+h, x:x+w] & ring) >= 200
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -342,6 +353,9 @@ class StatueBattle:
                 return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
                 side = _corner(frame)
+                if (not side and previous and previous[0] == 'left' and 0 < elapsed - previous[1] <= 3
+                        and elapsed - self.last_progress >= 5 and _dim_left_ring(frame)):
+                    side = 'left'
                 if side:
                     self.corner = side, elapsed
                     # 普攻键会隔帧遮住脚圈。仍须在当前帧看见同侧脚圈，才允许摇杆回场。
