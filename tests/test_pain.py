@@ -29,6 +29,27 @@ def test_alternate_two_visible_targets_or_use_remaining_plate():
     assert select(only, 4, 0)[0] == '人间道'
 
 
+@pytest.mark.parametrize('label,name,dx', [
+    ('pain_preta', '饿鬼道', 594), ('pain_human', '人间道', 594),
+    ('pain_first_animal', '畜生道', 68), ('pain_first_asura', '修罗道', 68),
+])
+def test_first_stage_changes_position_if_the_only_plate_did_not_open(label, name, dx):
+    f = scene('phase_1', 'pain_abilities', label)
+    assert select(f, 2, 3, previous=name) == ('换位再找' + name, (dx, 826, 766))
+    assert select(f, 2, 4)[0] == name
+
+
+def test_first_stage_prefers_another_available_target_and_drops_a_beaten_one():
+    f = scene('phase_1', 'pain_abilities', 'pain_preta', 'pain_first_animal')
+    assert select(f, 2, 2, previous='饿鬼道')[0] == '畜生道'
+    f = scene('phase_1', 'pain_abilities', 'pain_preta')
+    beaten = markers()['pain_beat']
+    h, w = beaten.shape
+    x, y = 1364 - w // 2, 173 - h // 2
+    f.mask[y:y+h, x:x+w] = beaten
+    assert select(f, 2, 2, previous='饿鬼道')[0] == '找佩恩'
+
+
 @pytest.mark.parametrize('dx', [0, -118])
 def test_first_stage_skips_defeated_plates_and_finds_asura(dx):
     f = scene('phase_1', 'pain_abilities', 'pain_preta', 'pain_human', 'pain_first_asura', dx=dx)

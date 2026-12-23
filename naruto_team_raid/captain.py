@@ -68,7 +68,7 @@ class SquadCaptain:
 
     def _choose(self, frame):
         if self.level == 110:
-            return select_pain(frame, self.squad, self.attempt)
+            return select_pain(frame, self.squad, self.attempt, previous=self.last_target)
         if self.level == 130:
             return select_war(frame, self.squad, self.attempt, support=self.support, stable_frames=self.stable)
         if self.level == 140:
@@ -133,6 +133,8 @@ class SquadCaptain:
             self.last_target = None
         if self.last_map is None or now - self.last_map > 6:
             self.stable = self.next_move = 0
+            if self.level == 110 and phase == 1:
+                self.last_target = None
         if not self.stable:
             self.parts_locked = False
         self.stable += 1

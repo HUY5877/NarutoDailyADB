@@ -202,6 +202,21 @@ def test_battle_reentry_requires_fresh_map_and_does_not_keep_cooldown():
     assert captain.step(frame, 16, None)[0] == '人间道'
 
 
+def test_pain_first_stage_does_not_repeatedly_tap_an_unresponsive_plate():
+    captain = SquadCaptain(110, (2, 1), is_captain=True)
+    f = draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_1',
+             'pain_abilities', 'pain_preta')
+    assert captain.step(f, 1, True) is None
+    assert captain.step(f, 2, True)[0] == '饿鬼道'
+    assert captain.step(f, 5, True) is None
+    assert captain.step(f, 8, True) == ('换位再找饿鬼道', (594, 826, 766))
+    assert captain.step(f, 12, True)[0] == '饿鬼道'
+    captain.battle()
+    assert captain.step(f, 14, True) is None
+    assert captain.step(f, 15, True)[0] == '饿鬼道'
+    assert captain.step(f, 21, False) is None
+
+
 def test_reentry_delay_does_not_stack_or_count_as_a_real_battle():
     def view(*more):
         return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', 'phase_3',
