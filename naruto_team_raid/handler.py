@@ -22,6 +22,7 @@ def handle_team_raid(client, action, *, mode: TeamRaidMode, sleep=time.sleep):
             raid = practice_type(client, clock, sleep, difficulty='修罗')
         else:
             raise ValueError('未开放的团队副本')
+        raid.rejoin_only = action.get('rejoin_only', False)
         return raid.run(action['match_wait_seconds'],
                         practice=mode in PRACTICE_MODES or action.get('practice', False),
                         max_retries=action.get('max_retries', 2))

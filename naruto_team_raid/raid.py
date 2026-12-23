@@ -3,6 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
+from . import RaidGameExited
 from .lobby import open_challenge_hall, open_team_menu
 from .member import RaidMember
 from .room import RetryBudget, RoomWait, same_room
@@ -28,6 +29,7 @@ class TeamRaid:
         self.member = None
         self.seat = None
         self.squad_leader = False
+        self.rejoin_only = False
         self.avoided = set()
         self.last_room = None
         self._read_frame = None
@@ -130,9 +132,11 @@ class TeamRaid:
             return next_frame
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
-            if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
+            if self.rejoin_only or (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
                 reason = '不允许本次扣券' if paid else '今日已无奖励'
-                if practice:
+                if self.rejoin_only:
+                    reason = '未能续战，不能开新局'
+                elif practice:
                     reason = '检测到扣券提示，跳过本次练习'
                 self.progress(0, f'{self.name}%s，取消并返回', reason)
                 self.tap(850, 510)
@@ -444,11 +448,13 @@ class TeamRaid:
             return self._run(seconds, practice, max_retries)
 
     def _run(self, seconds, practice, max_retries):
-        budget = RetryBudget(max_retries)
+        if self.rejoin_only and not practice:
+            raise VisualError('仅无奖励练习可在剩余时间不足时尝试续战')
+        budget = RetryBudget(0 if self.rejoin_only else max_retries)
         attempt = 0
         matched = False
         while budget.available:
-            if stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
+            if not self.rejoin_only and stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
                 if attempt:
                     raise VisualError('团本剩余时间不足，不再开新房间')
                 self.progress(0, f'剩余时间不足，跳过{self.name}')
@@ -464,6 +470,8 @@ class TeamRaid:
                     raise VisualError('当前任务未完成，无法从任务面板判断房间状态')
             else:
                 frame = self.enter(self.select(frame), practice, retry=attempt > 0)
+            if self.rejoin_only and (frame is None or frame.page or not frame.stage):
+                raise VisualError(f'{self.name}未回到原战场，不再匹配新队伍')
             if frame is None:
                 if attempt:
                     raise VisualError(f'{self.name}没有可安全继续的挑战，已停止重试')
@@ -485,7 +493,11 @@ class TeamRaid:
                 reason = '组队未成功'
             else:
                 if result.page != 'missions' and not result.victory:
-                    result = self.battle_type(self).run()
+                    try:
+                        result = self.battle_type(self).run()
+                    except RaidGameExited as error:
+                        error.battle_retries = budget.limit - budget.battle
+                        raise
                 if result.victory:
                     return self.finish(practice)
                 pending = result if result.page == 'missions' and result.final_claim else self.recover(result)
@@ -497,6 +509,8 @@ class TeamRaid:
                 del result
             attempt = budget.record(matched)
             LOGGER.warning(f'{self.name}%s，累计组队失败 %d 次、战斗失败 %d 次', reason, budget.lobby, budget.battle)
+        if self.rejoin_only:
+            raise VisualError(f'{self.name}续战后{reason}，不再匹配新队伍')
         raise VisualError(f'{self.name}{reason}，已达到 {max_retries} 次重试上限')
 
     def claim_final(self, frame, practice):

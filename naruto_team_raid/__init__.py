@@ -3,3 +3,6 @@
 
 class RaidGameExited(RuntimeError):
     """两次确认游戏主进程已退出，不能继续用当前画面操作。"""
+
+    # 只有开战后退出才可能接回原局。0 表示该场已经用完战斗重试次数。
+    battle_retries: int | None = None

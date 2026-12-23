@@ -693,6 +693,42 @@ def test_victory_between_matching_and_first_battle_read_stops_the_run():
     assert device.taps.count((1289, 885)) == device.taps.count((173, 1021)) == 1
 
 
+def test_rejoin_only_resumes_a_late_battle_within_its_original_deadline(monkeypatch):
+    from naruto_team_raid.handler import handle_team_raid
+    battle = combat(3, (4, 4))
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(menu(), battle, battle, battle, battle, battle, finish, finish, hall(), picture('ninja'))
+    monkeypatch.setattr(Raid, 'frame', lambda self: self.client.frame())
+    with execution_scope(980, clock=lambda: device.time, sleep=device.sleep):
+        result = handle_team_raid(device, dict(match_wait_seconds=360, practice=True, rejoin_only=True),
+                                  mode='ten_tails', sleep=device.sleep)
+    assert result == 'cleared' and device.skills > 0
+    assert device.taps == [(1693, 900), (173, 1021), (1857, 51)]
+
+
+@pytest.mark.parametrize('prompt', [('no_reward',), ('question', 'cost')])
+def test_rejoin_only_never_starts_a_new_run_even_if_one_frame_looks_like_combat(prompt):
+    device = Device(menu('one'), combat(3, (4, 4)), dialog(*prompt), menu(), hall(), picture('ninja'))
+    raid = device.raid()
+    raid.rejoin_only = True
+    with pytest.raises(VisualError, match='未回到原战场'):
+        raid.run(360, practice=True)
+    assert device.taps == [(1693, 900), (1133, 680), (167, 1021), (1857, 51)]
+    assert not device.skills
+
+
+def test_rejoin_only_cannot_match_from_lobby_or_start_paid_challenge():
+    device = Device(menu(), lobby(), menu(), hall(), picture('ninja'))
+    raid = device.raid()
+    raid.rejoin_only = True
+    with pytest.raises(VisualError, match='仅无奖励练习'):
+        raid.run(360, practice=False)
+    assert not device.taps
+    with pytest.raises(VisualError, match='未回到原战场'):
+        raid.run(360, practice=True)
+    assert (777, 885) not in device.taps
+
+
 def test_practice_does_not_join_a_directly_opened_lobby():
     device = Device(menu('active'), lobby(), menu('one'), hall(), picture('ninja'))
     assert device.raid().run(180, practice=True) == 'skipped'
@@ -1326,6 +1362,27 @@ def test_raid_timeout_requires_exact_message_and_center_button():
     assert not picture('raid_timeout').failure
     assert not dialog('raid_timeout').failure
     assert not failure('squad_damage').failure
+
+
+def test_exit_on_second_battle_preserves_used_retry(monkeypatch):
+    from naruto_team_raid import RaidGameExited
+    lost = timeout_dialog('raid_timeout')
+    entry = (menu('one'), dialog('no_reward'), lobby(), member('full', 'six'),
+             picture('skip'), combat(3, (4, 4)))
+    device = Device(*entry, member(), dialog('exit_team'), hall(), picture('ninja'),
+                    picture('ninja'), hall(), *entry)
+    results = iter((lost, None))
+
+    def play(self):
+        result = next(results)
+        if result is None:
+            raise RaidGameExited('游戏进程已退出')
+        return result
+
+    monkeypatch.setattr(Battle, 'run', play)
+    with pytest.raises(RaidGameExited) as info:
+        device.raid().run(360, practice=True, max_retries=2)
+    assert info.value.battle_retries == 1
 
 
 def test_raid_timeout_recovers_from_original_room_and_rematches():

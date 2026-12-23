@@ -387,9 +387,9 @@ def main(
                 elif local_raid:
                     try:
                         action_count = daily_session.run_daily(deadline)
-                    except RaidGameExited:
+                    except RaidGameExited as error:
                         # 仅本机无奖励练习重登一次，不换实例、不续期、不重复上报登录结果。
-                        cutoff = daily_session.reserve_raid_retry(deadline)
+                        cutoff = daily_session.reserve_raid_retry(deadline, battle_retries=error.battle_retries)
                         if cutoff is None:
                             raise
                         local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())

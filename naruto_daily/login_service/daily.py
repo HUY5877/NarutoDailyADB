@@ -288,8 +288,8 @@ class DailySession:
         self.wait_for_authorization(deadline)
         self.finish_login(deadline)
 
-    def reserve_raid_retry(self, deadline: float) -> float | None:
-        """本机练习闪退重登占用一次重试，并给匹配和开战留足原任务时间。"""
+    def reserve_raid_retry(self, deadline: float, *, battle_retries: int | None = None) -> float | None:
+        """本机练习只重登一次。没有时间开新局时，只尝试回到刚才的战场。"""
         if not self.local_raid_login or self.user_options.get('mainTask') != 'team_raid':
             return None
         from naruto_team_raid.raid import MIN_BATTLE_SECONDS
@@ -297,9 +297,19 @@ class DailySession:
         retries = action.get('max_retries', 2)
         now = self._clock()
         cutoff = min(now + 180, deadline - MIN_BATTLE_SECONDS - action['match_wait_seconds'])
-        if retries <= 0 or cutoff <= now:
+        if battle_retries is not None:
+            retries = min(retries, battle_retries)
+        if retries <= 0:
             return None
-        self._daily_actions = [dict(action, max_retries=retries - 1)]
+        retry = dict(action, max_retries=retries - 1)
+        if battle_retries is not None and cutoff < now + 180 and now + 180 < deadline:
+            # 已经在战场里，不需要再预留排队和整场战斗的时间。总截止时间不变。
+            LOGGER.info('团本剩余 %.0f 秒，重登后只尝试续战，不匹配新队伍', deadline - now)
+            retry['rejoin_only'] = True
+            cutoff = now + 180
+        if cutoff <= now:
+            return None
+        self._daily_actions = [retry]
         return cutoff
 
     def run_daily(self, deadline: float, *, on_arena_started=None) -> int:
