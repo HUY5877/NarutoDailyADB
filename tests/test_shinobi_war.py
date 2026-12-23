@@ -231,6 +231,25 @@ def test_opening_waits_for_skill_and_uses_spawn_before_effects_cover_it(x, side)
     assert battle.step(spawn(), 2.5, (480, 0)) is None
 
 
+def test_kinkaku_remembers_split_spawn_ring_behind_grey_skill_before_ally_moves():
+    frame = spawn(ready=False)
+    for x in (886, 1008):
+        frame.bgr[720:733, x:x+37] = (255, 210, 20)
+    battle = KinkakuBattle()
+    assert battle.step(frame, .2, None) == 'wait'
+    move = battle.step(spawn(180), 1.2, (480, 0))
+    assert move[0] < 228 and move[1] < 826
+
+
+@pytest.mark.parametrize('x', (886, 1008))
+def test_kinkaku_single_small_flash_does_not_force_left_turn(x):
+    frame = spawn(ready=False)
+    frame.bgr[720:733, x:x+37] = (255, 210, 20)
+    battle = KinkakuBattle()
+    assert battle.step(frame, .2, None) == 'wait'
+    assert battle.step(spawn(), 1.2, (480, 0)) == (318, 557, 614)
+
+
 def test_unavailable_skill_does_not_leave_player_waiting():
     assert KinkakuBattle().step(spawn(ready=False), 2.4, None) == (318, 557, 614)
 

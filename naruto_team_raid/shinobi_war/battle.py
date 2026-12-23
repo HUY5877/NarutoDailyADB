@@ -98,6 +98,10 @@ def brothers(frame):
 def _spawn(frame):
     # 进场时技能区可能挡住右下方的脚底光圈，只在出生区域检查亮蓝色。
     blue = player_glow(frame.hsv[677:762])
+    # 出生在右下时，灰色技能键把本号脚圈截成两小段，单独一段不足以判断方向。
+    if (cv2.countNonZero(blue[9:73, 848:923]) > 200 and cv2.countNonZero(blue[5:73, 1007:1072]) > 200
+            and frame.hsv[700:747, 933:988, 1].mean() < 30):
+        return 960, 713
     rings = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
         center = int(x + w // 2), int(677 + y + h // 2)
@@ -153,7 +157,8 @@ class KinkakuBattle:
         self.pursuit = Pursuit()
 
     def _opening(self, frame, elapsed):
-        self.spawn = _spawn(frame) or self.spawn
+        # 开场后角色、特效开始移动，不用后来的光效覆盖出生位置。
+        self.spawn = self.spawn or _spawn(frame)
         if elapsed < .68 or (elapsed < 2.25 and not _ready(frame)):
             return 'wait'
         self.opened = True
