@@ -43,6 +43,18 @@ class FugukiCharge:
         return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
 
 
+def upper_wall_ring(frame):
+    """金银角战里角色会被顶到场地上边，站得比普通脚圈更高。只认靠墙的亮青色下弧。"""
+    blue = player_glow(frame.hsv[298:490])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .33 or not 370 <= y < 425 or abs(x - 720) <= 300:
+        return
+    row = y - 298
+    if (cv2.countNonZero(blue[row+15:row+39, x-48:x+49]) >= 240
+            and cv2.countNonZero(blue[row-7:row+7, x-40:x+41]) < 100):
+        return x, y
+
+
 def gourd_dodge(frame):
     """银角的红葫芦沿横向吸人。看清下半场的亮蓝脚圈时向下避开，其余向上。"""
     score, _, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)

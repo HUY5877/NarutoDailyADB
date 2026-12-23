@@ -3,7 +3,7 @@ from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, brothers, fireball_dodge, gourd_dodge, low_spawn, transformed,
+    FugukiCharge, KinkakuBattle, brothers, fireball_dodge, gourd_dodge, low_spawn, transformed, upper_wall_ring,
 )
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -32,6 +32,7 @@ class SquadBattle:
         self.side = 1
         self.retries = 0
         self.low_ring = None
+        self.wall_ring = None
 
     def _identify(self, frame):
         # 有些开场帧被字效挡住，能看清后才切换。确认目标后不因后续遮挡重做开场动作。
@@ -77,12 +78,26 @@ class SquadBattle:
         elif not feet and previous and elapsed - previous[0] < 1.8:
             self.low_ring = previous
 
+    def _return_from_wall(self, frame, elapsed, previous):
+        # 本号的短伤害条可能缩到不足一像素。连续看清贴在同一处才回场。
+        if not 0 < self.last_width <= 8 or elapsed - self.last_progress <= 7.5:
+            return
+        feet = upper_wall_ring(frame)
+        if not feet:
+            return
+        self.wall_ring = elapsed, feet
+        if previous:
+            seen, (x, y) = previous
+            if 0 < elapsed - seen <= 3 and abs(feet[0] - x) < 80 and abs(feet[1] - y) < 35:
+                return approach(feet, (720, 525))
+
     def step(self, frame, elapsed, damage):
         """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
         if self.strategy is None:
             self._identify(frame)
         if self.strategy is not None:
             return self.strategy.step(frame, elapsed, damage)
+        previous_wall, self.wall_ring = self.wall_ring, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
             fresh = elapsed - self.last_gourd > 3
@@ -137,6 +152,8 @@ class SquadBattle:
             return
         else:
             move = self.chase.follow(frame, elapsed)
+            if not move and not self.chase.side and damage is None and self.target == '金银角':
+                move = self._return_from_wall(frame, elapsed, previous_wall)
             if not move and not self.chase.side and damage is not None:
                 if self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self.target == '小战':

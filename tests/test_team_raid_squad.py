@@ -378,6 +378,42 @@ def test_missing_name_is_never_proof_of_stalled_damage():
     assert fight.step(f, 21, (480, 140)) is None
 
 
+def wall_frame(x=1106, color=(90, 120, 245)):
+    f = draw('ginkaku')
+    cv2.ellipse(f.hsv, (x, 396), (84, 28), 0, 0, 360, color, 10)
+    return f
+
+
+@pytest.mark.parametrize('x', [354, 1106])
+def test_brothers_rejoin_after_tiny_share_disappears_at_upper_wall(x):
+    f = wall_frame(x)
+    fight = SquadBattle(130)
+    assert fight.step(f, 0, (433, 4)) is None
+    assert fight.step(f, 6, None) is None
+    assert fight.step(f, 8, None) is None
+    dx, dy, _ = fight.step(f, 9, None)
+    assert (dx - 328) * (x - 720) < 0 and dy > 826
+    assert fight.step(f, 10, None) is None
+
+
+@pytest.mark.parametrize('case', ['no_hit', 'normal_share', 'center', 'other_side', 'flash', 'team', 'gap', 'missing'])
+def test_brothers_do_not_guess_a_wall_from_missing_damage(case):
+    fight = SquadBattle(130)
+    f = wall_frame(720 if case == 'center' else 1106)
+    if case != 'no_hit':
+        fight.step(f, 0, (433, 44 if case == 'normal_share' else 4))
+    assert fight.step(f, 8, None) is None
+    if case == 'other_side':
+        f = wall_frame(354)
+    if case == 'flash':
+        cv2.circle(f.hsv, (1106, 396), 20, (90, 120, 245), -1)
+    if case == 'team':
+        f = wall_frame(color=(105, 210, 164))
+    if case == 'missing':
+        assert fight.step(draw('ginkaku'), 8.5, None) is None
+    assert fight.step(f, 12 if case == 'gap' else 9, None) is None
+
+
 def test_opening_of_brothers_only_happens_once_per_fight():
     fight = SquadBattle(130)
     f = draw('kinkaku')
