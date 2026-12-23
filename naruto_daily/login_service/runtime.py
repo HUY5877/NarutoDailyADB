@@ -19,7 +19,6 @@ import tempfile
 import time
 from typing import TYPE_CHECKING
 
-from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS
 from naruto_daily.common.environment import model_environment_for_child
 
 from naruto_weekly import ARENA_WEEKLY_SECONDS
@@ -30,7 +29,7 @@ from .log_events import is_private_capture_message
 from .models import HttpError, ISO_PATTERN, TaskRecord, UUID_PATTERN, equal_secret, parse_submission
 from .queue import MockRedisQueue, RedisQueueError, RedisTaskQueue, SAFE_DRIVER_ERRORS, SAFE_TASK_ERROR
 from .run_logs import RedisRunReporter, TERMINAL as RUN_TERMINAL_STATUSES
-from .user_options import task_message
+from .user_options import task_message, task_timeout_seconds
 
 if TYPE_CHECKING:
     from .storage import ObjectStorage
@@ -358,10 +357,9 @@ class LoginRuntime:
         record = self._lookup(task_id)
         return record is not None and record.status == "qr_ready"
 
-    def _execution_deadline(self, event: dict[str, object], now: float) -> float:
-        duration = min(self.config.daily_timeout_seconds, DAILY_TIMEOUT_SECONDS)
-        # Older children omit this field; their compatibility budget is still
-        # capped at 50 minutes and must not reset after logged_in.
+    def _execution_deadline(self, event: dict[str, object], now: float, *, main_task: str | None = None) -> float:
+        # 按父进程收到的任务类型限时。旧版子进程省略截止时间时也用同一上限。
+        duration = task_timeout_seconds(main_task, self.config.daily_timeout_seconds)
         deadline = event.get("executionDeadline", now + duration)
         if (isinstance(deadline, bool) or not isinstance(deadline, (int, float))
                 or not math.isfinite(deadline) or deadline <= 0 or deadline > now + duration):
@@ -373,6 +371,7 @@ class LoginRuntime:
         *, daily: bool = False,
     ) -> bytes | None:
         self._check_interrupted(record)
+        main_task = record.user_options.get("mainTask")
         # Popen plus threaded pipe reads works with both Windows event-loop policies.
         # Public job configuration enters the child; Redis is also needed for model routing.
         if daily:
@@ -567,8 +566,9 @@ class LoginRuntime:
                                 or record.expires_at_ms <= time.time() * 1000):
                             raise ValueError("Unexpected authorization confirmation")
                         now = time.time()
-                        record.execution_deadline = self._execution_deadline(event, now)
-                        record.authorized_at = record.execution_deadline - self.config.daily_timeout_seconds
+                        record.execution_deadline = self._execution_deadline(event, now, main_task=main_task)
+                        duration = task_timeout_seconds(main_task, self.config.daily_timeout_seconds)
+                        record.authorized_at = record.execution_deadline - duration
                         timeout.reschedule(asyncio.get_running_loop().time()
                                            + max(0, record.execution_deadline - time.time()))
                         if self._redis_queue is not None:
@@ -592,7 +592,8 @@ class LoginRuntime:
                         if record.authorized_at is None:
                             # Older children combine authorization and final login.
                             record.authorized_at = record.daily_started_at
-                            record.execution_deadline = self._execution_deadline(event, record.daily_started_at)
+                            record.execution_deadline = self._execution_deadline(
+                                event, record.daily_started_at, main_task=main_task)
                             if self._redis_queue is not None:
                                 if not await self._redis_queue.mark_authorized(record):
                                     raise _TaskExpired
@@ -810,7 +811,8 @@ class LoginRuntime:
             "package": self.config.ldplayer_package,
             "commandTimeout": self.config.ldplayer_command_timeout_seconds,
             "dailyConfigPath": str(self.config.daily_config_path),
-            "dailyTimeoutSeconds": self.config.daily_timeout_seconds,
+            "dailyTimeoutSeconds": task_timeout_seconds(
+                record.user_options.get("mainTask"), self.config.daily_timeout_seconds),
             "userOptions": record.user_options,
             "loginType": record.login_type,
             **({'refreshQueueKey': self.config.redis_queue_key} if record.login_timeout_seconds else {}),
@@ -984,13 +986,14 @@ class LoginRuntime:
             self._run_reporter.emit(record, status=status, error_code=error_code,
                                     level="ERROR" if status == "failed" else "WARNING" if status == "interrupted" else "INFO")
         directory = self.config.ldplayer_state_dir / "runs"
+        duration = task_timeout_seconds(record.user_options.get("mainTask"), self.config.daily_timeout_seconds)
         result = {
             "taskId": record.id, "status": status, "updatedAt": time.time(),
             "startedAt": record.daily_started_at, "authorizedAt": record.authorized_at,
             "deadline": (record.execution_deadline if record.execution_deadline is not None else
-                         record.authorized_at + self.config.daily_timeout_seconds
+                         record.authorized_at + duration
                          if record.authorized_at is not None else
-                         record.daily_started_at + self.config.daily_timeout_seconds
+                         record.daily_started_at + duration
                          if record.daily_started_at is not None else record.expires_at_ms / 1000),
         }
         if record.scan_captured_at is not None:

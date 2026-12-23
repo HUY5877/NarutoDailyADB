@@ -10,6 +10,7 @@ from typing import Callable, Sequence
 
 from naruto_daily.common.adb_client import AdbClient, AdbError
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded, execution_scope
+from naruto_team_raid import TEAM_RAID_TIMEOUT_SECONDS
 from .config import ConfigError, Settings, load_settings
 from .runner import ActionRunner
 from .login_service.ldplayer import LDPlayerError, manual_session
@@ -139,8 +140,9 @@ def main(
         if not actions:
             print("没有可执行动作，任务未配置或已按选项跳过。")
             return 0
+        timeout = TEAM_RAID_TIMEOUT_SECONDS if args.task == "ten_tails" else DAILY_TIMEOUT_SECONDS
         with manual_session(None if args.dry_run else serial), execution_scope(
-                time.monotonic() + DAILY_TIMEOUT_SECONDS, sleep=sleep):
+                time.monotonic() + timeout, sleep=sleep):
             summary = ActionRunner(
                 client,
                 sleep=sleep,

@@ -146,7 +146,7 @@ class DailySession:
             raise RuntimeError("日常任务尚未设置截止时间")
         remaining = self._deadline - self._clock()
         if remaining <= 0:
-            raise DailyDeadlineExceeded("日常任务已超过截止时间")
+            raise DailyDeadlineExceeded("任务已超过截止时间")
         return remaining
 
     def _run(self, command: Sequence[str], *, text: bool):
@@ -169,7 +169,7 @@ class DailySession:
                 if budget_remaining <= timeout:
                     budget.raise_deadline_exceeded("执行时限已到，已终止 ADB 命令")
             if daily_remaining <= timeout:
-                raise DailyDeadlineExceeded("日常任务已超过截止时间") from exc
+                raise DailyDeadlineExceeded("任务已超过截止时间") from exc
             raise
         self._remaining()
         return result

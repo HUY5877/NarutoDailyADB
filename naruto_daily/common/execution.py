@@ -36,7 +36,7 @@ class ExecutionBudget:
         return remaining
 
     def raise_deadline_exceeded(self, message: str | None = None) -> NoReturn:
-        raise DailyDeadlineExceeded(message or "执行总时限已到，停止全部操作（日常总时限最多 50 分钟）")
+        raise DailyDeadlineExceeded(message or "执行总时限已到，停止全部操作")
 
     def sleep(self, seconds: float) -> None:
         self.sleep_impl(min(max(0.0, seconds), self.remaining()))

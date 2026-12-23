@@ -17,12 +17,12 @@ import time
 from typing import Callable, TextIO
 from uuid import UUID
 
-from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded
+from naruto_daily.common.execution import DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
 from naruto_team_raid import RaidGameExited
 
 from .log_events import forward_task_logs
-from .user_options import parse_user_options
+from .user_options import parse_user_options, task_timeout_seconds
 from .login_types import DEFAULT_LOGIN_TYPE, LOGIN_LABELS, parse_login_type
 
 
@@ -183,7 +183,7 @@ def _is_execution_timeout(error: BaseException, deadline: float, clock: Callable
     return isinstance(error, DailyDeadlineExceeded) or clock() >= deadline
 
 
-def _daily_options(message: dict[str, object]) -> tuple[Path, float] | None:
+def _daily_options(message: dict[str, object], main_task: str | None) -> tuple[Path, float] | None:
     has_path = "dailyConfigPath" in message
     has_timeout = "dailyTimeoutSeconds" in message
     if not has_path and not has_timeout:
@@ -196,7 +196,7 @@ def _daily_options(message: dict[str, object]) -> tuple[Path, float] | None:
     if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
             or not math.isfinite(timeout) or not 1 <= timeout <= 86_400):
         raise ValueError
-    return Path(path), min(float(timeout), DAILY_TIMEOUT_SECONDS)
+    return Path(path), min(float(timeout), task_timeout_seconds(main_task))
 
 
 def main(
@@ -222,8 +222,8 @@ def main(
             task_id, deadline, console_path, template, state_dir, package,
             command_timeout, pool_indices,
         ) = _validate(message, clock())
-        daily_options = _daily_options(message)
         user_options = parse_user_options(message.get("userOptions", {}))
+        daily_options = _daily_options(message, user_options.get("mainTask"))
         login_type = parse_login_type(message.get("loginType", DEFAULT_LOGIN_TYPE))
         if watchdog is not None:
             watchdog.cancel()
@@ -373,7 +373,7 @@ def main(
             with redirect_stdout(sys.stderr):
                 daily_session.finish_login(deadline)
             if clock() >= deadline:
-                raise DailyDeadlineExceeded("日常任务已超过截止时间")
+                raise DailyDeadlineExceeded("任务已超过截止时间")
             _send(output_stream, {"type": "logged_in"})
 
             phase = "daily"
@@ -409,7 +409,7 @@ def main(
                 else:
                     action_count = daily_session.run_daily(deadline)
             if clock() >= deadline and user_options.get('mainTask') != 'arena_weekly':
-                raise DailyDeadlineExceeded("日常任务已超过截止时间")
+                raise DailyDeadlineExceeded("任务已超过截止时间")
             if type(action_count) is not int or action_count < 0:
                 raise ValueError
             _send(output_stream, {"type": "daily_completed", "actionCount": action_count})

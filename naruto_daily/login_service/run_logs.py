@@ -13,7 +13,7 @@ from typing import Callable
 
 from .models import TaskRecord
 from .queue import SAFE_DRIVER_ERRORS, SAFE_REJECTION_ERRORS
-from .user_options import task_message
+from .user_options import task_message, task_timeout_seconds
 
 
 logger = logging.getLogger(__name__)
@@ -126,6 +126,7 @@ def iso_time(value: float | None = None) -> str:
 @dataclass
 class _Update:
     snapshot: dict
+    main_task: str | None
 
 
 class RedisRunReporter:
@@ -135,7 +136,7 @@ class RedisRunReporter:
     Events enter the SLS publisher immediately, independently of Redis. Run
     summaries always last at least seven days, even with a shorter legacy setting,
     so the website's recent-history view retains scan and completion times.
-    Active runs also reserve their full daily execution budget.
+    Active runs also reserve the execution budget of the selected task.
     """
 
     def __init__(self, config, queue, *, retention_seconds: int = 604_800,
@@ -246,7 +247,7 @@ class RedisRunReporter:
         self._states[record.id] = state
         pending = self._pending.setdefault(record.id, deque())
         pending.clear()
-        pending.append(_Update(state))
+        pending.append(_Update(state, record.user_options.get("mainTask")))
         self._wake.set()
 
     def refresh(self, record: TaskRecord) -> None:
@@ -261,7 +262,7 @@ class RedisRunReporter:
         self._states[record.id] = state
         pending = self._pending.setdefault(record.id, deque())
         pending.clear()
-        pending.append(_Update(state))
+        pending.append(_Update(state, record.user_options.get("mainTask")))
         self._wake.set()
 
     def finish(self, task_id: str) -> None:
@@ -294,7 +295,7 @@ class RedisRunReporter:
         prefix = self.config.redis_queue_key
         run_ttl = max(self.retention_seconds, 604_800)
         if update.snapshot["status"] not in TERMINAL:
-            run_ttl += self.config.daily_timeout_seconds
+            run_ttl += task_timeout_seconds(update.main_task, self.config.daily_timeout_seconds)
         result = await self.queue._call(
             "eval", _PUBLISH, 2, f"{prefix}:runs:{task_id}",
             f"{prefix}:refresh:{task_id}", self.queue.owner, str(update.snapshot["sequence"]),

@@ -97,6 +97,7 @@ def test_worker_still_confirms_game_authorization_and_home(
 
         def run_daily(self, deadline):
             assert self.local_raid_login
+            assert deadline == NOW + 3600
             calls.append('raid')
             if calls.count('raid') <= exits:
                 if expire:
@@ -106,7 +107,7 @@ def test_worker_still_confirms_game_authorization_and_home(
 
         def reserve_raid_retry(self, deadline, *, battle_retries):
             assert battle_retries is None
-            assert deadline == NOW + 3000
+            assert deadline == NOW + 3600
             return NOW + 180
 
     dependencies[0] = Manager
@@ -114,7 +115,7 @@ def test_worker_still_confirms_game_authorization_and_home(
     monkeypatch.setattr(ldplayer_worker, '_load_daily_session', lambda: Daily)
     code, events = invoke(monkeypatch, request(
         loginType='android_qq', userOptions=OPTIONS, captureUserId=USER, localRaidLogin=True,
-        captureAttemptId='a' * 32, dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=3000,
+        captureAttemptId='a' * 32, dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=3600,
     ), tuple(dependencies))
     assert code == expected_code
     cycle = ['reset_login', 'launch', 'inject', 'game_authorization', 'home', 'raid']
@@ -151,6 +152,7 @@ def test_parent_only_accepts_an_owned_authorized_raid_without_qr(
         run = runtime._run_child
 
         async def child(current, command, message, **kwargs):
+            assert message['dailyTimeoutSeconds'] == 3600
             plan = [emit({'type': 'stage', 'status': 'preparing_qr'})]
             if authorized:
                 plan.append(emit(AUTHORIZED))
@@ -166,6 +168,9 @@ def test_parent_only_accepts_an_owned_authorized_raid_without_qr(
             final = json.loads(await client.get(key))
             assert record.daily_status == result
             assert bool(final.get('loginAuthorized')) == (result == 'completed')
+            if result == 'completed':
+                assert record.execution_deadline == record.authorized_at + 3600
+                assert final['executionDeadline'] == record.execution_deadline
             assert record.scan_captured_at is None and not record.qr_published
             assert runtime.storage.put_ids == [] and pool.closed == [record.id]
             assert await client.llen(runtime.config.redis_queue_key) == 0

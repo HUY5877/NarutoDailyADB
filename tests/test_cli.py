@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import time
 
 import pytest
 
@@ -38,12 +39,18 @@ class FakeClient:
 
 def test_practice_only_applies_to_standalone_command(monkeypatch):
     from naruto_daily import runner
+    from naruto_daily.common.execution import current_execution
     client = FakeClient(['emulator-5554'], size=(1920, 1080))
     actions = []
-    monkeypatch.setattr(runner, 'handle_ten_tails',
-                        lambda device, action, **kwargs: actions.append((device, action)))
+
+    def raid(device, action, **kwargs):
+        assert started + 3600 <= current_execution().deadline <= time.monotonic() + 3600
+        actions.append((device, action))
+
+    monkeypatch.setattr(runner, 'handle_ten_tails', raid)
     config = str(Path(__file__).parents[1] / 'config.example.json')
     for extra, practice in [(['--practice'], True), ([], False)]:
+        started = time.monotonic()
         assert main(['run', 'ten_tails', '--config', config, *extra],
                     client_factory=lambda *a, **kw: client) == 0
         device, action = actions[-1]

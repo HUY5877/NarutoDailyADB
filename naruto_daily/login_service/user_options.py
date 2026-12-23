@@ -3,11 +3,20 @@
 from collections.abc import Mapping
 from typing import Literal, NotRequired, TypedDict, cast
 
+from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS
+from naruto_team_raid import TEAM_RAID_TIMEOUT_SECONDS
 from naruto_team_raid.messages import MESSAGES, RAID_NAMES, TeamRaidMode
 
 
 SecretRealmMode = Literal['once', 'all', 'skip']
 MainTask = Literal['daily', 'arena_weekly', 'team_raid']
+
+
+def task_timeout_seconds(main_task: str | None, daily_seconds: int = DAILY_TIMEOUT_SECONDS) -> int:
+    """游戏授权后开始计时。团本独立计时，周胜开战前沿用日常时限。"""
+    if main_task == 'team_raid':
+        return TEAM_RAID_TIMEOUT_SECONDS
+    return min(daily_seconds, DAILY_TIMEOUT_SECONDS)
 
 
 def task_message(options: Mapping[str, object], code: str | None, default: str) -> str:

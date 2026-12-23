@@ -868,9 +868,11 @@ def test_completion_event_does_not_hide_a_nonzero_child_exit(monkeypatch, tmp_pa
     asyncio.run(scenario())
 
 
-def test_ldplayer_child_receives_daily_configuration_and_uses_daily_protocol(monkeypatch, tmp_path):
+@pytest.mark.parametrize("task,expected", [("daily", 123), ("arena_weekly", 123), ("team_raid", 3600)])
+def test_ldplayer_child_receives_daily_configuration_and_uses_daily_protocol(monkeypatch, tmp_path, task, expected):
     async def scenario():
         record = record_with_ttl()
+        record.user_options["mainTask"] = task
         config = ServiceConfig(
             emulator_driver="ldplayer", ldplayer_console_path=tmp_path / "ldconsole.exe",
             daily_config_path=tmp_path / "daily.json", daily_timeout_seconds=123,
@@ -887,7 +889,7 @@ def test_ldplayer_child_receives_daily_configuration_and_uses_daily_protocol(mon
         assert captured["daily"] is True
         assert captured["current"] is record
         assert captured["message"]["dailyConfigPath"] == str(config.daily_config_path)
-        assert captured["message"]["dailyTimeoutSeconds"] == 123
+        assert captured["message"]["dailyTimeoutSeconds"] == expected
     asyncio.run(scenario())
 
 
@@ -946,6 +948,17 @@ def test_legacy_protocol_and_delayed_deadline_do_not_extend_execution_budget():
     assert runtime._execution_deadline({}, 1000) == 4000
     assert runtime._execution_deadline({"executionDeadline": 4000}, 1000) == 4000
     assert runtime._execution_deadline({"executionDeadline": 999}, 1000) == 999
+
+
+def test_raid_deadline_allows_one_hour_only_for_the_selected_task():
+    runtime = LoginRuntime(ServiceConfig(), MemoryStorage())
+    assert runtime._execution_deadline({}, 1000, main_task="team_raid") == 4600
+    assert runtime._execution_deadline({"executionDeadline": 4600}, 1000, main_task="team_raid") == 4600
+    with pytest.raises(ValueError, match="execution deadline"):
+        runtime._execution_deadline({"executionDeadline": 4601}, 1000, main_task="team_raid")
+    for task in ("daily", "arena_weekly"):
+        with pytest.raises(ValueError, match="execution deadline"):
+            runtime._execution_deadline({"executionDeadline": 4600}, 1000, main_task=task)
 
 
 @pytest.mark.parametrize("deadline", [3101, 3999, 4000])

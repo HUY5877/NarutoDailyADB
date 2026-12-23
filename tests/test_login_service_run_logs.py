@@ -414,11 +414,13 @@ def test_publisher_backpressure_keeps_last_accepted_cursor_in_summary():
     asyncio.run(scenario())
 
 
-def test_progress_outlives_qr_session_and_terminal_retention_resets_independently():
+@pytest.mark.parametrize("task,seconds", [("daily", 600), ("team_raid", 3600)])
+def test_progress_outlives_qr_session_and_terminal_retention_resets_independently(task, seconds):
     async def scenario():
         client, cfg = fake_client(), config(daily_timeout_seconds=600)
         queue = RedisTaskQueue(cfg, client=client)
         record = await claim(client, queue, session_ttl=5_000)
+        record.user_options["mainTask"] = task
         reporter = make_reporter(cfg, queue, retention_seconds=120)
         reporter.start()
         try:
@@ -436,7 +438,7 @@ def test_progress_outlives_qr_session_and_terminal_retention_resets_independentl
             reporter.emit(record, status="running_daily")
             await drain(reporter)
             assert await client.ttl(session_key) >= 604799
-            assert 605398 <= await client.ttl(run_key) <= 605400
+            assert 604798 + seconds <= await client.ttl(run_key) <= 604800 + seconds
             assert await client.exists(stream_key) == 0
             record.expires_at_ms = 1  # Login lease expires, retained run remains.
             reporter.emit(record, message="daily after QR expiration")

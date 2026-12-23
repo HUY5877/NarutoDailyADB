@@ -712,6 +712,42 @@ def test_daily_timeout_accepts_bounds_and_fractional_seconds(monkeypatch, tmp_pa
     assert events[-1] == {"type": "daily_completed", "actionCount": 0}
 
 
+@pytest.mark.parametrize("elapsed,success", [(3001, True), (3599, True), (3600, False)])
+def test_raid_one_hour_includes_login_finish(monkeypatch, tmp_path, elapsed, success):
+    now = 1_800_000_000
+    clock = [now]
+
+    class Session:
+        def __init__(self, **kwargs):
+            pass
+
+        def wait_for_authorization(self, deadline):
+            assert deadline == now + 300
+            clock[0] += 90
+
+        def finish_login(self, deadline):
+            assert deadline == now + 90 + 3600
+            clock[0] += 30
+
+        def run_daily(self, deadline):
+            assert deadline == now + 90 + 3600
+            clock[0] = now + 90 + elapsed
+            return 1
+
+    monkeypatch.setattr(ldplayer_worker, "_load_dependencies", lambda: daily_dependencies([]))
+    monkeypatch.setattr(ldplayer_worker, "_load_daily_session", lambda: Session)
+    message = request(now, dailyConfigPath=str(tmp_path / "daily.json"), dailyTimeoutSeconds=7200,
+                      userOptions={"mainTask": "team_raid", "teamRaidMode": "tailed_beasts"})
+    output = StringIO()
+    code = ldplayer_worker.main(input_stream=StringIO(json.dumps(message) + "\n"), output_stream=output,
+                                clock=lambda: clock[0], use_watchdog=False)
+    events = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert {"type": "authorized", "executionDeadline": now + 90 + 3600} in events
+    assert code == (0 if success else 1)
+    assert events[-1] == ({"type": "daily_completed", "actionCount": 1} if success
+                          else {"type": "error", "code": "daily_timeout"})
+
+
 @pytest.mark.parametrize("action_count", [None, True, -1, 1.5, "1"])
 def test_daily_completion_requires_a_nonnegative_integer_count(monkeypatch, tmp_path, action_count):
     class DailySession:
