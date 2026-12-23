@@ -172,9 +172,11 @@ class HostBattle:
             # 两帧都卡在上排同一侧时斜向回场，不沿用上次搜索后的反方向。
             move = approach((1306, 456), (690, 560))
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
-        if not move and missed_tail and elapsed - self.last_move >= 4 and frame.feet and frame.feet[1] >= 650:
-            # 开场斜移被打断时，趁脚圈还露在下沿先回场，不等它消失后再随意平移。
-            move = approach(frame.feet, (724, 560))
+        if not move and missed_tail and elapsed - self.last_move >= 4:
+            # 开场斜移被打断后，首领血条可能挡住下半圈。先按可见的脚圈回场。
+            feet = frame.feet or _tail_lower_feet(frame)
+            if feet and feet[1] >= 650:
+                move = approach(feet, (724, 560))
         if not move and stalled and (damage is not None or self.hit) and first_stage(frame):
             # 占比很低时橙条会短到读不出来。已命中过人柱力时只依靠当前敌我脚圈追击。
             move = _host_move(frame, require_target=damage is None)
@@ -235,9 +237,20 @@ def _bottom_ring(hsv):
     cyan = cv2.inRange(hsv, (85, 40, 122), (99, 255, 255))
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, arc, cv2.TM_CCOEFF_NORMED))
     if score < .45:
-        return False
+        return
     part = hsv[y:y + arc.shape[0], x:x + arc.shape[1]]
-    return cv2.countNonZero(player_glow(part) & arc) >= 20
+    if cv2.countNonZero(player_glow(part) & arc) >= 20:
+        return x + arc.shape[1] // 2, y + arc.shape[0]
+
+
+def _tail_lower_feet(frame):
+    # 避开两侧的摇杆和技能键。两边都有亮圈时不猜本号在哪边。
+    left = _bottom_ring(frame.hsv[730:, 160:720])
+    right = _bottom_ring(frame.hsv[730:, 720:1160])
+    if left and not right:
+        return left[0] + 160, left[1] + 730
+    if right and not left:
+        return right[0] + 720, right[1] + 730
 
 
 def _corner(frame):

@@ -431,6 +431,33 @@ def clipped_ring(f, x, *, bright=True):
         area[arc & (np.arange(w) < 27)] = (246, 223, 85)
 
 
+@pytest.mark.parametrize('x,side', [(324, 1), (880, -1)])
+def test_tail_tracks_the_half_ring_above_the_health_bar_when_opener_missed(x, side):
+    fight = TailBattle()
+    opening = scene('four_beasts')
+    opening.feet = (x + 64, 751)
+    assert (fight.step(opening, 1.2, (433, 0))[0] - 328) * side > 0
+    frame = scene('four_beasts')
+    frame.feet = None
+    clipped_ring(frame, x)
+    dx, dy, _ = fight.step(frame, 10, (480, 0))
+    assert (dx - 328) * side > 0 and dy < 740
+    assert fight.step(frame, 11, (480, 0)) is None
+    assert fight.step(frame, 15, (480, 16)) is None
+
+
+@pytest.mark.parametrize('case', ['dark', 'both', 'buttons', 'unknown', 'hit'])
+def test_tail_does_not_steer_by_uncertain_half_ring_or_unconfirmed_zero(case):
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.feet = None
+    clipped_ring(f, 1250 if case == 'buttons' else 324, bright=case != 'dark')
+    if case == 'both':
+        clipped_ring(f, 880)
+    damage = {'hit': (433, 25), 'unknown': None}.get(case, (433, 0))
+    assert fight.step(f, 6, damage) is None
+
+
 @pytest.mark.parametrize('x,expected', [(11, (566, 665, 1290)), (1301, (114, 649, 1570))])
 def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
     f = scene('masked_man')
