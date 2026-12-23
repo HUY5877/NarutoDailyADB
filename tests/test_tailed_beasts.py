@@ -498,6 +498,34 @@ def test_statue_does_not_steer_on_stale_or_conflicting_edge_evidence(gap):
     assert fight.step(right, 12.5 if gap == 'stale' else 11.2, (438, 62)) is None
 
 
+def right_wall_arc(color=(247, 220, 76)):
+    f = scene('masked_man')
+    cv2.ellipse(f.bgr, (1350, 547), (58, 17), 0, -65, 65, color, 8)
+    f.bgr[455:596, 1216:1377] = 0
+    return f
+
+
+def test_statue_returns_from_right_wall_when_only_the_arc_outside_a_skill_is_visible():
+    fight = StatueBattle()
+    f = right_wall_arc()
+    assert fight.step(scene('masked_man'), 1, (433, 26)) is None
+    assert fight.step(f, 8, (433, 13)) is None
+    assert fight.step(f, 9, (433, 10)) == (114, 649, 1570)
+    assert fight.step(f, 10, (433, 10)) is None
+
+
+@pytest.mark.parametrize('case', ['dim', 'flash', 'both', 'progress'])
+def test_statue_requires_an_unambiguous_right_edge_and_stalled_damage(case):
+    f = right_wall_arc((172, 146, 46)) if case == 'dim' else right_wall_arc()
+    if case == 'flash':
+        f.bgr[469:611, 1378:] = (250, 220, 40)
+    if case == 'both':
+        clipped_ring(f, 11)
+    fight = StatueBattle()
+    assert fight.step(f, 1, (433, 10)) is None
+    assert fight.step(f, 8, (433, 11 if case == 'progress' else 10)) is None
+
+
 def test_statue_rejects_dark_or_ambiguous_clipped_rings_and_skill_glow():
     dark, both, button = [scene('masked_man') for _ in range(3)]
     clipped_ring(dark, 11, bright=False)

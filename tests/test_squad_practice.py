@@ -318,6 +318,21 @@ def test_settlement_then_immediate_new_fight_resets_damage_without_map(cls):
     assert r.client.skills and not r.client.taps
 
 
+@pytest.mark.parametrize('cls', RAIDS)
+def test_end_of_victory_flash_does_not_start_another_battle(cls, caplog):
+    settling = scene(cls, 'squad_settling', 'squad_pause', 'squad_clock')
+    settling.attack_button = True
+    dimmed = scene(cls, 'squad_pause', 'squad_clock')
+    done = victory(cls)
+    raid = setup_raid(cls, settling, dimmed, dimmed, action(cls), scene(cls), done)
+    fight = SquadFight(raid)
+    fight.command(action(cls), 0)
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert fight.run() is done
+    assert not raid.client.skills and not raid.client.moves
+    assert '本号伤害' not in caplog.text
+
+
 def test_damage_logs_do_not_count_unknown_or_repeated_frames_as_new_results(caplog):
     raid = setup_raid(WarPractice)
     fight = SquadFight(raid)

@@ -253,10 +253,23 @@ def _tail_lower_feet(frame):
         return right[0] + 720, right[1] + 730
 
 
+def _right_wall_ring(frame, blue):
+    # 贴近右墙时脚圈中心正好在技能键后。只看按钮右边露出的青色弧，排除大块特效。
+    strip = blue[:194, 1377:]
+    x, y, w, h = cv2.boundingRect(strip)
+    if not (20 <= w <= 55 and 20 <= h <= 60 and 69 <= y <= 119):
+        return False
+    arc = strip[y:y+h, x:x+w]
+    bright = player_glow(frame.hsv[446+y:446+y+h, 1377+x:1377+x+w])
+    return 240 <= cv2.countNonZero(arc) <= 1200 and cv2.countNonZero(bright & arc) >= 60
+
+
 def _corner(frame):
     # 白面具常把人击退到伤害栏下方。先找两侧完整的脚圈，排除右侧技能按钮的蓝光。
     blue = cv2.inRange(frame.hsv[446:734], (85, 40, 122), (106, 255, 255))
-    blue[10:151, 1216:1377] = 0
+    wall_ring = _right_wall_ring(frame, blue)
+    # 技能键旁的半圈不能再当作完整脚圈参与打分，尤其是队友的暗蓝弧。
+    blue[10:151, 1216:] = 0
 
     def ring(strip):
         if cv2.countNonZero(strip) > 9000:
@@ -271,7 +284,7 @@ def _corner(frame):
         return
 
     left = _bottom_ring(frame.hsv[-52:, :285])
-    right = _bottom_ring(frame.hsv[-52:, -285:])
+    right = _bottom_ring(frame.hsv[-52:, -285:]) or wall_ring
     if left and right:
         return
     if left or right:

@@ -28,7 +28,8 @@ class SquadFight(Combat):
         self.phase = None
         self._reset_battle()
 
-    def _reset_battle(self):
+    def _reset_battle(self, *, settling=False):
+        self.settling = settling
         self.battle = None
         self.dead = self.reported_damage = False
 
@@ -143,6 +144,15 @@ class SquadFight(Combat):
                     raise VisualError('游戏要求重启更新，暂停团本')
                 if frame.page == 'disband':
                     raise VisualError('检测到解散团队确认框，停止点击')
+                if self.settling:
+                    # 胜利字样淡出时，上一战的技能键和伤害条会短暂亮回来。
+                    # 过场未出现就先等一帧，避免把它算成新战斗并继续出招。
+                    if frame.stage == 'battle':
+                        self.settling = False
+                        self.raid.pause(.65)
+                        continue
+                    if not frame.has('squad_pause', .45):
+                        self.settling = False
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
                     if frame.stage == 'map':
@@ -183,8 +193,10 @@ class SquadFight(Combat):
                 position = self.raid.member.loading_position(frame)
                 self.captain.transition(position)
                 # 队长立即选下一战时，地图和席位可能都来不及出现。
-                if position or (not frame.page and waiting_for_result(frame)):
+                if position:
                     self._reset_battle()
+                elif not frame.page and waiting_for_result(frame):
+                    self._reset_battle(settling=True)
                 self.raid.pause(.71)
         raise VisualError(f'{self.raid.name}长时间未确认小战、地图或结算')
 
