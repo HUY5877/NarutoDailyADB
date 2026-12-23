@@ -34,6 +34,8 @@ class SquadCaptain:
         self.loading = None
         self.pending_squad = None
         self.pending_at = 0
+        self.hidden_name = None
+        self.stepped_aside = set()
 
     def _assign(self, status):
         if status != self.is_captain:
@@ -45,7 +47,7 @@ class SquadCaptain:
     def transition(self, position=None):
         """加载页连续两次确认换位后，等地图上的红旗重新确认队长。"""
         self.flags = self.stable = 0
-        self.pending_squad = None
+        self.pending_squad = self.hidden_name = None
         if position in (1, 2, 3) and position == self.loading and position != self.position:
             self.position = position
             self._assign(False)
@@ -72,6 +74,19 @@ class SquadCaptain:
         if self.level == 140:
             return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
+    def _step_aside(self, phase, now):
+        # 尾兽战场转场时所有人叠在出生点。连续看不清队号和红旗，走出人群再核对身份。
+        if phase not in (2, 3) or phase in self.stepped_aside:
+            return
+        if not self.hidden_name or self.hidden_name[0] != phase or now - self.hidden_name[2] > 3:
+            self.hidden_name = phase, now, now
+            return
+        _, start, _ = self.hidden_name
+        self.hidden_name = phase, start, now
+        if now - start >= 8:
+            self.stepped_aside.add(phase)
+            return '移出人群复核队号', (600, 794, 740)
+
     def step(self, frame, now, flag, squad=None):
         """只按本号的红旗选关。换队先停手，等地图连续两次显示相同的新队号。"""
         self.loading = None
@@ -82,6 +97,12 @@ class SquadCaptain:
         if frame.page or not on_team_map(frame):
             self.transition()
             return None
+        if self.level == 140 and not self.is_captain and flag is None and squad is None:
+            action = self._step_aside(map_phase(frame), now)
+            if action:
+                return action
+        else:
+            self.hidden_name = None
         if squad in (1, 2, 3, 4) and squad != self.squad:
             self._assign(False)
             if squad != self.pending_squad or now - self.pending_at > 3:

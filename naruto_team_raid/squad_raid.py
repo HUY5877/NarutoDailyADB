@@ -49,7 +49,10 @@ class SquadFight(Combat):
             self.raid.pause(.83)
             return
         label, command = action
-        LOGGER.info('第 %d 队小队长选择%s', self.captain.squad, label)
+        if self.captain.is_captain:
+            LOGGER.info('第 %d 队小队长选择%s', self.captain.squad, label)
+        else:
+            LOGGER.info('%s本号名牌持续被遮挡，%s', self.raid.name, label)
         if len(command) == 2:
             self.raid.tap(*command, delay=1.6)
         else:

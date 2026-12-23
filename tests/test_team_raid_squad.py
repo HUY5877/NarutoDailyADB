@@ -115,6 +115,41 @@ def test_loading_twice_and_unconfirmed_squad_cannot_assign_authority():
     assert not captain.is_captain
 
 
+def crowded_map(phase=2, *extra):
+    return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', f'phase_{phase}', *extra)
+
+
+def test_hidden_beast_member_steps_aside_once_per_phase_then_rechecks_identity():
+    captain = SquadCaptain(140, (2, 3))
+    for phase, start in ((2, 0), (3, 50)):
+        f = crowded_map(phase)
+        for t in range(start, start + 8):
+            assert captain.step(f, t, None) is None
+        assert captain.step(f, start + 8, None) == ('移出人群复核队号', (600, 794, 740))
+        assert not captain.is_captain and not captain.attempt
+        for t in range(start + 9, start + 22):
+            assert captain.step(f, t, None) is None
+    assert captain.step(f, 73, True, 4) is None
+    assert not captain.is_captain
+    assert captain.step(f, 74, True, 4) is None
+    assert captain.is_captain and captain.squad == 4
+
+
+@pytest.mark.parametrize('reason', ['other_level', 'first', 'flag', 'squad', 'popup', 'gap', 'loading', 'wait'])
+def test_stepping_aside_only_for_continuously_unreadable_beast_maps(reason):
+    captain = SquadCaptain(110 if reason == 'other_level' else 140, (2, 3))
+    f = crowded_map(1 if reason == 'first' else 2)
+    for t in range(11):
+        if t == 6 and reason == 'loading':
+            captain.transition()
+        if 4 <= t <= 7 and reason == 'gap':
+            continue
+        view = f
+        if t == 6 and reason in ('popup', 'wait'):
+            view = crowded_map(2, 'confirm' if reason == 'popup' else 'squad_wait_captain')
+        assert captain.step(view, t, False if reason == 'flag' else None, 2 if reason == 'squad' else None) is None
+
+
 def test_two_clear_map_readings_can_recover_a_missing_seat():
     captain = SquadCaptain(110, None)
     f = pain_map()
