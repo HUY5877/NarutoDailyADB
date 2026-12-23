@@ -292,7 +292,11 @@ def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(m
     assert travel(f, 'right', 2)[1] > 826
     assert travel(f, 'right', 7, spawn=True) == travel(f, 'right', 7)
     monkeypatch.setattr(navigation, 'player_ring', lambda _: (1318, 559))
-    assert travel(f, 'right', 3, spawn=True) == (626, 818, 1050)
+    assert travel(f, 'right', 2, spawn=True) == (626, 818, 1050)
+    # 连续平推仍在出生房时只插入一次短斜推。
+    assert travel(f, 'right', 3, spawn=True) == (626, 670, 640)
+    assert travel(f, 'right', 4, spawn=True) == (626, 818, 1050)
+    assert travel(f, 'right', 3) != (626, 670, 640)
     monkeypatch.setattr(navigation, 'portal', lambda *_: (.94, 1310, 425))
     assert travel(f, 'right', 3, spawn=True) == travel(f, 'right', 3)
 

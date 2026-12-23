@@ -159,7 +159,8 @@ def travel(frame, way, attempt, *, spawn=False):
         if feet[1] > 590:
             return _steer(66, 555 - feet[1], 605)
         if feet[1] >= 525:
-            return 626, 818, 1050
+            # 抵住门下沿连续平推无效时，向右上调整一次，再读地图。
+            return (626, 670, 640) if attempt == 3 else (626, 818, 1050)
     # 二阶段聊天栏会挡住左门。已经贴墙且仍在门下时先向左上走，下一帧再看位置。
     if (way == 'left' and 0 < attempt <= 3 and gate[0] < .73 and feet
             and feet[0] < 180 and feet[1] >= 525 and not frame.attack_button and frame.stage == 2):
