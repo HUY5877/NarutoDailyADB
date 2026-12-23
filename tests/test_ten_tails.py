@@ -738,6 +738,24 @@ def test_first_camp_side_portal_is_higher_than_standard_door(way, arrow, feet):
     assert y < 650 and 450 < duration < 800
 
 
+@pytest.mark.parametrize('attempt', [0, 2])
+def test_first_camp_uses_own_name_to_find_upper_door_on_the_left(attempt):
+    member = RaidMember(np.random.default_rng(17).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (1, 1)
+    image = combat(1, pos, 'guide', fist=False).bgr
+    image[350:372, 440:462] = (30, 240, 30)
+    image[309:341, 549:706] = member.map_name[:, :, None]
+    frame = Frame(image)
+    assert not frame.feet and direction(frame, 1, pos) == 'up'
+    gate_x, gate_y = frame.doors(1)['up']
+    assert travel(frame, 1, pos, (2, 1), 'up', attempt, member) == steer(gate_x - 594, gate_y - 653)
+    frame.attack_button = True
+    assert travel(frame, 1, pos, None, 'up', attempt, member) == travel(frame, 1, pos, None, 'up', attempt)
+    frame.attack_button = False
+    frame.feet = (382, 618)
+    assert travel(frame, 1, pos, None, 'up', attempt, member) == steer(gate_x - 382, gate_y - 618)
+
+
 @pytest.mark.parametrize('pos,way,x', [((0, 1), 'right', 1380), ((2, 1), 'left', 80)])
 def test_defeated_hand_walks_directly_to_lit_exit_once_before_fine_adjustment(pos, way, x):
     frame = combat(1, pos, dead=True)

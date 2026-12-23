@@ -51,10 +51,14 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         right = way == 'right'
         if frame.near_blue_door(1380 if right else 80, 650):
             return (636 if right else 30), 817, 2200
-    if stage == 1 and way == 'up' and frame.feet:
-        gate = frame.doors(stage)['up']
-        if frame.feet[1] < 720 or frame.feet[0] > gate[0]:
-            return steer(gate[0] - frame.feet[0], gate[1] - frame.feet[1])
+    if stage == 1 and way == 'up':
+        gate = frame.doors(stage).get('up')
+        feet = frame.feet
+        if not feet and gate and member and not frame.attack_button:
+            # 从右手房回营地时，上门可能在左边。脚圈被挡住就按本号名牌定位。
+            feet = member.six_feet(frame, 344)
+        if feet and gate and (feet[1] < 720 or feet[0] > gate[0]):
+            return steer(gate[0] - feet[0], gate[1] - feet[1])
     if stage == 2 and way == 'up' and pos[1] in (1, 2) and not frame.attack_button:
         # 同一格没有分裂体时地图会放大，出生点只看到下门和右门，上门在左侧屏外。
         gate = frame.doors(stage).get('up')
