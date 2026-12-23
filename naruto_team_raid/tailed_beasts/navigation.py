@@ -24,6 +24,18 @@ def _rotate(items, start):
     return items[start:] + items[:start]
 
 
+def _utakata_target(frame, point):
+    # 羽高的名牌可能点不进。只有蓝衣、橙腰带完整露在队伍栏右侧时才点本人。
+    x, y = point
+    if x >= 450:
+        body = frame.hsv[y + 22:y + 73, x - 130:x - 78]
+        robe = cv2.inRange(body, (95, 42, 161), (112, 108, 237))
+        belt = cv2.inRange(body, (5, 128, 118), (22, 255, 234))
+        if cv2.countNonZero(robe) > 800 and cv2.countNonZero(belt) > 300:
+            return x - 104, y + 46
+    return point
+
+
 def _hosts(frame, squad, attempt):
     alive = _alive(frame, HOSTS, 28)
     if not alive:
@@ -34,6 +46,8 @@ def _hosts(frame, squad, attempt):
             if name in alive:
                 point = plate(frame, NAMES[name], .58)
                 if point:
+                    if name == '羽高' and len(alive) == 1 and attempt % 2:
+                        point = _utakata_target(frame, point)
                     return name, point
     left = '二位由木人' in alive and ('汉' not in alive or attempt % 2)
     if attempt % 4 == 3:

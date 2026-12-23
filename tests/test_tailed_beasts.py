@@ -529,6 +529,20 @@ def test_hosts_rotate_only_through_colored_portraits():
     assert select(target_map(1, 'beast_utakata'), 1, 0) is None
 
 
+def test_last_utakata_retry_alternates_only_with_visible_robe_and_belt():
+    frame = target_map(1, 'beast_utakata', alive=(1008,))
+    label = ('羽高', (509, 176))
+    body = ('羽高', (405, 222))
+    assert select(frame, 3, 1) == label
+    patch = frame.hsv[198:249, 379:431]
+    patch[:] = (102, 73, 205)
+    assert select(frame, 3, 1) == label
+    patch[10:21] = (13, 146, 180)
+    assert [select(frame, 3, n) for n in range(4)] == [label, body, label, body]
+    frame.hsv[18:58, 846:876, 1] = 150
+    assert select(frame, 3, 1) == label
+
+
 def test_mask_support_then_remaining_beasts_only():
     frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(754, 821, 889))
     assert select(frame, 4, 0)[0] == '白面具'
