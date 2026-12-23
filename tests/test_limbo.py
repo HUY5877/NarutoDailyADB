@@ -354,6 +354,26 @@ def test_madara_recovers_from_a_persistent_edge_only(monkeypatch, x, sign):
     assert boss.move(f, 13) is None
 
 
+def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monkeypatch):
+    from naruto_team_raid.limbo import battle
+
+    frame = scene()
+    frame.attack_button = True
+    plan = BattlePlan()
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (1391, 755))
+
+    def act(now):
+        return plan.step(frame, 1, (0, 0), [], now)
+
+    assert act(0) == ('waiting', None)
+    assert act(1) == act(2) == ('fight', None)
+    label, (x, y, duration) = act(3)
+    assert label == 'adjust' and x < 328 and y < 826 and duration <= 1200
+    assert act(4) == ('fight', None)
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (740, 660))
+    assert act(9) == act(10) == act(11) == ('fight', None)
+
+
 def test_madara_follows_arrow_before_falling_back_to_the_center(monkeypatch):
     from naruto_team_raid.limbo import battle
     from naruto_team_raid import pursuit

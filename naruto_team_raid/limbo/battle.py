@@ -33,7 +33,8 @@ class MadaraBattle:
             return None
         self.edge = None
         self.next_move = now + 4
-        return (610 if side == 'left' else 46), 818, 970
+        # 被击退到下角时同时往上靠，避免沿场地下沿横着追。
+        return (610 if side == 'left' else 46), 738 if feet[1] > 680 else 818, 970
 
 
 class BattlePlan:
@@ -56,7 +57,6 @@ class BattlePlan:
         self.attempt = 0
         self.zetsu_gone = None
         self.ghost = GhostRoom()
-        self.chase = Pursuit()
         self.boss = MadaraBattle()
 
     def _finished(self, frame, targets, now):
@@ -77,9 +77,7 @@ class BattlePlan:
 
     def _fight(self, frame, now):
         move = None
-        if self.phase == 1:
-            move = self.chase.follow(frame, now)
-        elif self.phase == 3 and self.pos == BOSS_ROOM:
+        if self.phase == 1 or (self.phase == 3 and self.pos == BOSS_ROOM):
             move = self.boss.move(frame, now)
         elif self.way != 'fight':
             feet = player_ring(frame)
