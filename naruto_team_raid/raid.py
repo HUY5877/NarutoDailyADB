@@ -14,6 +14,12 @@ LOGGER = logging.getLogger('naruto_daily')
 MIN_BATTLE_SECONDS = 18 * 60
 
 
+class RaidUnavailable(VisualError):
+    def __init__(self, frame, reason):
+        super().__init__(reason)
+        self.frame = frame
+
+
 class TeamRaid:
     difficulty = None
     final_step = 5
@@ -52,15 +58,22 @@ class TeamRaid:
         self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
         self.pause(delay)
 
-    def wait(self, *pages, timeout=16, allow_rejoin=False):
+    def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None):
         end = self.clock() + timeout
         previous = None
+        unchanged = 0
         while self.clock() < end:
             frame = self.frame()
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
             if frame.page in pages:
                 return frame
+            if unchanged_menu is not None:
+                # 给切换动画和迟到的确认框留足时间。弹窗、黑屏或换页不能当作未解锁。
+                if frame.raid_menu != unchanged_menu:
+                    unchanged_menu = None
+                else:
+                    unchanged += 1
             if allow_rejoin:
                 # 闪退后再次点挑战可能直接进原战场，先等连续两帧，正常确认框优先。
                 stage = frame.stage if not frame.page and not frame.has('confirm') and not frame.has('cancel') else None
@@ -70,6 +83,9 @@ class TeamRaid:
                     return frame
                 previous = stage
             self.pause(.4)
+        if unchanged_menu is not None and unchanged >= 3:
+            reason = '未能选中' if frame.page == 'menu' else '未能开启挑战'
+            raise RaidUnavailable(frame, reason)
         raise VisualError(f'{self.name}未识别到预期界面 {pages}，停止点击')
 
     def home_member(self, frame):
@@ -89,8 +105,26 @@ class TeamRaid:
             open_team_menu(self, frame)
             frame = self.wait('menu', self.frame_type.selected_page)
         if frame.page == 'menu':
-            self.tap(*self.selection_point)
-            frame = self.wait(self.frame_type.selected_page)
+            frame = self.choose_raid(frame)
+        return frame
+
+    def choose_raid(self, frame):
+        """只点列表里已显示的目标。转场时左栏可能会分批出现。"""
+        end = self.clock() + 16
+        previous = None
+        while frame.page == 'menu':
+            menu = frame.raid_menu
+            if menu and menu.highest < self.level:
+                if menu == previous:
+                    raise RaidUnavailable(frame, '未在列表中显示')
+            elif menu and menu.selected != self.level:
+                self.tap(*self.selection_point)
+                return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+            if self.clock() >= end:
+                raise VisualError(f'{self.name}未能确认团本列表，停止点击')
+            previous = menu
+            self.pause(.9)
+            frame = self.wait('menu', self.frame_type.selected_page, timeout=end - self.clock())
         return frame
 
     def return_home(self, frame):
@@ -126,7 +160,8 @@ class TeamRaid:
             self.return_home(frame)
             return None
         self.tap(1270, 675)
-        next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active)
+        next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active,
+                               unchanged_menu=None if active else frame.raid_menu)
         if not next_frame.page and next_frame.stage:
             self.progress(1, f'{self.name}已回到原战场，继续挑战')
             return next_frame
@@ -469,7 +504,14 @@ class TeamRaid:
                 if practice or not frame.final_claim:
                     raise VisualError('当前任务未完成，无法从任务面板判断房间状态')
             else:
-                frame = self.enter(self.select(frame), practice, retry=attempt > 0)
+                try:
+                    frame = self.enter(self.select(frame), practice, retry=attempt > 0)
+                except RaidUnavailable as error:
+                    if attempt or self.rejoin_only:
+                        raise
+                    self.progress(0, f'{self.name}{error}，跳过本次团本。请确认角色已达 {self.level} 级并已解锁该副本')
+                    self.return_home(error.frame)
+                    return 'skipped'
             if self.rejoin_only and (frame is None or frame.page or not frame.stage):
                 raise VisualError(f'{self.name}未回到原战场，不再匹配新队伍')
             if frame is None:

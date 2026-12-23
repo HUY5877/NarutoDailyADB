@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager
 from functools import cached_property, lru_cache
 from pathlib import Path
 from time import monotonic
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -183,6 +184,11 @@ def live_frames(raid):
             raid._read_frame = None
 
 
+class RaidMenu(NamedTuple):
+    selected: int
+    highest: int
+
+
 class Frame:
     # 扣券提示、任务标题、组队大厅和选择页都按同一个副本识别。
     selected_page = 'ten'
@@ -217,6 +223,30 @@ class Frame:
 
     def has(self, name, minimum=.80):
         return self.locate(name)[0] >= minimum
+
+    @cached_property
+    def raid_menu(self):
+        """读取高亮行和连续列表的末行。末行只表示可见范围，不能据此推算角色等级。"""
+        if self.page not in ('menu', self.selected_page) or not self.has('challenge'):
+            return None
+        selected = highest = None
+        ended = False
+        for level, label in ((110, 'pain_selected'), (130, 'war_selected'), (140, 'beast_selected'),
+                             (150, 'selected'), (160, 'limbo_selected')):
+            y = ORIGINS[label][1]
+            # 未选中行的文字约有 1000 个亮点。空行偶尔飘过金色光点。
+            count = cv2.countNonZero(self.mask[y:y + 60, 121:247])
+            if count < 120:
+                ended = True
+                continue
+            if ended or count < 600:
+                return None
+            highest = level
+            if self.has(label):
+                if selected is not None:
+                    return None
+                selected = level
+        return RaidMenu(selected, highest) if selected is not None else None
 
     def find(self, name, region, minimum=.80):
         score, point = self.locate(name, region)

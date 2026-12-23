@@ -35,6 +35,7 @@ class LimboBattle(SixPlayerBattle):
 
 
 class LimboRaid(TeamRaid):
+    level = 160
     name = '轮墓边狱'
     selection_point = (179, 572)
     frame_type = LimboFrame

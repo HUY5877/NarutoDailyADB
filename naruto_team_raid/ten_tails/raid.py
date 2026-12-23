@@ -5,6 +5,7 @@ from .battle import Battle
 
 
 class Raid(TeamRaid):
+    level = 150
     name = '十尾人柱力'
     selection_point = (185, 478)
     frame_type = Frame
