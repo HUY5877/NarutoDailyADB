@@ -327,6 +327,41 @@ def test_stalled_room_is_replaced_inside_the_same_queue_budget(extra, seconds):
     assert seconds < device.time < seconds + 9
 
 
+def occupied_squad(count, *labels):
+    image = member(*labels).bgr
+    cards = [(x, y) for y in (316, 582) for x in (146, 361, 576, 828, 1043, 1258)]
+    for x, y in cards[:count]:
+        image[y:y+20, x:x+20] = 255
+    frame = Frame(image)
+    assert frame.squad_occupancy == count
+    return frame
+
+
+def test_growing_squad_waits_for_new_members_without_resetting_on_swaps(monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: False)
+    room = RoomWait(set())
+    for t, count in [(0, 2), (17, 6), (25, 9), (30, 9), (32, 7), (38, 9)]:
+        assert room.check(occupied_squad(count), t) is None
+    assert '40 秒' in room.check(occupied_squad(9), 40)
+    room = RoomWait(set())
+    for t, count in [(0, 5), (25, 6), (36, 7), (48, 8), (58, 10)]:
+        assert room.check(occupied_squad(count), t) is None
+    assert '60 秒' in room.check(occupied_squad(10), 60)
+
+
+def test_growing_squad_still_leaves_ads_and_stalled_full_rooms(monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: False)
+    room = RoomWait(set())
+    assert room.check(occupied_squad(5), 0) is None
+    assert room.check(occupied_squad(9), 25) is None
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: True)
+    assert '拉客' in room.check(occupied_squad(10), 30)
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', lambda _: False)
+    assert room.check(occupied_squad(12), 31) is None
+    assert room.check(occupied_squad(9), 45) is None
+    assert '15 秒' in room.check(occupied_squad(12), 46)
+
+
 def test_queue_clock_does_not_count_as_room_wait_or_trigger_more_taps():
     device = Device(lobby(), *[lobby(queued=True)] * 45, lobby(), lobby(queued=True),
                     member('six'), member('full'), picture('skip'))

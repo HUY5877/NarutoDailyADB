@@ -311,6 +311,14 @@ class Frame:
         # 人数常被进场公告挡住。检查最左列两张卡的完整昵称和战力，兼容短昵称和空位。
         return any(np.count_nonzero(self.mask[y:y + 54, 133:283]) > 140 for y in (313, 579))
 
+    @cached_property
+    def squad_occupancy(self):
+        # 十二人房顶部的人数可能被公告挡住。空座没有卡片下方的昵称和战力。
+        if not self.twelve_seats:
+            return 0
+        return sum(cv2.countNonZero(self.mask[y:y + 51, x:x + 130]) > 145
+                   for y in (316, 582) for x in (146, 361, 576, 828, 1043, 1258))
+
     @property
     def advertising(self):
         # 只查队名和两排昵称，不扫进场公告和世界消息。

@@ -51,6 +51,8 @@ class RoomWait:
     def check(self, frame, now):
         if self.joined is None:
             self.joined = now
+            self.wait_until = now + 30
+            self.peak = 0
         if self.code is None:
             self.code = frame.room_code
         if self.blocked:
@@ -58,12 +60,21 @@ class RoomWait:
         if self.preparations >= 3:
             return '连续 3 次准备后仍未开战'
         # 公告可能遮住其中一行。满过一次就开始计时，换人不无限重置。
-        if self.full is None and (frame.has('full') or frame.has('six', .91) or frame.has('twelve', .91)):
+        count = frame.squad_occupancy
+        if self.full is None and (count == 12 or frame.has('full') or frame.has('six', .91)
+                                  or frame.has('twelve', .91)):
             self.full = now
-        if self.full is not None and now - self.full >= 15:
-            return '满员后等了 15 秒仍未开团'
-        if now - self.joined >= 30:
-            return '进房 30 秒仍未开团'
+        if self.full is not None:
+            if now - self.full >= 15:
+                return '满员后等了 15 秒仍未开团'
+        else:
+            # 十二人房凑齐一半后，只为新的人数峰值延长等待。反复换人不能续时。
+            if count > self.peak:
+                self.peak = count
+                if count >= 6:
+                    self.wait_until = min(self.joined + 60, max(self.wait_until, now + 15))
+            if now >= self.wait_until:
+                return f'进房 {int(now - self.joined)} 秒仍未开团'
         if self.new_ad(frame):
             return '识别到拉客广告'
         return None
