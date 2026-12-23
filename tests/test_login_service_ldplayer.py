@@ -3,8 +3,11 @@ import json
 import multiprocessing
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -308,6 +311,40 @@ def stopped_pool(tmp_path, monkeypatch):
     service.reset_pool()
     instance = service.allocate(TASK_ID, clock.time() + 10)
     return service, instance, fake, clock
+
+
+@pytest.mark.parametrize("scenario", [
+    "shrink", "unconfigured", "bad_size", "wrong_pid", "other_window",
+    "minimized", "maximized", "smaller", "same", "closed",
+])
+def test_start_resizes_only_the_configured_new_player(stopped_pool, monkeypatch, scenario):
+    service, instance, fake, clock = stopped_pool
+    monkeypatch.setattr(sys.modules[__name__], "row", lambda index, name, running:
+                        f"{index},{name},101,102,1,88,89,1920,1080,280" if running
+                        else f"{index},{name},0,0,0,-1,-1,1920,1080,280")
+    path = service.state_dir / ("window-1.json" if scenario == "unconfigured" else "window-0.json")
+    path.write_text(json.dumps({"width": -1 if scenario == "bad_size" else 461, "height": 293}))
+    rect = {"smaller": (10, 5, 390, 250), "same": (10, 5, 471, 298)}.get(scenario, (10, 5, 990, 600))
+    show = {"minimized": 2, "maximized": 3}.get(scenario, 1)
+    gui = SimpleNamespace(
+        GetClassName=lambda h: "Other" if scenario == "other_window" else "LDPlayerMainFrame",
+        GetWindowPlacement=lambda h: (0, show),
+        GetWindowRect=lambda h: rect,
+        SetWindowPos=Mock(side_effect=OSError if scenario == "closed" else None),
+    )
+    monkeypatch.setitem(sys.modules, "win32gui", gui)
+    monkeypatch.setitem(sys.modules, "win32process", SimpleNamespace(
+        GetWindowThreadProcessId=lambda h: (9, 88 if scenario != "wrong_pid" else 77)))
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(
+        SW_SHOWNORMAL=1, SWP_NOMOVE=2, SWP_NOZORDER=4, SWP_NOACTIVATE=16,
+        SWP_NOOWNERZORDER=512, SWP_ASYNCWINDOWPOS=16384))
+
+    assert service.start(instance, clock.time() + 10) == "emulator-5570"
+    if scenario in {"shrink", "closed"}:
+        gui.SetWindowPos.assert_called_once_with(101, 0, 0, 0, 461, 293, 2 | 4 | 16 | 512 | 16384)
+    else:
+        gui.SetWindowPos.assert_not_called()
+    assert [c[4:] for c in fake.calls if c[3:5] == ("shell", "wm")] == [("wm", "size")]
 
 
 def pool_list_responses(monkeypatch, *outputs):

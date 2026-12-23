@@ -55,6 +55,8 @@ if (-not $Python) {
 
 在雷电实例的设置界面修改分辨率、DPI 和 ADB 开关，保存后重启该实例。改变桌面窗口大小、Windows 缩放或只改任务 JSON，都不能替代这些设置。CPU 核数、内存和 FPS 按机器资源调整，项目没有固定值要求；ROOT 无需开启。
 
+可选项。要让服务启动某个实例时自动缩小桌面窗口，在该环境的 `LDPLAYER_STATE_DIR` 下新建 `window-编号.json`。例如，`window-1.json` 写入 `{"width": 461, "height": 293}`，宽高包含标题栏和边框，单位为像素。只对新启动的 1 号生效，已最小化、最大化或更小的窗口保持原样。删除文件即可恢复默认行为。
+
 找到实际雷电安装目录，确认同目录有 `adb.exe` 和 `ldconsole.exe`（或 `dnconsole.exe`）。将下面路径改成本机值：
 
 ```powershell
