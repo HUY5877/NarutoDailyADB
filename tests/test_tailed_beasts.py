@@ -164,6 +164,18 @@ def test_tail_follows_repeated_arrow_after_missed_move_only_on_confirmed_zero(wi
     assert fight.step(arrow, 4.9, damage) is None
 
 
+@pytest.mark.parametrize('width,expected', [(0, (603, 849, 920)), (9, None), (None, None)])
+def test_host_early_pursuit_requires_confirmed_zero_and_repeated_arrow(width, expected):
+    fight = HostBattle()
+    assert fight.step(scene('six_hosts'), 1.2, (433, 0))[0] > 328
+    frame = scene('six_hosts')
+    points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+    cv2.fillPoly(frame.bgr, [points], (11, 121, 250))
+    damage = None if width is None else (433, width)
+    assert fight.step(frame, 3.3, damage) is None
+    assert fight.step(frame, 3.9, damage) == expected
+
+
 def test_host_opening_and_stalled_damage_recovers_from_right():
     frame = scene('six_hosts')
     assert first_stage(frame)
@@ -290,6 +302,20 @@ def test_tail_zero_damage_at_lower_edge_returns_toward_center():
     assert x > 328 and y < 740
     assert fight.step(f, 10, (433, 0)) is None
     assert fight.step(f, 17, (433, 42)) is None
+
+
+def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
+    # 老紫战首次命中后占比降至 1%，橙条不足五像素。本号和首领相隔一排。
+    battle = HostBattle()
+    assert battle.step(scene('six_hosts'), 13, (433, 9)) is None
+    target = host_rings((1142, 456), (852, 536))
+    assert battle.step(target, 21, None) is None
+    assert battle.step(host_rings((1142, 456)), 23, None) is None
+    assert battle.step(host_rings((720, 528), (814, 536)), 24, None) is None
+    x, y, ms = battle.step(target, 25, None)
+    assert x < 328 and y > 826 and 440 < ms < 600
+    assert battle.step(target, 26, None) is None
+    assert HostBattle().step(target, 30, None) is None
 
 
 def test_stalled_host_tracks_visible_target_before_turning_back():

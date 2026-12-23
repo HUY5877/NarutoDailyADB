@@ -71,7 +71,7 @@ def _clear_burn(frame):
         return approach(feet, (x, y))
 
 
-def _host_move(frame, *, opening=False):
+def _host_move(frame, *, opening=False, require_target=False):
     """开场只认左侧出生点与右侧敌人。战斗中伤害停滞时也能从场边回场。"""
     field = frame.hsv[298:759]
     blue = player_glow(field)
@@ -96,7 +96,7 @@ def _host_move(frame, *, opening=False):
         distance = hypot(dx, dy)
         return (round(328 + 260 * dx / distance), min(1060, round(826 + 260 * dy / distance)),
                 round(min(1100, max(280, distance * 1.58))))
-    if not opening and abs(x - 720) > 220:
+    if not opening and not require_target and abs(x - 720) > 220:
         return (52 if x > 720 else 604), 843, 965
 
 
@@ -139,9 +139,11 @@ class HostBattle:
                 self.last_move = elapsed
                 self.side = -1 if move[0] > 328 else 1
             return move
-        # 尾兽会在第一次走位时把人击退。仍是零伤害时，允许提前跟随连续出现的方向箭头。
-        missed_tail = not self.hit and damage is not None and damage[1] == 0 and second_stage(frame)
-        if elapsed - self.last_move < (2 if missed_tail else 4):
+        # 老紫和尾兽都能打断开场走位。本号仍为零时，允许提前跟随连续出现的方向箭头。
+        missed = not self.hit and damage is not None and damage[1] == 0
+        missed_tail = missed and second_stage(frame)
+        early_chase = missed_tail or (missed and first_stage(frame))
+        if elapsed - self.last_move < (2 if early_chase else 4):
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
@@ -156,25 +158,23 @@ class HostBattle:
         if not move and missed_tail and elapsed - self.last_move >= 4 and frame.feet and frame.feet[1] >= 650:
             # 开场斜移被打断时，趁脚圈还露在下沿先回场，不等它消失后再随意平移。
             move = approach(frame.feet, (724, 560))
+        if not move and stalled and (damage is not None or self.hit) and first_stage(frame):
+            # 占比很低时橙条会短到读不出来。已命中过人柱力时只依靠当前敌我脚圈追击。
+            move = _host_move(frame, require_target=damage is None)
+            if move == 'attack':
+                return
         if not move and stalled and damage is None and second_stage(frame):
-            # 低于 1% 的短条常读不出长度。只在本号的脚圈明确贴边时向场内走。
             feet = frame.feet
             if feet and abs(feet[0] - 720) > 570:
                 move = (604 if feet[0] < 720 else 52), 843, 965
         if not move and damage is not None and stalled:
-            host = first_stage(frame)
-            if host:
-                move = _host_move(frame)
-                if move == 'attack':
-                    return
-            if not move:
-                feet = frame.feet
-                # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
-                if feet and abs(feet[0] - 720) > 220:
-                    self.side = 1 if feet[0] < 720 else -1
-                elif self.opened and not self.hit and elapsed < 10:
-                    return
-                move = (328 + self.side * 276, 843, 965)
+            feet = frame.feet
+            # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
+            if feet and abs(feet[0] - 720) > 220:
+                self.side = 1 if feet[0] < 720 else -1
+            elif self.opened and not self.hit and elapsed < 10:
+                return
+            move = (328 + self.side * 276, 843, 965)
         if move:
             self.side = 1 if move[0] < 328 else -1
             self.last_move = elapsed
