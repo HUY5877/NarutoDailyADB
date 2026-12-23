@@ -121,6 +121,53 @@ def test_raid_requires_its_own_config_instead_of_running_daily(tmp_path):
         session_for(tmp_path, user_options={'mainTask': 'team_raid'})
 
 
+def _stockings(count=5):
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    positions = [(320, 425), (960, 430), (1585, 430), (604, 710), (1284, 710)]
+    for x, y in positions[:count]:
+        frame[y-120:y-85, x-45:x+45] = 235
+        frame[y-52:y+48, x-35:x+30] = (25, 40, 210)
+        frame[y+15:y+55, x+30:x+70] = 235
+    return cv2.imencode('.png', frame)[1].tobytes()
+
+
+@pytest.mark.parametrize('repeat', [True, False])
+def test_raid_login_rechecks_five_stockings_without_choosing_or_waiting_for_timeout(tmp_path, repeat):
+    from naruto_team_raid import RaidLoginChoiceRequired
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [{'type': 'handle_ten_tails', 'match_wait_seconds': 360}]
+
+    session, clock, _ = session_for(tmp_path, change=configure, user_options={'mainTask': 'team_raid'})
+    session._authorized = True
+    taps = []
+    session.client.tap = lambda x, y: taps.append((x, y))
+    panel = _stockings()
+    sequence = iter([panel, panel if repeat else b'home'])
+    session.client.screenshot = lambda: next(sequence, b'home') if taps else b'start'
+    start = clock()
+    if repeat:
+        with pytest.raises(RaidLoginChoiceRequired, match='圣诞袜'):
+            session.finish_login(start + 3600)
+        assert not session._logged_in
+    else:
+        session.finish_login(start + 3600)
+        assert session._logged_in
+    assert taps == [(900, 900)]
+    assert clock() - start < 180
+
+
+def test_raid_login_does_not_block_on_partial_animation_or_plain_red_icons():
+    from naruto_daily.common.visual import _decode_png
+    from naruto_team_raid.vision import stocking_choice
+
+    assert not stocking_choice(_decode_png(_stockings(4)))
+    image = _decode_png(_stockings()).copy()
+    image[image[:, :, 1] > 200] = 0
+    assert not stocking_choice(image)
+    assert not stocking_choice(image.transpose(1, 0, 2))
+
+
 def test_team_raid_runs_only_ten_tails_after_login(tmp_path, monkeypatch):
     from naruto_daily import runner
 

@@ -15,6 +15,23 @@ from . import RaidGameExited
 from .capture import read_screen
 from .room_names import room_closed_notice
 
+
+def stocking_choice(bgr):
+    """团本登录使用原始分辨率。只识别五只圣诞袜全部落定的选择页。"""
+    if bgr is None or bgr.shape[:2] != (1080, 1920):
+        return False
+    for x, y in ((320, 425), (960, 430), (1585, 430), (604, 710), (1284, 710)):
+        # 袜子会左右晃动。每只都要同时看到白色袜口、红色主体和白色脚尖。
+        area = bgr[y-138:y+76, x-82:x+102]
+        red = cv2.inRange(area[70:], (0, 0, 155), (95, 95, 255))
+        if not 4800 <= cv2.countNonZero(red) <= 9000:
+            return False
+        white = cv2.inRange(area, (180, 190, 205), (255, 255, 255))
+        if cv2.countNonZero(white[:70]) < 2300 or cv2.countNonZero(white[146:, 82:]) < 1100:
+            return False
+    return True
+
+
 # markers.npz 仅包含局部界面标记的二值掩码。位置为裁剪框左上角，宽高取自掩码。
 # 更新时用 INTER_AREA 缩小、灰度 > 137，保存 uint8 的 0/1。
 # ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。

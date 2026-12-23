@@ -48,24 +48,22 @@ def _templates(value):
 
 
 class _StartGameClient:
-    """仅在开始游戏点击前检查截图，其余设备操作沿用原客户端。"""
+    """点击开始游戏前检查公告，点击后按任务检查登录遮挡。"""
 
-    def __init__(self, client, screenshot: Callable[[], bytes]):
+    def __init__(self, client, screenshot: Callable[[], bytes], after_start: Callable[[], bytes]):
         self._client = client
         self._screenshot = screenshot
-        self._waiting_for_start = True
+        self._after_start = after_start
 
     def __getattr__(self, name):
         return getattr(self._client, name)
 
     def screenshot(self):
-        if self._waiting_for_start:
-            return self._screenshot()
-        return self._client.screenshot()
+        return self._screenshot()
 
     def tap(self, *args, **kwargs):
         result = self._client.tap(*args, **kwargs)
-        self._waiting_for_start = False
+        self._screenshot = self._after_start
         return result
 
 
@@ -261,6 +259,18 @@ class DailySession:
                 # network errors must not be mistaken for successful authorization.
                 self._sleep(min(0.5, self._remaining()))
 
+    def _raid_login_screenshot(self) -> bytes:
+        from naruto_team_raid import RaidLoginChoiceRequired
+        from naruto_team_raid.vision import stocking_choice
+
+        png = self.client.screenshot()
+        if stocking_choice(_login_frame(png)):
+            self._sleep(1)
+            png = self.client.screenshot()
+            if stocking_choice(_login_frame(png)):
+                raise RaidLoginChoiceRequired("登录后等待玩家选择圣诞袜，未代选")
+        return png
+
     def finish_login(self, deadline: float) -> None:
         """授权后沿用日常总截止时间等待加载、清弹窗并确认主界面。"""
         with execution_scope(deadline, clock=self._clock, sleep=self._sleep_impl):
@@ -274,10 +284,12 @@ class DailySession:
             LOGGER.info("开始%s登录收尾，执行登录收尾动作；外围剩余时间 %.2f 秒",
                         "本机授权" if self.local_raid_login else "扫码", max(0.0, deadline - self._clock()))
             runner = self._runner()
-            runner.client = _StartGameClient(self.client, self._login_screenshot)
+            after_start = (self._raid_login_screenshot if self.user_options.get('mainTask') == 'team_raid'
+                           else self.client.screenshot)
+            runner.client = _StartGameClient(self.client, self._login_screenshot, after_start)
             runner.run(actions)
             LOGGER.info("登录收尾动作已完成，额外复核主界面；外围剩余时间 %.2f 秒", max(0.0, deadline - self._clock()))
-            images = ImageRecognition(self.client, self._match, self.asset_root, self._sleep)
+            images = ImageRecognition(runner.client, self._match, self.asset_root, self._sleep)
             with module_scope('return_to_main'):
                 images.wait_for(self._main_marker, timeout_seconds=self._remaining(), poll_seconds=1)
             self._remaining()

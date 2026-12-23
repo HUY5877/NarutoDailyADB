@@ -9,6 +9,7 @@ import pytest
 
 from naruto_daily.login_service import ldplayer_worker
 from naruto_daily.common.execution import DailyDeadlineExceeded
+from naruto_team_raid import RaidLoginChoiceRequired
 
 
 TASK_ID = "11111111-1111-4111-8111-111111111111"
@@ -534,6 +535,8 @@ def test_invalid_user_options_fail_before_driver_initialization(monkeypatch, opt
     ("login_finish", RuntimeError("private finish detail"), "login_finish_failed"),
     ("login_finish", TimeoutError("private finish detail"), "login_finish_failed"),
     ("login_finish", DailyDeadlineExceeded("private finish detail"), "login_finish_timeout"),
+    ("login_finish", RaidLoginChoiceRequired("等待选择圣诞袜"), "raid_login_choice"),
+    ("daily", RaidLoginChoiceRequired("重登后等待选择圣诞袜"), "raid_login_choice"),
     ("daily", RuntimeError("private daily detail"), "daily_failed"),
     ("daily", TimeoutError("private daily detail"), "daily_failed"),
     ("daily", DailyDeadlineExceeded("private daily detail"), "daily_timeout"),
