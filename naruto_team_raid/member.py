@@ -172,19 +172,24 @@ class RaidMember:
         area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
         blue, green, red = cv2.split(area)
         orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
-        columns = np.count_nonzero(orange, axis=0) >= 4
+        heights = np.count_nonzero(orange, axis=0)
+        columns = heights >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
             # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
             if columns[width + 3:].any():
                 return None
             return y, width
-        if width:
-            return None
-        # 0.08% 的条可能不到一像素。先定位整串，再分别确认三个 0。
         digits = frame.mask[y - 4:y + 26, 161:229]
         zero = markers()['zero_damage']
         score, x, top = _match(digits, zero)
+        if width:
+            # 占比很低时只有两三列。必须从条头连续填满，排除单点闪光和仍显示 0.00% 的画面。
+            if (2 <= width < 5 and np.all(heights[:width] >= 6) and score < .75
+                    and cv2.countNonZero(digits) >= 200):
+                return y, width
+            return None
+        # 0.08% 的条可能不到一像素。先定位整串，再分别确认三个 0。
         if score < .78:
             return None
         text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]

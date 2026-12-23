@@ -213,6 +213,20 @@ def test_damage_bar_tracks_player_and_distinguishes_zero_from_full(member, y):
     assert member.damage_bar(Frame(image)) == (y, 23)
 
 
+@pytest.mark.parametrize('start,width,height,zero,expected', [
+    (32, 2, 8, False, 2), (32, 3, 8, False, 3), (32, 4, 7, False, 4),
+    (32, 1, 8, False, None), (33, 3, 8, False, None),
+    (32, 3, 4, False, None), (32, 3, 8, True, None),
+])
+def test_very_short_damage_requires_a_solid_start_and_nonzero_text(member, start, width, height, zero, expected):
+    image = blank()
+    stamp(image, member.tally, 31, 481)
+    digits = markers()['zero_damage']
+    stamp(image, (digits if zero else np.flipud(digits)) * 255, 169, 482)
+    image[506:506+height, start:start+width] = (18, 83, 224)
+    assert member.damage_bar(Frame(image)) == ((480, expected) if expected else None)
+
+
 def test_damage_bar_skips_obscured_rows_and_disconnected_color(member):
     image = blank()
     image[413:420, 32:221] = (18, 83, 224)
