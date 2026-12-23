@@ -68,6 +68,25 @@ def test_ticket_dialog_and_missions_require_correct_dungeon():
     assert not r.client.taps
 
 
+def test_practice_resumes_an_existing_battle_without_matching_or_confirming_again():
+    ready = screen('limbo_one', 'revive', 'guide', 'members')
+    stamp(ready, 'map', (970, 120))
+    ring(ready, 1012, 256)
+    victory = screen('limbo_result', 'clear_time', 'back')
+    r = raid(selected(), ready, ready, fight(), fight(), victory, victory, hall(), screen('ninja'))
+    assert r.run(180, practice=True) == 'cleared'
+    assert r.client.skills > 0
+    assert r.client.taps == [(1693, 900), (173, 1021), (1857, 51)]
+
+
+def test_resume_needs_consecutive_battle_frames_and_never_bypasses_a_cost_prompt():
+    r = raid(selected(), fight(), screen('limbo_question', 'cost', 'confirm', 'cancel'),
+             selected(), hall(), screen('ninja'))
+    assert r.run(180, practice=True) == 'skipped'
+    assert (1133, 680) in r.client.taps and (780, 680) not in r.client.taps
+    assert r.client.skills == 0
+
+
 def test_paid_raid_handles_late_panel_and_collects_just_once():
     victory = screen('limbo_result', 'clear_time', 'back')
     attack = fight()

@@ -50,14 +50,23 @@ class TeamRaid:
         self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
         self.pause(delay)
 
-    def wait(self, *pages, timeout=16):
+    def wait(self, *pages, timeout=16, allow_rejoin=False):
         end = self.clock() + timeout
+        previous = None
         while self.clock() < end:
             frame = self.frame()
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
             if frame.page in pages:
                 return frame
+            if allow_rejoin:
+                # 闪退后再次点挑战可能直接进原战场，先等连续两帧，正常确认框优先。
+                stage = frame.stage if not frame.page and not frame.has('confirm') and not frame.has('cancel') else None
+                if isinstance(stage, int) and frame.tile(stage) is None:
+                    stage = None
+                if stage and stage == previous:
+                    return frame
+                previous = stage
             self.pause(.4)
         raise VisualError(f'{self.name}未识别到预期界面 {pages}，停止点击')
 
@@ -102,7 +111,7 @@ class TeamRaid:
         raise VisualError(f'{self.name}结束后未能确认返回主界面')
 
     def enter(self, frame, practice, *, retry=False):
-        """仅首次正式挑战可扣券。练习每次都要确认无奖励，正式重试只能续打。"""
+        """仅首次正式挑战可扣券。练习新开房须确认无奖励，重连可直接返回战场。"""
         if frame.page != self.frame_type.selected_page:
             raise VisualError(f'未确认选中{self.name}，停止操作')
         active = frame.has('active')
@@ -115,7 +124,10 @@ class TeamRaid:
             self.return_home(frame)
             return None
         self.tap(1270, 675)
-        next_frame = self.wait('cost', 'free', 'missions', 'teams')
+        next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active)
+        if not next_frame.page and next_frame.stage:
+            self.progress(1, f'{self.name}已回到原战场，继续挑战')
+            return next_frame
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
             if (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
@@ -461,9 +473,12 @@ class TeamRaid:
                 if frame.final_claim:
                     return self.claim_final(frame, practice)
                 frame = self.dismiss_missions()
-            if frame.page != 'teams':
+            if frame.page == 'teams':
+                result = self.match(seconds, frame)
+            elif practice and not frame.page and frame.stage:
+                result = frame
+            else:
                 raise VisualError(f'未进入{self.name}组队大厅')
-            result = self.match(seconds, frame)
             del frame
             matched = result is not None
             if not matched:
