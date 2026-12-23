@@ -313,6 +313,36 @@ def stopped_pool(tmp_path, monkeypatch):
     return service, instance, fake, clock
 
 
+@pytest.mark.parametrize("step", ["模拟器进入运行状态", "ADB 连接", "安卓启动完成", "屏幕分辨率达到 1920×1080"])
+def test_slow_boot_reports_progress_without_relaunching(stopped_pool, monkeypatch, caplog, step):
+    service, instance, fake, clock = stopped_pool
+    started = clock.time()
+
+    def slow_start(args, **kwargs):
+        command = tuple(map(str, args))
+        if clock.time() - started < 65:
+            if step == "模拟器进入运行状态" and command[1] == "list2":
+                return command_result(kwargs, row(0, "phone", 0).encode())
+            if step == "ADB 连接" and command[1] == "adb":
+                return command_result(kwargs, b"unknown")
+            if step == "安卓启动完成" and command[-1] == "sys.boot_completed":
+                return command_result(kwargs, b"0")
+            if step.startswith("屏幕") and command[-1] == "size":
+                return command_result(kwargs, b"Physical size: 1280x720")
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr("naruto_daily.login_service.ldplayer.subprocess.run", slow_start)
+    caplog.set_level("INFO", logger="naruto_daily.login_service.ldplayer")
+    assert service.start(instance, started + 90) == "emulator-5570"
+    assert fake.calls.count((fake.console, "launch", "--name", "phone")) == 1
+    waiting = [m for m in caplog.messages if "启动已等" in m]
+    assert len(waiting) == 2 and all(step in m for m in waiting)
+    assert "已等 30 秒" in waiting[0] and "还可等 30 秒" in waiting[1]
+    assert "雷电 0 号已就绪" in caplog.messages[-1]
+    service.close(TASK_ID)
+    assert "已正常关闭雷电 0 号并释放实例" in caplog.messages[-1]
+
+
 @pytest.mark.parametrize("scenario", [
     "shrink", "unconfigured", "bad_size", "wrong_pid", "other_window",
     "minimized", "maximized", "smaller", "same", "closed",

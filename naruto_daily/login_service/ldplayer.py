@@ -755,6 +755,17 @@ class LDPlayerManager:
                 _logger.warning("雷电实例 %d 仍未启动，重试一次 launch", instance.index)
 
     def start(self, instance: LDPlayerInstance, deadline: float) -> str:
+        started = time.time()
+        next_report = started + 30
+
+        def report_wait(step: str) -> None:
+            nonlocal next_report
+            now = time.time()
+            if now >= next_report:
+                _logger.info("雷电 %d 号启动已等 %.0f 秒，正在等待%s，还可等 %.0f 秒",
+                             instance.index, now - started, step, max(0, deadline - now))
+                next_report = now + 30
+
         with self._exclusive(deadline):
             binding_key, bindings, current, mode = self._tracked(instance, deadline)
             if not current.running:
@@ -775,6 +786,7 @@ class LDPlayerManager:
                         if current.running:
                             _shrink_window(self.state_dir, current)
                             break
+                    report_wait("模拟器进入运行状态")
                     time.sleep(min(0.2, self._remaining(deadline)))
 
             while True:
@@ -791,6 +803,7 @@ class LDPlayerManager:
                         break
                 except LDPlayerError:
                     pass
+                report_wait("ADB 连接")
                 try:
                     time.sleep(min(0.2, self._remaining(deadline)))
                 except LDPlayerError:
@@ -821,6 +834,7 @@ class LDPlayerManager:
                     # itself reaches the deadline on the next iteration.
                     if last_problem != "resolution":
                         last_problem = "boot"
+                report_wait("屏幕分辨率达到 1920×1080" if last_problem == "resolution" else "安卓启动完成")
                 try:
                     time.sleep(min(0.2, self._remaining(deadline)))
                 except LDPlayerError:
@@ -835,6 +849,7 @@ class LDPlayerManager:
             instance.serial = serial
             bindings[binding_key]["serial"] = serial
             self._save_state(bindings, pool=mode == "pool")
+            _logger.info("雷电 %d 号已就绪，分辨率 1920×1080，用时 %.1f 秒", instance.index, time.time() - started)
             return serial
 
     def capture_apps_installed(self, instance: LDPlayerInstance, deadline: float) -> bool:
@@ -1092,6 +1107,8 @@ class LDPlayerManager:
                 binding["state"] = "idle"
                 binding["taskId"] = None
                 self._save_state(bindings, pool=True)
+                if current.running:
+                    _logger.info("任务 %s 收尾，已正常关闭雷电 %d 号并释放实例", task_id, index)
                 return
             bindings = self._load_state()
             binding = bindings.get(task_id)
