@@ -28,6 +28,7 @@ ORIGINS = {
     'match_success': (654, 384),
     'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
     'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
+    'level_below': (480, 384), 'system_locked': (760, 384),
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
     'cost': (530, 362), 'confirm': (539, 484), 'cancel': (804, 483),
     'no_reward': (474, 334), 'exit_team': (604, 349), 'title': (24, 23),
@@ -224,6 +225,19 @@ class Frame:
     def has(self, name, minimum=.80):
         return self.locate(name)[0] >= minimum
 
+    @property
+    def ticket_count(self):
+        if self.has('tickets'):
+            if self.has('one', .90):
+                return 1
+            if self.has('two', .90):
+                return 2
+
+    @property
+    def level_blocked(self):
+        # 提示中间是关卡等级。只比对两边的「等级未达到」和「系统暂未开启」。
+        return self.page == self.selected_page and self.has('level_below', .88) and self.has('system_locked', .88)
+
     @cached_property
     def raid_menu(self):
         """读取高亮行和连续列表的末行。末行只表示可见范围，不能据此推算角色等级。"""
@@ -256,18 +270,22 @@ class Frame:
         area = self.hsv[y - 23:y + 22, x - 31:x + 31]
         return cv2.countNonZero(cv2.inRange(area, (0, 175, 166), (18, 255, 255))) > 370
 
+    def _home_icon(self, name, *, dim=False):
+        x, y = ORIGINS[name]
+        icon = markers()[name]
+        h, w = icon.shape
+        region = self.mask[y-6:y+h+6, x-6:x+w+6]
+        if dim:
+            area = self.bgr[y-6:y+h+6, x-6:x+w+6]
+            region = np.uint8(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY) > 35)
+        # 夜景和烟花会改变货币图标周边的亮度。保留图标中央的斜纹，仍需右侧奖励标识。
+        if name == 'home_fixed':
+            return cv2.matchTemplate(region[6:-6, 6:-6], icon[9:48, 8:43], cv2.TM_CCOEFF_NORMED).max() > .90
+        return cv2.matchTemplate(region, icon, cv2.TM_CCOEFF_NORMED).max() >= .70
+
     @cached_property
     def home_bar(self):
-        if not self.has('rewards', .7):
-            return False
-        if self.has('home_fixed'):
-            return True
-        # 夜景和烟花会改变货币图标周边的亮度。保留图标中央的斜纹，仍需右侧奖励标识。
-        x, y = ORIGINS['home_fixed']
-        icon = markers()['home_fixed']
-        h, w = icon.shape
-        region = self.mask[y:y+h, x:x+w]
-        return cv2.matchTemplate(region, icon[9:48, 8:43], cv2.TM_CCOEFF_NORMED).max() > .90
+        return self.has('rewards', .7) and (self.has('home_fixed') or self._home_icon('home_fixed'))
 
     @cached_property
     def small_ninja(self):
@@ -462,8 +480,10 @@ class Frame:
                 return 'hall'
         if self.ninja or self.home_bar:
             return 'home'
-        # 节日活动可能在退出大厅时遮住主页。只认暗下来的「忍者挑战」，不能点穿弹层。
+        # 节日弹窗下的小竖牌可能被完全挡住，暗下来的货币和奖励同时出现也只表示已返回。
         if cv2.countNonZero(self.mask) < self.mask.size * .03:
+            if self._home_icon('rewards', dim=True) and self._home_icon('home_fixed', dim=True):
+                return 'covered_home'
             gray = cv2.cvtColor(self.bgr[160:600, 30:1390], cv2.COLOR_BGR2GRAY)
             scores = cv2.matchTemplate(np.uint8(gray > 35), markers()['ninja'], cv2.TM_CCOEFF_NORMED)
             if scores.max() >= .83:

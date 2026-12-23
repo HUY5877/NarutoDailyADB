@@ -1241,6 +1241,28 @@ def test_small_home_sign_never_taps_through_an_overlay_or_pans_indefinitely():
         assert len(device.moves) == 2 and not device.taps
 
 
+def test_heavily_covered_sign_needs_the_profile_and_a_clear_final_frame():
+    def sign(x, score, profile=True):
+        frame = picture('home_fixed', 'rewards')
+        if profile:
+            frame.bgr[20:29, 224:290:3] = 255
+        frame.small_ninja = score, (x, 530)
+        return frame
+
+    hidden = sign(636, .29)
+    partial = sign(981, .60)
+    clear = small_home_sign(34, 119, 1154, 530)
+    device = Device(hidden, partial, clear, hall(), menu('one'))
+    assert device.raid().select(hidden).page == 'ten'
+    assert device.moves == [(1450, 695, 470, 695, 550), (557, 695, 827, 695, 730), (557, 695, 704, 695, 600)]
+    assert device.taps[0] == (1539, 707)
+    for frames, moves in [([sign(636, .29, False)] * 15, 1), ([hidden, partial] + [partial] * 15, 3)]:
+        stuck = Device(*frames)
+        with pytest.raises(VisualError, match='未找到忍者挑战'):
+            stuck.raid().select(hidden)
+        assert len(stuck.moves) == moves and not stuck.taps
+
+
 def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
     covered = picture('home_fixed', 'rewards')
     for frames in ([covered, dialog('question')], [covered] * 14):
@@ -1464,7 +1486,7 @@ def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
         menu('active', 'one'), picture('mission', 'ten'), lobby(),
     )
     device = Device(
-        menu('two'), dialog('question', 'cost'), lobby(), *(retry * losses),
+        menu('two'), dialog('question', 'cost'), lobby(), lobby(), *(retry * losses),
         member('full', 'six'), picture('skip'), combat(1, (0, 1)), final, final,
         hall(), menu('active', 'one'), picture('mission', 'ten', 'claim'),
         picture('claim_dialog', 'collect'), picture('completed'), hall(), picture('ninja'),
@@ -1535,7 +1557,7 @@ def test_single_raid_action_reports_retry_and_five_steps_to_web(monkeypatch, cap
 @pytest.mark.parametrize('active', [False, True])
 def test_retry_will_not_start_another_paid_challenge(active):
     next_entry = [menu('active'), dialog('question', 'cost'), menu('one')] if active else [menu('one')]
-    device = Device(menu('two'), dialog('question', 'cost'), lobby(), member(),
+    device = Device(menu('two'), dialog('question', 'cost'), lobby(), lobby(), member(),
                     dialog('exit_team'), hall(), picture('ninja'),
                     *next_entry, hall(), picture('ninja'))
     with pytest.raises(VisualError, match='重试'):
@@ -1746,6 +1768,17 @@ def test_overlay_on_home_after_victory_is_not_another_raid_failure(caplog):
         assert device.raid().finish(practice=True) == 'cleared'
     assert '保留弹窗' in caplog.text
     assert device.taps == [(173, 1021), (1857, 51)]
+
+
+def test_seasonal_overlay_with_hidden_sign_needs_both_dim_home_icons_and_keeps_the_popup():
+    for icons in [('home_fixed',), ('rewards',)]:
+        assert Frame(picture(*icons).bgr // 4).page is None
+    covered = Frame(picture('home_fixed', 'rewards').bgr // 4)
+    assert covered.page == 'covered_home' and not covered.home_bar
+    device = Device(menu('two'), dialog('question', 'cost'), menu('two'), hall(), covered)
+    assert device.raid().run(180, practice=True) == 'skipped'
+    assert device.taps == [(1693, 900), (1133, 680), (167, 1021), (1857, 51)]
+    assert not device.moves
 
 
 def test_dim_home_is_not_an_actionable_entry_and_dark_screen_is_not_home():

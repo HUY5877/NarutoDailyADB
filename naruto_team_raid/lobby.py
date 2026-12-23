@@ -1,5 +1,6 @@
 """从主页经忍者挑战大厅进入团队副本。"""
 from naruto_daily.common.visual import VisualError
+from .member import RaidMember
 
 
 def _clear_entry(frame):
@@ -17,13 +18,19 @@ def open_challenge_hall(raid, frame):
         raid.pause(1)
         frame = raid.wait('home')
         end = raid.clock() + 6
-        shifted = False
+        shifts = 0
         while not _clear_entry(frame) and raid.clock() < end:
-            # 小号竖牌可能一直藏在人物身后。弱匹配只允许挪开一次，点击仍要重认完整文字。
+            # 人物能挡住大半竖牌。额外挪动前核实主页资料栏，弱匹配永远不能直接点击。
             score, point = frame.small_ninja
-            if not shifted and score >= .40 and 420 <= point[0] <= 800:
+            if (shifts == 0 and score >= .25 and 420 <= point[0] <= 800
+                    and (score >= .40 or RaidMember.from_home(frame))):
                 raid.client.swipe(557, 695, 827, 695, 730)
-                shifted = True
+                shifts = 1
+                raid.pause(1.1)
+            elif (shifts == 1 and score >= .48 and 830 <= point[0] <= 1060
+                  and RaidMember.from_home(frame)):
+                raid.client.swipe(557, 695, 704, 695, 600)
+                shifts = 2
                 raid.pause(1.1)
             else:
                 raid.pause(.48)

@@ -106,6 +106,60 @@ def test_late_ticket_prompt_and_unknown_dialog_are_not_skipped_as_locked():
     assert task.client.taps == [(1693, 900)]
 
 
+@pytest.mark.parametrize('cls,count', [(Raid, 'one'), (Raid, 'two'), (LimboRaid, 'two')])
+def test_short_level_notice_after_one_confirmation_skips_without_matching(cls, count, caplog):
+    def selected(*labels):
+        return cls.frame_type(picture('menu', 'back', 'challenge', 'tickets', count,
+                                      cls.frame_type.selected_label, cls.frame_type.story_label,
+                                      *labels, cross=(1345, 46)).bgr)
+
+    prompt = 'limbo_question' if cls is LimboRaid else 'question'
+    popup = cls.frame_type(dialog(prompt, 'cost').bgr)
+    blocked = selected('level_below', 'system_locked')
+    task = raid(cls, selected(), popup, popup, blocked, selected(), hall(), picture('ninja'))
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert task.run(180, practice=False) == 'skipped'
+    assert task.client.taps == [(1693, 900), (780, 680), *BACK]
+    record, = [r for r in caplog.records if '跳过本次团本' in r.getMessage()]
+    assert record.action_index == 0
+    assert task.name + '未达到开放等级' in record.getMessage()
+    assert '确认消耗' not in caplog.text
+
+
+@pytest.mark.parametrize('labels', [(), ('level_below',), ('system_locked',)])
+def test_no_full_level_message_does_not_prove_ticket_was_refused(labels, caplog):
+    view = menu('two', *labels)
+    task = raid(Raid, menu('two'), dialog('question', 'cost'), *[view] * 40)
+    with pytest.raises(VisualError, match='未能确认挑战是否开启'):
+        task.run(180, practice=False)
+    assert '跳过本次团本' not in caplog.text
+    assert task.client.taps == [(1693, 900), (780, 680)]
+
+
+@pytest.mark.parametrize('labels', [(), ('one',), ('two', 'active')])
+def test_level_notice_requires_rechecking_unchanged_tickets_and_inactive_challenge(labels):
+    task = raid(Raid, menu('two'), dialog('question', 'cost'),
+                menu('two', 'level_below', 'system_locked'), menu(*labels))
+    with pytest.raises(VisualError, match='挑战状态或券数不明'):
+        task.run(180, practice=False)
+    assert task.client.taps == [(1693, 900), (780, 680)]
+
+
+def test_after_paid_confirmation_reads_early_but_does_not_click_through_late_panel():
+    panel = picture('mission', 'ten')
+    task = raid(Raid, picture('title', 'queue_button', 'back'), panel)
+    times = []
+
+    def read():
+        times.append(task.client.time)
+        return task.client.frame()
+
+    task.frame = read
+    assert task.confirm_paid_entry(2) is panel
+    assert times[0] < 1 and times[1] >= 2.5
+    assert task.client.taps == [(780, 680)]
+
+
 def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip():
     short = listing(Raid, 130)
     task = raid(Raid, short, short)

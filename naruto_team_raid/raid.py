@@ -151,7 +151,7 @@ class TeamRaid:
         if frame.page != self.frame_type.selected_page:
             raise VisualError(f'未确认选中{self.name}，停止操作')
         active = frame.has('active')
-        ticket = frame.has('tickets') and (frame.has('one', .90) or frame.has('two', .90))
+        ticket = frame.ticket_count
         if retry and not practice and not active:
             self.return_home(frame)
             raise VisualError(f'未确认{self.name}仍在挑战中，停止重试，避免再次消耗挑战券')
@@ -177,9 +177,11 @@ class TeamRaid:
                 self.tap(850, 510)
                 self.return_home(self.wait(self.frame_type.selected_page, 'menu'))
                 return None
-            self.progress(0, f'{self.name}%s', '确认消耗一张挑战券' if paid else '确认无奖励练习')
-            # 首次扣券后会先显示队伍列表，挑战任务面板稍晚才出现。
-            self.tap(585, 510, delay=2.5 if paid else 1.2)
+            if paid:
+                self.progress(0, f'{self.name}提交开启申请，等待游戏确认')
+                return self.confirm_paid_entry(ticket)
+            self.progress(0, f'{self.name}确认无奖励练习')
+            self.tap(585, 510, delay=1.2)
             return self.wait('missions', 'teams')
         if practice or not active:
             # 未见确认框，不能把别的房间列表当作本次已确认的挑战。
@@ -189,6 +191,32 @@ class TeamRaid:
             return None
         self.progress(0, f'{self.name}继续已开启的挑战')
         return next_frame
+
+    def confirm_paid_entry(self, tickets):
+        # 等级提示约两秒就消失。先读提示，消失后再核实仍是原副本且券数没变。
+        start = self.clock()
+        self.tap(585, 510, delay=.35)
+        blocked = False
+        while self.clock() - start < 16:
+            frame = self.wait('missions', 'teams', self.frame_type.selected_page,
+                              timeout=16 - (self.clock() - start))
+            if frame.page == 'missions':
+                return frame
+            if frame.page == 'teams':
+                # 列表可能先于任务面板出现，仍等到确认后约 2.5 秒再决定是否匹配。
+                remaining = 2.5 - (self.clock() - start)
+                if remaining > 0:
+                    self.pause(remaining)
+                    continue
+                return frame
+            if frame.level_blocked:
+                blocked = True
+            elif blocked:
+                if frame.has('active') or frame.ticket_count != tickets:
+                    raise VisualError(f'{self.name}等级提示后挑战状态或券数不明，停止操作')
+                raise RaidUnavailable(frame, '未达到开放等级')
+            self.pause(.3)
+        raise VisualError(f'{self.name}未能确认挑战是否开启，停止操作')
 
     def dismiss_missions(self):
         # 点面板外的空白处，避开右上角「放弃」。

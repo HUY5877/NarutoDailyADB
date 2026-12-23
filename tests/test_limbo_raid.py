@@ -93,7 +93,7 @@ def test_paid_raid_handles_late_panel_and_collects_just_once():
     pending = mission(0, 1, 2)
     r = raid(
         LimboFrame(menu().bgr), selected('one'), screen('limbo_question', 'cost', 'confirm', 'cancel'),
-        lobby(), mission(), mission(), lobby(), member(), screen('skip'), attack, attack, victory, victory,
+        lobby(), lobby(), mission(), mission(), lobby(), member(), screen('skip'), attack, attack, victory, victory,
         hall(), selected('active'), lobby(), pending, pending, screen('claim_dialog', 'collect'),
         screen('completed'), hall(), screen('ninja'),
     )
