@@ -583,8 +583,12 @@ class Frame:
                 doors['left'] = px - 119, 649
             elif stage == 1 and 342 < py < 386:
                 doors['up'] = px, 586
-            elif stage == 2 and 275 < py < 352 and not 1008 < px < 1210:
-                doors['up'] = px, 568 if self.attack_button else 518
+            elif stage == 2 and not 1008 < px < 1210:
+                # 空房上门箭头会上下浮动，最高处只在大约第 268 行。
+                if 275 < py < 352:
+                    doors['up'] = px, 568 if self.attack_button else 518
+                elif 264 <= py <= 275 and 27 <= h <= 34 and not self.attack_button:
+                    doors['up'] = px, 518
         return doors
 
     def hand_present(self, col):

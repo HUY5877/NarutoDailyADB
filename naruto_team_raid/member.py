@@ -101,13 +101,20 @@ class RaidMember:
             width = self.map_name.shape[1]
             if not under_map or width < 100:
                 return None
-            offset = width - 40
-            start = cv2.matchTemplate(area[:, :-offset], self.map_name[:, :40], cv2.TM_CCOEFF_NORMED)
-            end = cv2.matchTemplate(area[:, offset:], self.map_name[:, -40:], cv2.TM_CCOEFF_NORMED)
-            matches = np.minimum(start, end)
-            _, score, _, (x, y) = cv2.minMaxLoc(matches)
-            if score < .80 or not (x + 60 < 1016 < x + 60 + width and y + 198 < 326):
-                return None
+            if score >= .58 and x + 60 + 56 <= 1016 < x + 60 + width and y + 198 < 326:
+                # 名字后半被地图盖住时，全名仍要有匹配，未遮挡的前段必须清晰且唯一。
+                matches = cv2.matchTemplate(area, self.map_name[:, :56], cv2.TM_CCOEFF_NORMED)
+                score = matches[y, x]
+                if score < .86:
+                    return None
+            else:
+                offset = width - 40
+                start = cv2.matchTemplate(area[:, :-offset], self.map_name[:, :40], cv2.TM_CCOEFF_NORMED)
+                end = cv2.matchTemplate(area[:, offset:], self.map_name[:, -40:], cv2.TM_CCOEFF_NORMED)
+                matches = np.minimum(start, end)
+                _, score, _, (x, y) = cv2.minMaxLoc(matches)
+                if score < .80 or not (x + 60 < 1016 < x + 60 + width and y + 198 < 326):
+                    return None
         # 遮挡、重名或同一画面有两处相近候选时，不代入队友位置。
         matches[max(0, y - 23):y + 23, max(0, x - 100):x + 100] = 0
         if matches.max() > score - .10:

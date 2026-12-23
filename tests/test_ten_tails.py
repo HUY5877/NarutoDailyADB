@@ -836,6 +836,30 @@ def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
     assert member.six_feet(Frame(image), 344, under_map=True) is None
 
 
+def test_second_stage_camp_tracks_high_arrow_and_name_partly_behind_map():
+    member = RaidMember(np.random.default_rng(35).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (1, 3)
+    image = combat(2, pos, 'guide', fist=False).bgr
+    image[257:288, 319:345] = (30, 240, 30)
+    image[204:236, 942:1007] = member.map_name[:, :65, None]
+    image[204:236, 1007:1099] = 128
+    f = Frame(image)
+    assert not f.feet and not member.six_feet(f, 344)
+    assert member.six_feet(f, 344, under_map=True) == (987, 548)
+    x, y = f.doors(2)['up']
+    assert y == 518 and 330 <= x <= 334
+    assert travel(f, 2, pos, None, 'up', 3, member) == steer(x - 987, y - 548)
+    image[348:380, 427:483] = member.map_name[:, :56, None]
+    assert member.six_feet(Frame(image), 344, under_map=True) is None
+
+
+@pytest.mark.parametrize('fist,x,height', [(True, 320, 31), (False, 1030, 31), (False, 320, 17)])
+def test_second_stage_high_arrow_excludes_combat_map_and_small_icons(fist, x, height):
+    f = combat(2, (1, 3), fist=fist)
+    f.bgr[270-height//2:270-height//2+height, x:x+24] = (30, 240, 30)
+    assert 'up' not in Frame(f.bgr).doors(2)
+
+
 def test_second_stage_camp_ignores_similar_names_outside_map_and_duplicate_matches():
     member = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
     image = combat(2, (1, 3), 'guide', fist=False).bgr
