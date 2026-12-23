@@ -452,6 +452,7 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
                 "config_path": config_path, "adb_path": Path("C:/LDPlayer/adb.exe"),
                 "serial": "emulator-5570", "command_timeout": 23,
                 "user_options": expected,
+                **({'game_package': 'com.tencent.naruto'} if expected.get('mainTask') == 'team_raid' else {}),
             }
             self.logged_in = False
 

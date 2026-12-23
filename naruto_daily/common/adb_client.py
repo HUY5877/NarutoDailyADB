@@ -97,9 +97,12 @@ class AdbClient:
         serial: str | None = None,
         run_command: CommandRunner = _run_subprocess,
         run_binary: BinaryRunner = _run_subprocess_binary,
+        *,
+        game_package: str | None = None,
     ):
         self.adb_path = Path(adb_path)
         self.serial = serial
+        self.game_package = game_package
         self._run_command = run_command
         self._run_binary = run_binary
         self._screen_size: tuple[int, int] | None = None
@@ -155,6 +158,21 @@ class AdbClient:
 
     def tap(self, x: int, y: int) -> None:
         self._command("shell", "input", "tap", str(x), str(y))
+
+    def game_running(self) -> bool | None:
+        """只认绑定设备上的游戏主进程。读不到完整进程表时保持未知。"""
+        if not self.serial or not self.game_package:
+            return None
+        try:
+            with execution_phase_scope(2):
+                text = self._command('shell', 'ps', '-A', '-o', 'NAME').stdout
+        except (PhaseDeadlineExceeded, subprocess.TimeoutExpired, AdbError):
+            check_execution()
+            return None
+        names = text.split()
+        if not names or names[0] != 'NAME' or 'system_server' not in names:
+            return None
+        return self.game_package in names
 
     def android_memory_mib(self) -> tuple[int, int] | None:
         """安卓总内存和可用内存，包含可回收缓存。旧内核可能没有 MemAvailable。"""

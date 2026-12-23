@@ -19,6 +19,7 @@ from uuid import UUID
 
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
+from naruto_team_raid import RaidGameExited
 
 from .log_events import forward_task_logs
 from .user_options import parse_user_options
@@ -282,6 +283,7 @@ def main(
                     config_path=daily_options[0], adb_path=manager.adb_path,
                     serial=serial, command_timeout=command_timeout,
                     user_options=user_options,
+                    **({'game_package': package} if user_options.get('mainTask') == 'team_raid' else {}),
                 )
 
         if (daily_session is not None and login_type in ('android_qq', 'ios_qq')
@@ -315,7 +317,8 @@ def main(
             # Every new game launch must select this task's channel. A restored
             # OAuth page cannot prove which Android/iOS channel created it.
             png = fetch_login_qr(device, require_channel_selection=True)
-        if local_auth is None:
+        local_raid = local_auth is not None
+        if not local_raid:
             if (not isinstance(png, bytes) or not png.startswith(_PNG_SIGNATURE)
                     or len(png) > _MAX_PNG_BYTES):
                 raise ValueError
@@ -381,6 +384,28 @@ def main(
                         deadline = battle_deadline
                         _send(output_stream, {'type': 'arena_started', 'executionDeadline': deadline})
                     action_count = daily_session.run_daily(deadline, on_arena_started=arena_started)
+                elif local_raid:
+                    try:
+                        action_count = daily_session.run_daily(deadline)
+                    except RaidGameExited:
+                        # 仅本机无奖励练习重登一次，不换实例、不续期、不重复上报登录结果。
+                        cutoff = daily_session.reserve_raid_retry(deadline)
+                        if cutoff is None:
+                            raise
+                        local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())
+                        if local_auth is None:
+                            raise
+                    # 先释放异常堆栈中的战斗画面，再重开游戏。
+                    if local_auth is not None:
+                        logging.getLogger('naruto_daily').warning('团本游戏进程已退出，使用本机授权重新登录一次')
+                        device.deadline = cutoff
+                        capture_session.prepare_login()
+                        manager.launch_game(instance, package, cutoff)
+                        capture_session.inject(local_auth, local_raid=True)
+                        local_auth = None
+                        daily_session.wait_for_authorization(cutoff)
+                        daily_session.finish_login(cutoff)
+                        action_count = daily_session.run_daily(deadline)
                 else:
                     action_count = daily_session.run_daily(deadline)
             if clock() >= deadline and user_options.get('mainTask') != 'arena_weekly':

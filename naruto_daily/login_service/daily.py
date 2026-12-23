@@ -77,6 +77,7 @@ class DailySession:
         run_subprocess: Callable = subprocess.run,
         template_matcher: Callable = find_template_in_png,
         user_options: UserOptions | None = None,
+        game_package: str | None = None,
     ):
         if not isinstance(serial, str) or not serial.strip():
             raise ValueError("日常任务必须指定已绑定的 ADB serial")
@@ -130,7 +131,7 @@ class DailySession:
         self._authorized = False
         self.local_raid_login = False
         self._logged_in = False
-        self.client = AdbClient(Path(adb_path), serial=serial,
+        self.client = AdbClient(Path(adb_path), serial=serial, game_package=game_package,
                                 run_command=self._run_text, run_binary=self._run_binary)
 
     def _set_deadline(self, deadline: float) -> None:
@@ -286,6 +287,20 @@ class DailySession:
         """兼容原调用者，在同一预算内完成授权和登录收尾。"""
         self.wait_for_authorization(deadline)
         self.finish_login(deadline)
+
+    def reserve_raid_retry(self, deadline: float) -> float | None:
+        """本机练习闪退重登占用一次重试，并给匹配和开战留足原任务时间。"""
+        if not self.local_raid_login or self.user_options.get('mainTask') != 'team_raid':
+            return None
+        from naruto_team_raid.raid import MIN_BATTLE_SECONDS
+        action, = self._daily_actions
+        retries = action.get('max_retries', 2)
+        now = self._clock()
+        cutoff = min(now + 180, deadline - MIN_BATTLE_SECONDS - action['match_wait_seconds'])
+        if retries <= 0 or cutoff <= now:
+            return None
+        self._daily_actions = [dict(action, max_retries=retries - 1)]
+        return cutoff
 
     def run_daily(self, deadline: float, *, on_arena_started=None) -> int:
         """执行所选线路的登录后动作，默认完整日常，始终使用同一设备。"""

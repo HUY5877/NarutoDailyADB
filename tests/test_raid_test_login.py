@@ -59,7 +59,12 @@ def test_invalid_local_authorization_falls_back_to_scan(credential, callback):
     assert login.read_authorization(USER, 'android_qq', OPTIONS, NOW) is None
 
 
-def test_worker_still_confirms_game_authorization_and_home(monkeypatch, tmp_path, credential):
+@pytest.mark.parametrize('exits,expire,expected_code,launches', [
+    (0, False, 0, 1), (1, False, 0, 2), (2, False, 1, 2), (1, True, 1, 1),
+])
+def test_worker_still_confirms_game_authorization_and_home(
+        monkeypatch, tmp_path, credential, exits, expire, expected_code, launches):
+    from naruto_team_raid import RaidGameExited
     from naruto_daily.login_service import ldplayer_worker
     from test_login_service_ldplayer_worker import daily_dependencies, invoke, request
     calls = []
@@ -93,19 +98,28 @@ def test_worker_still_confirms_game_authorization_and_home(monkeypatch, tmp_path
         def run_daily(self, deadline):
             assert self.local_raid_login
             calls.append('raid')
+            if calls.count('raid') <= exits:
+                if expire:
+                    credential['CredentialBlob'] = b''
+                raise RaidGameExited('游戏进程已退出')
             return 1
+
+        def reserve_raid_retry(self, deadline):
+            assert deadline == NOW + 3000
+            return NOW + 180
 
     dependencies[0] = Manager
     monkeypatch.setattr(ldplayer_worker, '_load_capture_session', lambda: Capture)
     monkeypatch.setattr(ldplayer_worker, '_load_daily_session', lambda: Daily)
     code, events = invoke(monkeypatch, request(
         loginType='android_qq', userOptions=OPTIONS, captureUserId=USER, localRaidLogin=True,
-        captureAttemptId='a' * 32, dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=600,
+        captureAttemptId='a' * 32, dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=3000,
     ), tuple(dependencies))
-    assert code == 0
-    assert calls == ['allocate', 'start', 'reset_login', 'launch', 'inject', 'game_authorization', 'home', 'raid']
+    assert code == expected_code
+    cycle = ['reset_login', 'launch', 'inject', 'game_authorization', 'home', 'raid']
+    assert calls == ['allocate', 'start'] + cycle * launches
     assert [event['type'] for event in events if event['type'] != 'log'] == [
-        'stage', 'stage', 'authorized', 'logged_in', 'daily_completed']
+        'stage', 'stage', 'authorized', 'logged_in', 'error' if expected_code else 'daily_completed']
     assert 'dummy' not in json.dumps(events)
 
 
@@ -175,6 +189,28 @@ def test_practice_flag_does_not_modify_other_runs(tmp_path, monkeypatch):
     session.local_raid_login = False
     session.run_daily(clock() + 3000)
     assert calls == [True, False]
+
+
+@pytest.mark.parametrize('local,retries,remaining,allowed', [
+    (True, 2, 3000, True), (True, 1, 1580, True), (True, 0, 3000, False),
+    (False, 2, 3000, False), (True, 2, 1440, False),
+])
+def test_raid_restart_uses_the_original_time_and_retry_budget(tmp_path, local, retries, remaining, allowed):
+    from test_login_service_daily import session_for
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [
+            {'type': 'handle_ten_tails', 'match_wait_seconds': 360, 'max_retries': retries}]
+
+    session, clock, _ = session_for(tmp_path, change=configure, user_options=OPTIONS)
+    session.local_raid_login = local
+    deadline = clock() + remaining
+    cutoff = session.reserve_raid_retry(deadline)
+    if allowed:
+        assert clock() < cutoff <= min(clock() + 180, deadline - 1440)
+    else:
+        assert cutoff is None
+    assert session._daily_actions[0]['max_retries'] == retries - int(allowed)
 
 
 def test_no_qr_login_never_asks_the_user_to_scan_in_status_messages():

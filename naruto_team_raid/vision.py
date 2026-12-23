@@ -10,6 +10,7 @@ import numpy as np
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
 from naruto_daily.common.ldplayer_capture import open_frames
+from . import RaidGameExited
 from .capture import read_screen
 from .room_names import room_closed_notice
 
@@ -144,9 +145,10 @@ def live_frames(raid):
         reader = stack.enter_context(open_frames(client.adb_path, client.serial))
         worked = False
         retry_at = None
+        probe_at = 0
 
         def read(*, verify_action=False):
-            nonlocal reader, worked, retry_at
+            nonlocal reader, worked, retry_at, probe_at
             if reader is not None and reader.failed:
                 # 停帧已经用 ADB 复核过。首次取图也失败时先等 15 秒，避免每帧启动一次进程。
                 stack.close()
@@ -157,6 +159,15 @@ def live_frames(raid):
                 reader = stack.enter_context(open_frames(client.adb_path, client.serial))
                 retry_at = None
             frame = frame_type.capture(client, reader)
+            # 正常取图时不查进程。原生通道中断且复核画面也认不出时，区分转场和游戏退出。
+            if ((reader is None or reader.failed or reader.was_black) and client.game_package
+                    and monotonic() >= probe_at and not frame.page and not frame.stage):
+                probe_at = monotonic() + 10
+                if client.game_running() is False:
+                    raid.pause(.5)
+                    if client.game_running() is False:
+                        raise RaidGameExited('团本游戏进程已退出，已停止取图和输入')
+                    return frame_type.capture(client)
             if reader is not None and not reader.failed:
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。

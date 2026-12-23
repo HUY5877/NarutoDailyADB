@@ -250,6 +250,38 @@ def test_native_startup_recovers_after_cooldown_without_blocking_adb(live, monke
     assert not list(live.iterdir())
 
 
+@pytest.mark.parametrize('lists,exited', [
+    (['NAME\nsystem_server\ncom.android.launcher3\n'] * 2, True),
+    (['NAME\nsystem_server\ncom.tencent.KiHan:push\n'] * 2, True),
+    (['NAME\nsystem_server\ncom.tencent.KiHan\n'], False),
+    (['NAME\nsystem_server\n', 'NAME\nsystem_server\ncom.tencent.KiHan\n'], False),
+    ([''], False),
+    (['NAME\n'], False),
+    ([None], False),
+])
+def test_game_exit_needs_two_valid_process_lists_after_capture_loss(live, monkeypatch, lists, exited):
+    from naruto_team_raid import RaidGameExited
+    from naruto_daily.common.adb_client import CommandResult
+
+    commands = []
+    def run(command):
+        commands.append(command)
+        output = lists[len(commands) - 1]
+        return CommandResult(int(output is None), output or '', '')
+
+    client = AdbClient(Path('adb.exe'), 'emulator-5556', run_command=run, game_package='com.tencent.KiHan')
+    client.screenshot = lambda: png(picture())
+    monkeypatch.setattr(vision, 'open_frames', lambda *_: nullcontext(None))
+    raid = SimpleNamespace(client=client, pause=lambda _: None)
+    expected = pytest.raises(RaidGameExited, match='游戏进程已退出') if exited else nullcontext()
+    with expected, vision.live_frames(raid) as read:
+        read()
+        read()
+    assert len(commands) == len(lists)
+    assert all(cmd[1:] == ['-s', 'emulator-5556', 'shell', 'ps', '-A', '-o', 'NAME'] for cmd in commands)
+    assert raid._read_frame is None and not list(live.iterdir())
+
+
 def test_matching_rechecks_black_frame_and_recognizes_battle_without_clicking_twice(live, monkeypatch):
     events = []
     screen = np.zeros((810, 1440, 3), np.uint8)
