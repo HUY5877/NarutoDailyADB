@@ -381,6 +381,35 @@ def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
     assert fight.step(f, 11, (438, 86)) is None
 
 
+def test_statue_rechecks_the_same_edge_after_one_dim_frame():
+    right = scene('masked_man')
+    clipped_ring(right, 1301)
+    fight = StatueBattle()
+    assert fight.step(scene('masked_man'), 2, (438, 91)) is None
+    assert fight.step(right, 9, (438, 64)) is None
+    assert fight.step(scene('masked_man'), 10.08, (438, 63)) is None
+    assert fight.step(right, 11.17, (438, 62)) == (114, 649, 1570)
+    assert fight.step(right, 12, (438, 62)) is None
+
+
+@pytest.mark.parametrize('gap', ['two', 'stale', 'opposite', 'damage', 'unknown', 'stage', 'center'])
+def test_statue_does_not_steer_on_stale_or_conflicting_edge_evidence(gap):
+    right, left, dim = [scene('masked_man') for _ in range(3)]
+    clipped_ring(right, 1301)
+    clipped_ring(left, 11)
+    fight = StatueBattle()
+    assert fight.step(dim, 2, (438, 91)) is None
+    assert fight.step(right, 9, (438, 64)) is None
+    middle = {'opposite': left, 'stage': scene('six_hosts')}.get(gap, dim)
+    if gap == 'center':
+        middle.__dict__['feet'] = (712, 640)
+    damage = {'unknown': None, 'damage': (438, 71)}.get(gap, (438, 63))
+    assert fight.step(middle, 10, damage) is None
+    if gap == 'two':
+        assert fight.step(dim, 10.5, damage) is None
+    assert fight.step(right, 12.5 if gap == 'stale' else 11.2, (438, 62)) is None
+
+
 def test_statue_rejects_dark_or_ambiguous_clipped_rings_and_skill_glow():
     dark, both, button = [scene('masked_man') for _ in range(3)]
     clipped_ring(dark, 11, bright=False)

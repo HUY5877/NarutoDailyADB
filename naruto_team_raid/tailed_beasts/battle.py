@@ -268,13 +268,13 @@ class StatueBattle:
         self.next_move = 0
         self.last_width = 0
         self.last_progress = 0
-        self.corner = None
+        self.corner = self.obscured = None
         self.pursuit = Pursuit()
 
     def step(self, frame, elapsed, damage):
         """返回摇杆终点和持续毫秒数，'wait' 表示等待开场，None 表示正常出招。"""
-        previous = self.corner
-        self.corner = None
+        previous, obscured = self.corner, self.obscured
+        self.corner = self.obscured = None
         if damage is None:
             self.zeros = 0
         elif damage[1] > 0:
@@ -298,10 +298,19 @@ class StatueBattle:
             if self.pursuit.side:
                 return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
-                self.corner = _corner(frame)
-                if self.corner and self.corner == previous and elapsed - self.last_progress >= 5:
-                    self.last_progress = elapsed
-                    move = (566, 665, 1290) if self.corner == 'left' else (114, 649, 1570)
+                side = _corner(frame)
+                if side:
+                    self.corner = side, elapsed
+                    # 普攻键会隔帧遮住脚圈。仍须在当前帧看见同侧脚圈，才允许摇杆回场。
+                    same = previous and previous[0] == side
+                    repeated = obscured and obscured[0] == side and elapsed - obscured[1] <= 2.8
+                    if (same or repeated) and elapsed - self.last_progress >= 5:
+                        self.last_progress = elapsed
+                        move = (566, 665, 1290) if side == 'left' else (114, 649, 1570)
+                elif previous and elapsed - previous[1] <= 1.6:
+                    feet = frame.feet
+                    if not feet or (feet[0] < 285 if previous[0] == 'left' else feet[0] > 1155):
+                        self.obscured = previous
             if not move and self.zeros >= 3 and elapsed > 3.3:
                 feet = frame.feet
                 if (feet and feet[1] > 680) or self.moves % 3 == 2:
