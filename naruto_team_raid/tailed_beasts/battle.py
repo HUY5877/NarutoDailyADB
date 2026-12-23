@@ -100,6 +100,16 @@ def _host_move(frame, *, opening=False, require_target=False):
         return (52 if x > 720 else 604), 843, 965
 
 
+def _upper_right_ring(frame):
+    # 人柱力战上排被击退到右墙时，技能键外只剩脚圈最右侧的一小截。
+    strip = player_glow(frame.hsv[390:535, 1362:1436])
+    if (cv2.countNonZero(strip[:, 51:]) > 55
+            or cv2.countNonZero(strip[:30]) + cv2.countNonZero(strip[104:]) > 45):
+        return False
+    blobs = cv2.connectedComponentsWithStats(strip[34:100, :44])[2][1:]
+    return any(w >= 10 and h >= 8 and 95 <= size < 1250 for _, _, w, h, size in blobs)
+
+
 class HostBattle:
     """首轮人柱力在右侧出场。长时间没有新伤害时先从屏幕边缘回到战斗区。"""
 
@@ -110,6 +120,7 @@ class HostBattle:
         self.last_progress = 0
         self.last_move = 0
         self.last_recovery = -10
+        self.right_ring = None
         self.side = 1
         self.pursuit = Pursuit()
 
@@ -142,8 +153,10 @@ class HostBattle:
         # 老紫和尾兽都能打断开场走位。本号仍为零时，允许提前跟随连续出现的方向箭头。
         missed = not self.hit and damage is not None and damage[1] == 0
         missed_tail = missed and second_stage(frame)
-        early_chase = missed_tail or (missed and first_stage(frame))
-        if elapsed - self.last_move < (2 if early_chase else 4):
+        missed_host = missed and first_stage(frame)
+        previous = self.right_ring
+        self.right_ring = elapsed if missed_host and _upper_right_ring(frame) else None
+        if elapsed - self.last_move < (2 if missed_tail or missed_host else 4):
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
@@ -154,6 +167,10 @@ class HostBattle:
         move = self.pursuit.follow(frame, elapsed)
         if self.pursuit.side:
             return
+        if (not move and self.right_ring is not None and previous is not None
+                and self.last_move < previous and 0 < elapsed - previous < 3 and elapsed - self.last_move >= 3):
+            # 两帧都卡在上排同一侧时斜向回场，不沿用上次搜索后的反方向。
+            move = approach((1306, 456), (690, 560))
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
         if not move and missed_tail and elapsed - self.last_move >= 4 and frame.feet and frame.feet[1] >= 650:
             # 开场斜移被打断时，趁脚圈还露在下沿先回场，不等它消失后再随意平移。

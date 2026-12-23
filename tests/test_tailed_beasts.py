@@ -304,6 +304,40 @@ def test_tail_zero_damage_at_lower_edge_returns_toward_center():
     assert fight.step(f, 17, (433, 42)) is None
 
 
+def clipped_top_right(color=(255, 226, 64), *, flash=False):
+    frame = scene('six_hosts')
+    cv2.ellipse(frame.bgr, (1306, 456), (84, 28), 0, 0, 360, color, 10)
+    frame.bgr[407:509, 1205:1362] = 0  # 技能键挡住了大半圈。
+    if flash:
+        frame.bgr[390:525, 1363:1438] = color
+    frame.feet = None
+    return frame
+
+
+def test_host_recovers_down_left_instead_of_reversing_into_top_right_wall():
+    battle = HostBattle()
+    z = (480, 0)
+    battle.last_move = 10
+    battle.opened = True
+    battle.side = 1
+    frame = clipped_top_right()
+    assert battle.step(frame, 11.5, z) is None
+    x, y, ms = battle.step(frame, 14.2, z)
+    assert x < 180 and y > 880 and 650 < ms <= 1050
+    assert battle.step(frame, 15, z) is None
+
+
+@pytest.mark.parametrize('options,width', [
+    ({'flash': True}, 0), ({'color': (192, 138, 33)}, 0), ({}, 10), ({}, None),
+])
+def test_host_wall_correction_ignores_flash_ally_or_unconfirmed_zero(options, width):
+    battle = HostBattle()
+    frame = clipped_top_right(**options)
+    damage = (433, width) if width is not None else None
+    assert battle.step(frame, 3, damage) is None
+    assert battle.step(frame, 4, damage) is None
+
+
 def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
     # 老紫战首次命中后占比降至 1%，橙条不足五像素。本号和首领相隔一排。
     battle = HostBattle()
