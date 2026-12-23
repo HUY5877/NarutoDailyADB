@@ -1256,6 +1256,13 @@ def test_heavily_covered_sign_needs_the_profile_and_a_clear_final_frame():
     assert device.raid().select(hidden).page == 'ten'
     assert device.moves == [(1450, 695, 470, 695, 550), (557, 695, 827, 695, 730), (557, 695, 704, 695, 600)]
     assert device.taps[0] == (1539, 707)
+    # 同一夜景中，第二次停在人物正后方。滑动后一帧只看得到奖励图标。
+    behind = sign(850, .31)
+    for sequence in [(hidden, behind), (behind,)]:
+        device = Device(*sequence, picture('rewards'), clear, hall(), menu('one'))
+        assert device.raid().select(hidden).page == 'ten'
+        assert device.moves[1:] == [(557, 695, 827, 695, 730)] * len(sequence)
+        assert device.taps[0] == (1539, 707)
     for frames, moves in [([sign(636, .29, False)] * 15, 1), ([hidden, partial] + [partial] * 15, 3)]:
         stuck = Device(*frames)
         with pytest.raises(VisualError, match='未找到忍者挑战'):

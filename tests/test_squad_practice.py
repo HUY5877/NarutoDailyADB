@@ -24,6 +24,18 @@ def victory(cls):
     return scene(cls, 'back', 'clear_time', *extra)
 
 
+def test_beast_shura_missions_require_the_correct_raid_and_preserve_practice_only():
+    panel = scene(BeastPractice, 'mission', 'beast_shura_mission')
+    assert panel.page == 'missions'
+    assert not panel.final_claim
+    for labels in [('mission', 'ten'), ('mission', 'limbo_mission'), ('beast_shura_mission',)]:
+        assert scene(BeastPractice, *labels).page is None
+    r = setup_raid(BeastPractice, panel, mode='修罗')
+    with pytest.raises(VisualError, match='当前任务未完成'):
+        r.run(180)
+    assert not r.client.taps
+
+
 @pytest.mark.parametrize('cls,wrong', [(WarPractice, 'beast_result'), (BeastPractice, 'war_result')])
 def test_practice_needs_the_right_raid_title_even_with_back_and_clear_time(cls, wrong):
     assert victory(cls).victory
@@ -121,6 +133,34 @@ def test_cannot_start_paid_or_previous_challenge(cls):
     r.member = None
     with pytest.raises(VisualError, match='昵称'):
         r.enter(selected(cls, '普通'), True)
+    assert not r.client.taps
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('x', [1026, 1221])
+def test_small_active_badge_on_either_difficulty_stops_practice(cls, x):
+    page = selected(cls, '修罗', 'one')
+    assert not page.challenge_active
+    stamp(page, 'squad_active', (x, page.mode_y + 39))
+    assert page.challenge_active and not page.has('active')
+    r = setup_raid(cls, mode='修罗')
+    with pytest.raises(VisualError, match='无奖励'):
+        r.enter(page, True)
+    assert not r.client.taps
+
+
+def test_beast_shura_collects_existing_completed_missions_without_opening_another_challenge():
+    cls = BeastPractice
+    active = selected(cls, '修罗', 'one', 'squad_active')
+    pending = scene(cls, 'mission', 'beast_shura_mission', 'claim')
+    stamp(pending, 'claim', (802, 558))
+    r = setup_raid(cls, pending, scene(cls, 'claim_dialog', 'collect'), scene(cls, 'completed'),
+                   hall(), picture('ninja'), mode='修罗')
+    r.collect(active)
+    assert r.client.taps == [(1693, 900), (1121, 419), (780, 680), (1533, 827), (1857, 51)]
+    r = setup_raid(cls, mode='修罗')
+    with pytest.raises(VisualError, match='未确认正在挑战'):
+        r.collect(selected(cls, '修罗', 'one'))
     assert not r.client.taps
 
 

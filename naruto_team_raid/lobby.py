@@ -9,6 +9,23 @@ def _clear_entry(frame):
     return point if point and point[0] < 1300 else None
 
 
+def _reveal_entry(frame, shifts):
+    # 弱匹配只用来挪动画面。角色遮住竖牌大半时，必须同时认出主页资料栏。
+    score, point = frame.small_ninja
+    if not point or score < .25 or shifts >= 2:
+        return
+    x = point[0]
+    if not shifts and 420 <= x <= 800 and score >= .40:
+        return 827, 730
+    if not RaidMember.from_home(frame):
+        return
+    # 夜景中同一个入口可能停在人物左侧或正后方，后者需要再挪一整段。
+    if (830 if shifts else 420) <= x <= 925:
+        return 827, 730
+    if shifts and 925 < x <= 1060 and score >= .48:
+        return 704, 600
+
+
 def open_challenge_hall(raid, frame):
     """主页滑动后，待机动作可能挡住忍者挑战。等标牌重现再点。"""
     if frame.page != 'home':
@@ -20,21 +37,19 @@ def open_challenge_hall(raid, frame):
         end = raid.clock() + 6
         shifts = 0
         while not _clear_entry(frame) and raid.clock() < end:
-            # 人物能挡住大半竖牌。额外挪动前核实主页资料栏，弱匹配永远不能直接点击。
-            score, point = frame.small_ninja
-            if (shifts == 0 and score >= .25 and 420 <= point[0] <= 800
-                    and (score >= .40 or RaidMember.from_home(frame))):
-                raid.client.swipe(557, 695, 827, 695, 730)
-                shifts = 1
-                raid.pause(1.1)
-            elif (shifts == 1 and score >= .48 and 830 <= point[0] <= 1060
-                  and RaidMember.from_home(frame)):
-                raid.client.swipe(557, 695, 704, 695, 600)
-                shifts = 2
+            move = _reveal_entry(frame, shifts)
+            if move:
+                x, duration = move
+                raid.client.swipe(557, 695, x, 695, duration)
+                shifts += 1
                 raid.pause(1.1)
             else:
                 raid.pause(.48)
             frame = raid.frame()
+            if move and frame.page is None and frame.has('rewards', .70):
+                # 挪动结束时，货币栏偶尔晚于奖励按钮恢复，先换一帧再决定。
+                raid.pause(.45)
+                frame = raid.frame()
             if frame.page != 'home':
                 raise VisualError('等待忍者入口时离开主页')
     point = _clear_entry(frame)

@@ -228,7 +228,7 @@ class SquadPractice(TeamRaid):
     def select(self, frame):
         # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
         if (self.member is None and frame.page in ('hall', 'menu', self.frame_type.selected_page)
-                and not frame.has('active')):
+                and not frame.challenge_active):
             self.return_home(frame)
             frame = self.wait('home')
         # 退出原房后「忍者挑战」比左上角资料栏先出现，等昵称显示再进大厅。
@@ -242,14 +242,14 @@ class SquadPractice(TeamRaid):
         return super().select(frame)
 
     def enter(self, frame, practice, *, retry=False):
-        if not practice or frame.page != self.frame_type.selected_page or frame.has('active'):
+        if not practice or frame.page != self.frame_type.selected_page or frame.challenge_active:
             raise VisualError('未确认可供无奖励练习的副本，停止操作')
         if self.member is None:
             raise VisualError('未从主页确认本号昵称，停止组队')
         if frame.difficulty and frame.difficulty != self.difficulty:
             self.tap(1011 if self.difficulty == '普通' else 1206, frame.mode_y, delay=1)
             frame = self.wait(self.frame_type.selected_page)
-        if frame.difficulty != self.difficulty or frame.has('active'):
+        if frame.difficulty != self.difficulty or frame.challenge_active:
             raise VisualError('未确认练习难度或仍有挑战任务，停止操作')
         return super().enter(frame, True, retry=retry)
 

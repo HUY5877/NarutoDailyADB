@@ -16,6 +16,14 @@ class SquadFrame(Frame):
         # 十二人本仅允许练习。确认、取消和「消耗团本挑战券」同时出现就取消，不依赖副本名。
         return self.has('cost', .92)
 
+    @property
+    def challenge_active(self):
+        # 十二人本的「挑战中」更小，跟在对应难度下方。另一难度正在进行时也不能开启练习。
+        y = self.mode_y
+        return super().challenge_active or (
+            self.page == self.selected_page
+            and self.find('squad_active', (990, y + 24, 1370, y + 85), .86) is not None)
+
     def captain_at(self, seat):
         """红旗在本号卡片的左上角。团长能调整队内顺序，一号位不一定有旗。"""
         squad, position = seat

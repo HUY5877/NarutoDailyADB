@@ -150,7 +150,7 @@ class TeamRaid:
         """仅首次正式挑战可扣券。练习新开房须确认无奖励，重连可直接返回战场。"""
         if frame.page != self.frame_type.selected_page:
             raise VisualError(f'未确认选中{self.name}，停止操作')
-        active = frame.has('active')
+        active = frame.challenge_active
         ticket = frame.ticket_count
         if retry and not practice and not active:
             self.return_home(frame)
@@ -212,7 +212,7 @@ class TeamRaid:
             if frame.level_blocked:
                 blocked = True
             elif blocked:
-                if frame.has('active') or frame.ticket_count != tickets:
+                if frame.challenge_active or frame.ticket_count != tickets:
                     raise VisualError(f'{self.name}等级提示后挑战状态或券数不明，停止操作')
                 raise RaidUnavailable(frame, '未达到开放等级')
             self.pause(.3)
@@ -226,7 +226,7 @@ class TeamRaid:
     def collect(self, frame):
         if frame.page in self.entry:
             frame = self.select(frame)
-            if not frame.has('active'):
+            if not frame.challenge_active:
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
             self.tap(1270, 675)
             frame = self.wait('missions', 'cost', 'free', 'completed')

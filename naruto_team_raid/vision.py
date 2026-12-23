@@ -30,6 +30,7 @@ ORIGINS = {
     'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
     'level_below': (480, 384), 'system_locked': (760, 384),
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
+    'squad_active': (1221, 395),
     'cost': (530, 362), 'confirm': (539, 484), 'cancel': (804, 483),
     'no_reward': (474, 334), 'exit_team': (604, 349), 'title': (24, 23),
     'start': (1282, 719), 'more': (963, 759), 'exit': (1282, 719),
@@ -88,6 +89,7 @@ ORIGINS = {
     'beast_back': (393, 134), 'beast_head': (793, 71),
     'beast_trunk': (1076, 268), 'beast_mask_final': (596, 355),
     'beast_parts_locked': (390, 384),
+    'beast_shura_mission': (555, 148),
     'squad_not_captain': (620, 380), 'squad_wait_captain': (570, 383),
     'four_beasts': (604, 12),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
@@ -224,6 +226,10 @@ class Frame:
 
     def has(self, name, minimum=.80):
         return self.locate(name)[0] >= minimum
+
+    @property
+    def challenge_active(self):
+        return self.has('active')
 
     @property
     def ticket_count(self):
