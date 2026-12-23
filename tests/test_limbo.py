@@ -252,6 +252,34 @@ def test_bottom_door_ignores_statistics_icon_and_moves_away_from_right_edge(monk
     assert portal(f, 'down')[1] == 455
 
 
+def test_left_exit_under_chat_moves_up_only_during_a_confirmed_second_phase_retry(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    f = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    stamp(f, 'map', (970, 120))
+    stamp(f, 'revive')
+    stamp(f, 'limbo_two')
+    f.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (118, 562))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.50, 354, 417))
+    lift = (30, 548, 573)
+    assert travel(f, 'left', 2) == lift
+    for attempt in (0, 4):
+        assert travel(f, 'left', attempt) != lift
+    f.attack_button = True
+    assert travel(f, 'left', 2) != lift
+    f.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (112, 469))
+    assert travel(f, 'left', 2) != lift
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (118, 562))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.96, 105, 528))
+    assert travel(f, 'left', 2) != lift
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.50, 354, 417))
+    stamp(f, 'limbo_three')
+    assert travel(f, 'left', 2) != lift
+
+
 def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(monkeypatch):
     from naruto_team_raid.limbo import navigation
 

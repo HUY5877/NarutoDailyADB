@@ -104,7 +104,8 @@ ORIGINS = {
     'squad_normal': (320, 36), 'squad_shura': (320, 36),
     'squad_guide': (85, 298), 'squad_guide_page': (1269, 623),
     'war_seal': (426, 317), 'war_proceed': (535, 484),
-    'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_revive': (873, 602),
+    'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_four_of_five': (668, 610),
+    'squad_revive': (873, 602),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数

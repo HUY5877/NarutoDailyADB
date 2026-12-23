@@ -10,7 +10,7 @@ from .member import player_defeated
 from .raid import TeamRaid
 from .squad import waiting_for_result
 from .squad_battle import SquadBattle
-from .tailed_beasts.battle import boss_notice, full_revives
+from .tailed_beasts.battle import boss_notice, can_revive
 from .vision import live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -53,8 +53,25 @@ class SquadFight(Combat):
         if self.battle is None:
             self.battle = SquadBattle(self.level)
             self.started = now
+            self.reported_damage = False
+            self.zero_since = None
+            self.reported_zero = False
         damage = self.raid.member.damage_bar(frame)
-        return self.battle.step(frame, now - self.started, damage)
+        move = self.battle.step(frame, now - self.started, damage)
+        # 只在能认出本号所在行时记录。看不清伤害条不能当成零伤害。
+        if not self.reported_damage:
+            if damage is None:
+                self.zero_since = None
+            elif damage[1] > 0:
+                LOGGER.info('%s·%s，本号伤害条已出现，距本场开始 %.1f 秒',
+                            self.raid.name, self.battle.target, now - self.started)
+                self.reported_damage = True
+            elif self.zero_since is None:
+                self.zero_since = now
+            elif not self.reported_zero and now - self.zero_since >= 8:
+                LOGGER.info('%s·%s，本号伤害连续 8 秒为零', self.raid.name, self.battle.target)
+                self.reported_zero = True
+        return move
 
     def fight(self, frame, tap):
         if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
@@ -88,7 +105,7 @@ class SquadFight(Combat):
             return None
         if frame.guide_open:
             return '关闭关卡攻略', (751, 40)
-        if self.level == 140 and not self.revived and full_revives(frame):
+        if self.level == 140 and not self.revived and can_revive(frame):
             return REVIVE
         if (self.level == 130 and frame.has('cancel') and frame.has('war_seal', .88)
                 and frame.has('war_proceed', .85)):

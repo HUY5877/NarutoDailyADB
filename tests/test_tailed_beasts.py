@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.tailed_beasts.battle import (
-    HostBattle, StatueBattle, TailBattle, boss_notice, final_stage, first_stage, full_revives, second_stage,
+    HostBattle, StatueBattle, TailBattle, boss_notice, can_revive, final_stage, first_stage, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -40,15 +40,16 @@ def test_white_mask_notice_and_live_fight_are_distinct(shift):
     assert not boss_notice(scene(*labels, 'cancel', dark=True))
 
 
-def test_revive_requires_full_count_defeat_and_current_target():
-    labels = ('masked_man', 'squad_revive', 'squad_lives', 'squad_full_lives')
-    assert full_revives(scene(*labels, dark=True, cross=True))
+@pytest.mark.parametrize('count', ['squad_full_lives', 'squad_four_of_five'])
+def test_revive_requires_verified_count_defeat_and_current_target(count):
+    labels = ('masked_man', 'squad_revive', 'squad_lives', count)
+    assert can_revive(scene(*labels, dark=True, cross=True))
     for absent in labels:
-        assert not full_revives(scene(*(t for t in labels if t != absent), dark=True, cross=True))
-    assert not full_revives(scene(*labels, dark=True))
-    assert not full_revives(scene(*labels, cross=True))
+        assert not can_revive(scene(*(t for t in labels if t != absent), dark=True, cross=True))
+    assert not can_revive(scene(*labels, dark=True))
+    assert not can_revive(scene(*labels, cross=True))
     for action in ('cancel', 'confirm'):
-        assert not full_revives(scene(*labels, action, dark=True, cross=True))
+        assert not can_revive(scene(*labels, action, dark=True, cross=True))
 
 
 def test_approach_before_attacking_and_stop_adjusting_on_hit():

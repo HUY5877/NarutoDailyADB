@@ -38,10 +38,10 @@ def boss_notice(frame):
             and not frame.has('cancel') and _dark_header(frame))
 
 
-def full_revives(frame):
-    """本号阵亡并明确显示 8/8。使用过次数、付费或覆盖弹窗均不符合条件。"""
+def can_revive(frame):
+    """只识别白面具战本号阵亡时实测过的 8/8 或 4/5 队伍复活窗口。"""
     if not (frame.has('squad_revive', .92) and frame.has('squad_lives', .90)
-            and frame.has('squad_full_lives', .94)):
+            and (frame.has('squad_full_lives', .94) or frame.has('squad_four_of_five', .94))):
         return False
     if frame.has('confirm') or frame.has('cancel') or not _dark_header(frame):
         return False

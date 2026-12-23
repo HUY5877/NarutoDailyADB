@@ -318,6 +318,27 @@ def test_settlement_then_immediate_new_fight_resets_damage_without_map(cls):
     assert r.client.skills and not r.client.taps
 
 
+def test_damage_logs_do_not_count_unknown_or_repeated_frames_as_new_results(caplog):
+    raid = setup_raid(WarPractice)
+    fight = SquadFight(raid)
+    frame = scene(WarPractice, 'kinkaku')
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        for t, width in enumerate([0, 0, None, 0, 0, 0, 0, 0, 0, 0, 0]):
+            raid.member.damage_bar = lambda f: None if width is None else (433, width)
+            fight.command(frame, t)
+        assert '本号伤害' not in caplog.text
+        for t in (11, 12):
+            fight.command(frame, t)
+        raid.member.damage_bar = lambda f: (433, 32)
+        for t in (13, 14):
+            fight.command(frame, t)
+        assert caplog.text.count('本号伤害连续 8 秒为零') == 1
+        assert caplog.text.count('本号伤害条已出现') == 1
+        fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1'))
+        fight.command(frame, 17)
+        assert caplog.text.count('本号伤害条已出现') == 2
+
+
 def test_long_cutscene_does_not_repeat_the_brothers_opening():
     r = setup_raid(WarPractice)
     r.member.damage_bar = lambda f: (433, 0)
