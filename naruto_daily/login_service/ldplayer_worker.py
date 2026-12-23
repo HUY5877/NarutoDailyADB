@@ -239,6 +239,7 @@ def main(
     log_context = ExitStack()
     refresh_requests = None
     capture_session = None
+    local_auth = None
     try:
         # Capture ordinary prints across imports, navigation and daily execution;
         # structured logs retain the original protocol stream captured above.
@@ -296,7 +297,13 @@ def main(
             )
             phase = 'qr'
             _send(output_stream, {'type': 'stage', 'status': 'preparing_qr'})
-            png = capture_session.prepare()
+            if message.get('localRaidLogin') is True:
+                from .raid_test_login import read_authorization
+                local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())
+            if local_auth is None:
+                png = capture_session.prepare()
+            else:
+                logging.getLogger('naruto_daily').info('使用本机测试授权登录安卓 QQ，团本仅做无奖励练习')
         else:
             phase = "game"
             _send(output_stream, {"type": "stage", "status": "opening_game"})
@@ -308,14 +315,15 @@ def main(
             # Every new game launch must select this task's channel. A restored
             # OAuth page cannot prove which Android/iOS channel created it.
             png = fetch_login_qr(device, require_channel_selection=True)
-        if (not isinstance(png, bytes) or not png.startswith(_PNG_SIGNATURE)
-                or len(png) > _MAX_PNG_BYTES):
-            raise ValueError
-        _send(output_stream, {"type": "qr", "png": base64.b64encode(png).decode("ascii")})
+        if local_auth is None:
+            if (not isinstance(png, bytes) or not png.startswith(_PNG_SIGNATURE)
+                    or len(png) > _MAX_PNG_BYTES):
+                raise ValueError
+            _send(output_stream, {"type": "qr", "png": base64.b64encode(png).decode("ascii")})
         if daily_session is not None:
             phase = "login"
             on_wait = None
-            if message.get('refreshQueueKey') and os.environ.get('REDIS_URL'):
+            if local_auth is None and message.get('refreshQueueKey') and os.environ.get('REDIS_URL'):
                 from .refresh import RefreshRequests
                 from .qr_navigation import refresh_login_qr
                 refresh_requests = RefreshRequests(os.environ['REDIS_URL'], message['refreshQueueKey'], task_id)
@@ -334,15 +342,21 @@ def main(
                                               'png': base64.b64encode(replacement).decode('ascii')})
 
             if capture_session is not None:
-                authorization = capture_session.wait(
-                    refresh_requests=refresh_requests, publish=lambda event: _send(output_stream, event),
-                )
-                _send(output_stream, {'type': 'scan_captured'})
+                if local_auth is None:
+                    authorization = capture_session.wait(
+                        refresh_requests=refresh_requests, publish=lambda event: _send(output_stream, event),
+                    )
+                    _send(output_stream, {'type': 'scan_captured'})
                 # Receiving a database row is not game authorization. The same
                 # instance must return to the game through the selected channel.
                 capture_session.prepare_login()
                 manager.launch_game(instance, package, deadline)
-                capture_session.inject(authorization)
+                if local_auth is None:
+                    capture_session.inject(authorization)
+                else:
+                    daily_session.local_raid_login = True
+                    capture_session.inject(local_auth, local_raid=True)
+                    local_auth = None
             with redirect_stdout(sys.stderr):
                 if on_wait is None or capture_session is not None:
                     daily_session.wait_for_authorization(deadline)

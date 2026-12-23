@@ -1,5 +1,18 @@
 # Python 扫码登录 worker
 
+## 本机反复测试团本
+
+仅供 Windows 上的 `APP_ENV=test` 执行端使用。先在测试网站用自己的安卓 QQ 完成一次团本登录。游戏已经确认授权即可，团本本身不要求通关。用该任务编号配置当前 Windows 登录会话。
+
+```powershell
+python -m naruto_daily.login_service.raid_test_login save <本人已授权的团本任务编号>
+python -m naruto_daily.login_service.raid_test_login clear <本人已授权的团本任务编号>
+```
+
+`save` 在本机提示输入完整的 QQ 授权回调，输入时不回显。勿在命令行参数、项目文件、任务选项或日志中填写授权内容。`clear` 只删除对应用户的测试凭据。注销 Windows 后凭据自动清除，重启执行服务可以继续使用。有效期沿用 QQ 原授权时间。
+
+只有任务归属、测试环境、安卓 QQ 和团队副本同时匹配，且登录辅助应用可用时，才会省略出码。仍需游戏接受授权并确认主界面。此模式只跑无奖励练习，遇到扣券提示会取消。没有有效本机凭据时沿用扫码流程，日常和周胜也沿用原流程。
+
 测试 worker 与测试网站都设置 `APP_ENV=test`，读取 Cloudflare 的 `hyrz-test` namespace；正式环境设置 `APP_ENV=prod`，读取现有 `hyrz` namespace。两个 namespace 内部使用相同的普通变量名。Redis 队列、OSS 前缀和本地状态目录直接采用选定配置，不按分支名追加后缀。配置字段和测试资源示例见[客户端对接协议](../../docs/test-jev-client-protocol.md)。
 
 本模块位于现有 `NarutoDailyADB` Python 项目中，作为常驻 Redis worker 接收扫码任务，并在扫码登录后复用原完整日常流程。`REDIS_URL` 为必填项；未配置或为空时会明确报错并以退出码 1 结束，**不开放 HTTP 端口**。

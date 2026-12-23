@@ -128,6 +128,7 @@ class DailySession:
         self._command_timeout = float(command_timeout)
         self._deadline: float | None = None
         self._authorized = False
+        self.local_raid_login = False
         self._logged_in = False
         self.client = AdbClient(Path(adb_path), serial=serial,
                                 run_command=self._run_text, run_binary=self._run_binary)
@@ -227,7 +228,8 @@ class DailySession:
             self._set_deadline(deadline)
             target = self._login_actions[0]
             images = ImageRecognition(self.client, self._match, self.asset_root, self._sleep)
-            LOGGER.info("等待手机扫码确认；识别到开始游戏按钮才结束二维码等待")
+            LOGGER.info("已提交本机测试授权，等待游戏显示开始游戏按钮" if self.local_raid_login else
+                        "等待手机扫码确认；识别到开始游戏按钮才结束二维码等待")
             def observed():
                 self._remaining()
                 png = self.client.screenshot()
@@ -240,7 +242,8 @@ class DailySession:
                 if center is not None:
                     self._remaining()
                     self._authorized = True
-                    LOGGER.info("已确认扫码授权，识别到开始游戏按钮，立即结束二维码等待")
+                    LOGGER.info("游戏已接受本机测试授权，识别到开始游戏按钮" if self.local_raid_login else
+                                "已确认扫码授权，识别到开始游戏按钮，立即结束二维码等待")
                     return True
                 if frame is not None:
                     self._dismiss_login_announcement(png)
@@ -267,7 +270,8 @@ class DailySession:
             actions = deepcopy(self._login_actions)
             # 开始游戏与后续清理共用扫码后的日常总截止时间。
             actions[0]['timeout_seconds'] = self._remaining()
-            LOGGER.info("开始扫码登录收尾，执行登录收尾动作；外围剩余时间 %.2f 秒", max(0.0, deadline - self._clock()))
+            LOGGER.info("开始%s登录收尾，执行登录收尾动作；外围剩余时间 %.2f 秒",
+                        "本机授权" if self.local_raid_login else "扫码", max(0.0, deadline - self._clock()))
             runner = self._runner()
             runner.client = _StartGameClient(self.client, self._login_screenshot)
             runner.run(actions)
@@ -289,7 +293,12 @@ class DailySession:
             if not self._logged_in:
                 raise RuntimeError("必须先完成扫码登录并确认主界面")
             self._set_deadline(deadline)
-            summary = self._runner().run(self._daily_actions)
+            actions = self._daily_actions
+            if self.local_raid_login:
+                if self.user_options.get('mainTask') != 'team_raid':
+                    raise ValueError('测试练习只适用于团队副本')
+                actions = [dict(action, practice=True) for action in actions]
+            summary = self._runner().run(actions)
             self._remaining()
         if self.user_options.get('mainTask') == 'arena_weekly':
             def arena_started(battle_deadline):

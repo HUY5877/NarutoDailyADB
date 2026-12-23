@@ -9,6 +9,7 @@ from pathlib import Path
 import logging
 import os
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -40,10 +41,15 @@ class LoginDevice:
         if remaining <= 0:
             raise QRNavigationError("Login task deadline expired")
         try:
+            options = {}
+            if arguments[:3] == ('shell', 'content', 'call') and 'inject' in arguments:
+                # QQ 回调包含授权信息，不放入宿主机进程参数或输入日志。
+                options['input'] = (shlex.join(arguments[1:]) + '\n').encode()
+                arguments = ('shell', 'sh')
             with log_adb_input(self.serial, arguments):
                 result = subprocess.run(
                     [str(self.adb_path), "-s", self.serial, *arguments],
-                    capture_output=True, check=True, shell=False,
+                    capture_output=True, check=True, shell=False, **options,
                     timeout=min(remaining, self.command_timeout),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                 )

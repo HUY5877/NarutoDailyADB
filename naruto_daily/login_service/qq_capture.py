@@ -422,21 +422,23 @@ class QQCaptureSession:
                     logger.info('已点击本次指定登录通道：%s', self.device.login_type)
             self._pause()
 
-    def inject(self, authorization: CapturedAuthorization):
+    def inject(self, authorization: CapturedAuthorization, *, local_raid=False):
+        # 本机团本测试没有扫码轮次。给上号器单独分配本次提交的编号，仍校验每次响应。
+        capture_id = str(uuid4()) if local_raid else self.current.capture_id
         self._open_login_channel()
         callback = login_callback_url(authorization.callback_url, authorization.captured_at_epoch_ms)
         state = self.login.call('inject', {'taskId': self.store.task_id,
-            'captureId': self.current.capture_id, 'callbackUrl': callback})
+            'captureId': capture_id, 'callbackUrl': callback})
         while True:
             self._remaining()
-            if state.get('captureId') != self.current.capture_id or state.get('state') not in ('waiting', 'ready'):
+            if state.get('captureId') != capture_id or state.get('state') not in ('waiting', 'ready'):
                 raise CaptureError('QQ 上号器未确认本轮授权地址')
             if state['state'] == 'ready':
                 if not self._login_activity():
                     raise CaptureError('QQ 上号器已离开本轮游戏授权页面')
-                result = self.login.call('confirm', self.current.capture_id)
-                if result.get('captureId') != self.current.capture_id or result.get('state') != 'submitted':
+                result = self.login.call('confirm', capture_id)
+                if result.get('captureId') != capture_id or result.get('state') != 'submitted':
                     raise CaptureError('QQ 上号器未提交本轮授权')
                 return
             self._pause()
-            state = self.login.call('status', self.current.capture_id)
+            state = self.login.call('status', capture_id)

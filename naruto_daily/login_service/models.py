@@ -56,6 +56,7 @@ class TaskRecord:
     error: str | None = None
     _queue_payload: str | None = field(default=None, repr=False, compare=False)
     qr_published: bool = False
+    local_raid_login: bool = False
     daily_status: str | None = None
     daily_started_at: float | None = None
     secret_realm_completed_at: str | None = None
@@ -81,6 +82,11 @@ class TaskRecord:
     _failure_screenshot_attempted: bool = field(default=False, repr=False, compare=False)
     _failure_observed_at: float | None = field(default=None, repr=False, compare=False)
     _qr_expiry_scheduled: bool = field(default=False, repr=False, compare=False)
+
+    @property
+    def login_started(self) -> bool:
+        """已出示本次二维码，或游戏已接受本机测试授权。此后不能把任务重新排队。"""
+        return self.qr_published or self.authorized_at is not None
 
     @property
     def interruption_code(self) -> str | None:

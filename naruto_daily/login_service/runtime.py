@@ -371,7 +371,7 @@ class LoginRuntime:
     async def _run_child(
         self, record: TaskRecord, command: list[str], message: dict[str, object],
         *, daily: bool = False,
-    ) -> bytes:
+    ) -> bytes | None:
         self._check_interrupted(record)
         # Popen plus threaded pipe reads works with both Windows event-loop policies.
         # Public job configuration enters the child; Redis is also needed for model routing.
@@ -447,6 +447,16 @@ class LoginRuntime:
         module_serial = None
         failed_exit = False
         try:
+            # 只使用队列核实的任务所有者。子进程自行读取，凭据不进任务协议。
+            record.local_raid_login = False
+            if (capture_owner and self.config.app_env == 'test' and record.login_type == 'android_qq'
+                    and record.user_options.get('mainTask') == 'team_raid'):
+                from .raid_test_login import read_authorization
+                record.local_raid_login = read_authorization(
+                    capture_owner, record.login_type, record.user_options, time.time(),
+                ) is not None
+            if record.local_raid_login:
+                message['localRaidLogin'] = True
             child.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
             child.stdin.close()
             async with asyncio.timeout(max(0.001, record.expires_at_ms / 1000 - time.time())) as timeout:
@@ -501,7 +511,7 @@ class LoginRuntime:
                     elif event.get("type") == "stage" and event.get("status") in (
                         "starting_emulator", "opening_game", "preparing_qr",
                     ):
-                        if daily and png is not None:
+                        if daily and record.login_started:
                             raise ValueError("Unexpected login stage after QR publication")
                         if record.expires_at_ms <= time.time() * 1000:
                             self._expire(record)
@@ -527,6 +537,7 @@ class LoginRuntime:
                         if candidate.startswith(b"\x89PNG\r\n\x1a\n") and len(candidate) <= 700_000:
                             png = candidate
                             if daily:
+                                record.local_raid_login = False
                                 await self._publish_qr(record, png, refresh_request_id=refresh_id)
                                 refresh_id = None
                                 self._set_daily_status(record, "waiting_scan")
@@ -551,7 +562,7 @@ class LoginRuntime:
                             # A transient Redis failure must not cancel the login.
                             logger.warning('Task %s: scan completion session update unavailable', record.id)
                     elif daily and event.get("type") == "authorized":
-                        if (not record.qr_published or record.authorized_at is not None
+                        if (not (record.qr_published or record.local_raid_login) or record.authorized_at is not None
                                 or record.daily_started_at is not None
                                 or record.expires_at_ms <= time.time() * 1000):
                             raise ValueError("Unexpected authorization confirmation")
@@ -574,7 +585,7 @@ class LoginRuntime:
                         refresh_id = None
                         self._set_daily_status(record, "finishing_login")
                     elif daily and event.get("type") == "logged_in":
-                        if (not record.qr_published or record.daily_started_at is not None
+                        if (not record.login_started or record.daily_started_at is not None
                                 or record.authorized_at is None and record.expires_at_ms <= time.time() * 1000):
                             raise ValueError("Unexpected login confirmation")
                         record.daily_started_at = time.time()
@@ -623,8 +634,9 @@ class LoginRuntime:
                 self._check_interrupted(record)
                 if self._stopping:
                     raise _WorkerStopping
-                if exit_code != 0 or png is None or daily and action_count is None:
-                    raise RuntimeError("Emulator process exited before a QR image was produced")
+                if (exit_code != 0 or daily and action_count is None
+                        or png is None and not (record.local_raid_login and record.authorized_at is not None)):
+                    raise RuntimeError("Emulator process exited before login flow completed")
                 if daily:
                     self._set_daily_status(record, "completed", action_count=action_count)
                 return png
@@ -787,7 +799,7 @@ class LoginRuntime:
             record, [sys.executable, "-u", str(Path(__file__).with_name("mock_emulator.py"))], message,
         )
 
-    async def _run_ldplayer(self, record: TaskRecord) -> bytes:
+    async def _run_ldplayer(self, record: TaskRecord) -> bytes | None:
         assert self.config.ldplayer_console_path is not None
         message = {
             "type": "start", "id": record.id, "expiresAt": record.expires_at,
@@ -1073,8 +1085,7 @@ class LoginRuntime:
             await asyncio.gather(*waiters, return_exceptions=True)
 
     async def _release_and_requeue(self, record: TaskRecord) -> bool:
-        if (record.qr_published or record.authorized_at is not None
-                or record.daily_started_at is not None):
+        if record.login_started or record.daily_started_at is not None:
             return False
         self._set_daily_status(record, "interrupted", error_code="worker_stopped")
         if self.config.emulator_driver == "ldplayer":
@@ -1186,10 +1197,10 @@ class LoginRuntime:
                 else await self._run_ldplayer(record)
             )
             self._check_interrupted(record)
-            if record.qr_published:
-                # The QR was published while the child was alive. The same
-                # child has now finished its daily run; finally releases it.
+            if record.login_started:
+                # 子进程已经处理登录和玩法，直接走 finally 释放实例。
                 return
+            assert png is not None
             if record.expires_at_ms <= time.time() * 1000:
                 raise _TaskExpired
             if self._stopping:
@@ -1215,7 +1226,7 @@ class LoginRuntime:
         except asyncio.CancelledError:
             cancelled = True
             self._set_daily_status(record, "interrupted", error_code="worker_stopped")
-            requeue_on_exit = not record.qr_published and self._redis_queue is not None
+            requeue_on_exit = not record.login_started and self._redis_queue is not None
             raise
         except Exception as error:
             if record.interruption_code:
@@ -1236,7 +1247,7 @@ class LoginRuntime:
                 "command_timeout" if isinstance(error, (TimeoutError, _TaskExpired)) else
                 "unexpected_error"
             )
-            if not record.qr_published and (self._stopping or record.daily_status is not None):
+            if not record.login_started and (self._stopping or record.daily_status is not None):
                 code = error.code if isinstance(error, _WorkerError) else "protocol_error"
                 if self._stopping:
                     code = "worker_stopped"
@@ -1245,7 +1256,7 @@ class LoginRuntime:
                 self._set_daily_status(
                     record, "interrupted" if self._stopping else "failed", error_code=code,
                 )
-            if record.qr_published:
+            if record.login_started:
                 if self._stopping:
                     status, code = "interrupted", "worker_stopped"
                 elif isinstance(error, TimeoutError) or (
@@ -1312,7 +1323,7 @@ class LoginRuntime:
                     self._set_daily_status(record, 'interrupted', error_code='worker_stopped')
             interruption_reported = False
             requeue_on_exit = requeue_on_exit and not (
-                record.qr_published or record.authorized_at is not None
+                record.login_started
                 or record.daily_started_at is not None or record.interruption_code
             )
             keep_ldplayer = keep_ldplayer and not record.interruption_code
@@ -1328,7 +1339,7 @@ class LoginRuntime:
                     # release it if the consumer is cancelled during inspection.
                     released = await self._cleanup_ldplayer(task_id)
                     record._instance_released = released
-                    if not released and (record.qr_published or record.daily_status == "interrupted"):
+                    if not released and (record.login_started or record.daily_status == "interrupted"):
                         self._set_daily_status(record, "interrupted" if record.interruption_code else "failed",
                                                error_code="instance_cleanup_failed")
             final_status = record.daily_status

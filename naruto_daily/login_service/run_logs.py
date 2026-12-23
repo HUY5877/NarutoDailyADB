@@ -220,6 +220,11 @@ class RedisRunReporter:
             SAFE_RUN_ERRORS.get(error_code, STAGE_MESSAGES[state["status"]])
             if state["status"] in {"failed", "interrupted"} else STAGE_MESSAGES[state["status"]]
         )
+        if record.local_raid_login:
+            default_message = {
+                'preparing_qr': '正在使用本机团本测试授权登录',
+                'finishing_login': '游戏已接受本机测试授权，正在进入游戏',
+            }.get(state['status'], default_message)
         default_message = task_message(record.user_options,
                                        error_code or state['status'], default_message)
         event = {
