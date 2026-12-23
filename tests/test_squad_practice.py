@@ -373,6 +373,23 @@ def test_end_of_victory_flash_does_not_start_another_battle(cls, caplog):
     assert '本号伤害' not in caplog.text
 
 
+def test_quick_win_countdown_preserves_zero_damage_when_attack_button_flashes(caplog):
+    # 阿斯玛没有先显示“等待结算”。胜利倒计时结束时拳头键又亮了一帧。
+    end = scene(WarPractice, 'squad_auto_close', 'squad_clock', 'squad_pause')
+    end.bgr //= 4
+    end.attack_button = True
+    assert end.stage is None
+    done = victory(WarPractice)
+    raid = setup_raid(WarPractice, end, end, action(WarPractice), scene(WarPractice), done)
+    raid.member.damage_bar = lambda f: (480, 0)
+    fight = SquadFight(raid)
+    fight.command(action(WarPractice), 0)
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert fight.run() is done
+    assert caplog.text.count('停手时本号伤害为 0.00%') == 1
+    assert not raid.client.skills and not raid.client.moves
+
+
 def test_damage_logs_do_not_count_unknown_or_repeated_frames_as_new_results(caplog):
     raid = setup_raid(WarPractice)
     fight = SquadFight(raid)

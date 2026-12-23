@@ -1788,6 +1788,20 @@ def test_seasonal_overlay_with_hidden_sign_needs_both_dim_home_icons_and_keeps_t
     assert not device.moves
 
 
+@pytest.mark.parametrize('size', [(34, 119), (32, 114), (31, 108)])
+def test_victory_return_with_small_dim_sign_before_home_bar_preserves_popup(size):
+    w, h = size
+    image = np.zeros((810, 1440, 3), np.uint8)
+    sign = cv2.resize(markers()['ninja'], size, interpolation=cv2.INTER_AREA)
+    image[540:540+h, 1120:1120+w] = sign[..., None] * 64
+    covered = Frame(image)
+    assert covered.page == 'covered_home'
+    assert not covered.home_bar and covered.ninja is None and covered.small_ninja == (0, None)
+    device = Device(picture('victory', 'clear_time', 'back'), hall(), covered)
+    assert device.raid().finish(practice=True) == 'cleared'
+    assert device.taps == [(173, 1021), (1857, 51)]
+
+
 def test_dim_home_is_not_an_actionable_entry_and_dark_screen_is_not_home():
     covered = Frame(picture('ninja').bgr // 4)
     assert picture().page is None

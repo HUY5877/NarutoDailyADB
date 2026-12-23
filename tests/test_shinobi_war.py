@@ -143,6 +143,41 @@ def test_health_progress_and_missing_frames_break_stall_observation():
         assert not health.stalled(solo_scene(1316, 158), t)
 
 
+@pytest.mark.parametrize('phase', [1, 2])
+def test_swordsmen_opening_before_first_map_waits_then_approaches_once(phase):
+    # 第一战可能从前一阶段直达，顶部战斗头像比地图左移 17 像素。
+    fight = SquadBattle(130, phase=phase)
+    frame = Frame(screen('war_swords', offset=-17))
+    assert fight.step(frame, 0, None) == 'wait'
+    assert fight.step(frame, 1.3, (480, 0)) == (575, 727, 690)
+    assert fight.step(frame, 1.6, (480, 0)) is None
+    assert fight.step(frame, 3, (433, 5)) is None
+
+
+def test_swordsmen_opening_requires_clear_portrait_after_banner_and_respects_damage():
+    image = screen('war_swords', offset=-17)
+    image[20:] = 0  # 开场横条盖住头像下部，只露出上面 14 行。
+    frame = Frame(image)
+    fight = SquadBattle(130)
+    assert fight.step(frame, 0, None) == 'wait'
+    assert fight.step(frame, 1.3, None) is None
+    clear = Frame(screen('war_swords', offset=-17))
+    assert fight.step(clear, 1.6, (433, 5)) is None
+    assert SquadBattle(130).step(clear, 5, (433, 0)) is None
+    assert SquadBattle(130).step(Frame(screen('war_swords')), 1.3, None) is None
+
+
+@pytest.mark.parametrize('x', [497, 929])
+def test_swordsmen_opening_uses_current_feet_and_does_not_run_past_the_target(x):
+    frame = Frame(screen('war_swords', offset=-17))
+    cv2.ellipse(frame.hsv, (x, 588), (84, 28), 0, 0, 360, (92, 140, 244), 10)
+    move = SquadBattle(130).step(frame, 1.3, (480, 0))
+    if x < 760:
+        assert move[0] > 328 and move[1] < 826
+    else:
+        assert move is None
+
+
 def charge(*rows, warning=True, feet=None):
     image = screen('war_charge') if warning else screen()
     for y in rows:
@@ -248,6 +283,30 @@ def test_kinkaku_single_small_flash_does_not_force_left_turn(x):
     battle = KinkakuBattle()
     assert battle.step(frame, .2, None) == 'wait'
     assert battle.step(spawn(), 1.2, (480, 0)) == (318, 557, 614)
+
+
+@pytest.mark.parametrize('missing', [None, 'left', 'top', 'bottom', 'flash', 'skill', 'ally'])
+def test_kinkaku_far_right_spawn_requires_both_sides_of_grey_skill(missing):
+    frame = spawn(ready=False)
+    blue = (255, 130, 5) if missing == 'ally' else (255, 210, 20)
+    if missing != 'left':
+        frame.bgr[696:706, 1068:1071] = blue
+    if missing != 'top':
+        frame.bgr[687:692, 1179:1189] = blue
+    if missing != 'bottom':
+        frame.bgr[737:742, 1174:1204] = blue
+    if missing == 'flash':
+        frame.bgr[686:741, 1170:1218] = blue
+    if missing == 'skill':
+        frame.bgr[700:744, 1110:1158] = (10, 30, 220)
+    battle = KinkakuBattle()
+    assert battle.step(frame, 0, None) == 'wait'
+    move = battle.step(spawn(), 1.3, (480, 0))
+    if missing:
+        assert move == (318, 557, 614)
+    else:
+        assert move[0] < 200 and move[1] < 735
+        assert battle.step(spawn(), 2.4, (480, 0)) is None
 
 
 def test_unavailable_skill_does_not_leave_player_waiting():

@@ -20,6 +20,7 @@ from .room_names import room_closed_notice
 # ring、glow、scroll_gold、scroll_paper、red_cross 使用 feet、scrolls、defeated 里的 HSV 颜色范围。
 # roshi_water 仅取回复点上水字和火苗的白色部分，三个通道均不低于 210。
 # war_fire_sign 使用金角追踪火球在角色头顶标出的橙色“火”字。
+# squad_auto_close 为暗色结算画面的“秒后自动关闭界面”，灰度 > 53，不含变化的秒数。
 # room_captain_flag 取第三队首位的红旗，其他席位按 SquadFrame.captain_at 偏移。
 ORIGINS = {
     'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
@@ -62,7 +63,7 @@ ORIGINS = {
     'pain_asura': (565, 334), 'pain_animal': (933, 438),
     'squad_digit_1': (993, 310), 'squad_digit_2': (262, 529),
     'squad_digit_3': (597, 389), 'squad_digit_4': (286, 413),
-    'squad_settling': (564, 181),
+    'squad_settling': (564, 181), 'squad_auto_close': (642, 752),
     'squad_pause': (1380, 16), 'squad_clock': (36, 282),
     'squad_objective': (469, 12), 'squad_stats': (1325, 635),
     'squad_switch': (1325, 735), 'squad_column': (16, 54),
@@ -298,10 +299,14 @@ class Frame:
         """不同主场景的竖牌大小不同，最终章的入口还靠近底栏。只在已确认的主页查找。"""
         if not self.home_bar:
             return 0, None
+        return self._small_ninja_in(self.mask[160:685, 30:1390])
+
+    @staticmethod
+    def _small_ninja_in(area):
         best = 0, None
         for w, h in ((34, 119), (32, 114), (31, 108)):
             label = cv2.resize(markers()['ninja'], (w, h), interpolation=cv2.INTER_AREA)
-            scores = cv2.matchTemplate(self.mask[160:685, 30:1390], label, cv2.TM_CCOEFF_NORMED)
+            scores = cv2.matchTemplate(area, label, cv2.TM_CCOEFF_NORMED)
             _, score, _, (x, y) = cv2.minMaxLoc(scores)
             if score > best[0]:
                 best = score, (30 + x + w // 2, 160 + y + h // 2)
@@ -490,9 +495,11 @@ class Frame:
         if cv2.countNonZero(self.mask) < self.mask.size * .03:
             if self._home_icon('rewards', dim=True) and self._home_icon('home_fixed', dim=True):
                 return 'covered_home'
-            gray = cv2.cvtColor(self.bgr[160:600, 30:1390], cv2.COLOR_BGR2GRAY)
-            scores = cv2.matchTemplate(np.uint8(gray > 35), markers()['ninja'], cv2.TM_CCOEFF_NORMED)
-            if scores.max() >= .83:
+            # 退回主页时节日弹窗可能先于货币栏出现。暗色小竖牌只能确认已返回，不能用于点击。
+            gray = cv2.cvtColor(self.bgr[160:685, 30:1390], cv2.COLOR_BGR2GRAY)
+            dim = np.uint8(gray > 35)
+            score = cv2.matchTemplate(dim, markers()['ninja'], cv2.TM_CCOEFF_NORMED).max()
+            if score >= .83 or (score >= .25 and self._small_ninja_in(dim)[0] >= .76):
                 return 'covered_home'
 
     @cached_property

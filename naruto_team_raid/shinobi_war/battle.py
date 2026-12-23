@@ -6,11 +6,23 @@ from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow,
 from ..vision import markers
 
 
-def low_spawn(frame, elapsed):
+def war_opening(frame, elapsed):
     # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
     score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
     if score > .42 and 350 <= x <= 580 and 640 <= y <= 700:
         return 'wait' if elapsed < .75 else approach((x, y), (916, 538))
+
+    # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
+    # 开场黑带只露出半个头像时先等一帧，能确认后才从左侧往场中靠近。
+    swords, _ = frame.locate('war_swords', (481, 0, 570, 64))
+    if elapsed < 1.12:
+        return 'wait' if swords >= .52 else None
+    if swords >= .80:
+        feet = squad_feet(frame)
+        if not feet:
+            return 575, 727, 690
+        if feet[0] < 760:
+            return approach(feet, (916, 538))
 
 
 class FugukiCharge:
@@ -114,6 +126,13 @@ def _spawn(frame):
     if (cv2.countNonZero(blue[9:73, 848:923]) > 200 and cv2.countNonZero(blue[5:73, 1007:1072]) > 200
             and frame.hsv[700:747, 933:988, 1].mean() < 30):
         return 960, 713
+    # 最右出生位的脚圈跨过另一枚技能键。左缘和右侧两道弧要同时在，避开技能亮光。
+    if (cv2.countNonZero(blue[11:50, 1056:1096]) >= 24
+            and cv2.countNonZero(blue[2:24, 1160:1200]) >= 36
+            and cv2.countNonZero(blue[45:76, 1160:1238]) >= 120
+            and cv2.countNonZero(blue[24:45, 1165:1238]) < 20
+            and frame.hsv[700:744, 1110:1158, 1].mean() < 30):
+        return 1152, 713
     rings = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
         center = int(x + w // 2), int(677 + y + h // 2)

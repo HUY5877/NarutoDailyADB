@@ -87,8 +87,17 @@ class SquadFrame(Frame):
 
 
 def waiting_for_result(frame):
-    """打完后技能、暂停和倒计时仍在。等待结算字样亮起时停止操作。"""
-    return frame.find('squad_settling', (541, 160, 827, 237), .86) is not None
+    """小战结束后技能键仍可能亮起。识别等待结算和直接显示胜负的两种情况。"""
+    if frame.find('squad_settling', (541, 160, 827, 237), .86):
+        return True
+    if not frame.has('squad_clock', .47):
+        return False
+    # 胜负横幅会压暗整屏，底部倒计时也随之变暗，不能用常规文字的亮度阈值。
+    x, y = ORIGINS['squad_auto_close']
+    label = markers()['squad_auto_close']
+    h, w = label.shape
+    gray = cv2.cvtColor(frame.bgr[y-3:y+h+3, x-3:x+w+3], cv2.COLOR_BGR2GRAY)
+    return bool(cv2.matchTemplate(np.uint8(gray > 53), label, cv2.TM_CCOEFF_NORMED).max() >= .65)
 
 
 def in_squad_battle(frame):
