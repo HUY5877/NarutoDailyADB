@@ -11,10 +11,11 @@ from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_st
 class SquadBattle:
     """每轮小战新建一份。使用本号当前的伤害行，返回摇杆参数、等待或原地出招。"""
 
-    def __init__(self, level):
+    def __init__(self, level, *, phase=None):
         if level not in (110, 130, 140):
             raise ValueError('只支持十二人团本')
         self.level = level
+        self.war_third = level == 130 and phase == 3
         self.target = '小战'
         self.strategy = None
         self.charge = FugukiCharge() if level == 130 else None
@@ -123,7 +124,10 @@ class SquadBattle:
             if self.level == 130 and self.target == '小战' and self.zeroes >= 2:
                 self._remember_low_ring(frame, elapsed)
 
-        if self.target == '金银角' and not self.opened and not self.hit and elapsed < 4:
+        # 第三阶段支援阿斯玛也从左侧出生。先靠近再出招，避免被队友的奥义挡住视野后一直打空。
+        # 如果已经按左下脚圈斜走过，不能再补一次横移。
+        opening = self.target == '金银角' or (self.war_third and self.last_move is None)
+        if opening and not self.opened and not self.hit and elapsed < 4:
             if elapsed < 1.12:
                 return 'wait'
             self.opened = True

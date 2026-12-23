@@ -185,6 +185,13 @@ class RaidMember:
             return None
         # 只在条带为空且百分比正好是 0.00% 时判零。100.00% 有相同的后缀。
         area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
+        digits = frame.mask[y - 4:y + 26, 161:229]
+        if not frame.attack_button and frame.has('squad_clock', .47):
+            # 胜负横幅会把整张表压暗到约六成。数字和橙条要一起还原，避免把 100.00% 当成零。
+            gray = cv2.cvtColor(frame.bgr[y - 4:y + 26, 161:229], cv2.COLOR_BGR2GRAY)
+            if 135 <= gray.max() <= 178:
+                digits = np.uint8(gray > 86)
+                area = area * 8 // 5
         blue, green, red = cv2.split(area)
         orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
         heights = np.count_nonzero(orange, axis=0)
@@ -195,7 +202,6 @@ class RaidMember:
             if columns[width + 3:].any():
                 return None
             return y, width
-        digits = frame.mask[y - 4:y + 26, 161:229]
         zero = markers()['zero_damage']
         score, x, top = _match(digits, zero)
         if width:

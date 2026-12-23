@@ -227,6 +227,22 @@ def test_very_short_damage_requires_a_solid_start_and_nonzero_text(member, start
     assert member.damage_bar(Frame(image)) == ((480, expected) if expected else None)
 
 
+@pytest.mark.parametrize('width', [0, 52, 189])
+def test_dimmed_result_checks_the_damage_text_and_bar_together(member, width):
+    from naruto_team_raid.vision import ORIGINS
+    image = blank()
+    stamp(image, member.tally, 31, 481)
+    stamp(image, markers()['zero_damage'] * 156, 169, 482)
+    image[507:514, 32:32+width] = (8, 46, 93)
+    stamp(image, markers()['squad_clock'] * 255, *ORIGINS['squad_clock'])
+    frame = Frame(image)
+    frame.attack_button = False
+    assert member.damage_bar(frame) == (480, width)
+    frame.attack_button = True
+    if width:
+        assert member.damage_bar(frame) != (480, width)
+
+
 def test_damage_bar_skips_obscured_rows_and_disconnected_color(member):
     image = blank()
     image[413:420, 32:221] = (18, 83, 224)

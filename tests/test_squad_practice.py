@@ -386,6 +386,56 @@ def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog
     assert caplog.text.count('本号伤害条已出现') == 1
 
 
+def test_war_third_stage_moves_before_skills_even_in_support_battle():
+    raid = setup_raid(WarPractice)
+    raid.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(raid)
+    fight.phase = 3
+    frame = action(WarPractice)
+    assert fight.command(frame, 0) == 'wait'
+    assert fight.command(frame, 1.3) == (602, 806, 860)
+    assert fight.command(frame, 2.7) is None
+    raid.member.damage_bar = lambda f: (433, 15)
+    assert fight.command(frame, 6) is None
+    fight._reset_battle()
+    assert fight.command(frame, 9) is None
+
+
+@pytest.mark.parametrize('cls,phase', [(WarPractice, 1), (WarPractice, 2), (WarPractice, 4),
+                                       (BeastPractice, 3), (PainPractice, 2)])
+def test_extra_support_opening_does_not_leak_into_other_battles(cls, phase):
+    raid = setup_raid(cls)
+    raid.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(raid)
+    fight.phase = phase
+    assert fight.command(action(cls), 0) is None
+    assert fight.command(action(cls), 1.4) is None
+
+
+@pytest.mark.parametrize('last', ['zero', 'unknown', 'late-hit', 'resume'])
+def test_record_zero_once_only_after_the_battle_ends(caplog, last):
+    raid = setup_raid(WarPractice)
+    raid.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(raid)
+    fight.command(action(WarPractice), 0)
+    end = scene(WarPractice, 'squad_clock', 'squad_pause')
+    if last == 'unknown':
+        raid.member.damage_bar = lambda f: None
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        fight._check_final_damage(end)
+        fight._check_final_damage(end)
+        assert '停手时本号伤害' not in caplog.text
+        if last == 'late-hit':
+            raid.member.damage_bar = lambda f: (433, 10)
+            fight._check_final_damage(end)
+        if last == 'resume':
+            fight.command(action(WarPractice), 5)
+        fight._reset_battle()
+        fight._reset_battle()
+    assert caplog.text.count('停手时本号伤害为 0.00%') == int(last == 'zero')
+    assert not raid.client.moves and not raid.client.taps and not raid.client.skills
+
+
 def test_long_cutscene_does_not_repeat_the_brothers_opening():
     r = setup_raid(WarPractice)
     r.member.damage_bar = lambda f: (433, 0)

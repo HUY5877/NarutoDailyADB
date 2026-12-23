@@ -26,9 +26,13 @@ class SquadFight(Combat):
         self.captain = SquadCaptain(self.level, raid.seat, is_captain=raid.squad_leader)
         self.revived = False
         self.phase = None
+        self.zero_at_stop = False
         self._reset_battle()
 
     def _reset_battle(self, *, settling=False):
+        if self.zero_at_stop:
+            LOGGER.warning('%s·%s，小战结束，停手时本号伤害为 0.00%%', self.raid.name, self.battle.target)
+        self.zero_at_stop = False
         self.settling = settling
         self.battle = None
         self.dead = self.reported_damage = False
@@ -55,8 +59,9 @@ class SquadFight(Combat):
 
     def command(self, frame, now):
         # 过场特写能超过五秒，不按间隔重置开场动作。
+        self.zero_at_stop = False
         if self.battle is None:
-            self.battle = SquadBattle(self.level)
+            self.battle = SquadBattle(self.level, phase=self.phase)
             self.started = now
             self.zero_since = None
             self.reported_zero = False
@@ -83,8 +88,13 @@ class SquadFight(Combat):
             return
         damage = self.raid.member.damage_bar(frame)
         if damage and damage[1] > 0:
+            self.zero_at_stop = False
             self.reported_damage = True
             LOGGER.info('%s·%s，停手后确认本号伤害条已出现', self.raid.name, self.battle.target)
+        elif damage and (frame.defeated() or waiting_for_result(frame)
+                         or not frame.attack_button and frame.has('squad_clock', .47)):
+            # 只在下一次切图或结算时报告。迟到的最后一击、复活或恢复战斗都能撤销这次判断。
+            self.zero_at_stop = True
 
     def fight(self, frame, tap):
         if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
@@ -131,6 +141,7 @@ class SquadFight(Combat):
             while self.clock() - last_seen < 126:
                 frame = read()
                 if frame.victory:
+                    self._reset_battle()
                     return frame
                 # 离队通知下仍能看到战斗按钮，先停手复核。转场时以新出现的通关页为准。
                 if frame.timeout_confirm or frame.page == 'expired_room':
@@ -183,6 +194,7 @@ class SquadFight(Combat):
                         if prompt == REVIVE:
                             # 复活后重置走位。伤害条仍是本场累计值，不能再报一次首次命中。
                             self.dead, self.revived = False, True
+                            self.zero_at_stop = False
                             self.battle = None
                     continue
                 if frame.page == 'notice':
