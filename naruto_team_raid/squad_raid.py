@@ -24,12 +24,16 @@ class SquadFight(Combat):
         super().__init__(raid)
         self.level = raid.level
         self.captain = SquadCaptain(self.level, raid.seat, is_captain=raid.squad_leader)
-        self.dead = self.revived = False
-        self.battle = self.phase = None
+        self.revived = False
+        self.phase = None
+        self._reset_battle()
+
+    def _reset_battle(self):
+        self.battle = None
+        self.dead = self.reported_damage = False
 
     def map_step(self, frame):
-        self.battle = None
-        self.dead = False
+        self._reset_battle()
         phase = map_phase(frame)
         if phase and phase != self.phase and phase + 1 < self.raid.final_step:
             self.phase = phase
@@ -53,7 +57,6 @@ class SquadFight(Combat):
         if self.battle is None:
             self.battle = SquadBattle(self.level)
             self.started = now
-            self.reported_damage = False
             self.zero_since = None
             self.reported_zero = False
         damage = self.raid.member.damage_bar(frame)
@@ -73,6 +76,15 @@ class SquadFight(Combat):
                 self.reported_zero = True
         return move
 
+    def _check_final_damage(self, frame):
+        # 最后一击可能和胜利提示同时出现。只核对当前画面，不出招，也不推算首次命中时间。
+        if self.battle is None or self.reported_damage:
+            return
+        damage = self.raid.member.damage_bar(frame)
+        if damage and damage[1] > 0:
+            self.reported_damage = True
+            LOGGER.info('%s·%s，停手后确认本号伤害条已出现', self.raid.name, self.battle.target)
+
     def fight(self, frame, tap):
         if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
             self.phase = 1
@@ -81,6 +93,7 @@ class SquadFight(Combat):
         # 左上角是自己。底部红叉也会在击败敌人时出现，不能据此锁死下一轮。
         self.dead = self.dead or player_defeated(frame)
         if self.dead or frame.defeated():
+            self._check_final_damage(frame)
             self.raid.pause(.84)
             return
         move = self.command(frame, self.clock())
@@ -158,18 +171,20 @@ class SquadFight(Combat):
                         LOGGER.info(label)
                         self.raid.tap(*point, delay=1.4)
                         if prompt == REVIVE:
+                            # 复活后重置走位。伤害条仍是本场累计值，不能再报一次首次命中。
                             self.dead, self.revived = False, True
                             self.battle = None
                     continue
                 if frame.page == 'notice':
                     self.raid.pause(.5)
                     continue
+                if not frame.page:
+                    self._check_final_damage(frame)
                 position = self.raid.member.loading_position(frame)
                 self.captain.transition(position)
                 # 队长立即选下一战时，地图和席位可能都来不及出现。
                 if position or (not frame.page and waiting_for_result(frame)):
-                    self.dead = False
-                    self.battle = None
+                    self._reset_battle()
                 self.raid.pause(.71)
         raise VisualError(f'{self.raid.name}长时间未确认小战、地图或结算')
 

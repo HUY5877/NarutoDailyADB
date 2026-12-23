@@ -6,7 +6,7 @@ import pytest
 from naruto_daily.common.visual import VisualError
 from naruto_team_raid.pain.raid import PainPractice
 from naruto_team_raid.shinobi_war.raid import WarPractice
-from naruto_team_raid.squad_raid import SquadFight
+from naruto_team_raid.squad_raid import REVIVE, SquadFight
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.vision import markers
 from test_limbo import stamp
@@ -337,6 +337,38 @@ def test_damage_logs_do_not_count_unknown_or_repeated_frames_as_new_results(capl
         fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1'))
         fight.command(frame, 17)
         assert caplog.text.count('本号伤害条已出现') == 2
+
+
+@pytest.mark.parametrize('buttons', [True, False])
+@pytest.mark.parametrize('width', [None, 0, 181])
+def test_final_hit_is_logged_once_without_acting_on_result(buttons, width, caplog):
+    last = action(PainPractice) if buttons else scene(PainPractice)
+    last.defeated = lambda: True
+    done = victory(PainPractice)
+    raid = setup_raid(PainPractice, last, last, done)
+    raid.member.damage_bar = lambda f: (433, 0)
+    fight = SquadFight(raid)
+    fight.command(action(PainPractice), 0)
+    raid.member.damage_bar = lambda f: None if width is None else (386, width)
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert fight.run() is done
+    assert caplog.text.count('停手后确认本号伤害条已出现') == int(bool(width))
+    assert '距本场开始' not in caplog.text
+    assert not raid.client.moves and not raid.client.taps and not raid.client.skills
+
+
+def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog):
+    revive = scene(BeastPractice)
+    done = victory(BeastPractice)
+    raid = setup_raid(BeastPractice, revive, revive, action(BeastPractice), done)
+    fight = SquadFight(raid)
+    fight.prompt = lambda f: REVIVE if f is revive else None
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        fight.command(action(BeastPractice), 0)
+        previous = fight.battle
+        assert fight.run() is done
+    assert fight.revived and fight.battle is not previous
+    assert caplog.text.count('本号伤害条已出现') == 1
 
 
 def test_long_cutscene_does_not_repeat_the_brothers_opening():
