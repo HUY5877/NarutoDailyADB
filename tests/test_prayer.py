@@ -3,7 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from naruto_daily.common.main_screen import MainScreenRecognition
+from naruto_daily.config import load_settings
 from naruto_daily.organization_prayer import handle_organization_prayer
+from naruto_daily.return_to_main import return_to_main
 
 
 class PrayerClient:
@@ -17,6 +20,34 @@ class PrayerClient:
 
     def tap(self, x, y):
         self.taps.append((x, y))
+
+
+@pytest.mark.parametrize("overlay, disappears, expected", [
+    ("secret_reward_overlay.png", False, [(1500, 200), (1832, 51)]),
+    ("secret_reward_overlay.png", True, [(1832, 51)]),
+    ("secret_leave_team_dialog.png", False, [(1832, 51)]),
+])
+def test_return_after_prayer_rechecks_reward_before_tapping_blank(monkeypatch, overlay, disappears, expected):
+    root = Path(__file__).parents[1]
+    actions = load_settings(root / "config.example.json").tasks["organization_pray"]
+    index = next(i for i, action in enumerate(actions) if action["type"] == "handle_organization_prayer")
+    action = actions[index + 1]
+    assert action["type"] == "return_to_main"
+    fixtures = root / "tests/fixtures"
+    popup = (fixtures / overlay).read_bytes()
+    visible_close = (fixtures / "abundance_challenge.png").read_bytes()
+    home = (fixtures / "daily_home.png").read_bytes()
+    monkeypatch.setattr(MainScreenRecognition, "match", lambda self, png, *_:
+                        ((960, 540), 1.) if png == home else (None, 0.))
+
+    # 主界面和叉号初查、补查后才查弹层。第四帧是点击空白前的复查。
+    frames = iter([popup] * (3 if disappears else 4))
+    client = PrayerClient()
+    client.screenshot = lambda: next(frames, home if (1832, 51) in client.taps else visible_close)
+    result = return_to_main(client, action, asset_root=root, sleep=lambda _: None)
+
+    assert client.taps == expected
+    assert result.clicks == len(expected)
 
 
 def prayer_action():
