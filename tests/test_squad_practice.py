@@ -470,6 +470,31 @@ def test_retry_waits_for_profile_to_slide_in_before_opening_hall():
     assert r.member == 'verified' and len(r.client.taps) == 2
 
 
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('start', ['hall', 'menu', 'selected'])
+def test_first_entry_outside_home_checks_profile_before_squad_practice(cls, start):
+    home = picture('ninja')
+    chosen = selected(cls, '修罗')
+    menu = scene(cls, 'menu', 'back', 'challenge', cross=(1345, 46))
+    first = {'hall': hall(), 'menu': menu, 'selected': chosen}[start]
+    exits = [] if start == 'hall' else [hall()]
+    free = scene(cls, 'no_reward', 'cancel', 'confirm')
+    r = setup_raid(cls, *exits, home, home, hall(), menu, chosen, free, lobby(cls, '修罗'), mode='修罗')
+    r.member = None
+    r.home_member = lambda f: 'verified' if f is home else None
+    assert r.enter(r.select(first), True).page == 'teams'
+    assert r.member == 'verified'
+    assert r.client.taps[:len(exits)+1] == [(167, 1021)] * len(exits) + [(1857, 51)]
+
+
+def test_first_entry_does_not_leave_an_active_squad_challenge():
+    r = setup_raid(WarPractice)
+    r.member = None
+    with pytest.raises(VisualError, match='无奖励'):
+        r.enter(r.select(selected(WarPractice, '修罗', 'active')), True)
+    assert not r.client.taps
+
+
 def test_no_profile_returns_without_opening_any_room():
     home = picture('ninja')
     r = setup_raid(WarPractice, *[home] * 16)

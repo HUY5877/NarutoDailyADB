@@ -240,6 +240,22 @@ class Frame:
         return cv2.matchTemplate(region, icon[9:48, 8:43], cv2.TM_CCOEFF_NORMED).max() > .90
 
     @cached_property
+    def small_ninja(self):
+        """不同主场景的竖牌大小不同，最终章的入口还靠近底栏。只在已确认的主页查找。"""
+        if not self.home_bar:
+            return 0, None
+        best = 0, None
+        for w, h in ((34, 119), (32, 114), (31, 108)):
+            label = cv2.resize(markers()['ninja'], (w, h), interpolation=cv2.INTER_AREA)
+            scores = cv2.matchTemplate(self.mask[160:685, 30:1390], label, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(scores)
+            if score > best[0]:
+                best = score, (30 + x + w // 2, 160 + y + h // 2)
+                if score >= .76:
+                    break
+        return best
+
+    @cached_property
     def ninja(self):
         score, point = self.locate('ninja', (30, 160, 1390, 600))
         if score >= .76:
@@ -253,6 +269,9 @@ class Frame:
             region = self.mask[y0:y, x0:x0 + label.shape[1]]
             if cv2.matchTemplate(region, top, cv2.TM_CCOEFF_NORMED)[0, 0] >= .85:
                 return x, y - len(top) // 2
+        score, point = self.small_ninja
+        if score >= .76:
+            return point
 
     @cached_property
     def hall(self):

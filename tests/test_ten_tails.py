@@ -1189,6 +1189,58 @@ def test_ninja_button_reappears_after_home_animation():
     assert len(device.moves) == 1 and len(device.taps) == 2
 
 
+def small_home_sign(width, height, x, y, *, covered=False, home=True):
+    image = picture('home_fixed', 'rewards') if home else picture()
+    sign = cv2.resize(markers()['ninja'], (width, height), interpolation=cv2.INTER_AREA)
+    if covered:
+        sign[height // 2:] = 0
+    left, top = x - width // 2, y - height // 2
+    image.mask[top:top+height, left:left+width] = sign
+    return image
+
+
+@pytest.mark.parametrize('width,height,x,y', [(34, 119, 575, 530), (31, 108, 664, 451)])
+def test_small_home_sign_is_only_clicked_after_moving_clear_of_the_character(width, height, x, y):
+    partial = small_home_sign(width, height, x, y, covered=True)
+    clear = small_home_sign(width, height, x + 270, y)
+    assert not partial.ninja and clear.ninja == (x + 270, y)
+    assert not small_home_sign(width, height, x, y, home=False).ninja
+    device = Device(partial, clear, hall(), menu('one'))
+    assert device.raid().select(partial).page == 'ten'
+    assert [a < b for a, _, b, _, _ in device.moves] == [False, True]
+    assert device.taps[0] == (round((x + 270) * 4 / 3), round(y * 4 / 3))
+
+
+@pytest.mark.parametrize('width,height,x,y', [
+    (33, 114, 1238, 382), (32, 113, 1007, 313), (34, 120, 1051, 598),
+])
+def test_scene_preview_signs_include_lower_and_far_right_positions(width, height, x, y):
+    page = small_home_sign(width, height, x, y)
+    assert page.page == 'home'
+    assert page.ninja == pytest.approx((x, y), abs=1)
+
+
+def test_sign_beside_shop_must_move_clear_before_tapping():
+    edge = small_home_sign(34, 119, 1327, 311)
+    clear = small_home_sign(34, 119, 786, 311)
+    device = Device(clear, hall(), menu('one'))
+    assert device.raid().select(edge).page == 'ten'
+    assert len(device.moves) == 1 and device.taps[0] == (1048, 415)
+    stuck = Device(*[edge] * 15)
+    with pytest.raises(VisualError, match='未找到忍者挑战'):
+        stuck.raid().select(edge)
+    assert not stuck.taps
+
+
+def test_small_home_sign_never_taps_through_an_overlay_or_pans_indefinitely():
+    partial = small_home_sign(34, 119, 575, 530, covered=True)
+    for frames in ([partial, dialog('question')], [partial] * 15):
+        device = Device(*frames)
+        with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
+            device.raid().select(partial)
+        assert len(device.moves) == 2 and not device.taps
+
+
 def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
     covered = picture('home_fixed', 'rewards')
     for frames in ([covered, dialog('question')], [covered] * 14):

@@ -2,23 +2,38 @@
 from naruto_daily.common.visual import VisualError
 
 
+def _clear_entry(frame):
+    # 雾隐村和岩隐村兔年的竖牌可能叠在商城、奖励旁边，先移出右侧按钮区。
+    point = frame.ninja
+    return point if point and point[0] < 1300 else None
+
+
 def open_challenge_hall(raid, frame):
     """主页滑动后，待机动作可能挡住忍者挑战。等标牌重现再点。"""
     if frame.page != 'home':
         raise VisualError('未确认游戏主页')
-    if not frame.ninja:
+    if not _clear_entry(frame):
         raid.client.swipe(1450, 695, 470, 695, 550)
         raid.pause(1)
         frame = raid.wait('home')
         end = raid.clock() + 6
-        while not frame.ninja and raid.clock() < end:
-            raid.pause(.48)
+        shifted = False
+        while not _clear_entry(frame) and raid.clock() < end:
+            # 小号竖牌可能一直藏在人物身后。弱匹配只允许挪开一次，点击仍要重认完整文字。
+            score, point = frame.small_ninja
+            if not shifted and score >= .40 and 420 <= point[0] <= 800:
+                raid.client.swipe(557, 695, 827, 695, 730)
+                shifted = True
+                raid.pause(1.1)
+            else:
+                raid.pause(.48)
             frame = raid.frame()
             if frame.page != 'home':
                 raise VisualError('等待忍者入口时离开主页')
-    if not frame.ninja:
+    point = _clear_entry(frame)
+    if not point:
         raise VisualError('主界面未找到忍者挑战')
-    raid.tap(*frame.ninja, delay=1.6)
+    raid.tap(*point, delay=1.6)
     return raid.wait('hall')
 
 

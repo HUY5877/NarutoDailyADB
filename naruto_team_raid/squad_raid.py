@@ -226,6 +226,11 @@ class SquadPractice(TeamRaid):
         self.difficulty = difficulty
 
     def select(self, frame):
+        # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
+        if (self.member is None and frame.page in ('hall', 'menu', self.frame_type.selected_page)
+                and not frame.has('active')):
+            self.return_home(frame)
+            frame = self.wait('home')
         # 退出原房后「忍者挑战」比左上角资料栏先出现，等昵称显示再进大厅。
         if frame.page == 'home':
             end = self.clock() + 8
