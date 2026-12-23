@@ -2,22 +2,14 @@
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit, approach, field_circle, player_glow, squad_feet
+from ..pursuit import Pursuit, approach, field_circle, small_player_feet, squad_feet
 
-_RING = cv2.ellipse(np.zeros((38, 88), np.uint8), (44, 19), (31, 10), 0, 0, 360, 255, 4)
 _ENEMY = cv2.ellipse(np.zeros((50, 110), np.uint8), (55, 25), (40, 13), 0, 0, 360, 255, -1)
 
 
 def second_stage(frame):
     # 小战的天道血量标题比团队地图向左约 17 像素。
     return frame.find('pain_health', (498, 0, 598, 45)) is not None
-
-
-def _bright_feet(frame):
-    # 只认本号的亮蓝圈。队友的大圈偏暗，技能特效也可能暂时遮住自己。
-    score, x, y = field_circle(player_glow(frame.hsv[298:760]), _RING)
-    if score > .40 and y >= 432:
-        return x, y
 
 
 def _enemy_feet(frame):
@@ -84,7 +76,7 @@ class PainBattle:
         if not move and not self.pursuit.side and damage is not None:
             if self.zeroes >= 3 and not self.hit:
                 # 天道战上排的脚圈常高于通用模板搜索区。先核对本号，别往场外折返。
-                feet = _bright_feet(frame)
+                feet = small_player_feet(frame)
                 target = _enemy_feet(frame) if feet else None
                 if target:
                     move = approach(feet, target)
@@ -95,7 +87,7 @@ class PainBattle:
                     move = 328 + self.direction * 276, 818, 805
             elif self.hit and since >= 7:
                 # 占比第一时橙条会一直满格，不能凭满格认定每秒都在命中。
-                feet = _bright_feet(frame)
+                feet = small_player_feet(frame)
                 side = _return_side(feet)
                 if side and side == self.last_side and 0 < elapsed - self.last_seen < 2.8:
                     target = _enemy_feet(frame)

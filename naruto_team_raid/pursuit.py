@@ -7,6 +7,7 @@ import numpy as np
 _ARROW = np.zeros((76, 62), np.uint8)
 cv2.fillPoly(_ARROW, [np.array([(2, 1), (60, 38), (2, 75), (15, 38)])], 255)
 PLAYER_RING = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
+_SMALL_RING = cv2.ellipse(np.zeros((38, 88), np.uint8), (44, 19), (31, 10), 0, 0, 360, 255, 4)
 
 
 def player_glow(hsv):
@@ -21,6 +22,14 @@ def field_circle(area, template):
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
     h, w = template.shape
     return score, 2 * x + w, 298 + 2 * y + h
+
+
+def small_player_feet(frame, minimum=.40):
+    """远景只认本号的亮青色小圈，排除队友的暗蓝圈和头顶特效。"""
+    score, x, y = field_circle(player_glow(frame.hsv[298:760]), _SMALL_RING)
+    # 蓝白技能闪光也有弧形外沿。脚圈中央应能看到地面，整片发白时不据此转身。
+    if score > minimum and y >= 432 and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 220:
+        return x, y
 
 
 def squad_feet(frame):

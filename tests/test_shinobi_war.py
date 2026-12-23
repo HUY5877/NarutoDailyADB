@@ -79,6 +79,37 @@ def test_full_personal_bar_allows_reposition_only_at_edge_after_health_stalls(x,
     assert fight.step(frame, 10, (386, 189)) is None
 
 
+@pytest.mark.parametrize('x,expected', [(1022, 52), (402, 604)])
+def test_stalled_damage_uses_small_player_ring_before_reversing_direction(x, expected):
+    # 西瓜山冲撞后的远景中，大脚圈模板找不到人。上次已向目标移动，本次不应折返。
+    fight = SquadBattle(130)
+    fight.retries = 1
+    fight.side = -1 if x > 720 else 1
+    frame = solo_scene(None)
+    cv2.ellipse(frame.hsv, (x, 578), (62, 20), 0, 0, 360, (92, 140, 244), 8)
+    assert fight.step(frame, 0, (433, 52)) is None
+    assert fight.step(frame, 8, (433, 31))[0] == expected
+    assert fight.step(frame, 9, (433, 30)) is None
+
+
+@pytest.mark.parametrize('y,color', [(578, (108, 140, 225)), (390, (92, 140, 244))])
+def test_recovery_ignores_small_ally_ring_and_overhead_light(y, color):
+    frame = solo_scene(None)
+    cv2.ellipse(frame.hsv, (1022, y), (62, 20), 0, 0, 360, color, 8)
+    fight = SquadBattle(130)
+    assert fight.step(frame, 0, (433, 52)) is None
+    assert fight.step(frame, 8, (433, 31))[0] == 604
+
+
+def test_recovery_ignores_blue_rim_around_a_white_skill_flash():
+    frame = solo_scene(None)
+    cv2.ellipse(frame.hsv, (1022, 578), (62, 20), 0, 0, 360, (92, 140, 244), 8)
+    frame.hsv[566:590, 980:1065] = (0, 0, 255)
+    fight = SquadBattle(130)
+    fight.step(frame, 0, (433, 52))
+    assert fight.step(frame, 8, (433, 31))[0] == 604
+
+
 def test_health_progress_and_missing_frames_break_stall_observation():
     health = HealthWatch()
     for t in (0, 2, 4, 6):

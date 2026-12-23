@@ -1,7 +1,7 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .combat import HealthWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
-from .pursuit import Pursuit, approach, squad_feet
+from .pursuit import Pursuit, approach, small_player_feet, squad_feet
 from .shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, fireball_dodge, low_spawn, transformed
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -48,6 +48,9 @@ class SquadBattle:
 
     def _adjust(self, frame, *, edge_only=False):
         feet = squad_feet(frame)
+        if not feet and self.level == 130 and self.target == '小战':
+            # 西瓜山冲撞后镜头拉远。先找本号小圈，避免误以为没走到位而反向折返。
+            feet = small_player_feet(frame, .45)
         if edge_only and (not feet or abs(feet[0] - 720) <= 570):
             return
         if feet and abs(feet[0] - 724) > 145:
