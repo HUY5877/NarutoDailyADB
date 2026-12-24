@@ -244,11 +244,11 @@ def _bottom_ring(hsv):
 
 
 def _tail_lower_feet(frame):
-    # 避开两侧的摇杆和技能键。两边都有亮圈时不猜本号在哪边。
-    left = _bottom_ring(frame.hsv[730:, 160:720])
+    # 被四尾击退后，亮弧可能贴着左边缘，在摇杆下方。右侧仍要避开技能键。
+    left = _bottom_ring(frame.hsv[730:, :720])
     right = _bottom_ring(frame.hsv[730:, 720:1160])
     if left and not right:
-        return left[0] + 160, left[1] + 730
+        return left[0], left[1] + 730
     if right and not left:
         return right[0] + 720, right[1] + 730
 

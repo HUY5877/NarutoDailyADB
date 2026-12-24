@@ -661,11 +661,20 @@ class Frame:
         if len(rows) >= 10:
             return 700 + int(rows[-1])
 
-    def _red_gate(self, x, y):
-        gate = self.hsv[y + 50:y + 185, x - 56:x + 56]
+    @staticmethod
+    def _gate_red(gate):
         red = cv2.inRange(gate, (0, 127, 116), (10, 255, 255))
         red |= cv2.inRange(gate, (168, 127, 116), (179, 255, 255))
-        return cv2.countNonZero(red) >= 4000
+        return red
+
+    def split_boss_gate(self):
+        # 分裂体房上方红门的箭头有时被小地图遮住，只接受一扇完整的竖门。
+        red = self._gate_red(self.hsv[370:575, 100:1360])
+        gates = [(100 + int(x + w // 2), 568)
+                 for x, y, w, h, area in cv2.connectedComponentsWithStats(red)[2][1:]
+                 if 95 <= w <= 132 and h >= 182 and area >= 9500]
+        if len(gates) == 1:
+            return gates[0]
 
     def doors(self, stage):
         # 箭头的朝向是地图方向，门本身可能在人物左边。返回脚底应到达的位置。
@@ -679,8 +688,10 @@ class Frame:
             normal = 14 <= w < 44 and 15 <= h <= 45 and area >= 120
             if stage == 1 and 342 < py < 386:
                 # 排除左侧聊天的绿色昵称和过宽的称号。小箭头还要核对下方红门。
-                if px >= 320 and 10 <= w <= 28 and 13 <= h <= 34 and (normal or self._red_gate(px, py)):
-                    doors['up'] = px, 586
+                if px >= 320 and 10 <= w <= 28 and 13 <= h <= 34:
+                    gate = self.hsv[py + 50:py + 185, px - 56:px + 56]
+                    if normal or cv2.countNonZero(self._gate_red(gate)) >= 4000:
+                        doors['up'] = px, 586
                 continue
             if not normal:
                 continue

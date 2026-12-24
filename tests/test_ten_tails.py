@@ -933,6 +933,39 @@ def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
     assert r.member and len(device.taps) == 2
 
 
+def test_second_stage_follows_small_ring_to_boss_door_with_hidden_arrow():
+    pos = (1, 1)
+    image = combat(2, pos).bgr
+    cv2.ellipse(image, (412, 566), (62, 20), 0, 0, 360, (246, 223, 85), 8)
+    cv2.ellipse(image, (1082, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    frame = Frame(image)
+    assert not frame.feet and 'up' not in frame.doors(2)
+    assert frame.split_boss_gate() == (1082, 568)
+    assert travel(frame, 2, pos, None, 'up', 3) == steer(1082 - 412, 0)
+    assert travel(frame, 2, (1, 2), None, 'up', 3) != steer(1082 - 412, 0)
+
+
+def test_second_stage_small_ring_adjusts_to_blue_door_without_following_teammate():
+    pos = (1, 2)
+    image = combat(2, pos).bgr
+    image[319:349, 867:889] = (30, 240, 30)
+    cv2.ellipse(image, (402, 566), (62, 20), 0, 0, 360, (164, 78, 42), 8)
+    cv2.ellipse(image, (1038, 566), (62, 20), 0, 0, 360, (246, 223, 85), 8)
+    frame = Frame(image)
+    assert frame.feet is None
+    gate, _ = frame.doors(2)['up']
+    assert travel(frame, 2, pos, None, 'up', 2) == steer(gate - 1038, 0)
+
+
+def test_second_stage_rejects_short_red_flashes_and_ambiguous_gates():
+    image = combat(2, (1, 1)).bgr
+    image[388:527, 810:928] = (12, 15, 215)
+    assert Frame(image).split_boss_gate() is None
+    for x in (632, 1082):
+        cv2.ellipse(image, (x, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    assert Frame(image).split_boss_gate() is None
+
+
 def test_second_stage_recovers_when_ring_is_cut_off_at_right_edge():
     pos = (1, 2)
     image = combat(2, pos).bgr

@@ -1,6 +1,8 @@
 """地图格从左上角 (0, 0) 开始。每次只决定一段摇杆移动，过门后重新读图。"""
 from math import hypot
 
+from ..pursuit import small_player_feet
+
 JOYSTICK = (328, 826)
 
 
@@ -94,6 +96,12 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
+    if stage == 2 and pos in ((1, 2), (1, 1)) and way == 'up' and frame.attack_button:
+        # 分裂体打完后仍是远景。站在门边时常规脚圈认不出，按本号的小亮圈微调。
+        if not target and pos == (1, 1):
+            target = frame.split_boss_gate()
+        if target and not feet:
+            feet = small_player_feet(frame)
     if target and not feet and member and not frame.attack_button:
         # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
         if (stage, way) in ((2, 'left'), (3, 'down')):
