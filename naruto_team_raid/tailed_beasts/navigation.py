@@ -55,6 +55,24 @@ def _hosts(frame, squad, attempt):
     return '找人柱力', (42 if left else 602, 826, 1440)
 
 
+def _tail_target(frame, name, point, attempt):
+    x, y = point
+    if name == '七尾重明' and x > 1256:
+        # 走到最右端，名牌中心仍在 1269。先点牌内侧，重试时找左边蓝灰色的头部。
+        if x > 1270 or attempt % 2:
+            head = frame.hsv[y - 55:y - 15, x - 178:x - 138]
+            if cv2.countNonZero(cv2.inRange(head, (92, 30, 96), (122, 150, 221))) > 950:
+                return x - 158, y - 35
+        if x <= 1270:
+            return 1256, y
+    if name == '四尾孙悟空' and (attempt % 2 or x < 132):
+        # 名牌能认出但点不进时，只有右上方露出大片红色尾巴才改点本体。
+        tails = frame.hsv[y - 49:y - 9, x + 53:x + 93]
+        if cv2.countNonZero(cv2.inRange(tails, (0, 158, 88), (12, 255, 217))) > 950:
+            return x + 73, y - 29
+    return point
+
+
 def _tails(frame, squad, attempt):
     alive = _alive(frame, TAILS, 9)
     if not alive:
@@ -69,7 +87,7 @@ def _tails(frame, squad, attempt):
         for name in _rotate(alive, attempt + squad):
             point = plate(frame, NAMES[name], .57)
             if point:
-                return name, point
+                return name, _tail_target(frame, name, point, attempt)
     if '四尾孙悟空' in alive:
         anchor = plate(frame, NAMES['六尾犀犬'], .63)
         if anchor and anchor[0] > 784:

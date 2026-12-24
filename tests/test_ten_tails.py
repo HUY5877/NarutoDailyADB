@@ -774,6 +774,22 @@ def test_first_camp_side_portal_is_higher_than_standard_door(way, arrow, feet):
     assert y < 650 and 450 < duration < 800
 
 
+def test_first_camp_ignores_green_chat_and_titles_when_finding_the_red_gate():
+    pos = (1, 1)
+    image = combat(1, pos, 'guide', fist=False).bgr
+    # 玩法昵称、头顶称号都处于上门箭头的高度，称号比实际箭头宽。
+    image[348:363, 126:142] = (30, 240, 30)
+    image[353:386, 581:615] = (30, 240, 30)
+    assert 'up' not in Frame(image).doors(1)
+    image[368:382, 1331:1343] = (30, 240, 30)
+    assert 'up' not in Frame(image).doors(1)
+    image[430:555, 1290:1380] = (12, 15, 187)
+    frame = Frame(image)
+    assert direction(frame, 1, pos) == 'up'
+    assert abs(frame.doors(1)['up'][0] - 1337) <= 2
+    assert 'up' not in frame.doors(2)
+
+
 @pytest.mark.parametrize('attempt', [0, 2])
 def test_first_camp_uses_own_name_to_find_upper_door_on_the_left(attempt):
     member = RaidMember(np.random.default_rng(17).integers(0, 255, (29, 143), dtype=np.uint8))

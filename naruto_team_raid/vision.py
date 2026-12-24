@@ -661,15 +661,29 @@ class Frame:
         if len(rows) >= 10:
             return 700 + int(rows[-1])
 
+    def _red_gate(self, x, y):
+        gate = self.hsv[y + 50:y + 185, x - 56:x + 56]
+        red = cv2.inRange(gate, (0, 127, 116), (10, 255, 255))
+        red |= cv2.inRange(gate, (168, 127, 116), (179, 255, 255))
+        return cv2.countNonZero(red) >= 4000
+
     def doors(self, stage):
         # 箭头的朝向是地图方向，门本身可能在人物左边。返回脚底应到达的位置。
         green = cv2.inRange(self.hsv[245:625], (35, 70, 143), (84, 255, 255))
         green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((4, 4), np.uint8))
         doors = {}
         for x, y, w, h, area in cv2.connectedComponentsWithStats(green)[2][1:]:
-            if not (14 <= w < 44 and 15 <= h <= 45 and area >= 120):
+            if area < 70:
                 continue
             px, py = int(x + w // 2), int(y + h // 2) + 245
+            normal = 14 <= w < 44 and 15 <= h <= 45 and area >= 120
+            if stage == 1 and 342 < py < 386:
+                # 排除左侧聊天的绿色昵称和过宽的称号。小箭头还要核对下方红门。
+                if px >= 320 and 10 <= w <= 28 and 13 <= h <= 34 and (normal or self._red_gate(px, py)):
+                    doors['up'] = px, 586
+                continue
+            if not normal:
+                continue
             if stage == 3 and 516 < py < 561:
                 doors['down'] = px, 784
             elif stage == 1 and 500 <= py <= 535 and (px > 910 or px < 490):
@@ -680,8 +694,6 @@ class Frame:
                 doors['right'] = px + 119, 649
             elif 560 <= py <= 590 and px < 490:
                 doors['left'] = px - 119, 649
-            elif stage == 1 and 342 < py < 386:
-                doors['up'] = px, 586
             elif stage == 2 and not 1008 < px < 1210:
                 # 空房上门箭头会上下浮动，最高处只在大约第 268 行。
                 if 275 < py < 352:

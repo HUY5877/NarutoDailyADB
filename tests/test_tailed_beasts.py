@@ -7,6 +7,7 @@ from naruto_team_raid.tailed_beasts.battle import (
     HostBattle, StatueBattle, TailBattle, boss_notice, can_revive, final_stage, first_stage, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
+from naruto_team_raid.captain import _avoid_menu
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -629,6 +630,37 @@ def test_mask_support_then_remaining_beasts_only():
     frame = target_map(2, 'beast_mask', 'beast_isobu', alive=(889,))
     assert select(frame, 1, 0)[0] == '三尾矶抚'
     assert select(target_map(2, 'beast_isobu'), 3, 0) is None
+
+
+def test_seven_tails_at_right_limit_does_not_loop_on_avoid_menu():
+    frame = target_map(2, 'beast_chomei', alive=(959,))
+    label = ('七尾重明', (1256, 386))
+    assert _avoid_menu(select(frame, 4, 0)) == label
+    assert _avoid_menu(select(frame, 4, 1)) == label
+    frame.hsv[331:371, 1091:1131] = (109, 76, 161)
+    assert _avoid_menu(select(frame, 4, 1)) == ('七尾重明', (1111, 351))
+    frame.hsv[18:58, 944:974, 1] = 0
+    assert select(frame, 4, 1) is None
+
+
+def test_seven_tails_under_guide_never_taps_menu_or_unverified_body():
+    frame = target_map(2, alive=(959,))
+    x, y = ORIGINS['beast_chomei']
+    marker = markers()['beast_chomei']
+    h, w = marker.shape
+    frame.mask[y:y + h, x + 36:x + 36 + w] = marker
+    assert _avoid_menu(select(frame, 2, 0))[0] == '避开右侧菜单'
+    frame.hsv[331:371, 1127:1167] = (109, 76, 161)
+    assert _avoid_menu(select(frame, 2, 0)) == ('七尾重明', (1147, 351))
+
+
+def test_last_four_tails_alternates_only_with_visible_red_body():
+    frame = target_map(2, 'beast_songoku', alive=(754,))
+    label = ('四尾孙悟空', (289, 464))
+    assert select(frame, 4, 1) == label
+    frame.hsv[415:455, 342:382] = (6, 246, 170)
+    body = ('四尾孙悟空', (362, 435))
+    assert [select(frame, 4, k) for k in range(4)] == [label, body, label, body]
 
 
 def test_stars_skip_completed_parts_and_respect_hidden_final_label():
