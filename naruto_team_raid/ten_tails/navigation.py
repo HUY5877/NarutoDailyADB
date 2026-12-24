@@ -87,7 +87,7 @@ def direction(frame, stage, pos):
                     or frame.both_hands_cleared()):
                 return 'right' if x == 0 else 'left'
             return 'fight'
-        if 'up' in frame.doors(stage):
+        if frame.first_camp_gate:
             return 'up'
         for col, side in ((0, 'left'), (2, 'right')):
             if frame.hand_present(col):
@@ -117,7 +117,7 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         if frame.near_blue_door(1380 if right else 80, 650):
             return (636 if right else 30), 817, 2200
     if stage == 1 and way == 'up':
-        gate = frame.doors(stage).get('up')
+        gate = frame.first_camp_gate
         feet = frame.feet
         if not feet and gate and member and not frame.attack_button:
             # 从右手房回营地时，上门可能在左边。脚圈被挡住就按本号名牌定位。

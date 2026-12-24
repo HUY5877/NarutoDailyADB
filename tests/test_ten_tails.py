@@ -806,6 +806,35 @@ def test_first_camp_ignores_green_chat_and_titles_when_finding_the_red_gate():
     assert 'up' not in frame.doors(2)
 
 
+@pytest.mark.parametrize('case', ['covered', 'teammate', 'active-hand', 'combat', 'two', 'short', 'dark', 'dots'])
+def test_first_camp_red_door_when_title_covers_arrow(case):
+    pos = (1, 1)
+    image = combat(1, pos, fist=case == 'combat').bgr
+    image[353:386, 430:480] = (30, 240, 30)
+    image[403:628, 435:503] = (8, 12, 70 if case == 'dark' else 198)
+    if case == 'active-hand':
+        image[206:242, 1016:1067] = (100, 110, 120)
+    if case == 'two':
+        image[403:628, 850:935] = (8, 12, 198)
+    if case == 'short':
+        image[485:628, 435:503] = 0
+    if case == 'teammate':
+        image[496:528, 435:503] = 0
+        image[403:628, 460:478] = 0
+    if case == 'dots':
+        image[403:628, 435:503] = 0
+        image[403:628:15, 435:503:12] = (8, 12, 198)
+    frame = Frame(image)
+    assert 'up' not in frame.doors(1)
+    if case in ('covered', 'teammate'):
+        frame.feet = (414, 688)
+        assert direction(frame, 1, pos) == 'up'
+        assert travel(frame, 1, pos, (2, 1), 'up', 0) == steer(55, -102)
+    else:
+        assert frame.first_camp_gate is None
+        assert direction(frame, 1, pos) == ('left' if case == 'active-hand' else 'wait')
+
+
 @pytest.mark.parametrize('attempt', [0, 2])
 def test_first_camp_uses_own_name_to_find_upper_door_on_the_left(attempt):
     member = RaidMember(np.random.default_rng(17).integers(0, 255, (29, 143), dtype=np.uint8))

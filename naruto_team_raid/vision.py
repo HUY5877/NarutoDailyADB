@@ -671,6 +671,23 @@ class Frame:
         red |= cv2.inRange(gate, (168, 127, 116), (179, 255, 255))
         return red
 
+    @cached_property
+    def first_camp_gate(self):
+        """十尾一阶段营地的称号可能遮住绿箭头。双手都已清完时，再找竖直红门。"""
+        gate = self.doors(1).get('up')
+        if gate or self.attack_button or self.hand_present(0) or self.hand_present(2):
+            return gate
+        red = self._gate_red(self.hsv[375:655, 250:1250])
+        # 队友站在门里会将红圈挡成几段。只连附近的断口，并要求原图仍有足够多的红色。
+        joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((41, 23), np.uint8),
+                                  borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        gates = [(250 + int(x + w // 2), 586)
+                 for x, y, w, h, area in cv2.connectedComponentsWithStats(joined)[2][1:]
+                 if 54 <= w <= 150 and h >= 182 and y < 58 and area >= 6200
+                 and cv2.countNonZero(red[y:y+h, x:x+w]) >= 3800]
+        if len(gates) == 1:
+            return gates[0]
+
     def split_boss_gate(self):
         # 分裂体房上方红门的箭头有时被小地图遮住，只接受一扇完整的竖门。
         red = self._gate_red(self.hsv[370:575, 100:1360])
