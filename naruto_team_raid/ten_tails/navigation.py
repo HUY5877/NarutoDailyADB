@@ -1,7 +1,10 @@
 """地图格从左上角 (0, 0) 开始。每次只决定一段摇杆移动，过门后重新读图。"""
 from math import hypot
 
-from ..pursuit import small_player_feet
+import cv2
+import numpy as np
+
+from ..pursuit import PLAYER_RING, player_glow, small_player_feet
 
 JOYSTICK = (328, 826)
 
@@ -12,6 +15,47 @@ def steer(dx, dy):
     distance = max(1, hypot(dx, dy))
     return (round(328 + 227 * dx / distance), round(826 + 227 * dy / distance),
             round(max(128, min(2960, distance * 1.42 + 45))))
+
+
+def hand_alignment(frame, left_room):
+    """用本号的亮青色弧和蓝色外圈判断是否被打下去，或突进冲过手掌。"""
+    field = frame.hsv[454:735]
+    glow = player_glow(field)
+    found = []
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(glow)[2][1:]:
+        if not (24 <= w <= 120 and 7 <= h <= 38 and 100 <= size <= 960) or size > .84 * w * h:
+            continue
+        px, py = int(x + w // 2), int(y + h // 2 + 454)
+        if py < 486 or 1110 < px < 1370:
+            continue
+        # 冰和水的特效也带蓝边，脚圈上方不应大面积发白。
+        above = frame.hsv[py-50:py+16, max(0, px-62):px+62, 2]
+        if (above > 220).mean() > .35:
+            continue
+        patch = frame.hsv[py-28:py+28, max(0, px-62):px+62]
+        halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
+        arc = player_glow(patch)
+        if cv2.countNonZero(halo) < 1000 or cv2.countNonZero(arc) > 1050:
+            continue
+        # 冰雾和地面的蓝光也可能满足颜色条件，再核对脚圈弧度。靠墙时只剩半圈。
+        padded = cv2.copyMakeBorder(arc, 20, 20, 56, 56, cv2.BORDER_CONSTANT)
+        score = cv2.matchTemplate(padded, PLAYER_RING, cv2.TM_CCOEFF_NORMED).max()
+        if score < (.25 if px < 75 or px > 1365 else .29) or cv2.mean(patch, mask=arc)[1] < 85:
+            continue
+        if found and abs(found[0][0] - px) > 125:
+            return
+        found.append((px, py))
+    if not found:
+        return
+    x, y = max(found) if left_room else min(found)
+    # 手掌的攻击位置在最上沿。左右没冲过头时只向上，不改变朝向。
+    past_hand = x <= 820 if left_room else x >= 620
+    if not past_hand:
+        if y >= 605:
+            return 328, 550, 670
+        return
+    dx = (1010 if left_room else 430) - x
+    return steer(max(-620, min(620, dx)), min(-35, 540 - y))
 
 
 def direction(frame, stage, pos):

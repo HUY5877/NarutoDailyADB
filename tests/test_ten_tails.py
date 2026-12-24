@@ -1394,7 +1394,7 @@ def test_hand_damage_stalled_moves_once_away_from_edge_or_gate(col, door, right)
     for t in range(13):
         device.time = t
         battle.step(Frame(image), 1, pos, None)
-    assert device.moves[1:] == [(328, 826, 602 if right else 54, 804, 570)]
+    assert device.moves[2:] == [(328, 826, 602 if right else 54, 680, 570)]
 
 
 def test_hand_damage_or_unknown_health_never_triggers_a_correction():
@@ -1407,7 +1407,7 @@ def test_hand_damage_or_unknown_health_never_triggers_a_correction():
         if t < 14:
             frame.bgr[749:757, 269:810] = (17, 115 + t * 3, 255)
         battle.step(frame, 1, (0, 1), None)
-    assert device.moves == [(328, 826, 48, 820, 820)]
+    assert device.moves == [(328, 826, 328, 550, 1050), (328, 826, 48, 709, 480)]
 
 
 @pytest.mark.parametrize('col', [0, 2])
@@ -1421,9 +1421,9 @@ def test_no_hand_bar_and_repeated_clipped_player_ring_move_inward_once(col):
     for t in range(9):
         device.time = t
         battle.step(Frame(image), 1, pos, None)
-        if t < 3:
-            assert len(device.moves) <= 1
-    assert device.moves[1:] == [(328, 826, 607 if col == 0 else 49, 772, 1220)]
+        if t < 4:
+            assert len(device.moves) <= 2
+    assert device.moves[2:] == [(328, 826, 607 if col == 0 else 49, 682, 1120)]
 
 
 def test_no_hand_bar_requires_two_fresh_matching_rings_and_no_gate():
@@ -1440,7 +1440,77 @@ def test_no_hand_bar_requires_two_fresh_matching_rings_and_no_gate():
         if t >= 7:
             image[503:617, :88] = (217, 130, 14)
         battle.step(Frame(image), 1, pos, None)
-    assert device.moves == [(328, 826, 600, 787, 850)]
+    assert device.moves == [(328, 826, 328, 550, 1050), (328, 826, 600, 709, 480)]
+
+
+@pytest.mark.parametrize('col', [0, 2])
+def test_hand_rechecks_defeat_before_second_step(col):
+    device = Device()
+    battle = Battle(device.raid())
+    pos = col, 1
+    for dead in (False, False, True):
+        battle.step(combat(1, pos, dead=dead), 1, pos, None)
+    assert device.moves[0] == (328, 826, 328, 550, 1050)
+    assert len(device.moves) == 2 and (device.moves[-1][2] > 328) == (col == 0)
+    assert not device.taps
+
+
+def hand_position(col, x, *, glow=True, halo=True, door=False, y=674):
+    image = combat(1, (col, 1)).bgr
+    if halo:
+        cv2.ellipse(image, (x, y), (64, 21), 0, 0, 360, (166, 119, 47), -1)
+    if glow:
+        cv2.ellipse(image, (x, y), (48, 15), 0, 10, 170, (248, 224, 73), 5)
+    if door:
+        dx = 1380 if col == 0 else 80
+        image[520:620, dx-32:dx+32] = (255, 173, 40)
+    return image
+
+
+@pytest.mark.parametrize('col,x', [(0, 400), (2, 724), (2, 1045), (2, 1439), (0, 0)])
+def test_hand_turns_back_after_dashing_past_target_despite_team_damage(col, x):
+    device = Device()
+    battle = Battle(device.raid())
+    pos = col, 1
+    for t in range(5):
+        device.time = t
+        image = hand_position(col, x)
+        image[749:757, 269:810] = (17, 115 + t * 6, 255)
+        battle.step(Frame(image), 1, pos, None)
+    assert device.moves[:2] == [(328, 826, 328, 550, 1050),
+                                (328, 826, 48 if col == 0 else 600, 709, 480)]
+    assert len(device.moves) == 3
+    _, _, dx, dy, ms = device.moves[-1]
+    assert (dx > 328) == (col == 0)
+    assert dy < 826 and 200 <= ms <= 1150
+    assert device.taps
+
+
+@pytest.mark.parametrize('col,x', [(0, 1020), (2, 410), (2, 200)])
+def test_hand_lifts_after_knockback_and_stops_when_aligned(col, x):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (col, 1), 2
+    assert battle.hand_move(Frame(hand_position(col, x)), 5) == (328, 550, 670)
+    assert battle.hand_move(Frame(hand_position(col, x)), 6) is None
+    assert battle.hand_move(Frame(hand_position(col, x, y=536)), 10) is None
+
+
+@pytest.mark.parametrize('case', ['teammate', 'flash', 'ice', 'beam', 'fog', 'gate', 'ambiguous'])
+def test_hand_never_turns_on_unconfirmed_or_ambiguous_player(case):
+    image = hand_position(2, 725, glow=case != 'teammate', halo=case != 'flash', door=case == 'gate')
+    if case == 'ambiguous':
+        image[630:710, 954:1100] = image[630:710, 652:798]
+    if case == 'ice':
+        image[616:668, 655:792] = (253, 245, 222)
+    if case == 'beam':
+        image[654:696, 661:789] = (166, 119, 47)
+        image[668:678, 693:757] = (248, 224, 73)
+    if case == 'fog':
+        image[654:696, 661:789] = (166, 119, 47)
+        cv2.ellipse(image, (725, 674), (48, 15), 0, 10, 170, (226, 216, 179), 5)
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (2, 1), 2
+    assert battle.hand_move(Frame(image), 5) is None
 
 
 def test_red_skill_effect_is_not_a_defeated_hand():

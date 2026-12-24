@@ -2,7 +2,7 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover, direction, travel
+from .navigation import JOYSTICK, cover, direction, hand_alignment, travel
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
@@ -16,6 +16,7 @@ class Battle(SixPlayerBattle):
         self.pursuit = Pursuit()
         self.hand_health = HealthWatch()
         self.hand_edge = None
+        self.hand_return_at = 0
         self.pos = self.previous = None
         self.way = None
         self.attempt = 0
@@ -31,20 +32,29 @@ class Battle(SixPlayerBattle):
         left_room = self.pos == (0, 1)
         stalled = self.hand_health.stalled(frame, now)
         previous, self.hand_edge = self.hand_edge, None
+        if now < self.hand_return_at:
+            return
+        # 血条是全队共享的，队友命中时本号仍可能在外墙朝反方向打。
+        near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
+        if not near_gate:
+            correction = hand_alignment(frame, left_room)
+            if correction:
+                self.hand_health = HealthWatch()
+                self.hand_return_at = now + 4
+                return correction
         if stalled:
             # 手房两端都能打空。传送门在靠营地一端，往反方向短移。
-            near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
             self.hand_health = HealthWatch()
-            return (602 if left_room != near_gate else 54), 804, 570
-        if self.hand_health.value is not None or self.attempt != 1:
+            return (602 if left_room != near_gate else 54), 680, 570
+        if self.hand_health.value is not None or self.attempt != 2:
             return
         # 第一击始终没打中时根本不显示血条。连续两帧看到同一截脚圈才往内走一次。
         y = frame.hand_edge_ring(left_room)
-        if y and not frame.near_blue_door(1380 if left_room else 80, 650):
+        if y and not near_gate:
             self.hand_edge = now, y
             if previous and 0 < now - previous[0] < 2.8 and abs(y - previous[1]) < 24:
                 self.attempt += 1
-                return (607 if left_room else 49), 772, 1220
+                return (607 if left_room else 49), 682, 1120
 
     def fight(self, frame, tap):
         now = self.clock()
@@ -69,10 +79,17 @@ class Battle(SixPlayerBattle):
             if now < self.cover_until:
                 self.raid.pause(.3)
                 return
+        hand = self.stage == 1 and self.pos in ((0, 1), (2, 1))
+        if hand and self.attempt < 2:
+            # 先贴上沿。下一帧仍在手房且可战斗时才横向靠近，避免过门后继续推摇杆。
+            if self.attempt == 0:
+                self.move((328, 550, 1050))
+            else:
+                self.move((48 if self.pos[0] == 0 else 600, 709, 480))
+            self.attempt += 1
+            return
         if self.attempt == 0:
-            if self.stage == 1 and self.pos == (0, 1):
-                self.move((48, 820, 820))
-            elif self.stage == 1:
+            if self.stage == 1:
                 self.move((600, 787, 850))
             elif self.stage == 2 and self.pos == (1, 0):
                 self.move((600, 744, 1500))
@@ -81,10 +98,11 @@ class Battle(SixPlayerBattle):
                 self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
-        if self.stage == 1 and self.pos in ((0, 1), (2, 1)):
+        if hand:
             command = self.hand_move(frame, now)
             if command:
-                LOGGER.info('十尾手部未见伤害进展，向%s调整站位', '右' if command[0] > JOYSTICK[0] else '左')
+                side = '上' if command[0] == JOYSTICK[0] else '右上' if command[0] > JOYSTICK[0] else '左上'
+                LOGGER.info('十尾手部向%s调整站位', side)
                 self.move(command)
                 return
         if self.stage == 3 and self.pos == (4, 4):
@@ -106,6 +124,7 @@ class Battle(SixPlayerBattle):
             self.pursuit = Pursuit()
             self.hand_health = HealthWatch()
             self.hand_edge = None
+            self.hand_return_at = 0
             self.cover_until = 0
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
