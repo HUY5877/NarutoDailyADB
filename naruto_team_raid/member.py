@@ -154,6 +154,10 @@ class RaidMember:
         blue, green, red = cv2.split(area)
         mask = np.uint8((red - green > 50) & (red - blue > 52) & (red > 85))
         if _match(mask, _FLAG)[0] > .69:
+            # 两个等级图标并排，第二个盖住昵称开头，无法确认队号和红旗属于谁。
+            ranks = cv2.inRange(frame.hsv[y + 4:y + 32, x - 56:x + 28], (14, 105, 130), (36, 255, 255))
+            if cv2.countNonZero(ranks[:, :35]) > 200 and cv2.countNonZero(ranks[:, 42:]) > 320:
+                return None, None
             return True, squad
         # 名牌重叠时，队友的白字黑边会盖住红旗。此时能读出队号，不能据此撤销队长。
         white = (blue > 145) & (green > 145) & (red > 145)

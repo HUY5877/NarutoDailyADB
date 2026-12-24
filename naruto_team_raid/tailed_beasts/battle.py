@@ -285,6 +285,16 @@ def _tail_lower_feet(frame):
         return left[0], left[1] + 730
     if right and not left:
         return right[0] + 720, right[1] + 730
+    if left and right:
+        return
+    # 摇杆下方的脚圈被画面底部截断，上半圈也被人物挡住时，只剩两侧亮弧。
+    strip = player_glow(frame.hsv[756:, :204])
+    x, y, w, h = cv2.boundingRect(strip)
+    if (80 <= w <= 126 and 15 <= h <= 47 and y + h >= 44
+            and cv2.countNonZero(strip[:, x:x + 30]) > 80
+            and cv2.countNonZero(strip[:, x + w - 30:]) > 80
+            and cv2.countNonZero(strip[:, x + 30:x + w - 30]) < 55):
+        return x + w // 2, min(809, 756 + y + 16)
 
 
 def _right_wall_ring(frame, blue):

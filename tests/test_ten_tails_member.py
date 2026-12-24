@@ -159,6 +159,17 @@ def test_captain_can_change_during_the_raid(member):
     assert member.map_captain(map_view(member, 819, 263)) is True
 
 
+def test_teammate_rank_over_first_character_cannot_grant_leadership(member):
+    f = map_view(member)
+    stamp(f.bgr, markers()['squad_digit_3'] * 255, 482, 422)
+    # 自己的等级在昵称左侧。第二个等级遮住昵称开头时，红旗可能属于重叠的队友。
+    gold = (26, 165, 235)
+    cv2.circle(f.bgr, (530, 434), 12, gold, -1)
+    assert member.map_role(Frame(f.bgr)) == (True, 3)
+    cv2.circle(f.bgr, (574, 434), 12, gold, -1)
+    assert member.map_role(Frame(f.bgr)) == (None, None)
+
+
 def test_overlapping_name_hides_the_flag_but_not_the_squad_number(member):
     f = map_view(member)
     stamp(f.bgr, markers()['squad_digit_4'] * 255, 482, 422)

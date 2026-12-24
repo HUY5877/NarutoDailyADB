@@ -500,6 +500,31 @@ def test_four_tails_knockback_to_bottom_left_must_not_search_further_left():
     assert dx > 328 and dy < 826
 
 
+@pytest.mark.parametrize('case', ['both-ends', 'one-end', 'dark', 'flash', 'higher', 'unknown', 'hit', 'other-ring'])
+def test_tail_clipped_left_ring_needs_two_bright_ends_and_zero_damage(case):
+    fight = TailBattle()
+    opening = scene('four_beasts')
+    opening.feet = (509, 751)
+    assert fight.step(opening, 1.2, (433, 0))[0] > 328
+    frame = scene('four_beasts')
+    frame.feet = None
+    y = 758 if case == 'higher' else 798
+    color = (175, 133, 40) if case == 'dark' else (246, 223, 85)
+    cv2.ellipse(frame.bgr, (107, y), (9, 13), -30, 0, 360, color, -1)
+    if case != 'one-end':
+        cv2.ellipse(frame.bgr, (26, y), (9, 13), 30, 0, 360, color, -1)
+    if case == 'flash':
+        frame.bgr[787:805, 25:110] = color
+    if case == 'other-ring':
+        clipped_ring(frame, 880)
+    damage = {'unknown': None, 'hit': (433, 35)}.get(case, (480, 0))
+    move = fight.step(frame, 12.3, damage)
+    if case == 'both-ends':
+        assert move[0] > 328 and move[1] < 826
+    else:
+        assert not move or move[0] < 328
+
+
 @pytest.mark.parametrize('x,side', [(324, 1), (880, -1)])
 def test_tail_tracks_the_half_ring_above_the_health_bar_when_opener_missed(x, side):
     fight = TailBattle()
