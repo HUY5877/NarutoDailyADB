@@ -17,9 +17,31 @@ def steer(dx, dy):
             round(max(128, min(2960, distance * 1.42 + 45))))
 
 
-def hand_alignment(frame, left_room, near_gate):
-    """用本号的亮青色弧和蓝色外圈判断是否被打下去，或突进冲过手掌。"""
-    field = frame.hsv[510:735]
+def _player_arc(frame, px, py, front):
+    # 冰和水的特效也带蓝边，脚圈上方不应大面积发白。
+    above = frame.hsv[py-50:py+16, max(0, px-62):px+62, 2]
+    if (above > 220).mean() > .35:
+        return False
+    patch = frame.hsv[py-28:py+28, max(0, px-62):px+62]
+    halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
+    arc = player_glow(patch)
+    if cv2.countNonZero(halo) < 1000 or cv2.countNonZero(arc) > 1050:
+        return False
+    # 冰雾和地面的蓝光也可能满足颜色条件，再核对脚圈弧度。靠墙时只剩半圈。
+    padded = cv2.copyMakeBorder(arc, 20, 20, 56, 56, cv2.BORDER_CONSTANT)
+    score = cv2.matchTemplate(padded, PLAYER_RING, cv2.TM_CCOEFF_NORMED).max()
+    edge = px < 75 or px > 1365
+    saturation = cv2.mean(patch, mask=arc)[1]
+    # 正面房最下角只能看到一小截弧，再核对贴边位置和亮青色，排除白色闪光。
+    if front and edge and py >= 700 and saturation > 120 and frame.hand_edge_ring(px < 75):
+        return True
+    return saturation >= 85 and score >= (.25 if edge else .29)
+
+
+def first_alignment(frame, column, near_gate):
+    """一阶段用本号的亮青色弧和蓝色外圈判断是否被打下去，或突进冲过目标。"""
+    front = column == 1
+    field = frame.hsv[510:785 if front else 735]
     glow = player_glow(field)
     found = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(glow)[2][1:]:
@@ -27,27 +49,22 @@ def hand_alignment(frame, left_room, near_gate):
             continue
         px, py = int(x + w // 2), int(y + h // 2 + 510)
         # 顶边脚圈会从两个技能键之间露出，避开上方蓝色技能图标即可。
-        if py < 540:
+        if py < 540 or not _player_arc(frame, px, py, front):
             continue
-        # 冰和水的特效也带蓝边，脚圈上方不应大面积发白。
-        above = frame.hsv[py-50:py+16, max(0, px-62):px+62, 2]
-        if (above > 220).mean() > .35:
-            continue
-        patch = frame.hsv[py-28:py+28, max(0, px-62):px+62]
-        halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
-        arc = player_glow(patch)
-        if cv2.countNonZero(halo) < 1000 or cv2.countNonZero(arc) > 1050:
-            continue
-        # 冰雾和地面的蓝光也可能满足颜色条件，再核对脚圈弧度。靠墙时只剩半圈。
-        padded = cv2.copyMakeBorder(arc, 20, 20, 56, 56, cv2.BORDER_CONSTANT)
-        score = cv2.matchTemplate(padded, PLAYER_RING, cv2.TM_CCOEFF_NORMED).max()
-        if score < (.25 if px < 75 or px > 1365 else .29) or cv2.mean(patch, mask=arc)[1] < 85:
-            continue
-        if found and abs(found[0][0] - px) > 125:
+        if found and (abs(found[0][0] - px) > 125 or abs(found[0][1] - py) > 50):
             return
         found.append((px, py))
     if not found:
         return
+    if front:
+        # 正面房冲到外墙时脚圈会被技能键遮住一半，斜着回到上方，避免沿底边继续出招。
+        x, y = found[0]
+        if x < 265 or x > 1175:
+            return steer(720 - x, min(-65, 510 - y))
+        if y >= 645:
+            return 328, 550, 720
+        return
+    left_room = column == 0
     x, y = max(found) if left_room else min(found)
     # 看到营地蓝门时禁止向门走，仍可沿原地向上补位。
     past_hand = x <= 820 if left_room else x >= 620

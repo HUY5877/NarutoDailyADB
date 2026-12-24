@@ -1506,27 +1506,27 @@ def test_hand_turns_back_after_dashing_past_target_despite_team_damage(col, x):
 def test_hand_lifts_after_knockback_and_stops_when_aligned(col, x):
     battle = Battle(Device().raid())
     battle.pos, battle.attempt = (col, 1), 2
-    assert battle.hand_move(Frame(hand_position(col, x)), 5) == (328, 550, 670)
-    assert battle.hand_move(Frame(hand_position(col, x)), 6) is None
-    assert battle.hand_move(Frame(hand_position(col, x, y=536)), 10) is None
+    assert battle.first_move(Frame(hand_position(col, x)), 5) == (328, 550, 670)
+    assert battle.first_move(Frame(hand_position(col, x)), 6) is None
+    assert battle.first_move(Frame(hand_position(col, x, y=536)), 10) is None
 
 
 def test_hand_retries_interrupted_turn_between_skill_buttons_on_a_fresh_frame():
     battle = Battle(Device().raid())
     battle.pos, battle.attempt = (2, 1), 2
-    assert battle.hand_move(Frame(hand_position(2, 936, y=580)), 1)[0] < 328
-    assert battle.hand_move(Frame(hand_position(2, 1170, y=580)), 2) is None
+    assert battle.first_move(Frame(hand_position(2, 936, y=580)), 1)[0] < 328
+    assert battle.first_move(Frame(hand_position(2, 1170, y=580)), 2) is None
     image = hand_position(2, 1170, y=580)
     image[545:617, 1090:1190] = 0
-    assert battle.hand_move(Frame(image), 4)[0] < 328
+    assert battle.first_move(Frame(image), 4)[0] < 328
 
 
 @pytest.mark.parametrize('col,x', [(0, 390), (2, 970)])
 def test_hand_at_camp_gate_only_moves_straight_up_when_low(col, x):
     battle = Battle(Device().raid())
     battle.pos, battle.attempt = (col, 1), 2
-    assert battle.hand_move(Frame(hand_position(col, x, door=True, y=580)), 3) is None
-    assert battle.hand_move(Frame(hand_position(col, x, door=True)), 4) == (328, 550, 670)
+    assert battle.first_move(Frame(hand_position(col, x, door=True, y=580)), 3) is None
+    assert battle.first_move(Frame(hand_position(col, x, door=True)), 4) == (328, 550, 670)
 
 
 @pytest.mark.parametrize('case', ['teammate', 'flash', 'ice', 'beam', 'fog', 'skill', 'ambiguous'])
@@ -1546,7 +1546,46 @@ def test_hand_never_turns_on_unconfirmed_or_ambiguous_player(case):
         cv2.ellipse(image, (725, 674), (48, 15), 0, 10, 170, (226, 216, 179), 5)
     battle = Battle(Device().raid())
     battle.pos, battle.attempt = (2, 1), 2
-    assert battle.hand_move(Frame(image), 5) is None
+    assert battle.first_move(Frame(image), 5) is None
+
+
+@pytest.mark.parametrize('x', [0, 183, 1225, 1439])
+def test_ten_tails_front_gets_off_wall_after_knockback_while_team_is_hitting(x):
+    device = Device()
+    battle = Battle(device.raid())
+    pos = 1, 0
+    for t in range(4):
+        device.time = t
+        image = combat(1, pos).bgr
+        image[695:773] = hand_position(2, x, y=741)[695:773]
+        image[749:757, 269:810] = (17, 115 + t * 6, 255)
+        battle.step(Frame(image), 1, pos, None)
+    assert len(device.moves) == 2 and device.taps
+    _, _, dx, dy, ms = device.moves[-1]
+    assert (dx > 328) == (x < 720)
+    assert dy < 826 and ms <= 1500
+
+
+@pytest.mark.parametrize('x,y,expected', [(774, 710, (328, 550, 720)), (710, 575, None),
+                                          (970, 589, None)])
+def test_ten_tails_front_keeps_its_direction_in_the_middle(x, y, expected):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (1, 0), 1
+    assert battle.first_move(Frame(hand_position(2, x, y=y)), 5) == expected
+
+
+def test_ten_tails_front_with_hidden_player_only_lifts_once_on_stalled_hp():
+    device = Device()
+    battle = Battle(device.raid())
+    pos = 1, 0
+    for t in range(23):
+        device.time = t
+        frame = combat(1, pos)
+        frame.bgr[749:757, 269:810] = (17, 115, 255)
+        battle.step(frame, 1, pos, None)
+    assert device.moves[1:] == [(328, 826, 328, 550, 850)]
+    battle.step(combat(1, pos, dead=True), 1, pos, None)
+    assert len(device.moves) == 2
 
 
 def test_red_skill_effect_is_not_a_defeated_hand():

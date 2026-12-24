@@ -2,7 +2,7 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover, direction, hand_alignment, travel
+from .navigation import JOYSTICK, cover, direction, first_alignment, travel
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
@@ -14,9 +14,9 @@ class Battle(SixPlayerBattle):
     def __init__(self, raid):
         super().__init__(raid)
         self.pursuit = Pursuit()
-        self.hand_health = HealthWatch()
+        self.first_health = HealthWatch()
         self.hand_edge = None
-        self.hand_return_at = 0
+        self.adjust_after = 0
         self.pos = self.previous = None
         self.way = None
         self.attempt = 0
@@ -28,25 +28,33 @@ class Battle(SixPlayerBattle):
         check_execution()
         self.client.swipe(*JOYSTICK, *command)
 
-    def hand_move(self, frame, now):
+    def first_move(self, frame, now):
         left_room = self.pos == (0, 1)
-        stalled = self.hand_health.stalled(frame, now)
+        stalled = self.first_health.stalled(frame, now)
         previous, self.hand_edge = self.hand_edge, None
-        if now < self.hand_return_at:
+        if now < self.adjust_after:
             return
         # 血条是全队共享的，队友命中时本号仍可能在外墙朝反方向打。
-        near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
-        correction = hand_alignment(frame, left_room, near_gate)
+        front = self.pos == (1, 0)
+        near_gate = not front and frame.near_blue_door(1380 if left_room else 80, 650)
+        correction = first_alignment(frame, self.pos[0], near_gate)
         if correction:
-            self.hand_health = HealthWatch()
+            self.first_health = HealthWatch()
             # 技能突进会吃掉回身动作。仍能看到本号冲过头时，尽早纠正下一次出招方向。
-            self.hand_return_at = now + (4 if correction[0] == JOYSTICK[0] else 2.5)
+            self.adjust_after = now + (4 if correction[0] == JOYSTICK[0] else 2.5)
             return correction
+        if front:
+            # 被特效挡住且血条一直不动时，先上移一次。没有脚圈依据不猜左右。
+            if stalled and self.attempt == 1:
+                self.attempt += 1
+                self.first_health = HealthWatch()
+                return 328, 550, 850
+            return
         if stalled:
             # 手房两端都能打空。传送门在靠营地一端，往反方向短移。
-            self.hand_health = HealthWatch()
+            self.first_health = HealthWatch()
             return (602 if left_room != near_gate else 54), 680, 570
-        if self.hand_health.value is not None or self.attempt != 2:
+        if self.first_health.value is not None or self.attempt != 2:
             return
         # 第一击始终没打中时根本不显示血条。连续两帧看到同一截脚圈才往内走一次。
         y = frame.hand_edge_ring(left_room)
@@ -98,11 +106,11 @@ class Battle(SixPlayerBattle):
                 self.move((44 if self.previous == (4, 3) else 612, 797, 1270))
             self.attempt += 1
             return
-        if hand:
-            command = self.hand_move(frame, now)
+        if hand or (self.stage == 1 and self.pos == (1, 0)):
+            command = self.first_move(frame, now)
             if command:
                 side = '上' if command[0] == JOYSTICK[0] else '右上' if command[0] > JOYSTICK[0] else '左上'
-                LOGGER.info('十尾手部向%s调整站位', side)
+                LOGGER.info('十尾%s向%s调整站位', '手部' if hand else '正面', side)
                 self.move(command)
                 return
         if self.stage == 3 and self.pos == (4, 4):
@@ -122,9 +130,9 @@ class Battle(SixPlayerBattle):
             self.stage, self.pos = stage, pos
             self.way = None
             self.pursuit = Pursuit()
-            self.hand_health = HealthWatch()
+            self.first_health = HealthWatch()
             self.hand_edge = None
-            self.hand_return_at = 0
+            self.adjust_after = 0
             self.cover_until = 0
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
