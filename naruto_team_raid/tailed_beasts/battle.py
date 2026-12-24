@@ -76,6 +76,17 @@ def _clear_burn(frame):
         return approach(feet, (x, y))
 
 
+def _upper_host_ring(frame, x, y):
+    """枫跑到右上方时，确认技能键上方的橙圈有两侧红边和亮黄中心。"""
+    if not (1150 <= x <= 1310 and 375 <= y <= 430 and first_stage(frame)):
+        return False
+    ring = frame.hsv[y-36:y+37, x-85:x+86]
+    rim = cv2.inRange(ring, (0, 120, 135), (12, 255, 255))
+    center = cv2.inRange(ring[18:54, 50:-50], (8, 68, 222), (31, 244, 255))
+    return (cv2.countNonZero(rim[:, :45]) > 800 and cv2.countNonZero(rim[:, -45:]) > 800
+            and cv2.countNonZero(center) > 1100)
+
+
 def _host_move(frame, *, opening=False, require_target=False, realign=False):
     """开场只认左侧出生点与右侧敌人。战斗中伤害停滞时也能从场边回场。"""
     field = frame.hsv[298:759]
@@ -90,6 +101,9 @@ def _host_move(frame, *, opening=False, require_target=False, realign=False):
             return
     orange = cv2.inRange(field, (0, 90, 170) if realign else (0, 65, 209), (32, 255, 255))
     confidence, tx, ty = field_circle(orange, _HOST)
+    if ((opening or realign) and 320 <= x <= 610 and y >= 550 and score >= .4
+            and confidence >= .60 and _upper_host_ring(frame, tx, ty)):
+        return approach((x, y), (tx, ty))
     if realign and (confidence < .68 or abs(ty - y) < 55 or abs(tx - x) > 400):
         return
     if opening and not (720 <= tx <= 1200 and 410 <= ty <= 670):
@@ -182,7 +196,7 @@ class HostBattle:
         missed_host = missed and first_stage(frame)
         previous = self.right_ring
         self.right_ring = elapsed if missed_host and _upper_right_ring(frame) else None
-        # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且近处两个脚圈都清晰时斜移。
+        # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且两个脚圈都清晰时斜移。
         if missed_host and self.opened and elapsed < 4 and elapsed - self.last_move >= 1.5:
             move = _host_move(frame, realign=True)
             if move:
@@ -204,8 +218,9 @@ class HostBattle:
             # 两帧都卡在上排同一侧时斜向回场，不沿用上次搜索后的反方向。
             move = approach((1306, 456), (690, 560))
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
-        if not move and missed_tail and elapsed - self.last_move >= 4:
-            # 开场斜移被打断后，首领血条可能挡住下半圈。先按可见的脚圈回场。
+        stalled_tail = stalled and self.hit and damage is not None and second_stage(frame)
+        if not move and (stalled_tail or (missed_tail and elapsed - self.last_move >= 4)):
+            # 开场被打断或命中后被四尾击退。伤害还在变化时不要打断连招。
             feet = frame.feet or _tail_lower_feet(frame)
             if feet and feet[1] >= 650:
                 move = approach(feet, (724, 560))
@@ -287,13 +302,13 @@ def _tail_lower_feet(frame):
         return right[0] + 720, right[1] + 730
     if left and right:
         return
-    # 摇杆下方的脚圈被画面底部截断，上半圈也被人物挡住时，只剩两侧亮弧。
-    strip = player_glow(frame.hsv[756:, :204])
+    # 脚圈被画面底部截断，上半圈也被人物挡住时，只剩血条下方两侧的亮弧。
+    strip = player_glow(frame.hsv[756:, :1160])
     x, y, w, h = cv2.boundingRect(strip)
     if (80 <= w <= 126 and 15 <= h <= 47 and y + h >= 44
             and cv2.countNonZero(strip[:, x:x + 30]) > 80
             and cv2.countNonZero(strip[:, x + w - 30:]) > 80
-            and cv2.countNonZero(strip[:, x + 30:x + w - 30]) < 55):
+            and cv2.countNonZero(strip[:, x + 30:x + w - 30]) < 80):
         return x + w // 2, min(809, 756 + y + 16)
 
 

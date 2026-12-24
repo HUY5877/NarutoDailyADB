@@ -262,6 +262,38 @@ def host_rings(own, enemy=None):
     return frame
 
 
+def upper_host_scene(*, rim=True, center=True):
+    frame = host_rings((474, 620))
+    if rim:
+        cv2.ellipse(frame.bgr, (1262, 399), (96, 34), 0, 0, 360, (32, 60, 226), -1)
+    if center:
+        cv2.ellipse(frame.bgr, (1262, 399), (55, 19), 0, 0, 360, (91, 186, 252), -1)
+    return frame
+
+
+def test_upper_host_above_skill_button_is_reachable_from_lower_spawn():
+    zero = (480, 0)
+    for opened in (False, True):
+        fight = HostBattle()
+        if opened:
+            fight.step(scene('six_hosts'), 1.2, None)
+        x, y, duration = fight.step(upper_host_scene(), 2.9, zero)
+        assert x > 328 and y < 826 and 700 <= duration <= 1100
+        assert fight.step(upper_host_scene(), 3.3, zero) is None
+
+
+@pytest.mark.parametrize('case', ['no-rim', 'no-center', 'hit', 'unknown', 'late', 'tail'])
+def test_upper_host_needs_full_ring_and_early_miss(case):
+    fight = HostBattle()
+    fight.step(scene('six_hosts'), 1.2, None)
+    frame = upper_host_scene(rim=case != 'no-rim', center=case != 'no-center')
+    if case == 'tail':
+        frame.bgr[:70] = scene('four_beasts').bgr[:70]
+        frame = Frame(frame.bgr)
+    damage = {'hit': (480, 4), 'unknown': None}.get(case, (480, 0))
+    assert fight.step(frame, 4.4 if case == 'late' else 2.9, damage) is None
+
+
 def test_host_closes_vertical_gap_after_opener_when_enemy_ring_is_dim():
     fight = HostBattle()
     assert fight.step(scene('six_hosts'), 1.2, (386, 0)) == (606, 841, 1150)
@@ -498,6 +530,40 @@ def test_four_tails_knockback_to_bottom_left_must_not_search_further_left():
     clipped_ring(frame, 0)
     dx, dy, _ = fight.step(frame, 12.3, (480, 0))
     assert dx > 328 and dy < 826
+
+
+@pytest.mark.parametrize('x', [442, 987])
+def test_tail_stalled_after_hit_returns_from_bottom_toward_center(x):
+    fight = TailBattle()
+    frame = scene('four_beasts')
+    frame.feet = None
+    for offset in (-40, 40):
+        cv2.ellipse(frame.bgr, (x + offset, 798), (9, 13), 0, 0, 360, (246, 223, 85), -1)
+    share = (386, 189)
+    assert fight.step(frame, 22, share) is None
+    assert fight.step(frame, 30, share) is None
+    dx, dy, _ = fight.step(frame, 32, share)
+    assert (dx - 328) * (724 - x) > 0 and dy < 740
+    assert fight.step(frame, 33, share) is None
+
+
+@pytest.mark.parametrize('case', ['progress', 'missing', 'one-end', 'flash', 'both-sides'])
+def test_tail_after_hit_does_not_return_on_ambiguous_or_changing_status(case):
+    fight = TailBattle()
+    frame = scene('four_beasts')
+    frame.feet = None
+    color = (246, 223, 85)
+    cv2.ellipse(frame.bgr, (402, 798), (9, 13), 0, 0, 360, color, -1)
+    if case != 'one-end':
+        cv2.ellipse(frame.bgr, (482, 798), (9, 13), 0, 0, 360, color, -1)
+    if case == 'flash':
+        frame.bgr[787:805, 402:482] = color
+    if case == 'both-sides':
+        frame.bgr[778:, 860:980] = frame.bgr[778:, 385:505]
+    assert fight.step(frame, 22, (386, 189)) is None
+    share = {'progress': (386, 196), 'missing': None}.get(case, (386, 189))
+    move = fight.step(frame, 32, share)
+    assert move is None or move[1] >= 826
 
 
 @pytest.mark.parametrize('case', ['both-ends', 'one-end', 'dark', 'flash', 'higher', 'unknown', 'hit', 'other-ring'])
