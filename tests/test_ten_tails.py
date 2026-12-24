@@ -293,6 +293,22 @@ def test_room_number_follows_moving_header_and_allows_noise_across_digits():
     assert device.taps == [(1289, 885), (1768, 992), (780, 680)] * 2 + [(1289, 885)]
 
 
+def test_sharp_room_number_still_moving_during_match_success():
+    image = member('ad_watch', 'match_success', code=1).bgr
+    image[:56] = np.roll(image[:56], -1, axis=0)
+    image[22:34, 153] = 0
+    moving = Frame(image)
+    assert moving.locate('room_id')[0] >= .95 and moving.page is None
+    stable = member('ad_watch', 'match_success', code=1)
+    assert stable.page == 'member'
+    device = Device(lobby(), moving, stable, stable, dialog('exit_team'), lobby(),
+                    member(code=2), picture('skip'))
+    raid = device.raid()
+    assert raid.match(180)
+    assert raid.avoided == {stable.room_code}
+    assert device.taps == [(1289, 885), (1768, 992), (780, 680), (1289, 885)]
+
+
 def test_wait_for_room_id_to_settle_before_recording_an_ad_room():
     moving = member('ad_watch', code=1)
     x, y = ORIGINS['room_id']
