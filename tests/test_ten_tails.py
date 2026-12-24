@@ -1449,6 +1449,24 @@ def test_red_skill_effect_is_not_a_defeated_hand():
     assert direction(Frame(f.bgr), 1, (0, 1)) == 'fight'
 
 
+@pytest.mark.parametrize('col,way', [(0, 'right'), (2, 'left')])
+@pytest.mark.parametrize('case', ['clear', 'partial-camp', 'no-camp', 'left-alive', 'right-alive', 'black'])
+def test_hand_just_killed_by_teammates_with_fist_still_visible(col, way, case):
+    pos = (col, 1)
+    image = combat(1, pos).bgr
+    for x, alive in [(1028, 'left-alive'), (1158, 'right-alive')]:
+        image[219:235, x:x + 22] = (1, 2, 2) if case == 'black' else (32, 39, 28)
+        if case == alive:
+            image[219:235, x:x + 22] = (114, 128, 141)
+    if case != 'no-camp':
+        image[219:235, 1093:1115] = (52, 85, 146)
+        if case == 'partial-camp':
+            image[219:235, 1093:1110] = (185, 160, 60)
+    frame = Frame(image)
+    assert frame.attack_button and not frame.defeated() and frame.tile(1) == pos
+    assert direction(frame, 1, pos) == (way if case in ('clear', 'partial-camp') else 'fight')
+
+
 def test_second_stage_ignores_single_frame_going_back_to_first():
     device = Device(combat(2, (1, 0)), combat(1, (1, 0)), combat(2, (1, 0)),
                     picture('victory', 'clear_time', 'back'))

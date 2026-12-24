@@ -38,16 +38,21 @@ def boss_notice(frame):
             and not frame.has('cancel') and _dark_header(frame))
 
 
-def can_revive(frame):
-    """只识别白面具战本号阵亡时实测过的 8/8 或 4/5 队伍复活窗口。"""
-    if not (frame.has('squad_revive', .92) and frame.has('squad_lives', .90)
-            and (frame.has('squad_full_lives', .94) or frame.has('squad_four_of_five', .94))):
+def revive_window(frame):
+    """白面具战本号阵亡后，队伍复活窗口会一直保留到小战结束。"""
+    if not (frame.has('squad_revive', .92) and frame.has('squad_lives', .90)):
         return False
     if frame.has('confirm') or frame.has('cancel') or not _dark_header(frame):
         return False
     red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 100, 37), (15, 255, 255))
     cross = cv2.resize(markers()['red_cross'], (56, 56))
     return cv2.matchTemplate(red, cross, cv2.TM_CCOEFF_NORMED).max() > .57
+
+
+def can_revive(frame):
+    """只在实测过的 8/8、5/5 或 4/5 余量下使用小队复活。"""
+    counts = ('squad_full_lives', 'squad_five_of_five', 'squad_four_of_five')
+    return revive_window(frame) and any(frame.has(name, .94) for name in counts)
 
 
 _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)

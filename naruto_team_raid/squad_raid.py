@@ -10,7 +10,7 @@ from .member import player_defeated
 from .raid import TeamRaid
 from .squad import waiting_for_result
 from .squad_battle import SquadBattle
-from .tailed_beasts.battle import boss_notice, can_revive
+from .tailed_beasts.battle import boss_notice, can_revive, revive_window
 from .vision import live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -116,7 +116,9 @@ class SquadFight(Combat):
             self.raid.progress(2, '%s进入第 1 阶段', self.raid.name)
         self.captain.battle()
         # 左上角是自己。底部红叉也会在击败敌人时出现，不能据此锁死下一轮。
-        self.dead = self.dead or player_defeated(frame)
+        if not self.dead and player_defeated(frame):
+            self.dead = True
+            LOGGER.info('%s第 %d 阶段，本号已阵亡，停止出招，等待复活或小战结算', self.raid.name, self.phase)
         if self.dead or frame.defeated():
             self._check_final_damage(frame)
             self.raid.pause(.84)
@@ -213,6 +215,14 @@ class SquadFight(Combat):
                     continue
                 if frame.page == 'notice':
                     self.raid.pause(.5)
+                    continue
+                if self.level == 140 and not frame.page and revive_window(frame):
+                    # 已用过复活或余量看不清时只等本场结束。队友仍在打，可能超过 126 秒。
+                    last_seen = self.clock()
+                    if not self.dead:
+                        LOGGER.info('本号已阵亡，保留小队复活次数，等待小战结算')
+                        self.dead = True
+                    self.raid.pause(.84)
                     continue
                 if not frame.page:
                     self._check_final_damage(frame)

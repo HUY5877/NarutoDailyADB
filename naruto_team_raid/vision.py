@@ -128,7 +128,7 @@ ORIGINS = {
     'squad_guide': (85, 298), 'squad_guide_page': (1269, 623),
     'war_seal': (426, 317), 'war_proceed': (535, 484),
     'squad_lives': (422, 607), 'squad_full_lives': (668, 610), 'squad_four_of_five': (668, 610),
-    'squad_revive': (873, 602),
+    'squad_five_of_five': (668, 610), 'squad_revive': (873, 602),
 }
 
 # 阶段 -> 小地图左上角、格子间距、列数、行数
@@ -718,6 +718,17 @@ class Frame:
         left = 1016 + col * 65
         cell = self.hsv[206:242, left:left + 51, 2]
         return np.count_nonzero(cell > 96) > 400
+
+    def both_hands_cleared(self):
+        # 刚进另一只手的房间时，队友可能已打完。本号没有红叉，技能仍可按。
+        # 只看格内下半部，避开黄色边框和右上角的队员编号，另核对中间的营地。
+        row = self.hsv[219:235]
+        camp = cv2.inRange(row[:, 1093:1115], (4, 74, 87), (24, 255, 240))
+        # 队友刚退回营地时，编号会遮住帐篷的左半边。
+        if cv2.countNonZero(camp) < 70:
+            return False
+        return all(cv2.countNonZero(cv2.inRange(row[:, x:x + 22], (40, 15, 18), (107, 168, 72))) > 260
+                   for x in (1028, 1158))
 
     def cover_feet(self):
         # 十字奉火时队友也有深蓝色圆环，只有本号的脚圈还会留下明亮的青色弧线。

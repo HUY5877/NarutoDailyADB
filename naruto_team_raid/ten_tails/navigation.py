@@ -21,7 +21,8 @@ def direction(frame, stage, pos):
         if y == 0:
             return 'wait' if frame.defeated() else 'fight'
         if x != 1:
-            if frame.defeated() or (not frame.attack_button and frame.has('members', .70)):
+            if (frame.defeated() or (not frame.attack_button and frame.has('members', .70))
+                    or frame.both_hands_cleared()):
                 return 'right' if x == 0 else 'left'
             return 'fight'
         if 'up' in frame.doors(stage):

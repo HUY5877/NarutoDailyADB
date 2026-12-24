@@ -41,7 +41,7 @@ def test_white_mask_notice_and_live_fight_are_distinct(shift):
     assert not boss_notice(scene(*labels, 'cancel', dark=True))
 
 
-@pytest.mark.parametrize('count', ['squad_full_lives', 'squad_four_of_five'])
+@pytest.mark.parametrize('count', ['squad_full_lives', 'squad_five_of_five', 'squad_four_of_five'])
 def test_revive_requires_verified_count_defeat_and_current_target(count):
     labels = ('masked_man', 'squad_revive', 'squad_lives', count)
     assert can_revive(scene(*labels, dark=True, cross=True))

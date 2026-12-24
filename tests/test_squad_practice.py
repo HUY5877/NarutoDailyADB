@@ -1,6 +1,7 @@
 """十二人团练习的难度、组队、切换地图和结算。不连接游戏。"""
 from types import SimpleNamespace
 
+import cv2
 import pytest
 
 from naruto_daily.common.visual import VisualError
@@ -373,6 +374,24 @@ def test_return_without_settlement_distinguishes_last_zero_from_final_damage(cap
     assert '停手时本号伤害' not in caplog.text
 
 
+@pytest.mark.parametrize('cls', RAIDS)
+def test_player_down_stops_input_and_logs_once_until_next_fight(cls, caplog):
+    raid = setup_raid(cls)
+    fight = SquadFight(raid)
+    down = action(cls)
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    down.bgr[26:82, 37:93][cross > 0] = (0, 70, 237)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for frame in (down, down, action(cls)):
+            fight.fight(frame, tap)
+        assert caplog.text.count('本号已阵亡') == 1
+        assert not raid.client.skills and not raid.client.moves
+        fight.map_step(scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1'))
+        assert not fight.dead
+        fight.fight(down, tap)
+        assert caplog.text.count('本号已阵亡') == 2
+
+
 @pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
 def test_settlement_then_immediate_new_fight_resets_damage_without_map(cls):
     settling = scene(cls, 'squad_settling', 'squad_pause', 'squad_clock')
@@ -458,6 +477,36 @@ def test_final_hit_is_logged_once_without_acting_on_result(buttons, width, caplo
     assert caplog.text.count('停手后确认本号伤害条已出现') == int(bool(width))
     assert '距本场开始' not in caplog.text
     assert not raid.client.moves and not raid.client.taps and not raid.client.skills
+
+
+def revive_screen(*count):
+    f = scene(BeastPractice, 'squad_revive', 'squad_lives', *count)
+    mask = markers()['masked_man']
+    h, w = mask.shape
+    f.bgr[6:6+h, 626:626+w] = mask[..., None] * 56
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    f.bgr[31:87, 28:84][cross > 0] = (3, 19, 122)
+    return f
+
+
+@pytest.mark.parametrize('known', [True, False])
+def test_revive_screen_is_not_a_lost_battle_even_when_waiting_over_two_minutes(known):
+    prompt = revive_screen('squad_five_of_five') if known else revive_screen()
+    waiting = revive_screen('squad_four_of_five') if known else prompt
+    finish = victory(BeastPractice)
+    raid = setup_raid(BeastPractice, prompt, prompt, *([waiting] * 150), finish, mode='修罗')
+    fight = SquadFight(raid)
+    assert fight.run() is finish
+    assert raid.client.time > 126
+    assert raid.client.taps == ([(1235, 837)] if known else [])
+    assert not raid.client.skills and not raid.client.moves
+
+
+def test_revive_requires_the_window_to_still_be_present():
+    finish = victory(BeastPractice)
+    raid = setup_raid(BeastPractice, revive_screen('squad_five_of_five'), scene(BeastPractice), finish)
+    assert SquadFight(raid).run() is finish
+    assert not raid.client.taps
 
 
 def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog):
