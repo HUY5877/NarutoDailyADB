@@ -285,6 +285,39 @@ def test_host_does_not_interrupt_combo_for_uncertain_or_aligned_target(enemy, da
     assert fight.step(frame, 3.8, damage) is None
 
 
+def right_host_scene(own=(828, 620), *, rim=True):
+    f = host_rings(own)
+    if rim:
+        cv2.ellipse(f.bgr, (1410, 497), (108, 34), 0, 0, 360, (36, 64, 200), -1)
+    cv2.ellipse(f.bgr, (1410, 497), (96, 21), 0, 0, 360, (94, 196, 255), -1)
+    cv2.circle(f.bgr, (1290, 480), 65, (0, 0, 0), -1)
+    return f
+
+
+def test_stalled_host_uses_visible_part_of_ring_to_right_of_skill_button():
+    fight = HostBattle()
+    fight.step(scene('six_hosts'), 1.2, (386, 0))
+    frame = right_host_scene()
+    x, y, ms = fight.step(frame, 29, (480, 0))
+    assert x > 328 and y < 826 and ms <= 1050
+    assert fight.step(frame, 30, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['no-rim', 'no-center', 'teammate', 'upper-row', 'hit', 'unknown', 'early'])
+def test_right_edge_needs_both_colors_lower_player_and_stalled_zero(case):
+    fight = HostBattle()
+    fight.step(scene('six_hosts'), 1.2, (386, 0))
+    f = right_host_scene((828, 530 if case == 'upper-row' else 620), rim=case != 'no-rim')
+    if case == 'teammate':
+        f.feet = (828, 620)
+        cv2.ellipse(f.bgr, f.feet, (84, 28), 0, 0, 360, (164, 78, 42), 14)
+    if case == 'no-center':
+        f.bgr[475:520, 1360:] = (36, 64, 200)
+    damage = {'hit': (480, 7), 'unknown': None}.get(case, (480, 0))
+    move = fight.step(f, 5 if case == 'early' else 29, damage)
+    assert move is None or move[1] >= 826
+
+
 @pytest.mark.parametrize('own_x,side', [(1308, -1), (990, -1), (150, 1)])
 def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
     frame = host_rings((own_x, 456))
@@ -574,6 +607,22 @@ def test_statue_returns_from_right_wall_when_only_the_arc_outside_a_skill_is_vis
     assert fight.step(f, 8, (433, 13)) is None
     assert fight.step(f, 9, (433, 10)) == (114, 649, 1570)
     assert fight.step(f, 10, (433, 10)) is None
+
+
+@pytest.mark.parametrize('case', ['behind-button', 'dark', 'flash', 'center', 'progress', 'shifted'])
+def test_statue_checks_arc_between_attack_and_skill_after_knockback(case):
+    frame = scene('masked_man')
+    frame.feet = (700, 557) if case == 'center' else None
+    color = (166, 137, 42) if case == 'dark' else (247, 223, 85)
+    y = 646 if case == 'shifted' else 688
+    cv2.ellipse(frame.bgr, (1218, y), (37, 14), 0, 118, 242, color, 5)
+    if case == 'flash':
+        frame.bgr[662:721, 1158:1200] = color
+    fight = StatueBattle()
+    assert fight.step(scene('masked_man'), 1, (433, 124)) is None
+    assert fight.step(frame, 8, (433, 118)) is None
+    move = fight.step(frame, 9, (433, 120 if case == 'progress' else 116))
+    assert move == ((114, 649, 1570) if case == 'behind-button' else None)
 
 
 @pytest.mark.parametrize('case', ['dim', 'flash', 'both', 'progress'])

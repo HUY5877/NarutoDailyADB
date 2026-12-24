@@ -74,16 +74,19 @@ class SquadCaptain:
         if self.level == 140:
             return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
-    def _step_aside(self, phase, now):
-        # 尾兽战场转场时所有人叠在出生点。连续看不清队号和红旗，走出人群再核对身份。
-        if phase not in (2, 3) or phase in self.stepped_aside:
+    def _step_aside(self, frame, now):
+        # 尾兽战场开局和转场都会叠在出生点。第一阶段多等几秒，让队长先选关。
+        phase = map_phase(frame)
+        if (phase not in (1, 2, 3) or phase in self.stepped_aside
+                or (phase == 1 and not frame.has('beast_hosts_header', .71))):
+            self.hidden_name = None
             return
         if not self.hidden_name or self.hidden_name[0] != phase or now - self.hidden_name[2] > 3:
             self.hidden_name = phase, now, now
             return
         _, start, _ = self.hidden_name
         self.hidden_name = phase, start, now
-        if now - start >= 8:
+        if now - start >= (15 if phase == 1 else 8):
             self.stepped_aside.add(phase)
             return '移出人群复核队号', (600, 794, 740)
 
@@ -98,7 +101,7 @@ class SquadCaptain:
             self.transition()
             return None
         if self.level == 140 and not self.is_captain and flag is None and squad is None:
-            action = self._step_aside(map_phase(frame), now)
+            action = self._step_aside(frame, now)
             if action:
                 return action
         else:

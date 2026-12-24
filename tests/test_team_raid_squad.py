@@ -135,6 +135,33 @@ def test_hidden_beast_member_steps_aside_once_per_phase_then_rechecks_identity()
     assert captain.is_captain and captain.squad == 4
 
 
+def test_first_beast_map_checks_long_crowding_once_without_taking_the_captain_role():
+    captain = SquadCaptain(140, (3, 3))
+    frame = crowded_map(1, 'beast_hosts_header')
+    for t in range(15):
+        assert captain.step(frame, t, None) is None
+    assert captain.step(frame, 15, None) == ('移出人群复核队号', (600, 794, 740))
+    assert captain.step(frame, 16, False, 3) is None
+    for t in range(17, 36):
+        assert captain.step(frame, t, None) is None
+    assert not captain.is_captain and not captain.attempt
+    assert captain.step(frame, 36, True, 3) is None
+    assert not captain.is_captain
+
+
+@pytest.mark.parametrize('interruption', ['header', 'squad', 'member', 'battle'])
+def test_first_beast_map_restarts_hidden_name_timer_after_interruption(interruption):
+    captain = SquadCaptain(140, (3, 3))
+    frame = crowded_map(1, 'beast_hosts_header')
+    for t in range(24):
+        if t == 12 and interruption == 'battle':
+            captain.battle()
+        view = crowded_map(1) if t == 12 and interruption == 'header' else frame
+        flag = False if t == 12 and interruption == 'member' else None
+        squad = 3 if t == 12 and interruption == 'squad' else None
+        assert captain.step(view, t, flag, squad) is None
+
+
 @pytest.mark.parametrize('reason', ['other_level', 'first', 'flag', 'squad', 'popup', 'gap', 'loading', 'wait'])
 def test_stepping_aside_only_for_continuously_unreadable_beast_maps(reason):
     captain = SquadCaptain(110 if reason == 'other_level' else 140, (2, 3))

@@ -102,6 +102,25 @@ def _host_move(frame, *, opening=False, require_target=False, realign=False):
         return (52 if x > 720 else 604), 843, 965
 
 
+def _right_host_move(frame):
+    # 枫贴着右墙时技能键挡住了橙圈左半边。只看按键以外的亮黄中心和上下两道红边。
+    strip = frame.hsv[360:595, 1360:]
+    orange = cv2.inRange(strip, (0, 88, 164), (31, 255, 255))
+    for _, top, width, height, area in cv2.connectedComponentsWithStats(orange)[2][1:]:
+        if width < 68 or not 42 <= height <= 86 or area < 2600:
+            continue
+        y = 360 + int(top + height // 2)
+        band = frame.hsv[y - 32:y + 33, 1360:]
+        bright = cv2.inRange(band[13:52], (7, 78, 230), (31, 245, 255))
+        red = cv2.inRange(band, (0, 120, 144), (12, 255, 255))
+        if (cv2.countNonZero(bright) < 1200 or cv2.countNonZero(red[:13]) < 40
+                or cv2.countNonZero(red[-13:]) < 40):
+            continue
+        score, px, py = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        if score >= .42 and 450 <= px <= 1180 and py >= 590 and py - y >= 55:
+            return approach((px, py), (1370, y))
+
+
 def _upper_right_ring(frame):
     # 人柱力战上排被击退到右墙时，技能键外只剩脚圈最右侧的一小截。
     strip = player_glow(frame.hsv[390:535, 1362:1436])
@@ -185,6 +204,8 @@ class HostBattle:
             feet = frame.feet or _tail_lower_feet(frame)
             if feet and feet[1] >= 650:
                 move = approach(feet, (724, 560))
+        if not move and missed_host and elapsed - self.last_progress >= 8:
+            move = _right_host_move(frame)
         if not move and stalled and (damage is not None or self.hit) and first_stage(frame):
             # 占比很低时橙条会短到读不出来。已命中过人柱力时只依靠当前敌我脚圈追击。
             move = _host_move(frame, require_target=damage is None)
@@ -262,6 +283,12 @@ def _tail_lower_feet(frame):
 
 
 def _right_wall_ring(frame, blue):
+    # 魔像右脚会把本号击退到普攻键后。左侧缝隙只露出一小段亮弧，不能拿队友暗圈补全。
+    glow = player_glow(frame.hsv[620:735, 1150:1210])
+    x, y, w, h = cv2.boundingRect(glow)
+    if (19 <= x <= 35 and 45 <= y <= 65 and 12 <= w <= 32 and 17 <= h <= 40
+            and 115 <= cv2.countNonZero(glow) <= 390 and not frame.feet):
+        return True
     # 贴近右墙时脚圈中心正好在技能键后。只看按钮右边露出的青色弧，排除大块特效。
     strip = blue[:194, 1377:]
     x, y, w, h = cv2.boundingRect(strip)
