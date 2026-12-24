@@ -254,7 +254,7 @@ def _spawn_side(frame):
     if feet and 625 < feet[1] < 790 and 370 < feet[0] < 1070:
         return 1 if feet[0] < 720 else -1
     # 右侧技能按钮会盖住半个蓝圈。仅在开场两块出生区域寻找剩余的亮蓝弧。
-    blue = cv2.inRange(frame.hsv[660:780], (87, 49, 177), (111, 255, 255))
+    blue = frame.foot_ring_mask(660, 780)
     left = cv2.countNonZero(blue[:, 375:710])
     right = cv2.countNonZero(blue[:, 804:946])
     if 310 < left < 2600 and right < 160:

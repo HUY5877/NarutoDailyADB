@@ -626,10 +626,13 @@ class Frame:
         score = cv2.matchTemplate(red, markers()['red_cross'], cv2.TM_CCOEFF_NORMED)
         return score[0, 0] > .58
 
+    def foot_ring_mask(self, top, bottom):
+        return cv2.inRange(self.hsv[top:bottom], (87, 49, 177), (111, 255, 255))
+
     @cached_property
     def feet(self):
         # 自己的脚下是亮蓝圈，队友为暗蓝色。两种缩放分别匹配，避开小地图。
-        blue = cv2.inRange(self.hsv[430:805], (87, 49, 177), (111, 255, 255))
+        blue = self.foot_ring_mask(430, 805)
         candidates = []
         for name in ('ring', 'glow'):
             shape = markers()[name]

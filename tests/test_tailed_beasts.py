@@ -7,6 +7,7 @@ from naruto_team_raid.tailed_beasts.battle import (
     HostBattle, StatueBattle, TailBattle, boss_notice, can_revive, final_stage, first_stage, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
+from naruto_team_raid.tailed_beasts.raid import BeastFrame
 from naruto_team_raid.captain import _avoid_menu
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
@@ -89,6 +90,26 @@ def test_four_beasts_require_the_second_stage_header():
     assert not first_stage(f) and not final_stage(f)
     for name in ('six_hosts', 'masked_man', 'beast_tails_header', 'phase_2', 'kinkaku_beast'):
         assert not second_stage(scene(name))
+
+
+@pytest.mark.parametrize('x,y', [(281, 745), (290, 768), (415, 724), (810, 745)])
+def test_tail_blue_health_bar_is_not_a_player_or_spawn_side(x, y):
+    image = scene('four_beasts').bgr
+    image[y:y+17, x:x+125] = (241, 178, 86)
+    frame = BeastFrame(image)
+    assert frame.feet is None
+    assert TailBattle().step(frame, 1.2, (480, 0)) is None
+
+
+def test_tail_blue_bar_does_not_hide_a_real_player_ring():
+    image = scene('four_beasts').bgr
+    image[745:762, 281:406] = (241, 178, 86)
+    ring = markers()['ring']
+    h, w = ring.shape
+    image[640:640+h, 858:858+w][ring > 0] = (246, 223, 85)
+    frame = BeastFrame(image)
+    assert frame.feet == (858 + w // 2, 640 + h // 2)
+    assert TailBattle().step(frame, 1.2, (480, 0))[0] < 328
 
 
 @pytest.mark.parametrize('x,side', [(454, 1), (890, -1)])
