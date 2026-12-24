@@ -17,16 +17,17 @@ def steer(dx, dy):
             round(max(128, min(2960, distance * 1.42 + 45))))
 
 
-def hand_alignment(frame, left_room):
+def hand_alignment(frame, left_room, near_gate):
     """用本号的亮青色弧和蓝色外圈判断是否被打下去，或突进冲过手掌。"""
-    field = frame.hsv[454:735]
+    field = frame.hsv[510:735]
     glow = player_glow(field)
     found = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(glow)[2][1:]:
-        if not (24 <= w <= 120 and 7 <= h <= 38 and 100 <= size <= 960) or size > .84 * w * h:
+        if not (22 <= w <= 120 and 7 <= h <= 38 and 100 <= size <= 960) or size > .84 * w * h:
             continue
-        px, py = int(x + w // 2), int(y + h // 2 + 454)
-        if py < 486 or 1110 < px < 1370:
+        px, py = int(x + w // 2), int(y + h // 2 + 510)
+        # 顶边脚圈会从两个技能键之间露出，避开上方蓝色技能图标即可。
+        if py < 540:
             continue
         # 冰和水的特效也带蓝边，脚圈上方不应大面积发白。
         above = frame.hsv[py-50:py+16, max(0, px-62):px+62, 2]
@@ -48,9 +49,9 @@ def hand_alignment(frame, left_room):
     if not found:
         return
     x, y = max(found) if left_room else min(found)
-    # 手掌的攻击位置在最上沿。左右没冲过头时只向上，不改变朝向。
+    # 看到营地蓝门时禁止向门走，仍可沿原地向上补位。
     past_hand = x <= 820 if left_room else x >= 620
-    if not past_hand:
+    if near_gate or not past_hand:
         if y >= 605:
             return 328, 550, 670
         return

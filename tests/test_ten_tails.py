@@ -1511,9 +1511,29 @@ def test_hand_lifts_after_knockback_and_stops_when_aligned(col, x):
     assert battle.hand_move(Frame(hand_position(col, x, y=536)), 10) is None
 
 
-@pytest.mark.parametrize('case', ['teammate', 'flash', 'ice', 'beam', 'fog', 'gate', 'ambiguous'])
+def test_hand_retries_interrupted_turn_between_skill_buttons_on_a_fresh_frame():
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (2, 1), 2
+    assert battle.hand_move(Frame(hand_position(2, 936, y=580)), 1)[0] < 328
+    assert battle.hand_move(Frame(hand_position(2, 1170, y=580)), 2) is None
+    image = hand_position(2, 1170, y=580)
+    image[545:617, 1090:1190] = 0
+    assert battle.hand_move(Frame(image), 4)[0] < 328
+
+
+@pytest.mark.parametrize('col,x', [(0, 390), (2, 970)])
+def test_hand_at_camp_gate_only_moves_straight_up_when_low(col, x):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (col, 1), 2
+    assert battle.hand_move(Frame(hand_position(col, x, door=True, y=580)), 3) is None
+    assert battle.hand_move(Frame(hand_position(col, x, door=True)), 4) == (328, 550, 670)
+
+
+@pytest.mark.parametrize('case', ['teammate', 'flash', 'ice', 'beam', 'fog', 'skill', 'ambiguous'])
 def test_hand_never_turns_on_unconfirmed_or_ambiguous_player(case):
-    image = hand_position(2, 725, glow=case != 'teammate', halo=case != 'flash', door=case == 'gate')
+    image = hand_position(2, 725, glow=case != 'teammate', halo=case != 'flash')
+    if case == 'skill':
+        image = hand_position(2, 1290, y=488)
     if case == 'ambiguous':
         image[630:710, 954:1100] = image[630:710, 652:798]
     if case == 'ice':

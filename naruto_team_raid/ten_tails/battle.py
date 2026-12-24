@@ -36,12 +36,12 @@ class Battle(SixPlayerBattle):
             return
         # 血条是全队共享的，队友命中时本号仍可能在外墙朝反方向打。
         near_gate = frame.near_blue_door(1380 if left_room else 80, 650)
-        if not near_gate:
-            correction = hand_alignment(frame, left_room)
-            if correction:
-                self.hand_health = HealthWatch()
-                self.hand_return_at = now + 4
-                return correction
+        correction = hand_alignment(frame, left_room, near_gate)
+        if correction:
+            self.hand_health = HealthWatch()
+            # 技能突进会吃掉回身动作。仍能看到本号冲过头时，尽早纠正下一次出招方向。
+            self.hand_return_at = now + (4 if correction[0] == JOYSTICK[0] else 2.5)
+            return correction
         if stalled:
             # 手房两端都能打空。传送门在靠营地一端，往反方向短移。
             self.hand_health = HealthWatch()
