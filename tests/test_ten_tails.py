@@ -1373,6 +1373,25 @@ def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
         assert len(device.moves) == 1 and not device.taps
 
 
+@pytest.mark.parametrize('col, target_x', [(0, 30), (2, 636)])
+def test_first_camp_waits_for_hand_room_controls_to_disappear(col, target_x):
+    pos = (1, 1)
+    device = Device()
+    battle = Battle(device.raid())
+    left = 1016 + col * 65
+    # 小地图先切到营地，画面仍在手房。连续两帧也不能提前走向另一扇门。
+    for _ in range(2):
+        image = combat(1, pos).bgr
+        image[206:242, left:left + 51] = (100, 110, 120)
+        battle.step(Frame(image), 1, pos, None)
+    assert not device.moves and not device.taps
+
+    camp = combat(1, pos, 'members', 'guide', fist=False).bgr
+    camp[206:242, left:left + 51] = (100, 110, 120)
+    battle.step(Frame(camp), 1, pos, None)
+    assert device.moves == [(328, 826, target_x, 824, 2450)]
+
+
 def test_flickering_arrow_does_not_repeat_initial_movement():
     device = Device()
     battle = Battle(device.raid())

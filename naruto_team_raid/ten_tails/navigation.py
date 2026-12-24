@@ -87,6 +87,9 @@ def direction(frame, stage, pos):
                     or frame.both_hands_cleared()):
                 return 'right' if x == 0 else 'left'
             return 'fight'
+        # 退回营地时，小地图可能先于手房的战斗画面切换。
+        if frame.attack_button:
+            return 'wait'
         if frame.first_camp_gate:
             return 'up'
         for col, side in ((0, 'left'), (2, 'right')):
