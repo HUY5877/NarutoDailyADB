@@ -720,6 +720,16 @@ def test_hosts_rotate_only_through_colored_portraits():
     assert select(target_map(1, 'beast_utakata'), 1, 0) is None
 
 
+@pytest.mark.parametrize('squad', (1, 2, 3, 4))
+def test_host_retry_cycles_visible_names_without_counting_search(squad):
+    # 第三队在地图右侧只看得到汉和矢仓。每三次中有一次移动，不能把矢仓跳过去。
+    frame = target_map(1, 'beast_han', 'beast_yagura', alive=(761, 810, 861, 910, 964, 1008))
+    actions = [select(frame, squad, i)[0] for i in range(6)]
+    assert actions == ['汉', '矢仓', '找人柱力'] * 2
+    frame.hsv[18:58, 795:825, 1] = 0
+    assert select(frame, squad, 1)[0] == '汉'
+
+
 def test_last_utakata_retry_alternates_only_with_visible_robe_and_belt():
     frame = target_map(1, 'beast_utakata', alive=(1008,))
     label = ('羽高', (509, 176))

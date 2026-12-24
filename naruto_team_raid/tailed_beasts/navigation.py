@@ -42,13 +42,19 @@ def _hosts(frame, squad, attempt):
         return None
     order = ('羽高', '老紫', '枫', '汉', '矢仓', '二位由木人')
     if len(alive) == 1 or attempt % 3 != 2:
-        for name in _rotate(order, attempt + squad - 1):
+        visible = []
+        for name in _rotate(order, squad - 1):
             if name in alive:
                 point = plate(frame, NAMES[name], .58)
                 if point:
-                    if name == '羽高' and len(alive) == 1 and attempt % 2:
-                        point = _utakata_target(frame, point)
-                    return name, point
+                    visible.append((name, point))
+        if visible:
+            # 每第三次是移动。只轮换当前能看到的目标，避免第三队反复点汉、跳过矢仓。
+            taps = attempt - attempt // 3
+            name, point = visible[taps % len(visible)]
+            if name == '羽高' and len(alive) == 1 and attempt % 2:
+                point = _utakata_target(frame, point)
+            return name, point
     left = '二位由木人' in alive and ('汉' not in alive or attempt % 2)
     if attempt % 4 == 3:
         left = not left
