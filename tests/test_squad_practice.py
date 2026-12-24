@@ -342,6 +342,37 @@ def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     assert fight.battle is not previous and fight.started == 2
 
 
+def test_beast_map_reports_waiting_once_after_confirming_member_role(caplog):
+    raid = setup_raid(BeastPractice)
+    raid.seat = (2, 3)
+    fight = SquadFight(raid)
+    frame = scene(BeastPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        for role in ((None, 2), (False, None), (False, 2), (False, 2)):
+            raid.member.map_role = lambda f: role
+            fight.map_step(frame)
+        assert caplog.text.count('第 2 队，本号是队员，等待小队长选关') == 1
+        fight.command(action(BeastPractice), 0)
+        fight.map_step(frame)
+    assert caplog.text.count('等待小队长选关') == 2
+    assert not raid.client.taps and not raid.client.moves
+
+
+@pytest.mark.parametrize('last', [0, 5, None])
+def test_return_without_settlement_distinguishes_last_zero_from_final_damage(caplog, last):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    frame = scene(BeastPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        for t, width in enumerate([0, last]):
+            raid.member.damage_bar = lambda f: (480, width) if width is not None else None
+            fight.command(action(BeastPractice), t)
+        fight.map_step(frame)
+        fight.map_step(frame)
+    assert caplog.text.count('最后一次读到本号伤害为 0.00%，未确认结算') == int(last == 0)
+    assert '停手时本号伤害' not in caplog.text
+
+
 @pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
 def test_settlement_then_immediate_new_fight_resets_damage_without_map(cls):
     settling = scene(cls, 'squad_settling', 'squad_pause', 'squad_clock')

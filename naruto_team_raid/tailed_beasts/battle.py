@@ -71,7 +71,7 @@ def _clear_burn(frame):
         return approach(feet, (x, y))
 
 
-def _host_move(frame, *, opening=False, require_target=False):
+def _host_move(frame, *, opening=False, require_target=False, realign=False):
     """开场只认左侧出生点与右侧敌人。战斗中伤害停滞时也能从场边回场。"""
     field = frame.hsv[298:759]
     blue = player_glow(field)
@@ -83,8 +83,10 @@ def _host_move(frame, *, opening=False, require_target=False):
         # 右侧技能遮住半个脚圈，按钮外还会留下亮蓝弧。
         if score < .29 or x < 1270 or cv2.countNonZero(blue[max(0, y - 334):y - 262, 1372:1420]) < 180:
             return
-    orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
+    orange = cv2.inRange(field, (0, 90, 170) if realign else (0, 65, 209), (32, 255, 255))
     confidence, tx, ty = field_circle(orange, _HOST)
+    if realign and (confidence < .68 or abs(ty - y) < 55 or abs(tx - x) > 400):
+        return
     if opening and not (720 <= tx <= 1200 and 410 <= ty <= 670):
         return
     if confidence >= (.60 if opening else .63):
@@ -156,6 +158,12 @@ class HostBattle:
         missed_host = missed and first_stage(frame)
         previous = self.right_ring
         self.right_ring = elapsed if missed_host and _upper_right_ring(frame) else None
+        # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且近处两个脚圈都清晰时斜移。
+        if missed_host and self.opened and elapsed < 4 and elapsed - self.last_move >= 1.5:
+            move = _host_move(frame, realign=True)
+            if move:
+                self.last_move = elapsed
+                return move
         if elapsed - self.last_move < (2 if missed_tail or missed_host else 4):
             self.pursuit.observe(frame, elapsed)
             return

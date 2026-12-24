@@ -26,6 +26,7 @@ class SquadFight(Combat):
         self.captain = SquadCaptain(self.level, raid.seat, is_captain=raid.squad_leader)
         self.revived = False
         self.phase = None
+        self.waiting_for_captain = None
         self.zero_at_stop = False
         self._reset_battle()
 
@@ -38,6 +39,10 @@ class SquadFight(Combat):
         self.dead = self.reported_damage = False
 
     def map_step(self, frame):
+        # 别队先击退目标时，小战可能直接回图，没有本队结算页。
+        if self.battle and not self.reported_damage and not self.zero_at_stop and self.zero_since is not None:
+            LOGGER.info('%s·%s返回地图，最后一次读到本号伤害为 0.00%%，未确认结算',
+                        self.raid.name, self.battle.target)
         self._reset_battle()
         phase = map_phase(frame)
         if phase and phase != self.phase and phase + 1 < self.raid.final_step:
@@ -46,10 +51,15 @@ class SquadFight(Combat):
         flag, squad = self.raid.member.map_role(frame)
         action = self.captain.step(frame, self.clock(), flag, squad)
         if not action:
+            if (flag is False and squad and squad == self.captain.squad
+                    and self.waiting_for_captain != (self.phase, squad)):
+                self.waiting_for_captain = self.phase, squad
+                LOGGER.info('%s第 %d 队，本号是队员，等待小队长选关', self.raid.name, squad)
             self.raid.pause(.83)
             return
         label, command = action
         if self.captain.is_captain:
+            self.waiting_for_captain = None
             LOGGER.info('第 %d 队小队长选择%s', self.captain.squad, label)
         else:
             LOGGER.info('%s本号名牌持续被遮挡，%s', self.raid.name, label)
@@ -64,6 +74,7 @@ class SquadFight(Combat):
         # 过场特写能超过五秒，不按间隔重置开场动作。
         self.zero_at_stop = False
         if self.battle is None:
+            self.waiting_for_captain = None
             self.battle = SquadBattle(self.level, phase=self.phase)
             self.started = now
             self.zero_since = None

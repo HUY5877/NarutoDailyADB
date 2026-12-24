@@ -262,6 +262,29 @@ def host_rings(own, enemy=None):
     return frame
 
 
+def test_host_closes_vertical_gap_after_opener_when_enemy_ring_is_dim():
+    fight = HostBattle()
+    assert fight.step(scene('six_hosts'), 1.2, (386, 0)) == (606, 841, 1150)
+    frame = host_rings((530, 620))
+    cv2.ellipse(frame.bgr, (713, 545), (94, 34), 0, 0, 360, (44, 103, 186), -1)
+    assert fight.step(frame, 2.1, (480, 0)) is None
+    x, y, duration = fight.step(frame, 2.9, (480, 0))
+    assert x > 328 and y < 826 and 280 <= duration <= 450
+    assert fight.step(frame, 3.8, (480, 0)) is None
+
+
+@pytest.mark.parametrize('enemy,damage', [
+    (None, (480, 0)), ((713, 545), None), ((713, 545), (480, 3)),
+    ((713, 600), (480, 0)), ((1180, 545), (480, 0)),
+])
+def test_host_does_not_interrupt_combo_for_uncertain_or_aligned_target(enemy, damage):
+    fight = HostBattle()
+    fight.step(scene('six_hosts'), 1.2, (386, 0))
+    frame = host_rings((530, 620), enemy)
+    assert fight.step(frame, 2.9, damage) is None
+    assert fight.step(frame, 3.8, damage) is None
+
+
 @pytest.mark.parametrize('own_x,side', [(1308, -1), (990, -1), (150, 1)])
 def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
     frame = host_rings((own_x, 456))
