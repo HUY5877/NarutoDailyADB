@@ -2251,6 +2251,87 @@ def failure(*extra):
     return Frame(image)
 
 
+def locked_camp(*, missing=None, fist=False):
+    labels = ('third', 'revive', 'map', 'guide', 'revives_exhausted', 'room_entry_denied')
+    camp = combat(3, (3, 3), 'guide', 'revives_exhausted', 'room_entry_denied', fist=fist)
+    image = camp.bgr
+    if missing:
+        assert missing in labels
+        x, y = ORIGINS[missing]
+        h, w = markers()[missing].shape
+        image[y:y+h, x:x+w] = 0
+    return Frame(image)
+
+
+@pytest.mark.parametrize('missing', ['revives_exhausted', 'room_entry_denied', 'guide', 'map', 'revive'])
+def test_ten_tails_requires_complete_room_denial_and_room_context(missing):
+    assert not Battle(Device().raid()).room_entry_denied(locked_camp(missing=missing))
+
+
+def test_ten_tails_zero_lives_alone_does_not_prevent_chasing_or_travel():
+    alive = combat(3, (4, 4))
+    moving = combat(3, (3, 3), 'guide', fist=False)
+    for f in (alive, moving):
+        cv2.putText(f.bgr, '0', (796, 137), cv2.FONT_HERSHEY_SIMPLEX, .6, (40, 235, 44), 2)
+    device = Device(alive, alive, alive, moving, moving, picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert device.skills and len(device.moves) == 2
+    fight = combat(3, (4, 4), 'revives_exhausted', 'room_entry_denied')
+    assert fight.attack_button and not Battle(device.raid()).room_entry_denied(fight)
+
+
+@pytest.mark.parametrize('hidden', [False, True])
+@pytest.mark.parametrize('result', ['won', 'failed', 'hall'])
+def test_room_denial_persists_across_fading_message_skip_button_and_network_prompt(hidden, result, caplog):
+    blocked = locked_camp(missing='third' if hidden else None)
+    waiting = combat(3, (3, 3), 'members', fist=False)
+    frames = [blocked, waiting, with_reconnect_prompt(waiting), picture('skip'), blocked] + [waiting] * 4
+    end = {'won': picture('victory', 'clear_time', 'back'), 'failed': failure(), 'hall': hall()}[result]
+    device = Device(*frames, *([end] * 8))
+    raid = device.raid()
+
+    def read():
+        f = device.frame()
+        if f is waiting:
+            device.sleep(28)
+        return f
+
+    raid.frame = read
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert Battle(raid).run() is end
+    assert device.time > 90
+    assert caplog.text.count('停止寻门等待结算') == 1
+    assert not device.moves and not device.skills and not device.taps and not device.connected
+
+
+def test_ten_tails_room_denial_has_a_fixed_limit_and_cannot_reset_stage_timer():
+    first = combat(3, (3, 3), 'guide', fist=False)
+    blocked = locked_camp()
+    device = Device(first, *([blocked] * 40))
+    battle = Battle(device.raid())
+    original = battle.raid.frame
+
+    def read():
+        f = original()
+        if f is blocked:
+            # 第一次禁入在阶段开始约四百秒后。让假时钟跨到原来的十分钟边界。
+            device.time = max(399, device.time + (19 if device.time < 599 else 29))
+        return f
+
+    battle.raid.frame = read
+    with pytest.raises(VisualError, match='复活次数已用完，等待结算超时'):
+        battle.run()
+    assert 687 < device.time < 693
+    assert not device.moves and not device.skills and not device.taps and not device.connected
+
+
+def test_ten_tails_room_denial_respects_global_deadline():
+    device = Device(*([locked_camp()] * 16))
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(2.5, clock=lambda: device.time, sleep=device.sleep):
+        Battle(device.raid()).run()
+    assert not device.moves and not device.skills and not device.taps and not device.connected
+
+
 def timeout_dialog(*extra):
     image = picture(*extra).bgr
     button = markers()['confirm']

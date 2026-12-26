@@ -59,6 +59,7 @@ ORIGINS = {
     'claim': (802, 292), 'claim_dialog': (441, 318), 'collect': (499, 483),
     'completed': (560, 356), 'first': (616, 84), 'second': (616, 84),
     'third': (616, 84), 'map': (1113, 84), 'revive': (645, 118),
+    'revives_exhausted': (454, 381), 'room_entry_denied': (813, 381),
     'guide': (1316, 514), 'split': (1162, 12), 'warning': (544, 171),
     'scroll': (365, 508), 'room_id': (48, 15), 'room_captain_flag': (52, 410),
     'home_fixed': (913, 18), 'ring': (334, 592), 'glow': (327, 708),

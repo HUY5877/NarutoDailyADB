@@ -13,10 +13,14 @@ class SixPlayerBattle(Combat):
     def waiting_for_room(self, frame):
         return False
 
+    def room_entry_denied(self, frame):
+        return False
+
     def run(self):
         last_seen = self.clock()
         stage_end = 0
         reported_wait = False
+        denied = False
         last_exit = None
         with live_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
@@ -51,6 +55,20 @@ class SixPlayerBattle(Combat):
                 if exit_page:
                     self.raid.pause(.6)
                     continue
+                if not denied and self.room_entry_denied(f):
+                    denied = True
+                    if not self.stage or (stage and stage > self.stage):
+                        stage_end = self.clock() + 10 * 60
+                    self.raid.progress((stage or self.stage or 1) + 1,
+                                       '%s复活次数已用完，无法进入其他房间，停止寻门等待结算', self.raid.name)
+                if denied:
+                    # 提示会闪退。只保留原阶段的等候期限，不再走位、出招或点跳过。
+                    # 离开地图后不续期，留给上面的掉线、失败和退回大厅判断。
+                    if self.clock() < stage_end and f.page is None and (stage or f.has('map', .68)):
+                        last_seen = self.clock()
+                        self.reconnecting = False
+                    self.raid.pause(.8)
+                    continue
                 if self.stage and stage and stage < self.stage:
                     self.raid.pause(.3)
                     continue
@@ -82,6 +100,8 @@ class SixPlayerBattle(Combat):
                 reported_wait = False
                 self.step(f, stage, pos, tap)
         self.check_network_timeout()
+        if denied:
+            raise VisualError(f'{self.raid.name}复活次数已用完，等待结算超时，未确认通关')
         if reported_wait:
             raise VisualError(f'{self.raid.name}等待进入下个房间后长时间未恢复战斗，未确认通关')
         raise VisualError(f'{self.raid.name}长时间没有可操作的战斗画面，未确认通关')

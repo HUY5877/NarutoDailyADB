@@ -41,6 +41,13 @@ class Battle(SixPlayerBattle):
         check_execution()
         self.client.swipe(*JOYSTICK, *command)
 
+    def room_entry_denied(self, frame):
+        # 次数为零时场内玩家仍可战斗。只有在非战斗房明确收到两段禁入提示才停止寻门。
+        # 顶部公告会遮挡阶段，单独核对小地图、复活栏和右侧菜单。
+        return (not frame.attack_button and frame.has('revives_exhausted', .84)
+                and frame.has('room_entry_denied', .84) and frame.has('map', .68)
+                and frame.has('revive', .67) and (frame.has('guide', .63) or frame.has('members', .70)))
+
     def first_move(self, frame, now):
         left_room = self.pos == (0, 1)
         stalled = self.first_health.stalled(frame, now)
