@@ -296,6 +296,46 @@ def asuma_short_return(frame):
     return approach(feet, target or (724, 525))
 
 
+def _support_below_buttons(frame, feet):
+    """本号在奥义键后、阿斯玛在普攻键后时，分开核对上排青圈两侧和下排露出的半个红圈。"""
+    if frame.impact_flash:
+        return
+    # 普攻键挡住了右半圈。左侧红边要包住橙心，避免把按钮边缘或横向火焰当成目标。
+    area = frame.hsv[573:714, 1040:1200]
+    red = cv2.inRange(area, (0, 86, 145), (9, 255, 255))
+    parts = [box for box in cv2.connectedComponentsWithStats(red)[2][1:] if box[4] >= 650]
+    if len(parts) != 1:
+        return
+    u, v, w, h, n = map(int, parts[0])
+    if not (1400 <= n <= 3900 and 60 <= w <= 110 and 46 <= h <= 85
+            and u + w >= 154 and v >= 4 and v + h < 138):
+        return
+    rim = red[v:v+h, u:u+w]
+    core = cv2.inRange(area[v:v+h, u:u+w], (10, 92, 215), (31, 255, 255))
+    if (min(cv2.countNonZero(rim[:h//3]), cv2.countNonZero(rim[-(h//3):])) < 260
+            or cv2.countNonZero(rim[:, :w//3]) < 370
+            or cv2.countNonZero(core[:, w//2:]) < 460 or cv2.countNonZero(core[:, :w//2]) > 70):
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .36 or not (1275 <= x <= 1335 and 490 <= y <= 550):
+        return
+    if feet and (abs(feet[0] - x) > 46 or abs(feet[1] - y) > 24):
+        return
+    row = y - 298
+    arc = blue[row-36:row+35, x-100:x+100]
+    if (min(cv2.countNonZero(arc[:, :52]), cv2.countNonZero(arc[:, -52:])) < 330
+            or cv2.countNonZero(arc[26:47, 124:147]) > 70):
+        return
+    blue[row-55:row+55, x-120:x+120] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    # 从红圈左缘按地面圈半径估计中心，只纠正明显的上下错位。
+    target = (1040 + u + 95, 573 + v + h//2)
+    if 76 <= target[1] - y <= 145:
+        return approach((x, y), target)
+
+
 def asuma_wall_return(frame, *, low):
     """只在右侧技能键外沿看清本号脚圈、左下方也有独立敌方红圈时回身。"""
     if frame.impact_flash or war_feet(frame):
@@ -359,9 +399,13 @@ def _support_pair(frame, previous):
 def asuma_recovery(frame, previous, *, low=False):
     """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
     feet = war_feet(frame)
+    target = _support_target(frame)
+    if low and not target and (not feet or feet[0] >= 1230):
+        step = _support_below_buttons(frame, feet)
+        if step and not _joystick_target(frame):
+            return None, step
     if low and feet and abs(feet[0] - 720) > 380:
         return None, approach(feet, (724, 525))
-    target = _support_target(frame)
     if target:
         if not feet and frame.feet and abs(frame.feet[0] - 720) > 555:
             # 强光遮住靠墙的脚圈时，独立核对同处的上下亮弧。远端必须有完整的敌方红圈。

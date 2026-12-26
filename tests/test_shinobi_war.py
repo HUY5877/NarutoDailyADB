@@ -550,6 +550,63 @@ def test_asuma_first_place_needs_a_stalled_health_bar_and_an_uncovered_target(ca
             assert action is None
 
 
+def support_buttons(x=1312, y=526, target=(1214, 642), case=None):
+    f = Frame(screen())
+    f.feet = None
+    for row, width in ((386, 189), (433, 29), (480, 12)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    hue = 110 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (x, y), (81, 26), 0, 0, 360, (hue, 140, 238), 12)
+    cv2.circle(f.hsv, (1293, 487), 64, (0, 0, 0), -1)
+    f.hsv[y+6:y+40, x-64:x+64] = 0
+    if case == 'other':
+        cv2.ellipse(f.hsv, (609, 530), (81, 26), 0, 0, 360, (92, 125, 235), 13)
+    if case == 'left':
+        f.hsv[455:576, :x-42] = 0
+    if case == 'right':
+        f.hsv[455:576, x+42:] = 0
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'filled':
+        f.hsv[y-21:y+19, x-33:x+54] = (92, 125, 235)
+    if case != 'red':
+        cv2.ellipse(f.hsv, target, (93, 33), 0, 0, 360, (3, 192, 182), -1)
+    if case != 'core':
+        cv2.ellipse(f.hsv, target, (51, 21), 0, 0, 360, (16, 143, 245), -1)
+    f.hsv[566:, 1200:] = 0
+    if case == 'flame':
+        f.hsv[605:675, 1050:1200] = (4, 141, 230)
+    return f
+
+
+@pytest.mark.parametrize('x,y,target', [(1312, 526, (1214, 642)), (1314, 535, (1212, 644)),
+                                        (1300, 529, (1211, 636)), (1306, 508, (1216, 639)),
+                                        (1320, 538, (1210, 651))])
+def test_asuma_short_diagonal_reaches_the_nearby_lower_lane(x, y, target):
+    b = SquadBattle(130, phase=3)
+    f = support_buttons(x, y, target)
+    for t in (4, 5.3, 6.9):
+        assert b.step(f, t, (433, 29)) is None
+    dx, dy, ms = b.step(f, 7.2, (433, 29))
+    assert b.damage_watch.active and 185 <= dx < 328 and dy > 1000 and 360 <= ms <= 620
+    assert b.step(f, 8.4, (433, 29)) is None
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'ally', 'filled', 'flash', 'red', 'core', 'flame',
+                                  'other', 'elsewhere', 'aligned', 'far'])
+def test_asuma_near_button_adjustment_requires_two_separate_rings(case):
+    from naruto_team_raid.shinobi_war.battle import _support_below_buttons
+    target = {'aligned': (1214, 584), 'far': (1060, 646)}.get(case, (1214, 642))
+    feet = (250, 520) if case == 'elsewhere' else None
+    assert _support_below_buttons(support_buttons(target=target, case=case), feet) is None
+
+
+def test_asuma_near_skill_buttons_does_not_chase_from_occlusion_without_low_damage():
+    from naruto_team_raid.shinobi_war.battle import asuma_recovery
+    f = support_buttons()
+    assert asuma_recovery(f, None, low=False) == (None, None)
+
+
 def fading_last_row(width=1, *, first=189, second=129):
     f = Frame(screen())
     f.attack_button = True
