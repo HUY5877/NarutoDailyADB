@@ -4,6 +4,8 @@ from math import hypot
 import cv2
 import numpy as np
 
+from .combat import HealthWatch
+
 _ARROW = np.zeros((76, 62), np.uint8)
 cv2.fillPoly(_ARROW, [np.array([(2, 1), (60, 38), (2, 75), (15, 38)])], 255)
 PLAYER_RING = cv2.ellipse(np.zeros((46, 112), np.uint8), (56, 23), (42, 14), 0, 0, 360, 255, 5)
@@ -100,14 +102,54 @@ def _dim_arrow(region):
     return cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() >= .90
 
 
-class Pursuit:
-    """同一场战斗连续两帧指向同一侧才移动，避免特效闪过或连续冲过头。"""
+def _arrow_peak(region):
+    orange = cv2.inRange(region, (4, 122, 98), (24, 255, 255))
+    _, score, _, point = cv2.minMaxLoc(cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED))
+    return score, point
 
-    def __init__(self, *, confirm_dim=False):
+
+class Pursuit:
+    """默认只接受连续同侧箭头。十尾末房还可校验短时闪烁前后的两次完整轮廓。"""
+
+    def __init__(self, *, confirm_dim=False, confirm_blink=False):
         self.confirm_dim = confirm_dim
+        self.blink_health = HealthWatch() if confirm_blink else None
+        self.blink = None
         self.side = None
         self.last_seen = 0
         self.next_move = 0
+
+    def _reappeared(self, frame, now, side):
+        previous, self.blink = self.blink, None
+        # 借用血条的连续读数，间歇期间一旦变色或读不到就作废，普通连续箭头不受影响。
+        self.blink_health.stalled(frame, now)
+        if self.blink_health.value is None or frame.impact_flash or not (previous or side):
+            return False
+        if previous and (self.blink_health.since > previous[0] or not self.last_seen < now < previous[0] + 3.5):
+            previous = None
+        if not side and not previous:
+            return False
+        left, right = _arrow_regions(frame)
+        direction = side or previous[1]
+        same, other = (left, right) if direction == 'left' else (right, left)
+        # 双向、对面露出的残影和暗箭头都不能当成空帧。空帧只计数，不能刷新时间或触发追击。
+        if _arrow_peak(other)[0] >= .62 or (not side and _visible(other)) or _dim_arrow(other):
+            return False
+        if not side:
+            if previous[3] < 2:
+                self.blink = (*previous[:3], previous[3] + 1)
+            return False
+        score, point = _arrow_peak(same)
+        if score < .84:
+            return False
+        self.blink = now, side, point, 0
+        if not previous or not previous[3] or previous[1] != side:
+            return False
+        if max(abs(a - b) for a, b in zip(previous[2], point)) > 4:
+            return False
+        # 本号已在箭头一侧时仍等连续帧，避免敌人换边前再冲一次。
+        feet = verified_squad_feet(frame)
+        return feet is None or (feet[0] >= 480 if side == 'left' else feet[0] <= 960)
 
     def observe(self, frame, now):
         """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
@@ -121,6 +163,8 @@ class Pursuit:
             if _dim_arrow(same) and not _visible(other) and not _dim_arrow(other):
                 side = self.side
         confirmed = side is not None and side == self.side and fresh
+        if self.blink_health is not None and self._reappeared(frame, now, side):
+            confirmed = True
         self.side, self.last_seen = side, now
         return confirmed
 
@@ -128,5 +172,6 @@ class Pursuit:
         if not self.observe(frame, now) or now < self.next_move:
             return None
         self.next_move = now + 4
+        self.blink = None
         side, self.side = self.side, None
         return (52 if side == 'left' else 603), 849, 920

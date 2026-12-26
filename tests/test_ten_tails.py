@@ -1484,6 +1484,72 @@ def test_only_repeated_arrows_in_boss_room_start_a_chase(side, dx):
     assert device.skills > 0
 
 
+def boss_arrow(side=None, *, green=115):
+    f = combat(3, (4, 4))
+    if side:
+        f = with_arrow(f, side)
+    f.bgr[749:757, 269:810] = (10, green, 250)
+    return Frame(f.bgr)
+
+
+@pytest.mark.parametrize('side, x', [('left', 52), ('right', 603)])
+@pytest.mark.parametrize('gaps', [1, 2])
+def test_ten_tails_final_checks_reappearing_arrow_without_moving_on_a_missing_frame(side, x, gaps):
+    device = Device()
+    battle = Battle(device.raid())
+    for t, direction in enumerate([None, None, side] + [None] * gaps + [side]):
+        device.time = t * 1.05
+        battle.step(boss_arrow(direction), 3, (4, 4), None)
+        if t < 3 + gaps:
+            assert len(device.moves) <= 1
+    assert device.moves == [(328, 826, 612, 797, 1270), (328, 826, x, 849, 920)]
+    for _ in range(2):
+        device.time += .8
+        battle.step(boss_arrow(side), 3, (4, 4), None)
+    assert len(device.moves) == 2
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('case', [
+    'too-many', 'expired', 'repeat', 'reverse', 'both', 'opposite', 'dim-other', 'health', 'hidden',
+    'flash', 'drift', 'player', 'ordinary', 'other-room', 'wrong-time',
+])
+def test_ten_tails_never_extends_a_conflicting_or_stale_arrow(side, case):
+    from naruto_team_raid.pursuit import Pursuit
+
+    tracker = Pursuit(confirm_blink=case != 'ordinary')
+    other = 'left' if side == 'right' else 'right'
+    assert tracker.follow(boss_arrow(side), 10) is None
+    middle = boss_arrow(other if case in ('opposite', 'both', 'dim-other') else None,
+                        green=122 if case == 'health' else 115)
+    if case == 'both':
+        middle = with_arrow(middle, side)
+    if case == 'dim-other':
+        middle.bgr[355:466] = middle.bgr[355:466] * .38
+    if case == 'hidden':
+        middle.bgr[749:757] = 0
+    if case == 'flash':
+        middle.impact_flash = True
+    assert tracker.follow(middle, 11) is None
+    if case == 'too-many':
+        assert tracker.follow(middle, 11.5) is None
+        assert tracker.follow(middle, 12) is None
+    if case == 'other-room':
+        # 进房时重建追击状态，在这里走实际的换房分支。
+        battle = Battle(Device().raid())
+        battle.pursuit = tracker
+        battle.step(boss_arrow(), 3, (4, 4), None)
+        tracker = battle.pursuit
+    end = boss_arrow(other if case == 'reverse' else side)
+    if case == 'drift':
+        end.bgr[355:466] = np.roll(end.bgr[355:466], 8, axis=1)
+    if case == 'player':
+        cv2.ellipse(end.bgr, (350 if side == 'left' else 1090, 590), (84, 28),
+                    0, 0, 360, (254, 217, 22), 10)
+    now = {'expired': 13.5, 'repeat': 11, 'wrong-time': 9}.get(case, 12.2)
+    assert tracker.follow(end, now) is None
+
+
 def test_ambiguous_arrows_and_expired_direction_do_not_trigger_chase():
     from naruto_team_raid.pursuit import Pursuit
 

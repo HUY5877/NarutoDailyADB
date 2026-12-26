@@ -13,7 +13,7 @@ LOGGER = logging.getLogger('naruto_daily')
 class Battle(SixPlayerBattle):
     def __init__(self, raid):
         super().__init__(raid)
-        self.pursuit = Pursuit()
+        self.pursuit = Pursuit(confirm_blink=True)
         self.first_health = HealthWatch()
         self.hand_edge = None
         self.front_edge = None
@@ -162,7 +162,7 @@ class Battle(SixPlayerBattle):
             if stage == 3 and pos == (4, 4):
                 self.reached_boss = True
             self.way = None
-            self.pursuit = Pursuit()
+            self.pursuit = Pursuit(confirm_blink=True)
             self.first_health = HealthWatch()
             self.hand_edge = None
             self.front_edge = None
