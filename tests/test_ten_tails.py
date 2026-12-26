@@ -1062,11 +1062,13 @@ def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
 
 
 @pytest.mark.parametrize('gate_x', [780, 1016])
-def test_camp_respawn_leaves_the_right_gate_and_rechecks_the_upper_one(gate_x):
+@pytest.mark.parametrize('distance', [85, 112, 130])
+def test_camp_respawn_leaves_the_right_gate_and_rechecks_the_upper_one(gate_x, distance):
     pos = (1, 3)
     image = combat(2, pos, 'guide', 'members', fist=False).bgr
     cv2.ellipse(image, (gate_x, 567), (63, 121), 0, 0, 360, (236, 161, 40), -1)
-    image[553:578, gate_x-127:gate_x-96] = (30, 240, 30)
+    arrow = gate_x - distance
+    image[553:578, arrow-15:arrow+16] = (30, 240, 30)
     camp = Frame(image)
     assert 'up' not in camp.doors(2)
     for attempt in (0, 1):
@@ -1091,6 +1093,16 @@ def test_camp_respawn_does_not_guess_the_exit_from_one_blue_or_green_effect(miss
     if missing != 'arrow':
         x = 876 if missing == 'right' else 653
         image[553:578, x:x+31] = (30, 240, 30)
+    assert travel(Frame(image), 2, pos, (1, 0), 'up', 0) == (328, 570, 680)
+
+
+@pytest.mark.parametrize('offset', [66, 145, 170])
+def test_camp_respawn_does_not_follow_clipped_or_distant_green_marks(offset):
+    pos = (1, 3)
+    image = combat(2, pos, 'guide', fist=False).bgr
+    cv2.ellipse(image, (924, 570), (63, 121), 0, 0, 360, (236, 161, 40), -1)
+    x = 924 - offset
+    image[552:577, x-16:x+16] = (30, 240, 30)
     assert travel(Frame(image), 2, pos, (1, 0), 'up', 0) == (328, 570, 680)
 
 

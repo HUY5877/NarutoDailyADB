@@ -190,9 +190,11 @@ def _camp_right_gate(frame):
             continue
         cx, cy = int(x + w // 2), int(y + h // 2 + 405)
         if 675 <= cx <= 1120 and 550 <= cy <= 590:
-            arrow = cv2.inRange(frame.hsv[cy-25:cy+26, cx-137:cx-86], (35, 70, 143), (84, 255, 255))
-            _, _, width, height = cv2.boundingRect(arrow)
-            if 24 <= width <= 39 and 19 <= height <= 32 and cv2.countNonZero(arrow) >= 185:
+            # 动画中箭头中心离门心约 85 到 130 像素。按门心定位，左右都留够一个箭头的半宽。
+            arrow = cv2.inRange(frame.hsv[cy-25:cy+26, cx-156:cx-57], (35, 70, 143), (84, 255, 255))
+            left, top, width, height = cv2.boundingRect(arrow)
+            if (24 <= width <= 39 and 19 <= height <= 32 and 0 < left < arrow.shape[1] - width
+                    and abs(top + height // 2 - 25) <= 12 and cv2.countNonZero(arrow) >= 185):
                 return True
     return False
 
