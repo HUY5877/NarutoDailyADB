@@ -1268,6 +1268,84 @@ def test_share_alone_never_triggers_a_trunk_turn(case):
     assert fight.step(f, 12, bar) is None
 
 
+def split_trunk_feet(x=255, *, green=127, case=None):
+    f = trunk_scene(green=green, title=case != 'missing')
+    f.attack_button = case != 'no_buttons'
+    color = (191, 136, 45) if case == 'ally' else (239, 215, 45)
+    for dx in (-48, 48):
+        if case == 'single' and dx > 0:
+            continue
+        y = 774 if case == 'heights' and dx > 0 else 795
+        cv2.ellipse(f.bgr, (x+dx, y), (5, 9), 0, 0, 360, color, -1)
+    if case == 'storm':
+        f.bgr[767:797, 125:230] = color
+    if case == 'left_light':
+        f.bgr[621:683, 124:128] = color
+    if case == 'right_light':
+        f.bgr[730:740, 1275:1295] = color
+    if case == 'central':
+        f.feet = 538, 504
+    if case == 'impact':
+        f.impact_flash = True
+    if case == 'extra':
+        cv2.ellipse(f.bgr, (x+121, 795), (5, 9), 0, 0, 360, color, -1)
+    return f
+
+
+@pytest.mark.parametrize('x1,x2', [(296, 263), (82, 114)])
+@pytest.mark.parametrize('gap', [False, True])
+def test_trunk_can_confirm_two_bottom_arcs_after_being_knocked_back(x1, x2, gap):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 1, (480, 42)) is None
+    assert fight.step(split_trunk_feet(x1), 6, (480, 29), low_share=True) is None
+    assert fight.trunk_arc == (x1, 6)
+    if gap:
+        flash = trunk_scene(title=False)
+        flash.attack_button = True
+        assert fight.step(flash, 7, (480, 28), low_share=True) is None
+        assert fight.trunk_arc == (x1, 6)
+    move = fight.step(split_trunk_feet(x2), 8.2, (480, 27), low_share=True)
+    assert move == (566, 665, 1290) and fight.trunk_arc is None
+    assert fight.step(split_trunk_feet(x2), 9.5, (480, 26), low_share=True) is None
+    assert fight.trunk_arc is None
+
+
+@pytest.mark.parametrize('case', ['single', 'ally', 'extra', 'heights', 'storm', 'central', 'left_light',
+                                  'right_light', 'no_buttons', 'impact', 'missing', 'stale', 'distant',
+                                  'no_health_change', 'recovering', 'no_low', 'unknown', 'away'])
+def test_trunk_bottom_arcs_cannot_override_missing_or_conflicting_evidence(case):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 1, (480, 45)) is None
+    green = 80 if case == 'no_health_change' else 127
+    assert fight.step(split_trunk_feet(264, green=green), 6, (480, 30), low_share=True) is None
+    last = split_trunk_feet({'distant': 115, 'away': 295}.get(case, 255), green=green, case=case)
+    bar = None if case == 'unknown' else (480, 39 if case == 'recovering' else 28)
+    assert fight.step(last, 9.3 if case == 'stale' else 7.2, bar, low_share=case != 'no_low') is None
+
+
+@pytest.mark.parametrize('case', ['left_light', 'right_light', 'central', 'impact', 'no_buttons'])
+def test_trunk_does_not_link_bottom_arcs_across_a_contradictory_middle_frame(case):
+    fight = StatueBattle()
+    fight.step(trunk_scene(), 1, (480, 36))
+    assert fight.step(split_trunk_feet(), 5, (480, 30), low_share=True) is None
+    assert fight.trunk_arc
+    assert fight.step(split_trunk_feet(case=case), 6, (480, 29), low_share=True) is None
+    assert fight.trunk_arc is None
+    assert fight.step(split_trunk_feet(), 7.2, (480, 28), low_share=True) is None
+
+
+@pytest.mark.parametrize('dy', [-3, 0, 3])
+def test_trunk_retains_a_thin_compressed_arc_when_its_other_half_is_clear(dy):
+    fight = StatueBattle()
+    fight.step(trunk_scene(), 1, (480, 35))
+    assert fight.step(split_trunk_feet(83), 5, (480, 22), low_share=True) is None
+    f = trunk_scene(green=140)
+    f.attack_button = True
+    f.bgr[768+dy:774+dy, 65:81] = (245, 215, 58)
+    f.bgr[770+dy:783+dy, 151:165] = (245, 215, 58)
+    assert fight.step(f, 7.2, (480, 20), low_share=True) == (566, 665, 1290)
+
+
 def test_disabled_statue_clears_old_corner_and_share_before_white_mask(monkeypatch):
     fight = SquadBattle(140, phase=3)
     assert fight.step(trunk_scene(width=25), 7, (480, 25)) is None

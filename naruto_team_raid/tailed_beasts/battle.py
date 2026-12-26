@@ -726,6 +726,17 @@ def _trunk_left_ring(frame):
             and cv2.countNonZero(overlap[:, w//2:]) >= 135)
 
 
+def _trunk_bottom_arc(floor):
+    """躯干房贴底时脚圈被血条和下沿分割，只取一对高度接近的亮青弧。"""
+    parts = [(int(x + w//2), int(y + h//2))
+             for x, y, w, h, size in cv2.connectedComponentsWithStats(floor)[2][1:]
+             if 6 <= w <= 52 and 6 <= h <= 36 and 60 <= size <= 620 and y+h >= 16]
+    pairs = [(x + u) // 2 for x, y in parts for u, v in parts
+             if 60 <= u-x <= 126 and abs(y-v) <= 14 and max(y, v) >= 20]
+    if len(pairs) == 1:
+        return pairs[0]
+
+
 def _trunk_right_ring(frame):
     """普攻键盖住右墙脚圈左半边。右上弧的左下方还应露出一段下弧。"""
     area = frame.hsv[595:730, 1360:]
@@ -835,6 +846,7 @@ class StatueBattle:
         self.last_progress = 0
         self.corner = self.obscured = None
         self.mask_arc = None
+        self.trunk_arc = None
         self.pursuit = Pursuit()
         self.trunk_bar = None
         self.trunk_changed = -10
@@ -891,6 +903,29 @@ class StatueBattle:
             self.mask_arc = elapsed, elapsed, x, y
         return False
 
+    def _trunk_bottom_return(self, frame, elapsed, previous, active):
+        """第一帧要有躯干血条进展。第二帧允许标题被遮住一部分，仍需看清两侧亮弧。"""
+        if (elapsed - self.trunk_changed > 3 or frame.feet or frame.impact_flash or not frame.attack_button
+                or cv2.countNonZero(player_glow(frame.hsv[580:752, :410])) >= 180
+                or cv2.countNonZero(player_glow(frame.hsv[720:, -224:])) >= 180
+                or frame.find('white_mask_bar', (620, 666, 846, 756), .76)):
+            return False
+        if previous and not 0 < elapsed - previous[1] <= 2.8:
+            previous = None
+        floor = player_glow(frame.hsv[752:, :410])
+        size = cv2.countNonZero(floor)
+        if size < 140:
+            # 闪光遮挡期间保留原观测时间，不能靠连续空帧延长。
+            self.trunk_arc = previous
+        elif size <= 1500:
+            x = _trunk_bottom_arc(floor)
+            if x is not None:
+                if previous and x < 285 and abs(previous[0] - x) <= 55:
+                    return active or bool(frame.find('statue_trunk_bar', (570, 672, 833, 754), .61))
+                if active:
+                    self.trunk_arc = x, elapsed
+        return False
+
     def _trunk_progress(self, frame, elapsed):
         # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
         label = frame.find('statue_trunk_bar', (570, 672, 833, 754), .72)
@@ -913,6 +948,7 @@ class StatueBattle:
         previous, obscured = self.corner, self.obscured
         self.corner = self.obscured = None
         mask_arc, self.mask_arc = self.mask_arc, None
+        trunk_arc, self.trunk_arc = self.trunk_arc, None
         back, self.back_hint = self.back_hint, None
         if frame.has('statue_exhausted', .80) and final_stage(frame):
             # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
@@ -977,6 +1013,10 @@ class StatueBattle:
                 feet = verified_squad_feet(frame) if low_share else None
                 if side and feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
                     return
+                if (low_share and not feet and not edge and side != 'right'
+                        and elapsed - self.last_progress >= 3 and (attacking_trunk or trunk_arc)
+                        and self._trunk_bottom_return(frame, elapsed, trunk_arc, attacking_trunk)):
+                    side = edge = 'left'
                 same_arc = (low_share and not attacking_trunk and elapsed - self.last_progress >= 5
                             and (side == 'left' or mask_arc) and (not feet or feet[0] < 285)
                             and self._mask_corner(frame, elapsed, side, mask_arc))
