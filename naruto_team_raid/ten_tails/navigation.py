@@ -181,6 +181,28 @@ def direction(frame, stage, pos):
     return 'down' if y < 4 else 'right'
 
 
+def _below_left_gate(frame):
+    """人物贴左墙时亮圈被左边或下沿裁掉。蓝门本身的竖直高光不能当成脚圈。"""
+    if frame.impact_flash:
+        return
+    field = frame.hsv[710:, :125]
+    glow = player_glow(field)
+    padded = cv2.copyMakeBorder(glow, 0, 24, 61, 0, cv2.BORDER_CONSTANT)
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(padded, _HAND_RING, cv2.TM_CCOEFF_NORMED))
+    if score < .34 or not 9 <= x <= 60:
+        return
+    band = padded[y:y+48, x:x+122]
+    arc = band & _HAND_RING
+    if cv2.countNonZero(arc) < max(315, .77 * cv2.countNonZero(band)):
+        return
+    halo = cv2.inRange(field[y:y+48, :97], (93, 54, 66), (121, 255, 198))
+    if cv2.countNonZero(halo) < 1100 or cv2.mean(field, mask=glow)[1] < 108:
+        return
+    bottom = 710 + y + 24
+    if not frame.feet or (abs(frame.feet[0] - x) < 60 and abs(frame.feet[1] - bottom) < 45):
+        return bottom
+
+
 def _left_hand_exit(frame, attempt):
     """左手房的出口在聊天框下。高处直走会撞到门的上沿，先看箭头和本号的小亮圈。"""
     if not frame.defeated():
@@ -191,8 +213,16 @@ def _left_hand_exit(frame, attempt):
         return
     # 门中间可能站着队友，上下两段蓝边仍要同时可见。
     blue = cv2.inRange(frame.hsv[530:728, :92], (90, 50, 170), (115, 255, 255))
-    if (min(cv2.countNonZero(blue[:52]), cv2.countNonZero(blue[-51:])) < 550
-            or not 1800 <= cv2.countNonZero(blue) <= 12800):
+    ends = min(cv2.countNonZero(blue[:52]), cv2.countNonZero(blue[-51:]))
+    if ends < 365 or not 1800 <= cv2.countNonZero(blue) <= 12800:
+        return
+    arrow_y = 600 + top + h // 2
+    if attempt:
+        # 站在门下时身体会挡住蓝门下沿。每次纠偏都复查，不沿用向左下找门的循环。
+        bottom = _below_left_gate(frame)
+        if bottom:
+            return steer(0, arrow_y - bottom)
+    if attempt > 1 or ends < 550:
         return
     glow = player_glow(frame.hsv[504:770, 127:1200])
     scores = cv2.matchTemplate(glow, _HAND_RING, cv2.TM_CCOEFF_NORMED)
@@ -204,12 +234,11 @@ def _left_hand_exit(frame, attempt):
         if scores.max() > score - .10 or min(sides) < 140:
             return
         x, y = 127 + u + 61, 504 + v + 24
-        arrow_y = 600 + top + h // 2
         if (x >= 365 and y < arrow_y - 18 and frame.hsv[y-9:y+10, x-26:x+26, 2].mean() < 210
                 and (not frame.feet or abs(frame.feet[0] - x) < 100)):
-            # 从门的下半部穿过。已经在下沿时沿用原来能直接过门的横向路线。
-            dx, dy, _ = steer(40 - x, min(100, arrow_y + 60 - y))
-            return dx, dy, 2450
+            # 首次横穿保留原时长。已经走过一段时按剩余距离缩短，避免斜穿到门下。
+            dx, dy, duration = steer(40 - x, min(100, arrow_y + 60 - y))
+            return dx, dy, min(2450, 2 * duration) if attempt else 2450
     elif attempt == 1 and not frame.feet and score < .25 and cv2.countNonZero(blue) >= 7800:
         # 已走过一段，门上方、聊天框下方仍露出一截衣摆，脚圈已被门遮住。
         above = cv2.inRange(frame.hsv[516:547, :45], (105, 22, 70), (133, 132, 175))
@@ -302,7 +331,7 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
         return (65 if way == 'left' else 590), 834, 470
-    if stage == 1 and pos == (2, 1) and way == 'left' and attempt <= 1:
+    if stage == 1 and pos == (2, 1) and way == 'left':
         correction = _left_hand_exit(frame, attempt)
         if correction:
             return correction

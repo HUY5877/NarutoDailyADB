@@ -1047,6 +1047,54 @@ def test_left_hand_exit_only_nudges_at_the_lit_door_after_the_first_crossing():
     assert travel(edge, 1, pos, None, 'left', 1) == (30, 817, 2200)
 
 
+def test_left_hand_exit_reduces_the_second_diagonal_when_already_close():
+    image = left_hand_exit()
+    cv2.ellipse(image, (507, 586), (45, 14), 0, 0, 360, (246, 223, 85), 7)
+    frame = Frame(image)
+    first = travel(frame, 1, (2, 1), None, 'left', 0)
+    second = travel(frame, 1, (2, 1), None, 'left', 1)
+    assert first[:2] == second[:2] and first[2] == 2450
+    assert 1300 < second[2] < 1800
+
+
+def low_left_circle(y=772, *, dead=True, glow=True, halo=True):
+    image = left_hand_exit(dead=dead)
+    if halo:
+        cv2.ellipse(image, (31, y), (65, 23), 0, 0, 360, (158, 90, 41), -1)
+    color = (246, 223, 85) if glow else (162, 78, 32)
+    cv2.ellipse(image, (31, y), (45, 14), 0, 0, 360, color, 7)
+    return image
+
+
+@pytest.mark.parametrize('attempt', [1, 2, 3, 4, 12, 26])
+@pytest.mark.parametrize('y', [740, 774, 795])
+def test_left_hand_rechecks_clipped_ring_below_the_gate_even_after_many_moves(y, attempt):
+    frame = Frame(low_left_circle(y))
+    assert direction(frame, 1, (2, 1)) == 'left'
+    x, dy, duration = travel(frame, 1, (2, 1), None, 'left', attempt)
+    assert (x, dy) == (328, 599)
+    assert abs(duration - steer(0, 624 - y)[2]) < 15
+
+
+@pytest.mark.parametrize('case', ['alive', 'dark', 'no-halo', 'other', 'flash', 'no-arrow',
+                                  'no-door', 'unbroken', 'first', 'other-room'])
+def test_left_hand_does_not_follow_an_unverified_bottom_arc(case):
+    image = low_left_circle(dead=case != 'alive', glow=case != 'dark', halo=case != 'no-halo')
+    if case == 'no-arrow':
+        image[600:655, 83:155] = 0
+    if case == 'no-door':
+        image[530:716, :90] = 0
+    if case == 'unbroken':
+        image[750:799, :87] = (246, 223, 85)
+    frame = Frame(image)
+    if case == 'other':
+        frame.feet = (503, 572)
+    if case == 'flash':
+        frame.impact_flash = True
+    pos, way = ((0, 1), 'right') if case == 'other-room' else ((2, 1), 'left')
+    assert travel(frame, 1, pos, None, way, 0 if case == 'first' else 3)[:2] != (328, 599)
+
+
 def right_hand_exit(rim, *, dead=True, portal=True):
     image = combat(1, (0, 1), dead=dead).bgr
     if portal:
