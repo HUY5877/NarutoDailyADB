@@ -11,6 +11,12 @@ _FLAG[3:20, 3:6] = 1
 cv2.fillConvexPoly(_FLAG, np.array([(3, 3), (14, 8), (3, 13)]), 1)
 
 
+def _orange_heights(area):
+    blue, green, red = cv2.split(area)
+    orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
+    return np.count_nonzero(orange, axis=0)
+
+
 def player_defeated(frame):
     """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
     red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
@@ -219,9 +225,7 @@ class RaidMember:
             if 135 <= gray.max() <= 178:
                 digits = np.uint8(gray > 86)
                 area = area * 8 // 5
-        blue, green, red = cv2.split(area)
-        orange = (red - blue > 90) & (red - green > 46) & (green - blue > 15)
-        heights = np.count_nonzero(orange, axis=0)
+        heights = _orange_heights(area)
         columns = heights >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
@@ -270,6 +274,22 @@ class LowDamageWatch:
         self.since = self.seen = 0
         self.lowest = 1
         self.active = False
+
+    @staticmethod
+    def last_bar_faded(frame):
+        """只确认前两条仍清晰、末行只剩条头。不能据此认定本号排名或伤害。"""
+        if not frame.attack_button:
+            return False
+        first, second, last = _DAMAGE_ROWS
+        top = RaidMember._bar_at(frame, first, teammate=True)
+        middle = RaidMember._bar_at(frame, second, teammate=True)
+        if not top or not middle or top[1] < 180 or not 5 <= middle[1] <= top[1]:
+            return False
+        if RaidMember._bar_at(frame, last) is not None:
+            return False
+        # 名字或百分比突然被遮挡，但后半段仍能看见橙条时，不能当作过短。
+        tail = frame.bgr[last+25:last+35, 34:221].astype(np.int16)
+        return not (_orange_heights(tail) >= 4).any()
 
     @staticmethod
     def _share(frame, damage):

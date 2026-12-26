@@ -241,6 +241,17 @@ def _joystick_target(frame):
     return found
 
 
+def asuma_short_return(frame):
+    """末名极短条消失后只认本帧的贴墙脚圈。目标已经靠近时不离开。"""
+    feet = war_feet(frame)
+    if not feet or abs(feet[0] - 720) <= 550 or not 430 <= feet[1] <= 650:
+        return
+    target = _support_target(frame)
+    if target and abs(target[0] - feet[0]) < 210:
+        return
+    return approach(feet, target or (724, 525))
+
+
 def asuma_wall_return(frame, *, low):
     """只在右侧技能键外沿看清本号脚圈、左下方也有独立敌方红圈时回身。"""
     if frame.impact_flash or war_feet(frame):

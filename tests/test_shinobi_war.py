@@ -550,6 +550,68 @@ def test_asuma_first_place_needs_a_stalled_health_bar_and_an_uncovered_target(ca
             assert action is None
 
 
+def fading_last_row(width=1, *, first=189, second=129):
+    f = Frame(screen())
+    f.attack_button = True
+    for y, size in ((386, first), (433, second), (480, width)):
+        f.bgr[y+25:y+34, 32:32+size] = (18, 83, 224)
+    return f
+
+
+@pytest.mark.parametrize('edge', [(1312, 532), (105, 615)])
+@pytest.mark.parametrize('missing', [0, 1, 2])
+def test_asuma_short_bar_gap_checks_current_wall_once(monkeypatch, edge, missing):
+    from naruto_team_raid.shinobi_war import battle
+
+    b = SquadBattle(130, phase=3)
+    for t, w in ((6, 4), (7.1, 2)):
+        assert b.step(fading_last_row(w), t, (480, w)) is None
+    assert b.step(fading_last_row(), 8.2, None) is None
+    monkeypatch.setattr(battle, 'war_feet', lambda _: edge)
+    dx, _, ms = b.step(fading_last_row(missing), 10.8, None)
+    assert (dx - 328) * (edge[0] - 720) < 0 and 360 <= ms <= 1050
+    assert b.hit and b.zeroes == 0 and b.last_width == 2
+    assert not b.damage_watch.active and b.damage_watch.share is None
+    assert b.step(fading_last_row(), 11.2, None) is None
+    assert b.step(fading_last_row(), 15.5, None) is None
+    assert b.last_move == 10.8
+
+
+@pytest.mark.parametrize('case', ['single', 'brief', 'late', 'first', 'second', 'normal', 'broken', 'rank',
+                                  'other', 'no_attack', 'flash', 'near', 'off', 'middle', 'blur', 'arrow',
+                                  'clock', 'recovered', 'zero', 'up', 'down'])
+def test_asuma_does_not_treat_missing_damage_as_a_hit_or_a_turn(monkeypatch, case):
+    from naruto_team_raid.shinobi_war import battle
+
+    b = SquadBattle(130, phase=2 if case == 'other' else 3)
+    first = (480, 25 if case == 'normal' else 4)
+    assert b.step(fading_last_row(first[1]), 6, first) is None
+    if case != 'single':
+        rank = 433 if case == 'rank' else 480
+        width = 25 if case == 'normal' else 2
+        assert b.step(fading_last_row(width), 7.1, (rank, width)) is None
+    if case in ('recovered', 'zero'):
+        width = 10 if case == 'recovered' else 0
+        assert b.step(fading_last_row(width), 8.3, (480, width)) is None
+    f = fading_last_row(12 if case == 'blur' else 1, first=165 if case == 'first' else 189,
+                        second=0 if case == 'second' else 129)
+    if case == 'broken':
+        f.bgr[506:514, 104:117] = (18, 83, 224)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'no_attack':
+        f.attack_button = False
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    if case == 'near':
+        monkeypatch.setattr(battle, '_support_target', lambda _: (1150, 565))
+    feet = {'off': None, 'middle': (880, 510), 'up': (1310, 405), 'down': (1310, 695)}.get(case, (1310, 532))
+    monkeypatch.setattr(battle, 'war_feet', lambda _: feet)
+    t = {'late': 11.7, 'brief': 8.9, 'clock': 6.9}.get(case, 10.7)
+    assert b.step(f, t, None) is None
+    assert b.zeroes == 0 and b.last_move is None and b.damage_watch.share is None
+
+
 def smoke_wall(x=1120, *, false_ring=True, teammate=False):
     f = gold_scene()
     if false_ring:

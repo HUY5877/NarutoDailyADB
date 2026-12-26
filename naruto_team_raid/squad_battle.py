@@ -4,7 +4,7 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_wall_return,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_short_return, asuma_wall_return,
     brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_recovery, swords_score, transformed,
     upper_wall_ring, war_feet, war_opening,
@@ -46,6 +46,7 @@ class SquadBattle:
         self.low_ring = None
         self.wall_ring = None
         self.support_pair = None
+        self.short_support = None
 
     def _identify(self, frame):
         # 有些开场帧被字效挡住，能看清后才切换。确认目标后不因后续遮挡重做开场动作。
@@ -96,6 +97,22 @@ class SquadBattle:
             self.low_ring = elapsed, feet
         elif not feet and previous and elapsed - previous[0] < 1.8:
             self.low_ring = previous
+
+    def _support_gap(self, frame, elapsed, damage):
+        # 末名的橙条缩到一两列后可能无法读数。连续两次看清极短条才短暂保留复查机会。
+        previous = self.short_support
+        if damage is not None:
+            self.short_support = None
+            if (damage[0] == 480 and 0 < damage[1] <= 4 and self.damage_watch.share is not None
+                    and self.damage_watch.share <= .02):
+                start = previous[0] if previous and 0 < elapsed - previous[1] <= 2.5 else elapsed
+                self.short_support = start, elapsed
+            return False
+        if not previous or not 0 < elapsed - previous[1] <= 4.5:
+            self.short_support = None
+            return False
+        return (previous[1] - previous[0] >= .75 and elapsed - previous[0] >= 3
+                and self.damage_watch.last_bar_faded(frame))
 
     def _return_from_wall(self, frame, elapsed, previous, damage):
         if damage is None:
@@ -199,13 +216,14 @@ class SquadBattle:
 
         if self._war_skirmish and frame.impact_flash:
             # 不跨过全屏特效拼接脚圈或箭头，也不走零伤、停滞时的试探步。保留伤害进展。
-            self.low_ring = self.chase.side = None
+            self.low_ring = self.chase.side = self.short_support = None
             return
         recovery = None
         recent_fire = elapsed - self.last_ground_fire <= 4.5
         stalled = self.hit and (low and elapsed - self.last_progress >= 3
                                 or self.last_width < 158 and elapsed - self.last_progress > 7.5)
         support = self.war_third and self.target == '小战'
+        short_gap = support and self._support_gap(frame, elapsed, damage)
         correction = None
         if support and damage is not None and elapsed > 3.3 and (self.zeroes >= 2 or stalled):
             # 摇杆冷却时也观察脚圈，但仍由下面的冷却和箭头判断决定是否走位。
@@ -249,6 +267,9 @@ class SquadBattle:
                 # 地火消退或葫芦提示消失不代表已起身。无定位时不能沿默认方向横推。
                 if not recent_fire and (damage is None or stalled or self.zeroes >= 3 and elapsed > 3.3):
                     move = self._return_from_wall(frame, elapsed, previous_wall, damage)
+            elif not move and not self.chase.side and short_gap:
+                # 读数仍是未知。只按本帧确认的贴墙脚圈回场，不沿用旧坐标或盲目左右试探。
+                move = asuma_short_return(frame)
             elif not move and not self.chase.side and damage is not None:
                 if self.war_swords and self.target == '小战':
                     zero = self.zeroes >= 3 and elapsed > 3.3
@@ -281,7 +302,7 @@ class SquadBattle:
                     elif stuck:
                         move = self._adjust(frame, edge_only=True)
         if move:
-            self.low_ring = self.support_pair = None
+            self.low_ring = self.support_pair = self.short_support = None
             self.last_move = self.last_progress = elapsed
             self.zeroes = 0
         return move
