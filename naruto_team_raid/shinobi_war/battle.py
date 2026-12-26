@@ -128,29 +128,63 @@ def gourd_dodge(frame):
     return 328, 1057 if score > .42 and 560 <= y <= 704 else 555, 840
 
 
-def fireball_dodge(frame):
-    """金角追踪火球只标记一人。确认橙色火字在自己的亮蓝脚圈正上方，再斜向跑开。"""
+def solo_damage(frame, damage):
+    """第一名的橙条总是满格，还要核对完整的百分比和队友栏。"""
+    if damage != (386, 189):
+        return False
+    # 即便队友是 0.00% 也不能当作单人。只看数字中部和高饱和度的条头，避开边缘火光。
+    for y in (433, 480):
+        bar = cv2.inRange(frame.hsv[y+25:y+35, 32:44], (1, 195, 190), (21, 255, 255))
+        if cv2.countNonZero(bar) >= 12 or cv2.countNonZero(frame.mask[y-4:y+26, 175:207]) > 40:
+            return False
+    zero = markers()['zero_damage']
+    digits = frame.mask[382:412, 161:229]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(digits, zero, cv2.TM_CCOEFF_NORMED))
+    if score < .74 or not 6 <= x <= 10:
+        return False
+    # 100.00% 右端与 0.00% 重合，左侧还应紧跟一个 1 和一个 0。
+    x, y = x + 161, y + 382
+    prefix = frame.mask[y:y+zero.shape[0], x-12:x+3]
+    return (cv2.countNonZero(prefix[3:15, :3]) >= 30
+            and cv2.minMaxLoc(cv2.matchTemplate(prefix, zero[:, 1:13], cv2.TM_CCOEFF_NORMED))[1] >= .68)
+
+
+def fireball_dodge(frame, *, solo=False):
+    """金角追踪火球只标记一人。确认橙色火字属于本号后再斜向跑开。"""
     if not frame.has('war_fireball', .90):
         return
     sign = markers()['war_fire_sign']
     orange = cv2.inRange(frame.hsv[15:458], (10, 122, 175), (31, 255, 255))
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(orange, sign, cv2.TM_CCOEFF_NORMED))
     if score < .74:
-        return
+        if not solo or score < .68:
+            return
+        # 火球的光晕也会染成橙色。只复核同一位置的高饱和度笔画，不在全屏换第二个目标。
+        region = frame.hsv[15+y:15+y+sign.shape[0], x:x+sign.shape[1]]
+        strokes = cv2.inRange(region, (12, 198, 210), (23, 255, 255))
+        if cv2.matchTemplate(strokes, sign, cv2.TM_CCOEFF_NORMED)[0, 0] < .84:
+            return
     x += sign.shape[1] // 2
     y += 15 + sign.shape[0] // 2
     feet = squad_feet(frame)
     if feet:
         if abs(feet[0] - x) > 72 or not 304 <= feet[1] - y <= 398:
             return
-    else:
-        # 红色预警圈会盖住蓝圈中间。两边都能看见弧光才允许走位。
+    elif not solo:
+        # 红色预警圈会盖住蓝圈中间。未确认单人时仍要求两侧都能看见弧光。
         blue = player_glow(frame.hsv[y+303:y+398])
         left = cv2.countNonZero(blue[:, max(0, x-93):x-27])
         right = cv2.countNonZero(blue[:, x+28:x+94])
         if min(left, right) < 70:
             return
-    return 554 if x < 720 else 102, 977 if y < 185 else 675, 1350
+    rightward = x < 720
+    if solo and abs(x - 720) < 160:
+        # 站在场中时，优先避开紧挨一侧的大片火焰。全屏火光不提供方向。
+        fire = cv2.inRange(frame.hsv[380:692, x-360:x+360], (7, 155, 190), (34, 255, 255))
+        left, right = cv2.countNonZero(fire[:, :300]), cv2.countNonZero(fire[:, -300:])
+        if max(left, right) > 10000 and min(left, right) < 2500:
+            rightward = left > right
+    return 554 if rightward else 102, 977 if y < 185 else 675, 1350
 
 
 def transformed(frame):

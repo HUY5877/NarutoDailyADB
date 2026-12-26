@@ -5,7 +5,7 @@ from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, transformed, upper_wall_ring, war_opening,
+    fireball_dodge, gourd_dodge, solo_damage, transformed, upper_wall_ring, war_opening,
 )
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -33,6 +33,7 @@ class SquadBattle:
         self.last_progress = 0
         self.last_move = None
         self.last_fireball = -10
+        self.solo_fireball_at = None
         self.last_ground_fire = -10
         self.last_gourd = -10
         self.side = 1
@@ -114,6 +115,7 @@ class SquadBattle:
                 self.damage_watch = LowDamageWatch()
             return action
         previous_wall, self.wall_ring = self.wall_ring, None
+        previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
             fresh = elapsed - self.last_gourd > 3
@@ -124,7 +126,12 @@ class SquadBattle:
                 return gourd_dodge(frame)
             return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
-            dodge = fireball_dodge(frame)
+            # 第一帧预警就可能需要离开火圈，可以用刚读到的上一帧单人排行交叉确认。
+            if solo_damage(frame, damage):
+                self.solo_fireball_at = elapsed
+            solo = (self.solo_fireball_at is not None and previous_solo is not None
+                    and 0 < elapsed - previous_solo <= 4.5)
+            dodge = fireball_dodge(frame, solo=solo)
             if dodge:
                 self.last_fireball = self.last_move = self.last_progress = elapsed
                 self.zeroes = 0

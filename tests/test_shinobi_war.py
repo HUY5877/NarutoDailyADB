@@ -70,6 +70,85 @@ def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
         assert SquadBattle(level).step(f, 16, (433, 63)) is None
 
 
+def solo_warning(x=1176, **options):
+    f = fire_scene(x, 126, **options)
+    zero = markers()['zero_damage']
+    f.mask[389:408, 169:220] = zero
+    f.mask[389:408, 159:171] |= zero[:, 1:13]
+    f.mask[391:405, 157:160] = 1
+    return f
+
+
+def test_fireball_when_blast_hides_solo_ring_waits_for_clear_sign():
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(solo_warning(sign=False), 17, (386, 189)) is None
+    assert fight.step(solo_warning(sign=False), 20, (386, 189)) is None
+    assert fight.step(solo_warning(), 24, (386, 189)) == (102, 977, 1350)
+    assert fight.step(solo_warning(), 25, (386, 189)) is None
+
+
+@pytest.mark.parametrize('saturation,expected', [(158, (102, 977, 1350)), (241, None)])
+def test_solo_fireball_can_confirm_strokes_under_orange_light(saturation, expected):
+    fight = SquadBattle(130)
+    assert fight.step(solo_warning(notice=False, sign=False), 14, (386, 189)) is None
+    f = solo_warning()
+    glyph = markers()['war_fire_sign']
+    light = np.random.default_rng(1).random(glyph.shape) < .15
+    f.hsv[94:159, 1147:1205][light & (glyph == 0)] = (18, saturation, 217)
+    assert fight.step(f, 17, (386, 189)) == expected
+
+
+@pytest.mark.parametrize('x,left,right,goal', [
+    (718, False, True, 102), (725, True, False, 554),
+    (718, True, True, 554), (725, False, False, 102), (1140, True, False, 102),
+])
+def test_first_visible_solo_fireball_dodges_away_from_flames_near_center(x, left, right, goal):
+    fight = SquadBattle(130)
+    assert fight.step(solo_warning(notice=False, sign=False), 8, (386, 189)) is None
+    f = solo_warning(x)
+    if left:
+        f.hsv[415:530, x-268:x-136] = (26, 232, 242)
+    if right:
+        f.hsv[415:530, x+116:x+260] = (26, 232, 242)
+    assert fight.step(f, 11, (386, 189)) == (goal, 977, 1350)
+
+
+@pytest.mark.parametrize('row', [433, 480])
+@pytest.mark.parametrize('teammate', ['zero', 'bar'])
+def test_solo_fireball_rejects_other_players_even_if_only_one_did_damage(row, teammate):
+    fight = SquadBattle(130, phase=3)
+    f = solo_warning()
+    if teammate == 'zero':
+        f.mask[row+3:row+22, 169:220] = markers()['zero_damage']
+    else:
+        f.hsv[row+25:row+35, 32:38] = (12, 210, 232)
+    for t in (16, 17, 19):
+        assert fight.step(f, t, (386, 189)) is None
+
+
+@pytest.mark.parametrize('damage', [None, (386, 0), (386, 180), (433, 189), (480, 189)])
+def test_solo_fireball_requires_two_consecutive_personal_full_bars(damage):
+    fight = SquadBattle(130)
+    assert fight.step(solo_warning(), 14, (386, 189)) is None
+    assert fight.step(solo_warning(), 15, damage) is None
+    assert fight.step(solo_warning(), 16, (386, 189)) is None
+    assert fight.step(solo_warning(), 21, (386, 189)) is None
+
+
+@pytest.mark.parametrize('missing', ['one', 'zero', 'suffix', 'warning', 'wrong_feet'])
+def test_solo_fireball_keeps_digit_warning_and_foot_checks(missing):
+    fight = SquadBattle(130)
+    assert fight.step(solo_warning(sign=False), 17, (386, 189)) is None
+    f = solo_warning(notice=missing != 'warning', feet=(399, 460) if missing == 'wrong_feet' else None)
+    if missing == 'one':
+        f.mask[389:408, 157:160] = 0
+    elif missing == 'zero':
+        f.mask[389:408, 160:169] = 0
+    elif missing == 'suffix':
+        f.mask[389:408, 169:220] = 0
+    assert fight.step(f, 18, (386, 189)) is None
+
+
 @pytest.mark.parametrize('y,goal', [(524, 555), (584, 1057), (None, 555)])
 def test_silver_gourd_overrides_horizontal_pursuit_and_dodges_once(y, goal):
     frame = Frame(screen('ginkaku', 'war_gourd'))
