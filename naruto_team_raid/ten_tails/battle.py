@@ -2,7 +2,10 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, front_wall, has_cover, travel
+from .navigation import (
+    JOYSTICK, cover_correction, cover_plan, direction, fallen_before_return, first_alignment, front_wall,
+    has_cover, travel,
+)
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
@@ -160,6 +163,10 @@ class Battle(SixPlayerBattle):
         if self.stage == 3 and self.pos == (4, 4):
             command = self.pursuit.follow(frame, now)
             if command:
+                if fallen_before_return(frame):
+                    # 回营前仍会短暂保留箭头。等下一帧重新确认房间，避免把长拉杆带到营地。
+                    self.raid.pause(.25)
+                    return
                 LOGGER.info('十尾人柱力首领离开画面，沿箭头向%s追击', '左' if command[0] < JOYSTICK[0] else '右')
                 self.move(command)
                 self.raid.pause(.25)

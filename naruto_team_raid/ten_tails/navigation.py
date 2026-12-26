@@ -488,6 +488,23 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
     return (64, 915, 620) if attempt % 2 else (125, 706, 480)
 
 
+def fallen_before_return(frame):
+    """倒地回营前地图和箭头仍在。头像压暗且血条确实清空时，核对亮着的队标和奥义点。"""
+    face = frame.hsv[28:66, 55:82, 2]
+    if face.max() > 72 or face.std() < 5:
+        return False
+    hp = frame.bgr[41:48, 112:228]
+    if hp.max() > 115:
+        return False
+    # 空槽仍有暗红底色。黑屏、特效遮罩或剩余一小截亮血都不据此停手。
+    blue, green, red = cv2.split(hp)
+    if ((red > blue + 5) & (red > green + 5)).mean() < .60:
+        return False
+    number = cv2.inRange(frame.hsv[32:69, 13:50], (14, 106, 130), (40, 255, 255))
+    chakra = cv2.inRange(frame.hsv[56:72, 108:174], (80, 30, 56), (134, 255, 255))
+    return cv2.countNonZero(number) >= 132 and cv2.countNonZero(chakra) >= 590
+
+
 def has_cover(frame):
     """确认白色护罩属于本号。卷轴、队友的罩子和整屏白光都不能证明已经取盾。"""
     feet = frame.cover_feet()

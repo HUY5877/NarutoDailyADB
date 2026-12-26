@@ -1604,6 +1604,49 @@ def boss_arrow(side=None, *, green=115):
     return Frame(f.bgr)
 
 
+def fallen_arrow(side, case):
+    image = boss_arrow(side).bgr
+    image[28:66, 55:82] = (19, 24, 29)
+    image[39:56, 58:80] = (38, 41, 47)
+    image[41:48, 112:228] = (17, 20, 42)
+    image[35:47, 15:47] = (5, 165, 215)
+    image[56:72, 110:171] = (186, 121, 37)
+    if case == 'low':
+        image[42:47, 113:116] = (29, 89, 246)
+    elif case == 'portrait':
+        image[36:51, 59:79] = (131, 151, 182)
+    elif case == 'black':
+        image[28:66, 55:82] = 0
+    elif case == 'no-hp':
+        image[41:48, 112:228] = 0
+    elif case == 'no-number':
+        image[32:69, 13:50] = 0
+    elif case == 'no-dots':
+        image[56:72, 108:174] = 0
+    elif case == 'dim':
+        image[24:78, :238] //= 4
+    return Frame(image)
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('case', ['fallen', 'low', 'portrait', 'black', 'no-hp', 'no-number', 'no-dots', 'dim'])
+def test_ten_tails_does_not_chase_an_arrow_while_returning_after_death(side, case):
+    device = Device()
+    battle = Battle(device.raid())
+    for t, mark in enumerate((None, None, side)):
+        device.time = t * 1.05
+        battle.step(boss_arrow(mark), 3, (4, 4), None)
+    f = fallen_arrow(side, case)
+    device.time += 1.05
+    before = device.skills
+    battle.step(f, 3, (4, 4), None)
+    assert device.skills == before
+    if case == 'fallen':
+        assert device.moves == [(328, 826, 612, 797, 1270)]
+    else:
+        assert device.moves[-1] == (328, 826, 52 if side == 'left' else 603, 849, 920)
+
+
 @pytest.mark.parametrize('side, x', [('left', 52), ('right', 603)])
 @pytest.mark.parametrize('gaps', [1, 2])
 def test_ten_tails_final_checks_reappearing_arrow_without_moving_on_a_missing_frame(side, x, gaps):
