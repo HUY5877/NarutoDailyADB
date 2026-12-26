@@ -211,6 +211,21 @@ def _behind_skills(frame):
         return x + 1274, y + 478 + 4
 
 
+def _behind_joystick(frame):
+    """被金角击退到左墙后，火焰和摇杆可能只留下脚圈左下弧。"""
+    ring = markers()['glow']
+    arc = ring[ring.shape[0] // 2 + 6:, :ring.shape[1] // 2]
+    area = frame.hsv[495:700, :218]
+    # 半透明特效压暗了弧线两端。先匹配完整轮廓，再核实弧线上有本号的亮青色。
+    blue = cv2.inRange(area, (87, 49, 177), (99, 255, 255))
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
+    if score >= .69:
+        h, w = arc.shape
+        glow = player_glow(area[y:y+h, x:x+w])
+        if np.count_nonzero(glow[arc > 0]) >= 100:
+            return x + w, y + 495 - 6
+
+
 def _ready(frame):
     return (np.count_nonzero(frame.hsv[539:588, 1127:1176, 1] > 110) > 580 or
             np.count_nonzero(frame.hsv[696:745, 1101:1150, 1] > 110) > 580)
@@ -286,7 +301,7 @@ class KinkakuBattle:
             if not move and self.zeroes >= 3 and elapsed > 3.3:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > 6:
-                feet = frame.feet or _behind_skills(frame)
+                feet = frame.feet or _behind_skills(frame) or _behind_joystick(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:

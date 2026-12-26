@@ -510,6 +510,49 @@ def test_partial_ring_ignores_dark_teammate_and_flash_and_yields_to_visible_feet
     assert fight.step(central, 11, (433, 43)) is None
 
 
+def behind_joystick(color=(255, 226, 56)):
+    image = screen('kinkaku_beast')
+    # 金角的火焰遮住上半圈，右边是摇杆，只剩左下弧。
+    arc = markers()['glow'][42:, :90]
+    image[566:596, 21:111][arc > 0] = color
+    image[566:596, 21:70] = 0
+    return Frame(image)
+
+
+def test_kinkaku_rejoins_from_left_after_earning_damage_then_getting_knocked_back():
+    f = behind_joystick()
+    assert f.feet is None
+    fight = SquadBattle(130, phase=4)
+    assert fight.step(f, 4.6, (480, 46)) is None
+    assert fight.step(f, 70, (480, 79)) is None
+    assert fight.step(f, 75, (480, 78)) is None
+    x, y, ms = fight.step(f, 77, (480, 77))
+    assert x > 520 and y < 826 and 650 < ms <= 1050
+    assert fight.step(f, 78, (480, 77)) is None
+
+
+def test_kinkaku_joystick_arc_ignores_dark_rings_flashes_and_visible_central_player():
+    fight = KinkakuBattle()
+    assert fight.step(behind_joystick(), 3, (480, 63)) is None
+    for t, color in [(10, (255, 125, 20)), (11, (190, 175, 70))]:
+        assert fight.step(behind_joystick(color), t, (480, 62)) is None
+    flash = behind_joystick()
+    flash.bgr[485:692, :235] = (255, 226, 56)
+    assert fight.step(flash, 12, (480, 62)) is None
+    central = behind_joystick()
+    central.feet = (720, 551)
+    assert fight.step(central, 13, (480, 62)) is None
+
+
+def test_kinkaku_joystick_arc_yields_to_a_confirmed_chase(monkeypatch):
+    fight = KinkakuBattle()
+    f = behind_joystick()
+    assert fight.step(f, 1, (480, 42)) is None
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'left')
+    assert fight.step(f, 8, (480, 41)) is None
+    assert fight.step(f, 9, (480, 41)) == (52, 849, 920)
+
+
 def test_confirmed_hit_does_not_trigger_opening_until_reentry():
     battle = KinkakuBattle()
     frame = spawn(520)
