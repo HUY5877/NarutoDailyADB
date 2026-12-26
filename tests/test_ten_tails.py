@@ -1009,6 +1009,39 @@ def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
     assert member.six_feet(Frame(image), 344, under_map=True) is None
 
 
+@pytest.mark.parametrize('gate_x', [780, 1016])
+def test_camp_respawn_leaves_the_right_gate_and_rechecks_the_upper_one(gate_x):
+    pos = (1, 3)
+    image = combat(2, pos, 'guide', 'members', fist=False).bgr
+    cv2.ellipse(image, (gate_x, 567), (63, 121), 0, 0, 360, (236, 161, 40), -1)
+    image[553:578, gate_x-127:gate_x-96] = (30, 240, 30)
+    camp = Frame(image)
+    assert 'up' not in camp.doors(2)
+    for attempt in (0, 1):
+        assert travel(camp, 2, pos, (1, 0), 'up', attempt) == (78, 743, 1220)
+    assert travel(camp, 2, pos, (1, 0), 'up', 2) != (78, 743, 1220)
+    assert travel(camp, 2, pos, None, 'up', 0) == (328, 570, 680)
+    # 到了上门可见的位置立即按实际距离走，不重复向左推。
+    image[279:311, 370:395] = (30, 240, 30)
+    near = Frame(image)
+    near.feet = (1019, 547)
+    gate = near.doors(2)['up']
+    assert travel(near, 2, pos, (1, 0), 'up', 1) == steer(gate[0] - 1019, gate[1] - 547)
+
+
+@pytest.mark.parametrize('missing', ['gate', 'arrow', 'right', 'camp', 'size'])
+def test_camp_respawn_does_not_guess_the_exit_from_one_blue_or_green_effect(missing):
+    pos = (1, 3)
+    image = combat(2, pos, fist=missing == 'camp').bgr
+    if missing != 'gate':
+        radius = (32, 60) if missing == 'size' else (63, 121)
+        cv2.ellipse(image, (780, 567), radius, 0, 0, 360, (236, 161, 40), -1)
+    if missing != 'arrow':
+        x = 876 if missing == 'right' else 653
+        image[553:578, x:x+31] = (30, 240, 30)
+    assert travel(Frame(image), 2, pos, (1, 0), 'up', 0) == (328, 570, 680)
+
+
 def test_second_stage_camp_tracks_high_arrow_and_name_partly_behind_map():
     member = RaidMember(np.random.default_rng(35).integers(0, 255, (29, 143), dtype=np.uint8))
     pos = (1, 3)

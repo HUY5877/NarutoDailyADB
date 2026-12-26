@@ -127,6 +127,21 @@ def _right_hand_exit(frame):
         return 548, 675, 515
 
 
+def _camp_right_gate(frame):
+    """二阶段复活在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
+    blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if not (105 <= w <= 155 and 215 <= h <= 270 and size >= 13000):
+            continue
+        cx, cy = int(x + w // 2), int(y + h // 2 + 405)
+        if 675 <= cx <= 1120 and 550 <= cy <= 590:
+            arrow = cv2.inRange(frame.hsv[cy-25:cy+26, cx-137:cx-86], (35, 70, 143), (84, 255, 255))
+            _, _, width, height = cv2.boundingRect(arrow)
+            if 24 <= width <= 39 and 19 <= height <= 32 and cv2.countNonZero(arrow) >= 185:
+                return True
+    return False
+
+
 def travel(frame, stage, pos, previous, way, attempt, member=None):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
@@ -158,6 +173,16 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         if not gate:
             return (78, 805, 635) if attempt % 3 else (548, 826, 510)
         return (78, 835, 375) if gate[0] < 680 else (549, 825, 245)
+    if (stage == 2 and pos == (1, 3) and previous == (1, 0) and way == 'up'
+            and not frame.attack_button and attempt < 2):
+        # 首领房阵亡后有两种出生点。只在上门不可见且确认右侧门时向左找上门。
+        gate = frame.doors(stage).get('up')
+        if not gate and _camp_right_gate(frame):
+            return 78, 743, 1220
+        if gate:
+            feet = frame.feet or (member and member.six_feet(frame, 344, under_map=True))
+            if feet:
+                return steer(gate[0] - feet[0], gate[1] - feet[1])
     if attempt == 0:
         if stage == 1 and way == 'up':
             return 600, 679, 816
