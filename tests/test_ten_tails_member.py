@@ -43,6 +43,50 @@ def test_missing_or_invalid_rankings_and_normal_share_reset_low_watch(damage, wi
     assert watch.observe(frame, 15, (480, 38))
 
 
+def with_name_decoration(frame, row, *, shift=0):
+    frame.attack_button = True
+    bar = frame.bgr[row+25:row+35, 32:221]
+    for left, right in [(8, 29), (38, 54)]:
+        bar[:, shift+left:shift+right] = 18
+        bar[2:5, shift+left+2:shift+right-2] = 215
+    return frame
+
+
+def test_low_share_follows_decorated_teammate_across_rank_change_without_repairing_own_bar():
+    watch = LowDamageWatch()
+    for t, row, second, own in [(1, 433, 60, 46), (4, 386, 126, 45)]:
+        frame = with_name_decoration(team_bars(189, second, own), row)
+        assert RaidMember._bar_at(frame, row) is None
+        assert watch.observe(frame, t, (480, own)) == (t == 4)
+        assert watch.share == pytest.approx(own / (189 + second + own))
+    assert not watch.observe(frame, 5, None)
+    # 同一图案出现在队友一栏时，正常占比仍不需要复查。
+    frame = with_name_decoration(team_bars(189, 118, 90), 433)
+    assert not watch.observe(frame, 6, (480, 90))
+    assert not watch.observe(frame, 9, (480, 90))
+
+
+@pytest.mark.parametrize('case', ['no_white', 'no_outline', 'skill', 'short_end', 'short_start',
+                                   'stray', 'settled', 'wrong_rank'])
+def test_teammate_name_decoration_cannot_fill_other_damaged_bars(case):
+    second = 58 if case == 'short_end' else 150
+    frame = with_name_decoration(team_bars(189, second, 41), 433, shift=70 if case == 'skill' else 0)
+    bar = frame.bgr[458:468, 32:221]
+    if case in ('no_white', 'no_outline'):
+        for left, right in [(8, 29), (38, 54)]:
+            bar[:, left:right] = 0 if case == 'no_white' else 255
+    elif case == 'short_start':
+        bar[:, :6] = 0
+    elif case == 'stray':
+        bar[:, 168:175] = (18, 83, 224)
+    elif case == 'settled':
+        frame.attack_button = False
+    elif case == 'wrong_rank':
+        bar[:, 60:] = 0
+    damage = (480, 61 if case == 'wrong_rank' else 41)
+    assert LowDamageWatch._share(frame, damage) is None
+
+
 def stamp(image, template, x, y):
     height, width = template.shape
     image[y:y + height, x:x + width] = template[..., None]

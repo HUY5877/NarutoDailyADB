@@ -191,7 +191,7 @@ class RaidMember:
         return self._bar_at(frame, y)
 
     @staticmethod
-    def _bar_at(frame, y):
+    def _bar_at(frame, y, *, teammate=False):
         # 只在条带为空且百分比正好是 0.00% 时判零。100.00% 有相同的后缀。
         area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
         digits = frame.mask[y - 4:y + 26, 161:229]
@@ -209,7 +209,19 @@ class RaidMember:
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
             # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
             if columns[width + 3:].any():
-                return None
+                if not teammate or not frame.attack_button:
+                    return None
+                # 队友名牌的白字黑边可能伸到橙条左端。首尾都连续且缺口只在名牌下方时
+                # 用右端估计队友条长。本号伤害进展、零伤和首伤判断始终不用补全值。
+                end = int(np.flatnonzero(columns)[-1]) + 1
+                gaps = np.flatnonzero(~columns[:end])
+                if gaps[0] < 5 or gaps[-1] >= 64 or end - gaps[-1] <= 5:
+                    return None
+                cover = area[:, gaps]
+                white = (cover.min(axis=2) > 128) & (np.ptp(cover, axis=2) < 45)
+                if white.mean() < .10 or (cover.max(axis=2) < 75).mean() < .25:
+                    return None
+                width = end
             return y, width
         zero = markers()['zero_damage']
         score, x, top = _match(digits, zero)
@@ -248,7 +260,7 @@ class LowDamageWatch:
             return
         widths = []
         for row in _DAMAGE_ROWS:
-            bar = damage if damage[0] == row else RaidMember._bar_at(frame, row)
+            bar = damage if damage[0] == row else RaidMember._bar_at(frame, row, teammate=True)
             if not bar:
                 return
             widths.append(bar[1])
