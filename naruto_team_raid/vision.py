@@ -830,7 +830,11 @@ class Frame:
                 break
             if cv2.countNonZero(gold[y + 17:y + 77, x:x + 49]) > 610 and self._scroll_paper(x + 71, y + 443):
                 points.append((x + 71, y + 443))
-            scores[max(0, y - 49):y + 49, max(0, x - 45):x + 45] = 0
+                dy, dx = 49, 45
+            else:
+                # 技能键金边可能比上方卷轴得分还高。未通过纸面或颜色检查时只排除局部峰值。
+                dy, dx = marker.shape[0] // 2, marker.shape[1] // 2
+            scores[max(0, y - dy):y + dy, max(0, x - dx):x + dx] = 0
         return points
 
     def near_blue_door(self, x, y):

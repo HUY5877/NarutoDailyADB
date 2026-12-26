@@ -3194,6 +3194,46 @@ def test_cover_moves_only_to_a_visible_scroll_away_from_doors(mirror):
     assert cover(scroll_scene(mirror=mirror, door=True)) is None
 
 
+def button_scroll_scene(*, mirror=False, paper=True, door=False, gap=35):
+    image = np.zeros((810, 1440, 3), np.uint8)
+    gold = markers()['scroll_gold']
+    label = markers()['scroll_paper']
+    h, w = gold.shape
+    ph, pw = label.shape
+    # 上排卷轴、脚边卷轴和技能键金边。金边轮廓最完整，但没有中间的白纸。
+    for x, y in ((915, 561), (1102, 675), (1092, 675 + gap)):
+        image[y-68:y-68+h, x-24:x-24+w] = gold[:, :, None] * np.array([0, 165, 255], np.uint8)
+        image[y-8:y+6, x-29:x+29] = (0, 152, 250)
+        if y == 561 or (paper and y == 675):
+            image[y-52:y-52+ph, x-18:x-18+pw][label != 0] = (235, 240, 238)
+    if door:
+        image[530:572, 1070:1150] = (217, 130, 14)
+    if mirror:
+        image = cv2.flip(image, 1)
+    ring = markers()['ring']
+    h, w = ring.shape
+    x = (425 if mirror else 1015) - w // 2
+    y = 673 - h // 2
+    image[y:y+h, x:x+w][ring != 0] = (247, 228, 54)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+@pytest.mark.parametrize('gap', [30, 35, 41])
+def test_button_highlight_does_not_hide_the_nearer_scroll(mirror, gap):
+    f = button_scroll_scene(mirror=mirror, gap=gap)
+    sign = -1 if mirror else 1
+    assert sorted(f.scrolls()) == ([(338, 675), (525, 561)] if mirror else [(915, 561), (1102, 675)])
+    assert cover(f) == steer(sign * 87, 2)
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+@pytest.mark.parametrize('changes', [{'paper': False}, {'door': True}])
+def test_button_edge_still_requires_paper_and_no_door(mirror, changes):
+    f = button_scroll_scene(mirror=mirror, **changes)
+    assert cover(f) == steer(100 if mirror else -100, -112)
+
+
 def test_nearby_upper_scroll_only_allows_a_short_step_before_fire():
     image = scroll_scene().bgr
     image[:, 710:850] = np.roll(image[:, 710:850], -130, axis=0)
