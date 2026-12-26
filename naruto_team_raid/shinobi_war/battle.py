@@ -344,8 +344,50 @@ def solo_damage(frame, damage):
 _FIRE_RING = cv2.ellipse(np.zeros((75, 227), np.uint8), (113, 37), (107, 31), 0, 0, 360, 255, 2)
 
 
+def _edge_fire_ring_dodge(frame):
+    """火圈变宽后细线模板会失配。仅在两侧边缘以本号亮圈为中心复核红环和朝场内的退路。"""
+    feet = verified_squad_feet(frame)
+    if not feet:
+        return
+    x, y = feet
+    if not 240 <= abs(x - 720) <= 480 or not 425 <= y <= 630:
+        return
+    glow = player_glow(frame.hsv[y-42:y+43, x-98:x+99])
+    if (min(cv2.countNonZero(glow[:26]), cv2.countNonZero(glow[-26:])) < 155
+            or cv2.countNonZero(glow[25:-25, 47:-47]) > 180):
+        return
+
+    # 宽红环中心略低于脚圈。四个象限都要有弧，中心和外围不能是一片火光。
+    red = cv2.inRange(frame.hsv[y-74:y+91, x-232:x+233], (0, 125, 145), (10, 255, 255))
+    outer = cv2.ellipse(np.zeros_like(red), (232, 82), (207, 61), 0, 0, 360, 255, -1)
+    inner = cv2.ellipse(np.zeros_like(red), (232, 82), (168, 49), 0, 0, 360, 255, -1)
+    ring = cv2.subtract(outer, inner)
+    if (cv2.mean(red, mask=ring)[0] < 145 or cv2.mean(red, mask=inner)[0] > 55
+            or cv2.mean(red, mask=cv2.bitwise_not(outer))[0] > 55):
+        return
+    for rows in (slice(0, 82), slice(82, None)):
+        for cols in (slice(0, 232), slice(232, None)):
+            if cv2.mean(red[rows, cols], mask=ring[rows, cols])[0] < 105:
+                return
+    # 两个亮青圈同时可见时，不能用警告范围反推哪个是本号。
+    other = player_glow(frame.hsv[298:759])
+    other[y-298-46:y-298+47, x-112:x+113] = 0
+    if field_circle(other, PLAYER_RING)[0] >= .40:
+        return
+
+    # 只看往场内横移需要经过的区域，排除火焰、白屏和全黑遮挡。
+    lane = frame.hsv[y-80:y+81, x-525:x-225] if x > 720 else frame.hsv[y-80:y+81, x+225:x+525]
+    ground = cv2.inRange(lane, (0, 138, 121), (32, 255, 255))
+    ground |= cv2.inRange(lane, (170, 138, 121), (179, 255, 255))
+    flames = cv2.inRange(lane, (9, 170, 186), (32, 255, 255))
+    if (not 55 <= lane[:, :, 2].mean() <= 196 or lane[:, :, 2].std() < 12
+            or cv2.countNonZero(ground) > .06 * ground.size or cv2.countNonZero(flames) >= 200):
+        return
+    return (68 if x > 720 else 588), 826, 820
+
+
 def _fire_ring_dodge(frame):
-    """火字被特效遮住时，须同时看到完整预警圈、本号两侧青弧和单侧地火。"""
+    """火字被特效遮住时，复核预警圈是否落在本号脚下，并检查退路。"""
     if (not frame.attack_button or frame.impact_flash
             or not frame.find('kinkaku', (631, 0, 737, 73))):
         return
@@ -355,7 +397,7 @@ def _fire_ring_dodge(frame):
     scores = cv2.matchTemplate(small, _FIRE_RING, cv2.TM_CCOEFF_NORMED)
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
     if score < .26:
-        return
+        return _edge_fire_ring_dodge(frame)
     scores[max(0, y-30):y+31, max(0, x-60):x+61] = 0
     if scores.max() >= .24:
         return

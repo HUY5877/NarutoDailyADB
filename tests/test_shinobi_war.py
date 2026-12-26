@@ -133,6 +133,73 @@ def test_fireball_ring_needs_to_see_both_escape_lanes(x, fire):
     assert SquadBattle(130, phase=3).step(ring_warning(x=x, fire=fire), 14, (433, 139)) is None
 
 
+def broad_warning(x=1044, y=540, case=None):
+    labels = [key for key in ('kinkaku', 'war_fireball') if key != case]
+    image = screen(*labels)
+    # 火圈加宽后内外半径有别，攻击键或队友会遮住一部分外沿。
+    image[335:719, :] = (70, 79, 95)
+    if x > 720:
+        lane = image[y-80:y+81, x-525:x-225]
+    else:
+        lane = image[y-80:y+81, x+225:x+525]
+    lane[:, ::3] = (90, 110, 151)
+    if case == 'flames':
+        lane[65:80, 160:185] = (9, 105, 231)
+    if case == 'ground':
+        lane[:40, :] = (28, 24, 211)
+    if case == 'other':
+        cv2.ellipse(image, (638, 484), (87, 28), 0, 0, 360, (252, 224, 90), 11)
+    if case in ('dark', 'white', 'flat'):
+        lane[:] = {'dark': 0, 'white': 255, 'flat': 126}[case]
+    offset = 95 if case == 'off_center' else 0
+    center = (x + offset, y + 8)
+    cv2.ellipse(image, center, (208, 62), 0, 0, 360, (38, 67, 207), -1)
+    if case != 'solid':
+        cv2.ellipse(image, center, (166, 48), 0, 0, 360, (64, 68, 106), -1)
+    blue = (171, 140, 45) if case == 'teammate' else (253, 222, 66)
+    cv2.ellipse(image, (x, y), (85, 28), 0, 0, 360, blue, 9)
+    if case == 'arc':
+        image[y-41:y-12, x-92:x+93] = 0
+    if case == 'flash':
+        image[y-16:y+17, x-50:x+51] = blue
+    if case == 'gap':
+        image[y-66:y+8, x-214:x] = 0
+    else:
+        image[y-23:y+42, x+102:x+150] = 0
+    if case != 'no_button':
+        image[634:689, 1261:1311] = (10, 180, 235)
+    frame = Frame(image)
+    frame.feet = (x, y)
+    if case == 'obscured':
+        frame.impact_flash = True
+    return frame
+
+
+@pytest.mark.parametrize('x,y,goal', [(1044, 540, 68), (395, 540, 588), (1120, 482, 68), (351, 575, 588)])
+def test_wide_fireball_ring_checks_own_feet_and_dodges_inward(x, y, goal):
+    fight = SquadBattle(130, phase=3)
+    frame = broad_warning(x, y)
+    assert fight.step(frame, 16, (386, 189)) == (goal, 826, 820)
+    assert fight.step(frame, 17, (386, 189)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'flames', 'ground', 'dark', 'white', 'flat', 'gap', 'off_center', 'solid', 'teammate',
+    'flash', 'arc', 'war_fireball', 'kinkaku', 'no_button', 'obscured', 'other',
+])
+def test_wide_fireball_ring_rejects_unclear_lane_or_position(case):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    assert fireball_dodge(broad_warning(case=case)) is None
+
+
+@pytest.mark.parametrize('x,y', [(720, 540), (1050, 399), (1080, 640), (1210, 517), (225, 504)])
+def test_wide_fireball_ring_does_not_pick_a_side_in_center_or_on_clipped_edges(x, y):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    assert fireball_dodge(broad_warning(x, y)) is None
+
+
 def test_fireball_ring_cannot_move_when_the_battlefield_is_obscured():
     f = ring_warning()
     f.impact_flash = True
