@@ -280,6 +280,34 @@ def _upper_right_ring(frame):
     return any(w >= 10 and h >= 8 and 95 <= size < 1250 for _, _, w, h, size in blobs)
 
 
+def _clipped_host(frame, elapsed, previous):
+    """技能键盖住上排脚圈。只把前帧的左弧与当前同处的右弧拼在一起。"""
+    field = frame.hsv[298:759]
+    blue = player_glow(field)
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .25 or not (1270 <= x <= 1345 and 425 <= y <= 490):
+        return None, None
+    feet = verified_squad_feet(frame)
+    if feet and (abs(feet[0] - x) > 55 or abs(feet[1] - y) > 35):
+        return None, None
+    orange = cv2.inRange(field, (0, 65, 209), (32, 255, 255))
+    confidence, tx, ty = field_circle(orange, _HOST)
+    if confidence >= .60:
+        # 本帧仍看得见目标时绝不沿用旧坐标。左弧须在按钮外，按钮自身会发蓝光。
+        row = y - 298
+        left = blue[row-34:row+35, x-105:min(x-51, 1255)]
+        if (confidence >= .65 and 215 <= tx <= 900 and 420 <= ty <= 674
+                and _host_ring_colors(frame, tx, ty, 620)
+                and any(10 <= w <= 48 and 15 <= h <= 57 and 205 <= n <= 1150
+                        for _, _, w, h, n in cv2.connectedComponentsWithStats(left)[2][1:])):
+            return (elapsed, (x, y), (tx, ty)), None
+    elif previous and _upper_right_ring(frame):
+        seen, (px, py), target = previous
+        if 0 < elapsed - seen <= 1.8 and abs(px - x) <= 32 and abs(py - y) <= 20:
+            return None, approach((x, y), target)
+    return None, None
+
+
 class HostBattle:
     """首轮人柱力在右侧出场。长时间没有新伤害时先从屏幕边缘回到战斗区。"""
 
@@ -294,6 +322,7 @@ class HostBattle:
         self.health = None
         self.fire_until = -1
         self.right_ring = None
+        self.clipped_host = None
         self.can_search = True
         self.side = 1
         self.pursuit = Pursuit()
@@ -308,8 +337,11 @@ class HostBattle:
         return 606, 841, 1150
 
     def step(self, frame, elapsed, damage, *, low_share=False):
+        previous_host, self.clipped_host = self.clipped_host, None
         if damage is not None:
             width = damage[1]
+            if self.width is not None and width > self.width:
+                previous_host = None
             if width > 0:
                 self.hit = True
             if width != self.width:
@@ -374,6 +406,9 @@ class HostBattle:
         if not move:
             stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
             move = self._rejoin(frame, elapsed, damage, stalled, low_share, missed)
+            if (not move and low_share and damage is not None and 0 < damage[1] < 96
+                    and self.last_burn is None and first_stage(frame)):
+                self.clipped_host, move = _clipped_host(frame, elapsed, previous_host)
         if move:
             self.can_search = False
             self.side = 1 if move[0] < 328 else -1

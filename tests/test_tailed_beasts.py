@@ -647,6 +647,74 @@ def high_host(own=(126, 463), *, case=None):
     return frame
 
 
+def clipped_host_scene(first, *, angle=35, position=(1310, 456), target=(487, 567),
+                       change=None, stage='six_hosts'):
+    f = scene(stage)
+    if first and target:
+        border = (21, 113, 245) if change == 'no_rim' else (4, 177, 236)
+        cv2.ellipse(f.hsv, target, (94, 34), 0, 0, 360, border, -1)
+        if change != 'no_core':
+            cv2.ellipse(f.hsv, target, (63, 22), 0, 0, 360, (17, 112, 242), -1)
+    if change not in ('no_player', 'button'):
+        direction = 180 if first or change == 'same' else 0
+        hue = 112 if change == 'teammate' else 94
+        cv2.ellipse(f.hsv, position, (84, 28), 0, direction-angle, direction+angle, (hue, 173, 254), 9)
+    if change == 'button':
+        f.hsv[465:513, 1260:1330] = (94, 166, 247)
+    return f
+
+
+@pytest.mark.parametrize('left', [28, 36, 44])
+@pytest.mark.parametrize('right', [29, 38, 46])
+@pytest.mark.parametrize('target', [(487, 567), (714, 620)])
+def test_low_host_uses_both_sides_of_same_clipped_ring(left, right, target):
+    b = HostBattle()
+    first = clipped_host_scene(True, angle=left, target=target)
+    second = clipped_host_scene(False, angle=right)
+    assert b.step(first, 13.5, (433, 3), low_share=True) is None
+    assert b.clipped_host and abs(b.clipped_host[2][0] - target[0]) < 3
+    move = b.step(second, 14.7, (433, 2), low_share=True)
+    assert move[0] < 180 and move[1] > 850 and 750 < move[2] <= 1050
+    assert not b.clipped_host
+    assert b.step(second, 16, (433, 2), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['no_rim', 'no_core', 'no_player', 'button', 'teammate',
+                                  'offscreen', 'stage', 'no_low', 'no_bar', 'other_player'])
+def test_low_host_does_not_remember_weak_or_conflicting_first_frame(case):
+    b = HostBattle()
+    f = clipped_host_scene(True, change=case, target=(1003, 560) if case == 'offscreen' else (487, 567),
+                           stage='four_beasts' if case == 'stage' else 'six_hosts')
+    if case == 'other_player':
+        f.feet = 606, 516
+        f.hsv[492:511, 586:621] = (95, 145, 244)
+    assert b.step(f, 13, None if case == 'no_bar' else (433, 4), low_share=case != 'no_low') is None
+    assert not b.clipped_host
+    assert b.step(clipped_host_scene(False), 14.4, (433, 4), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['same', 'no_player', 'teammate', 'lower', 'no_low', 'no_bar',
+                                  'stale', 'same_time', 'progress', 'arrow', 'burn', 'flash', 'stage', 'button'])
+def test_low_host_requires_current_outer_arc_without_conflicting_cues(case, monkeypatch):
+    b = HostBattle()
+    b.step(clipped_host_scene(True), 12, (433, 6), low_share=True)
+    assert b.clipped_host
+    f = clipped_host_scene(False, change=case, position=(1310, 502) if case == 'lower' else (1310, 456),
+                           stage='four_beasts' if case == 'stage' else 'six_hosts')
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    elif case == 'burn':
+        b.last_burn = 11.5
+    elif case == 'flash':
+        f.impact_flash = True
+    now = {'stale': 14.1, 'same_time': 12}.get(case, 13.2)
+    d = {'no_bar': None, 'progress': (433, 7)}.get(case, (433, 6))
+    assert b.step(f, now, d, low_share=case != 'no_low') is None
+    assert not b.clipped_host
+    move = b.step(clipped_host_scene(False), 14.4, (433, 6), low_share=True)
+    assert move == ((603, 849, 920) if case == 'arrow' else None)
+
+
 def test_upper_host_reacquired_on_right_after_storm_at_left_wall():
     battle = missed_opener()
     zero = (433, 0)
