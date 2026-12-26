@@ -87,7 +87,7 @@ ORIGINS = {
     'war_delay': (630, 385), 'war_delay_15': (571, 387),
     'war_delay_10': (571, 387), 'war_delay_9': (579, 387),
     'war_delay_8': (579, 387),
-    'war_swords': (506, 6), 'war_fuguki': (778, 132),
+    'war_zetsu': (670, 4), 'war_swords': (506, 6), 'war_fuguki': (778, 132),
     'war_charge': (499, 174), 'war_gourd': (450, 173),
     'war_fireball': (287, 192), 'war_fire_sign': (438, 94),
     'war_zabuza': (1015, 150), 'war_ameyuri': (1248, 149),

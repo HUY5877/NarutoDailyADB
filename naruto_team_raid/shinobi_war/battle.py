@@ -2,15 +2,34 @@
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, small_player_feet, squad_feet
 from ..vision import markers
 
 
-def war_opening(frame, elapsed):
+def zetsu_feet(frame):
+    """通用脚圈可能只匹配到队友。白绝战还要排除暗蓝圈和整片白光。"""
+    feet = squad_feet(frame)
+    if feet:
+        x, y = feet
+        glow = player_glow(frame.hsv[y-35:y+36, max(0, x-90):x+91])
+        if (cv2.countNonZero(glow) >= 150
+                and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 220):
+            return feet
+    return small_player_feet(frame, .45)
+
+
+def war_opening(frame, elapsed, *, zetsu=False):
     # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
-    score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
-    if score > .42 and 350 <= x <= 580 and 640 <= y <= 700:
-        return 'wait' if elapsed < .75 else approach((x, y), (916, 538))
+    # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
+    if zetsu:
+        feet = zetsu_feet(frame)
+    else:
+        score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        feet = (x, y) if score > .42 and 640 <= y <= 700 else None
+    if feet and 350 <= feet[0] <= 580 and 425 <= feet[1] <= 700:
+        return 'wait' if elapsed < .75 else approach(feet, (916, 538))
+    if zetsu:
+        return
 
     # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
     # 开场黑带只露出半个头像时先等一帧，能确认后才从左侧往场中靠近。
@@ -23,6 +42,31 @@ def war_opening(frame, elapsed):
             return 575, 727, 690
         if feet[0] < 760:
             return approach(feet, (916, 538))
+
+
+class ZetsuRecovery:
+    """白绝小战连续零伤、没有追击箭头时，校正站位和朝向。"""
+
+    def __init__(self):
+        self.previous = None
+        self.turn = 1
+
+    def step(self, feet, elapsed):
+        previous, self.previous = self.previous, None
+        if feet:
+            x, y = feet
+            # 回场后仍在原地，短推反方向试一次。靠墙时不能向场外转身。
+            unchanged = (previous and elapsed - previous[0] <= 6.5 and 420 <= x <= 1020
+                         and abs(x - previous[1]) < 60 and abs(y - previous[2]) < 30)
+            if not unchanged:
+                move = approach(feet, (724, 538))
+                if move:
+                    self.previous = elapsed, x, y
+                    self.turn = 1 if move[0] < 328 else -1
+                    return move
+        # 已经接近场中或技能遮挡脚圈时，不按固定时长横穿战场。
+        side, self.turn = self.turn, -self.turn
+        return 328 + side * 260, 826, 300
 
 
 class FugukiCharge:

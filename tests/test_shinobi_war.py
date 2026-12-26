@@ -143,6 +143,116 @@ def test_health_progress_and_missing_frames_break_stall_observation():
         assert not health.stalled(solo_scene(1316, 158), t)
 
 
+def zetsu_scene(feet=None, *, title=True, hue=92, offset=0):
+    frame = Frame(screen(*(['war_zetsu'] if title else []), offset=offset))
+    if feet:
+        cv2.ellipse(frame.hsv, feet, (84, 28), 0, 0, 360, (hue, 140, 244), 10)
+    return frame
+
+
+@pytest.mark.parametrize('y', [464, 564, 668])
+def test_zetsu_approaches_once_from_left_spawn_before_skills(y):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene((495, y), offset=9)
+    assert fight.step(frame, 0, None) == 'wait'
+    assert fight.target == '白绝'
+    # 首领情报上方的字可能被特效盖住，已确认的关卡仍然有效。
+    covered = zetsu_scene((495, y), title=False)
+    x, end_y, ms = fight.step(covered, 1.2, (480, 0))
+    assert x > 328 and (end_y < 826) == (y > 538) and 360 <= ms < 1000
+    assert fight.step(frame, 1.6, (480, 0)) is None
+    assert fight.step(frame, 2.4, (480, 18)) is None
+
+
+@pytest.mark.parametrize('feet', [(927, 607), (515, 452)])
+def test_zetsu_zero_damage_realigns_both_axes_instead_of_running_past_center(feet):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene(feet)
+    for t in (3, 4, 5, 6, 7):
+        damage = None if t == 5 else (480, 0)
+        assert fight.step(frame, t, damage) is None
+    x, y, ms = fight.step(frame, 8, (480, 0))
+    assert (x - 328) * (feet[0] - 724) < 0
+    assert (y - 826) * (feet[1] - 538) < 0
+    assert 360 <= ms < 650
+    for t in (9, 10, 11):
+        assert fight.step(frame, t, (480, 0)) is None
+    assert fight.step(frame, 12, (480, 40)) is None
+    assert fight.step(frame, 13, (480, 40)) is None
+
+
+def test_zetsu_near_center_tries_short_turns_only_while_damage_is_zero():
+    frame = zetsu_scene((722, 540))
+    fight = SquadBattle(130, phase=1)
+    moves = [fight.step(frame, t, (480, 0)) for t in range(10)]
+    first, second = [m for m in moves if m]
+    assert first[0] > 328 > second[0] and max(first[2], second[2]) <= 360
+    for t in range(10, 16):
+        assert fight.step(frame, t, None) is None
+
+
+@pytest.mark.parametrize('x,delay,turn', [(927, 4, True), (931, 5, True), (1070, 4, False), (927, 9, False)])
+def test_zetsu_only_turns_after_a_recent_adjustment_left_the_player_in_place(x, delay, turn):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene((927, 607))
+    for t in (2, 3, 4):
+        move = fight.step(frame, t, (480, 0))
+    assert move[0] < 328
+    frame = zetsu_scene((x, 607))
+    for t in (2, 3, 4):
+        move = fight.step(frame, t + delay, (480, 0))
+    assert (move[0] > 328) == turn
+    if turn:
+        assert move[2] <= 360
+        for t in (6, 7, 8):
+            move = fight.step(frame, t + delay, (480, 0))
+        assert move[0] < 328
+
+
+def test_zetsu_follows_confirmed_arrow_before_recentering(monkeypatch):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene((927, 607))
+    assert fight.step(frame, 2, (480, 0)) is None
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    assert fight.step(frame, 3, (480, 0)) is None
+    assert fight.step(frame, 4, (480, 0)) == (603, 849, 920)
+
+
+@pytest.mark.parametrize('level,phase', [(110, 1), (130, 2), (140, 1)])
+def test_zetsu_opening_does_not_override_other_stages(level, phase):
+    fight = SquadBattle(level, phase=phase)
+    frame = zetsu_scene((495, 555))
+    assert fight.step(frame, 0, None) is None
+    assert fight.step(frame, 1.3, (480, 0)) is None
+    assert fight.target != '白绝'
+
+
+def test_zetsu_requires_own_ring_for_opening_and_honors_an_early_hit():
+    for frame in (zetsu_scene(), zetsu_scene((495, 555), hue=109), zetsu_scene((927, 607))):
+        fight = SquadBattle(130, phase=1)
+        assert fight.step(frame, 1, (480, 0)) is None
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene((495, 555))
+    assert fight.step(frame, 0, (480, 6)) is None
+    assert fight.step(frame, 1.3, None) is None
+
+
+@pytest.mark.parametrize('effect', ['ally', 'flash'])
+def test_zetsu_never_aims_at_a_dim_ally_or_white_skill_flash(effect):
+    frame = zetsu_scene()
+    if effect == 'ally':
+        ring = markers()['ring']
+        h, w = ring.shape
+        frame.hsv[530:530+h, 999:999+w][ring > 0] = (106, 200, 192)
+    else:
+        cv2.ellipse(frame.hsv, (1000, 590), (84, 28), 0, 0, 360, (92, 140, 244), 10)
+        frame.hsv[570:610, 945:1055] = (0, 0, 255)
+    fight = SquadBattle(130, phase=1)
+    for t in (2, 3, 4):
+        move = fight.step(frame, t, (480, 0))
+    assert move == (588, 826, 300)
+
+
 @pytest.mark.parametrize('phase', [1, 2])
 def test_swordsmen_opening_before_first_map_waits_then_approaches_once(phase):
     # 第一战可能从前一阶段直达，顶部战斗头像比地图左移 17 像素。

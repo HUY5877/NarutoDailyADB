@@ -123,12 +123,16 @@ class SquadFight(Combat):
             self._check_final_damage(frame)
             self.raid.pause(.84)
             return
-        move = self.command(frame, self.clock())
+        now = self.clock()
+        move = self.command(frame, now)
         if move == 'wait':
             self.raid.pause(.27)
         elif move:
             check_execution()
             self.client.swipe(328, 826, *move)
+            if self.battle.target == '白绝' and not self.reported_damage:
+                LOGGER.info('%s·白绝，开场 %.1f 秒走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
+                            self.raid.name, now - self.started, *move)
             self.raid.pause(.22)
         else:
             self.attack(tap)

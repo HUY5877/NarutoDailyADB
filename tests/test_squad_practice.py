@@ -523,6 +523,29 @@ def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog
     assert caplog.text.count('本号伤害条已出现') == 1
 
 
+def test_war_zetsu_direct_entry_logs_only_moves_before_first_hit(caplog):
+    raid = setup_raid(WarPractice, mode='修罗')
+    fight = SquadFight(raid)
+    frame = scene(WarPractice, 'squad_pause', 'squad_clock', 'war_zetsu')
+    frame.attack_button = True
+    cv2.ellipse(frame.hsv, (927, 607), (84, 28), 0, 0, 360, (92, 140, 244), 10)
+    raid.member.damage_bar = lambda f: (480, 0)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for t in (0, 2, 4):
+            raid.client.time = t
+            fight.fight(frame, tap)
+        assert fight.phase == 1 and len(raid.client.moves) == 1
+        start_x, start_y, x, y, ms = raid.client.moves[0]
+        assert x < start_x and y < start_y and ms < 650
+        assert f'开场 4.0 秒走位，摇杆终点 ({x}, {y})，持续 {ms} 毫秒' in caplog.text
+        raid.member.damage_bar = lambda f: (480, 40)
+        for t in (5, 14):
+            raid.client.time = t
+            fight.fight(frame, tap)
+    assert '忍界大战·白绝，本号伤害条已出现' in caplog.text
+    assert len(raid.client.moves) == 2 and caplog.text.count('摇杆终点') == 1
+
+
 def test_war_third_stage_moves_before_skills_even_in_support_battle():
     raid = setup_raid(WarPractice)
     raid.member.damage_bar = lambda f: (433, 0)
