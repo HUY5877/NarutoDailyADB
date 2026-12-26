@@ -152,15 +152,69 @@ def solo_damage(frame, damage):
             and cv2.minMaxLoc(cv2.matchTemplate(prefix, zero[:, 1:13], cv2.TM_CCOEFF_NORMED))[1] >= .68)
 
 
+_FIRE_RING = cv2.ellipse(np.zeros((75, 227), np.uint8), (113, 37), (107, 31), 0, 0, 360, 255, 2)
+
+
+def _fire_ring_dodge(frame):
+    """火字被特效遮住时，须同时看到完整预警圈、本号两侧青弧和单侧地火。"""
+    if (not frame.attack_button or frame.impact_flash
+            or not frame.find('kinkaku', (631, 0, 737, 73))):
+        return
+    # 避开底部首领血条。地火和横扫技能也有红边，必须能围成唯一的大椭圆。
+    red = cv2.inRange(frame.hsv[316:728], (0, 125, 145), (10, 255, 255))
+    small = cv2.resize(red, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, _FIRE_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < .26:
+        return
+    scores[max(0, y-30):y+31, max(0, x-60):x+61] = 0
+    if scores.max() >= .24:
+        return
+    h, w = _FIRE_RING.shape
+    area = small[y:y+h, x:x+w]
+    for rows in (slice(0, h//2), slice(h//2, h)):
+        for cols in (slice(0, w//2), slice(w//2, w)):
+            if cv2.mean(area[rows, cols], mask=_FIRE_RING[rows, cols])[0] < 70:
+                return
+    x, y = 2*x + w - 1, 316 + 2*y + h - 1
+    feet = verified_squad_feet(frame)
+    if feet and (abs(feet[0] - x) > 70 or abs(feet[1] - y) > 40):
+        return
+    glow = player_glow(frame.hsv[y-41:y+39, x-115:x+115])
+    if (not 180 <= cv2.countNonZero(glow) <= 4000 or cv2.countNonZero(glow[:, 85:145]) > 90
+            or min(cv2.countNonZero(glow[:, :85]), cv2.countNonZero(glow[:, 145:])) < 45):
+        return
+
+    def lane(left, right):
+        # 去掉摇杆和技能区。两边都着火、都没火或看不清退路时不猜方向。
+        side = frame.hsv[y-87:y+80, max(228, left):min(1140, right)]
+        if side.shape[1] < 120:
+            return
+        ground = cv2.inRange(side, (0, 146, 125), (32, 255, 255))
+        flames = cv2.countNonZero(cv2.inRange(side, (9, 170, 186), (32, 255, 255)))
+        if cv2.countNonZero(ground) > ground.size * .30 and flames >= 200:
+            return 'fire'
+        if cv2.countNonZero(ground) < ground.size * .12 and flames < 200:
+            return 'clear'
+
+    sides = lane(x-440, x-182), lane(x+182, x+440)
+    if sides == ('fire', 'clear'):
+        return 588, 826, 820
+    if sides == ('clear', 'fire'):
+        return 68, 826, 820
+
+
 def fireball_dodge(frame, *, solo=False):
-    """金角追踪火球只标记一人。确认橙色火字属于本号后再斜向跑开。"""
+    """金角追踪火球只标记一人。确认火字或地面预警圈属于本号后再跑开。"""
     if not frame.has('war_fireball', .90):
         return
     sign = markers()['war_fire_sign']
     orange = cv2.inRange(frame.hsv[15:458], (10, 122, 175), (31, 255, 255))
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(orange, sign, cv2.TM_CCOEFF_NORMED))
+    if score < .68:
+        return _fire_ring_dodge(frame)
     if score < .74:
-        if not solo or score < .68:
+        if not solo:
             return
         # 火球的光晕也会染成橙色。只复核同一位置的高饱和度笔画，不在全屏换第二个目标。
         region = frame.hsv[15+y:15+y+sign.shape[0], x:x+sign.shape[1]]

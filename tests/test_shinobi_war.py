@@ -71,6 +71,76 @@ def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
         assert SquadBattle(level).step(f, 16, (433, 63)) is None
 
 
+def ring_warning(*, x=660, y=542, fire='left', case=None):
+    labels = []
+    if case != 'no_gold':
+        labels.append('kinkaku')
+    if case != 'no_warning':
+        labels.append('war_fireball')
+    image = screen(*labels)
+    if fire in ('left', 'both'):
+        image[y-72:y+72, max(x-427, 0):x-216] = (19, 125, 241) if case != 'red_only' else (21, 29, 221)
+    if fire in ('right', 'both'):
+        image[y-72:y+72, x+216:x+427] = (19, 125, 241)
+    if case == 'closed':
+        image[y-21:y+21, x+220:x+382] = (30, 36, 188)
+    if case != 'no_ring':
+        axes = (147, 35) if case == 'small' else (214, 62)
+        cv2.ellipse(image, (x, y), axes, 0, 5 if case == 'open' else 0,
+                    248 if case == 'open' else 360, (32, 68, 233), 5)
+    if case == 'two':
+        cv2.ellipse(image, (795, 404), (214, 62), 0, 0, 360, (32, 68, 233), 5)
+    if case != 'no_glow':
+        color = (170, 140, 46) if case == 'teammate' else (246, 225, 86)
+        for dx in (-66, 66):
+            if dx > 0 and case == 'one_arc':
+                continue
+            cv2.ellipse(image, (x+dx, y), (13, 8), 0, 0, 360, color, -1)
+    if case == 'blue_flash':
+        image[y-29:y+30, x-89:x+89] = (234, 214, 86)
+    if case == 'other_player':
+        cv2.ellipse(image, (1060, 430), (84, 28), 0, 0, 360, (246, 225, 86), 10)
+    if case == 'other_sign':
+        sign = markers()['war_fire_sign']
+        h, w = sign.shape
+        image[85:85+h, 993:993+w][sign > 0] = (11, 119, 245)
+    if case != 'no_button':
+        image[634:689, 1261:1311] = (10, 180, 235)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('fire,expected', [('left', 588), ('right', 68)])
+def test_fireball_uses_unique_ground_ring_and_open_side_when_sign_is_hidden(fire, expected):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(ring_warning(fire=fire, case='no_glow'), 12.5, (433, 139)) is None
+    assert fight.step(ring_warning(fire=fire), 14.68, (433, 139)) == (expected, 826, 820)
+    assert fight.step(ring_warning(fire=fire), 15.75, (433, 139)) is None
+    assert not fight.damage_watch.active
+
+
+@pytest.mark.parametrize('case', [
+    'no_warning', 'no_gold', 'red_only', 'closed', 'no_ring', 'small', 'open', 'two', 'no_glow',
+    'teammate', 'one_arc', 'blue_flash', 'other_player', 'other_sign', 'no_button',
+])
+def test_ground_ring_requires_clear_own_position_and_fireball_evidence(case):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    assert fireball_dodge(ring_warning(case=case)) is None
+
+
+@pytest.mark.parametrize('x,fire', [(660, 'both'), (660, 'none'), (425, 'left'), (1020, 'right')])
+def test_fireball_ring_needs_to_see_both_escape_lanes(x, fire):
+    assert SquadBattle(130, phase=3).step(ring_warning(x=x, fire=fire), 14, (433, 139)) is None
+
+
+def test_fireball_ring_cannot_move_when_the_battlefield_is_obscured():
+    f = ring_warning()
+    f.impact_flash = True
+    assert SquadBattle(130, phase=3).step(f, 14, (433, 139)) is None
+    for level in (110, 140):
+        assert SquadBattle(level).step(ring_warning(), 14, (433, 139)) is None
+
+
 def solo_warning(x=1176, **options):
     f = fire_scene(x, 126, **options)
     zero = markers()['zero_damage']
