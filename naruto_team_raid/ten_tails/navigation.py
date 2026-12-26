@@ -127,6 +127,24 @@ def _right_hand_exit(frame):
         return 548, 675, 515
 
 
+def _bottom_ring(frame):
+    """末行战斗房的近景脚圈下沿会被屏幕裁掉。只在底部补黑边，核对亮青弧线两侧。"""
+    glow = player_glow(frame.hsv[720:, :1190])
+    padded = cv2.copyMakeBorder(glow, 0, 42, 0, 0, cv2.BORDER_CONSTANT)
+    small = cv2.resize(padded, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, PLAYER_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    x, y = 2 * u + PLAYER_RING.shape[1], 720 + 2 * v + PLAYER_RING.shape[0]
+    if score < .39 or not 770 <= y <= 798:
+        return
+    scores[max(0, v-18):v+19, max(0, u-95):u+96] = 0
+    if scores.max() > score - .08 or frame.hsv[y-12:y+8, x-32:x+32, 2].mean() > 210:
+        return
+    sides = cv2.countNonZero(glow[:, x-104:x-40]), cv2.countNonZero(glow[:, x+40:x+104])
+    if min(sides) > 250 and max(sides) < 1500:
+        return x, y
+
+
 def _camp_right_gate(frame):
     """二阶段复活在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
     blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
@@ -218,6 +236,13 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
                 feet = None
             if not feet and member:
                 feet = member.six_feet(frame, 344, right_edge=True)
+        elif not feet or feet[1] >= 700:
+            # 贴底后继续向下或回左会原地绕圈。先沿下半场向右，等右门出现再对准门心。
+            bottom = _bottom_ring(frame)
+            if bottom:
+                if not target:
+                    return steer(min(930, 1390 - bottom[0]), 700 - bottom[1])
+                feet = bottom
         # 从左门出生时直走会碰到途中的上门。先斜下到右门所在的下半场，
         # 每段后重读黄框和右门箭头。右门已近时保留精调。
         if feet and feet[0] < 1130 and feet[1] < 630 and (not target or target[0] - feet[0] > 650):

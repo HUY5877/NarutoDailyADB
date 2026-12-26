@@ -1164,6 +1164,41 @@ def test_last_row_long_crossing_requires_a_lower_left_combat_spawn():
     assert travel(f, 3, (1, 4), (0, 4), 'right', 0)[2] < 1500
 
 
+@pytest.mark.parametrize('attempt', [0, 1, 2, 3, 5])
+def test_last_row_bottom_ring_prevents_pushing_down_or_back_again(attempt):
+    pos = (1, 4)
+    image = combat(3, pos).bgr
+    cv2.ellipse(image, (412, 786), (84, 28), 0, 0, 360, (246, 223, 85), 10)
+    f = Frame(image)
+    assert f.feet is None and not f.doors(3)
+    assert travel(f, 3, pos, (0, 4), 'right', attempt) == steer(930, -86)
+    image[573:600, 1228:1263] = (30, 240, 30)
+    near = Frame(image)
+    near.feet = (330, 746)
+    gate = near.doors(3)['right']
+    assert travel(near, 3, pos, (0, 4), 'right', attempt + 1) == steer(gate[0] - 412 - 28, gate[1] - 786)
+
+
+@pytest.mark.parametrize('case', ['dark', 'half', 'flash', 'second', 'empty', 'effect', 'high'])
+def test_last_row_ignores_uncertain_bottom_rings_and_other_rooms(case):
+    pos = (1, 4)
+    image = combat(3, pos, fist=case != 'empty').bgr
+    color = (158, 87, 33) if case == 'dark' else (246, 223, 85)
+    cv2.ellipse(image, (412, 786), (84, 28), 0, 0, 360, color, 10)
+    if case in ('half', 'effect'):
+        image[720:, 412:] = 0
+        if case == 'effect':
+            image[762:804, 450:505] = color
+    if case == 'flash':
+        image[768:806, 363:460] = 255
+    if case == 'second':
+        cv2.ellipse(image, (768, 786), (84, 28), 0, 0, 360, color, 10)
+    f = Frame(image)
+    f.feet = (472, 560) if case == 'high' else None
+    expected = steer(690, 130) if case == 'high' else (639, 959, 510)
+    assert travel(f, 3, pos, (0, 4), 'right', 1) == expected
+
+
 def test_camp_entered_through_wrong_gate_returns_to_the_nearby_lower_door():
     pos = (3, 3)
     f = combat(3, pos, 'guide', fist=False)
