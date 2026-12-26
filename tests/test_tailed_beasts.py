@@ -1460,6 +1460,34 @@ def test_back_switch_right_from_confirmed_left_foot_and_no_turn_from_middle():
             assert move is None
 
 
+@pytest.mark.parametrize('target,expected', [('left', 1050), ('center', 793), ('right', None)])
+def test_back_switch_resized_countdown_still_distinguishes_sides(target, expected):
+    battle = StatueBattle()
+    for elapsed, shift in [(34, 0), (35.3, 5)]:
+        f = back_scene(target, shift=shift)
+        small = cv2.resize(f.bgr, (720, 405), interpolation=cv2.INTER_AREA)
+        # 二次插值会吃掉字的细笔画。
+        view = Frame(cv2.resize(small, (1440, 810), interpolation=cv2.INTER_AREA))
+        view.attack_button = True
+        move = battle.step(view, elapsed, (433, 129))
+        if elapsed == 34 or expected is None:
+            assert move is None
+        else:
+            assert move == (68, 826, expected)
+
+
+@pytest.mark.parametrize('missing', ['label', 'bar'])
+def test_back_switch_low_res_does_not_accept_invalid_label_or_bar(missing):
+    battle = StatueBattle()
+    f = back_scene('left')
+    key = 'statue_back_left' if missing == 'label' else 'statue_back_bar'
+    x, y = ORIGINS[key]
+    h, w = markers()[key].shape
+    f.mask[y:y+h,x:x+w//2] = 0
+    for elapsed in (34, 35.3):
+        assert battle.step(f, elapsed, (386, 189)) is None
+
+
 def test_hosts_rotate_only_through_colored_portraits():
     frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(1008, 861))
     assert select(frame, 1, 0) == ('羽高', (509, 176))

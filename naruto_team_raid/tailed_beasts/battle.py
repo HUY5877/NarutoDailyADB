@@ -647,7 +647,8 @@ def _back_target(frame):
     scores = sorted((frame.locate('statue_back_' + side, field)[0], side)
                     for side in ('left', 'center', 'right'))
     score, side = scores[-1]
-    if score >= .84 and score - scores[-2][0] >= .07:
+    # 缩小再还原的截图会损失细笔画。分数较低时，方向之间必须拉开更大的差距。
+    if score >= .75 and score - scores[-2][0] >= (.07 if score >= .84 else .12):
         return side
 
 
@@ -767,7 +768,7 @@ class StatueBattle:
             if self.pursuit.side:
                 return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
-                if frame.find('statue_back_bar', (600, 669, 836, 754), .74):
+                if frame.find('statue_back_bar', (600, 669, 836, 754), .70):
                     move = self._follow_back(frame, elapsed, back)
                     if move:
                         self.next_move = elapsed + 3.85
