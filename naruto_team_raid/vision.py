@@ -90,6 +90,8 @@ ORIGINS = {
     'war_zetsu': (670, 4), 'war_swords': (506, 6), 'war_fuguki': (778, 132),
     'war_charge': (499, 174), 'war_gourd': (450, 173),
     'war_fireball': (287, 192), 'war_fire_sign': (438, 94),
+    'war_puppet_hint': (868, 173), 'war_puppet_fire': (667, 173), 'war_puppet_wind': (667, 173),
+    'war_scroll_edge': (690, 546),
     'war_zabuza': (1015, 150), 'war_ameyuri': (1248, 149),
     'war_mangetsu': (603, 168), 'war_asuma': (332, 176),
     'war_gold': (1091, 194), 'war_silver': (559, 192),

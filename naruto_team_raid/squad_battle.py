@@ -8,6 +8,7 @@ from .shinobi_war.battle import (
     fireball_dodge, gourd_dodge, solo_damage, swords_recovery, swords_score, transformed,
     upper_wall_ring, war_opening,
 )
+from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
 
@@ -25,6 +26,7 @@ class SquadBattle:
         self.target = '小战'
         self.strategy = None
         self.charge = FugukiCharge() if level == 130 else None
+        self.puppets = PuppetGuard() if level == 130 else None
         self.health = HealthWatch() if level == 130 else None
         self.chase = Pursuit()
         self.damage_watch = LowDamageWatch()
@@ -146,6 +148,15 @@ class SquadBattle:
                 self.last_fireball = self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
                 return dodge
+        if (self.target == '金银角' and elapsed - self.last_fireball >= 2
+                and (self.last_move is None or elapsed - self.last_move > 1.3)):
+            # 占比高也需要取盾。避让葫芦和追踪火球后才处理五行预警。
+            action = self.puppets.step(frame, elapsed)
+            if action:
+                self.last_move = self.last_progress = elapsed
+                self.zeroes = 0
+                self.chase.side = self.wall_ring = None
+                return action
         stuck = False
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
