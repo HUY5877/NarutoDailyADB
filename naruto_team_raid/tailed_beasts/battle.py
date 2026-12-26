@@ -58,22 +58,58 @@ def can_revive(frame):
 _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
 
 
-def _clear_burn(frame):
-    """老紫战中本号被灼烧，且能同时看清回复点提示、水字、蓝光和自己的脚圈。"""
-    if not frame.has('roshi_burn', .84) or not first_stage(frame):
+def _near_ground_fire(frame, feet):
+    """四尾地火贴底时只看血条下方的黄焰和红边，排除技能按钮和全屏火光。"""
+    x, y = feet
+    if not (95 <= x <= 1135 and y >= 750):
+        return False
+    floor = frame.hsv[767:, :1140]
+    yellow = cv2.inRange(floor, (13, 115, 230), (36, 255, 255))
+    flames = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
+    for left, top, w, h, area in cv2.connectedComponentsWithStats(flames)[2][1:]:
+        if not (65 <= w <= 135 and h >= 19 and 550 <= area <= 3300):
+            continue
+        if abs(left + w // 2 - x) > 170 or abs(767 + top + h // 2 - y) > 44:
+            continue
+        rim = cv2.inRange(floor[:, left:left+w], (3, 131, 180), (12, 255, 255))
+        if cv2.countNonZero(rim) >= 500:
+            return True
+    return False
+
+
+def _clear_burn(frame, ground_fire):
+    """老紫的个人灼烧和四尾的全队地火提示分开判断。"""
+    burning = frame.has('roshi_burn', .84)
+    hazard = False
+    if burning and first_stage(frame):
+        if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
+            return
+        feet = squad_feet(frame)
+    elif ground_fire:
+        # “靠近另外一侧的水元素”全队可见。只有本号身边有地火或已中灼烧才打断攻击。
+        feet = verified_squad_feet(frame)
+        if not feet and not frame.feet:
+            feet = _tail_lower_feet(frame)
+        hazard = feet and _near_ground_fire(frame, feet)
+        if not burning and not hazard:
+            return
+    else:
         return
-    if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
-        return
-    feet = squad_feet(frame)
     if not feet:
         return
     white = cv2.inRange(frame.bgr[298:759], (210, 210, 210), (255, 255, 255))
     water = cv2.resize(markers()['roshi_water'] * 255, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     score, x, y = field_circle(white, water)
-    if score < .55 or (abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52):
-        return
-    if cv2.countNonZero(player_glow(frame.hsv[y-24:y+24, x-82:x+82])) > 380:
+    if score >= .55 and cv2.countNonZero(player_glow(frame.hsv[y-24:y+24, x-82:x+82])) > 380:
+        if abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52:
+            return
         return approach(feet, (x, y))
+    if hazard:
+        # 水元素未入镜时不猜左右。在上方地面没有火光的情况下短移出贴底的火圈。
+        x, y = feet
+        above = frame.hsv[y-210:y-76, x-60:x+60]
+        if cv2.countNonZero(cv2.inRange(above, (7, 146, 220), (36, 255, 255))) < 120:
+            return approach(feet, (x, y - 145))
 
 
 def _host_ring_colors(frame, x, y, minimum):
@@ -190,6 +226,7 @@ class HostBattle:
         self.last_progress = 0
         self.last_move = 0
         self.last_recovery = -10
+        self.fire_until = -1
         self.right_ring = None
         self.side = 1
         self.pursuit = Pursuit()
@@ -224,6 +261,10 @@ class HostBattle:
         missed = not self.hit and damage is not None and damage[1] == 0
         missed_tail = missed and second_stage(frame)
         missed_host = missed and first_stage(frame)
+        if frame.has('tail_ground_fire', .62) and second_stage(frame):
+            # 提示消失后场地仍可能有火，须在新帧重新定位本号和地火。
+            self.fire_until = elapsed + 8
+        ground_fire = elapsed <= self.fire_until and second_stage(frame)
         previous = self.right_ring
         self.right_ring = elapsed if missed_host and _upper_right_ring(frame) else None
         # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且两个脚圈都清晰时斜移。
@@ -236,12 +277,15 @@ class HostBattle:
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
-            recovery = _clear_burn(frame)
+            recovery = _clear_burn(frame, ground_fire)
             if recovery:
                 self.last_recovery = self.last_move = elapsed
                 return recovery
         move = self.pursuit.follow(frame, elapsed)
         if self.pursuit.side:
+            return
+        if ground_fire and not move:
+            # 不能仅因伤害条暂停变化，就在地火中盲目左右搜索。
             return
         if (not move and self.right_ring is not None and previous is not None
                 and self.last_move < previous and 0 < elapsed - previous < 3 and elapsed - self.last_move >= 3):
@@ -274,6 +318,9 @@ class HostBattle:
                 move = (604 if feet[0] < 720 else 52), 843, 965
         if not move and damage is not None and stalled and not low_share:
             feet = frame.feet
+            if self.hit and self.width >= 180 and not feet and second_stage(frame):
+                # 排名第一的橙条始终满格。四尾全屏特效遮住本号时不能用满条推断连续打空。
+                return
             # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
             if feet and abs(feet[0] - 720) > 220:
                 self.side = 1 if feet[0] < 720 else -1
@@ -341,6 +388,8 @@ def _tail_lower_feet(frame):
         return
     # 脚圈被画面底部截断，上半圈也被人物挡住时，只剩血条下方两侧的亮弧。
     strip = player_glow(frame.hsv[756:, :1160])
+    # 首领血条末端偶尔有几颗亮青色像素，不能让它们把两段脚圈的外接框拉长。
+    strip = cv2.morphologyEx(strip, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     x, y, w, h = cv2.boundingRect(strip)
     if (80 <= w <= 126 and 15 <= h <= 47 and y + h >= 44
             and cv2.countNonZero(strip[:, x:x + 30]) > 80

@@ -254,6 +254,69 @@ def test_no_detour_when_feet_hidden_or_already_on_recovery_point(feet):
     assert HostBattle().step(recovery_scene(feet=feet), 20, (438, 53)) is None
 
 
+def ground_fire_scene(*, warning=True, ring=True, fire=482, water=False, stage='four_beasts'):
+    f = scene(stage, *(['tail_ground_fire'] if warning else []))
+    f.feet = None
+    if ring:
+        for x in (304, 394):
+            cv2.ellipse(f.bgr, (x, 797), (10, 12), 0, 0, 360, (246, 223, 85), -1)
+        f.bgr[759:761, 826:829] = (246, 223, 85)
+    if fire:
+        f.bgr[770:, fire-57:fire+57] = (32, 95, 248)
+        f.bgr[777:797, fire-43:fire+43] = (25, 190, 249)
+    if water:
+        f.bgr[488:556, 650:860] = recovery_scene().bgr[488:556, 650:860]
+    return f
+
+
+def test_four_tails_steps_off_visible_fire_once_or_heads_to_confirmed_water():
+    fight = TailBattle()
+    f = ground_fire_scene()
+    x, y, ms = fight.step(f, 17, (386, 189))
+    assert x == 328 and y < 650 and 400 < ms < 750
+    assert fight.step(f, 23, (386, 189)) is None
+    x, y, ms = fight.step(ground_fire_scene(water=True), 27, (386, 189))
+    assert x > 400 and y < 826 and ms <= 1050
+
+
+@pytest.mark.parametrize('case', ['no-notice', 'another-player', 'no-fire', 'no-ring', 'blocked',
+                                  'wrong-stage', 'all-orange', 'no-red', 'ally'])
+def test_fire_notice_never_guesses_water_or_steers_on_teammate_or_skill_effects(case):
+    f = ground_fire_scene(warning=case != 'no-notice', ring=case != 'no-ring',
+                          fire={'another-player': 840, 'no-fire': None}.get(case, 482),
+                          water=case in ('another-player', 'no-fire', 'no-ring'),
+                          stage='six_hosts' if case == 'wrong-stage' else 'four_beasts')
+    if case == 'blocked':
+        f.bgr[600:680, 310:405] = (30, 160, 249)
+    if case == 'all-orange':
+        f.bgr[767:, 422:1200] = (25, 190, 249)
+    if case == 'no-red':
+        f.bgr[767:, 422:550] = (40, 36, 46)
+        f.bgr[777:797, 438:524] = (25, 190, 249)
+    if case == 'ally':
+        f.bgr[780:, 280:420] = (160, 104, 40)
+    assert TailBattle().step(f, 17, (386, 189)) is None
+
+
+def test_four_tails_waits_for_a_current_ring_after_the_ground_fire_warning():
+    fight = TailBattle()
+    assert fight.step(scene('four_beasts'), 6, (386, 189)) is None
+    assert fight.step(ground_fire_scene(ring=False), 17, (386, 189)) is None
+    assert fight.step(ground_fire_scene(warning=False, ring=False), 21, (386, 189)) is None
+    assert fight.step(ground_fire_scene(warning=False), 23, (386, 189))[0] == 328
+    other = TailBattle()
+    assert other.step(ground_fire_scene(ring=False), 17, (386, 189)) is None
+    assert other.step(ground_fire_scene(warning=False), 26, (386, 189)) is None
+
+
+def test_four_tails_does_not_search_blindly_in_a_flash_when_ranked_first():
+    fight = TailBattle()
+    f = scene('four_beasts')
+    f.bgr[110:] = 249
+    for elapsed in (6, 18, 32):
+        assert fight.step(f, elapsed, (386, 189)) is None
+
+
 def test_host_interrupted_opener_waits_for_feet_before_turning():
     f = scene('six_hosts')
     zero = (438, 0)
