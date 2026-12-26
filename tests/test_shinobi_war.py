@@ -317,6 +317,69 @@ def gold_scene(feet=None, target=None, *, missing=None, fire=False):
     return frame
 
 
+def smoke_wall(x=1120, *, false_ring=True, teammate=False):
+    f = gold_scene()
+    if false_ring:
+        # 排行遮住闪光的中央，最亮的部分反而绕着一条暗缝。
+        f.feet = 189, 502
+        f.hsv[465:540, 100:278] = (0, 12, 249)
+        f.hsv[490:514, 143:235] = (90, 50, 108)
+        f.hsv[519:532, 160:231] = (92, 130, 241)
+    if x is not None:
+        ring = np.zeros((810, 1440), np.uint8)
+        cv2.ellipse(ring, (x, 490), (84, 28), 0, 0, 360, 1, 10)
+        f.hsv[ring > 0] = (103, 100, 169)
+        for dx, dy in ((-75, 0), (75, 0), (0, -28), (0, 28)):
+            half = 16 if dx else 5
+            area = np.s_[490+dy-11:490+dy+12, x+dx-half:x+dx+half+1]
+            f.hsv[area][ring[area] > 0] = (110 if teammate else 92, 125, 244)
+    return f
+
+
+@pytest.mark.parametrize('x', [286, 313, 1118, 1166])
+@pytest.mark.parametrize('width', [0, 24])
+def test_brothers_recheck_both_sides_of_the_ring_after_smoke(x, width):
+    fight = SquadBattle(130, phase=3)
+    f = smoke_wall(x, false_ring=x > 720)
+    for now in (4, 5, 12):
+        assert fight.step(f, now, (433, width)) is None
+    assert fight.wall_ring and abs(fight.wall_ring[1][0] - x) <= 3
+    move = fight.step(smoke_wall(x + 5, false_ring=False), 13.5, (433, width))
+    assert (move[0] - 328) * (x - 720) < 0 and move[1] > 826 and 500 < move[2] < 800
+    assert fight.step(f, 15, (433, width)) is None
+
+
+@pytest.mark.parametrize('reason', ['flash_only', 'teammate', 'middle', 'missing_side', 'solid', 'new_side',
+                                    'progress', 'gap', 'unknown', 'strong', 'fireball', 'arrow'])
+def test_brothers_smoke_needs_two_current_unambiguous_observations(reason, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    for t in (4, 5, 12):
+        assert fight.step(smoke_wall(), t, (433, 24)) is None
+    assert fight.wall_ring
+    x = {'middle': 840, 'new_side': 301, 'flash_only': None}.get(reason, 1120)
+    current = smoke_wall(x, false_ring=reason != 'new_side', teammate=reason == 'teammate')
+    if reason == 'missing_side':
+        current.hsv[450:530, 1160:1240] = 0
+    elif reason == 'solid':
+        current.hsv[482:499, 1090:1150] = (93, 132, 243)
+    elif reason == 'strong':
+        current = gold_scene((690, 540))
+    elif reason == 'fireball':
+        monkeypatch.setattr(current, 'has', lambda name, *_: name == 'war_fireball')
+    elif reason == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    damage = {'progress': (433, 28), 'unknown': None}.get(reason, (433, 24))
+    assert fight.step(current, 16 if reason == 'gap' else 13.6, damage) is None
+
+
+def test_brothers_white_effect_does_not_supply_the_origin_for_a_visible_boss():
+    frame = smoke_wall(None)
+    visible = gold_scene(target=(890, 535))
+    frame.hsv[:, 600:] = visible.hsv[:, 600:]
+    assert brothers_recovery(frame) is None
+    assert brothers_recovery(gold_scene((211, 490), (890, 535)))[0] > 328
+
+
 def test_brothers_banner_delays_opening_without_repeating_the_move():
     frame = gold_scene()
     frame.hsv[325:380, 290:1110] = (15, 200, 233)

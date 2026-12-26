@@ -4,8 +4,8 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, solo_damage, swords_recovery, swords_score, transformed,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_feet, brothers_recovery,
+    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_recovery, swords_score, transformed,
     upper_wall_ring, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
@@ -101,19 +101,22 @@ class SquadBattle:
             if not 0 < self.last_width <= 8 or elapsed - self.last_progress <= 7.5:
                 return
         else:
-            feet = verified_squad_feet(frame)
+            feet = brothers_feet(frame)
             if feet:
                 if abs(feet[0] - 720) > 380:
                     return approach(feet, (724, 525))
                 return
         # 葫芦吸到上沿、倒地时常看不见脚圈。等两帧青圈稳定后再往场内推。
         feet = upper_wall_ring(frame)
+        if not feet and damage is not None:
+            feet = shadow_wall_ring(frame)
         if not feet:
             return
         self.wall_ring = elapsed, feet
         if previous:
             seen, (x, y) = previous
-            if 0 < elapsed - seen <= 3 and abs(feet[0] - x) < 80 and abs(feet[1] - y) < 35:
+            if (0 < elapsed - seen <= 3 and (feet[1] < 425) == (y < 425)
+                    and abs(feet[0] - x) < 80 and abs(feet[1] - y) < 35):
                 return approach(feet, (720, 525))
 
     def step(self, frame, elapsed, damage):
