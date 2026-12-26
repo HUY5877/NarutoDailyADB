@@ -26,6 +26,8 @@ def field_circle(area, template):
 
 def small_player_feet(frame, minimum=.40):
     """远景只认本号的亮青色小圈，排除队友的暗蓝圈和头顶特效。"""
+    if frame.impact_flash:
+        return
     score, x, y = field_circle(player_glow(frame.hsv[298:760]), _SMALL_RING)
     # 蓝白技能闪光也有弧形外沿。脚圈中央应能看到地面，整片发白时不据此转身。
     if score > minimum and y >= 432 and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 220:
@@ -34,6 +36,8 @@ def small_player_feet(frame, minimum=.40):
 
 def squad_feet(frame):
     """小战镜头拉近时，较大的青色脚圈会超出常规脚圈模板。"""
+    if frame.impact_flash:
+        return
     feet = frame.feet
     if feet:
         # 近景里队友的暗蓝圈也可能符合常规模板。先核对这个位置有没有本号的亮青色。

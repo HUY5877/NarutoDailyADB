@@ -656,6 +656,19 @@ class Frame:
         return cv2.inRange(self.hsv[top:bottom], (87, 49, 177), (111, 255, 255))
 
     @cached_property
+    def impact_flash(self):
+        """黑白冲击特效夹着长条青光，局部既能匹配脚圈，中心也未必发白。"""
+        field = self.hsv[298:758:4, ::4]
+        size = field.shape[0] * field.shape[1]
+        white = cv2.countNonZero(cv2.inRange(field, (0, 0, 235), (179, 32, 255)))
+        if white < size * .08:
+            return False
+        # 黑底和白底的冲击帧交替出现。单独的白光、暗场、蓝色水面或头顶大字都不算。
+        black = cv2.countNonZero(cv2.inRange(field, (0, 0, 0), (179, 255, 32)))
+        return (black >= size * .08 and white + black >= size * .32
+                and cv2.countNonZero(cv2.inRange(field, (85, 37, 203), (99, 255, 255))) >= size * .02)
+
+    @cached_property
     def feet(self):
         # 自己的脚下是亮蓝圈，队友为暗蓝色。两种缩放分别匹配，避开小地图。
         blue = self.foot_ring_mask(430, 805)

@@ -12,6 +12,11 @@ class SquadFrame(Frame):
     mode_y = 395
     result_label = None
 
+    @cached_property
+    def feet(self):
+        if not self.impact_flash:
+            return super().feet
+
     def ticket_prompt(self):
         # 十二人本仅允许练习。确认、取消和「消耗团本挑战券」同时出现就取消，不依赖副本名。
         return self.has('cost', .92)

@@ -643,6 +643,88 @@ def test_zetsu_never_aims_at_a_dim_ally_or_white_skill_flash(effect):
     assert move == (588, 826, 300)
 
 
+def zetsu_impact(omit=None, x=72, y=635, *, template='ring'):
+    """斜向速度线局部比脚圈更像模板。用完整的假脚圈验证不能只看局部得分。"""
+    from naruto_team_raid.shinobi_war.raid import WarFrame
+
+    image = screen('war_zetsu')
+    image[298:758] = (64, 95, 47)
+    if omit != 'white':
+        image[298:758, 595:1050] = 255
+    if omit != 'black':
+        image[298:758, 255:580] = 0
+    if omit != 'cyan':
+        cv2.line(image, (265, 410), (1044, 588), (244, 216, 45), 31)
+    if template:
+        ring = markers()[template]
+        h, w = ring.shape
+        image[y-h//2:y+h//2, x-w//2:x+w//2][ring != 0] = (244, 216, 45)
+    for row, width in [(386, 189), (433, 124), (480, 41)]:
+        image[row+27:row+34, 32:32+width] = (18, 83, 224)
+    return WarFrame(image)
+
+
+@pytest.mark.parametrize('x,template', [(72, 'ring'), (1365, 'ring'), (100, 'glow'), (1310, 'glow')])
+def test_squad_impact_blocks_local_foot_matches_even_with_a_dark_center(x, template):
+    from naruto_team_raid.pursuit import squad_feet, verified_squad_feet
+    from naruto_team_raid.tailed_beasts.raid import BeastFrame
+
+    f = zetsu_impact(x=x, template=template)
+    assert Frame(f.bgr).feet == (x, 635)
+    for scene in (f, BeastFrame(f.bgr)):
+        assert scene.feet is None
+        assert squad_feet(scene) is None and verified_squad_feet(scene) is None
+
+
+@pytest.mark.parametrize('background,expected', [('black', True), ('white', True), ('partial', False)])
+def test_impact_checks_both_light_and_dark_streaks_across_the_field(background, expected):
+    f = zetsu_impact()
+    if background == 'black':
+        f.bgr[301:758, 790:1050] = 0
+    elif background == 'white':
+        f.bgr[298:758, 255:410] = 255
+    else:
+        f.bgr[298:758, 255:410] = (64, 95, 47)
+        f.bgr[298:758, 790:1050] = (64, 95, 47)
+    assert f.impact_flash is expected
+    assert (f.feet is None) == expected
+
+
+@pytest.mark.parametrize('size', [(84, 28), (62, 20)])
+def test_squad_impact_cannot_recover_a_streak_as_a_near_or_far_ring(size):
+    from naruto_team_raid.pursuit import small_player_feet, squad_feet, verified_squad_feet
+
+    f = zetsu_impact(template=None)
+    cv2.ellipse(f.hsv, (1173, 536), size, 0, 0, 360, (92, 140, 244), 9)
+    f.feet = None
+    assert squad_feet(f) is None and small_player_feet(f) is None and verified_squad_feet(f) is None
+
+
+@pytest.mark.parametrize('omit', ['white', 'black', 'cyan'])
+@pytest.mark.parametrize('x', [72, 1164])
+def test_zetsu_keeps_real_turn_after_impact_without_waiting_another_cooldown(omit, x):
+    fight = SquadBattle(130, phase=1)
+    assert fight.step(zetsu_impact('cyan', x=1164), 1, (480, 43)) is None
+    assert fight.step(zetsu_impact(), 5, (480, 41)) is None
+    assert fight.damage_watch.active and fight.last_move is None
+    assert fight.last_width == 41 and fight.last_progress == 1
+    dx, dy, _ = fight.step(zetsu_impact(omit, x, 456), 6, (480, 41))
+    assert (dx - 328) * (x - 720) < 0 and dy > 826
+
+
+@pytest.mark.parametrize('case', ['zero', 'low', 'stalled', 'rising'])
+def test_zetsu_never_uses_impact_for_blind_retry_or_stale_ring(case):
+    fight = SquadBattle(130, phase=1)
+    width = {'zero': 0, 'low': 41, 'stalled': 129, 'rising': 41}[case]
+    f = zetsu_impact()
+    for t in (2, 3, 6, 13):
+        damage = (480, 56 if case == 'rising' and t == 13 else width)
+        assert fight.step(f, t, damage) is None
+    assert fight.last_move is None and fight.low_ring is None and fight.retries == 0
+    if case == 'rising':
+        assert fight.hit and fight.last_width == 56 and fight.last_progress == 13
+
+
 @pytest.mark.parametrize('phase', [1, 2])
 def test_swordsmen_opening_before_first_map_waits_then_approaches_once(phase):
     # 第一战可能从前一阶段直达，顶部战斗头像比地图左移 17 像素。

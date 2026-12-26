@@ -145,7 +145,7 @@ class SquadBattle:
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
-            if (not action and elapsed < 1.8 and self.last_move is None and not self.hit
+            if (not action and elapsed < 1.8 and self.last_move is None and not self.hit and not frame.impact_flash
                     and (damage is None or damage[1] == 0)):
                 action = war_opening(frame, elapsed, zetsu=self.target == '白绝')
             if action:
@@ -169,6 +169,10 @@ class SquadBattle:
                 feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
+        if self._war_skirmish and frame.impact_flash:
+            # 不跨过全屏特效拼接脚圈或箭头，也不走零伤、停滞时的试探步。保留伤害进展。
+            self.low_ring = self.chase.side = None
+            return
         recovery = None
         recent_fire = elapsed - self.last_ground_fire <= 4.5
         stalled = self.hit and (low and elapsed - self.last_progress >= 3
