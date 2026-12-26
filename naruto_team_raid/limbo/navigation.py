@@ -148,11 +148,24 @@ def _vertical(way, attempt, feet, gate, attack):
     return dx, 826 + sign * dy, duration
 
 
-def travel(frame, way, attempt, *, spawn=False):
+def travel(frame, way, attempt, *, spawn=False, camp=False):
     """每次只走一段。重新读小地图后，同一方向仍未过门时才增加尝试次数。"""
     if way not in ('up', 'down', 'left', 'right'):
         return None
     feet, gate = player_ring(frame), portal(frame, way)
+    if camp and way == 'right' and feet and not frame.attack_button and attempt < 7:
+        # 三阶段营地的右门比普通侧门高。远处看清箭头时对准箭头本身，
+        # 角色盖住箭头后只在右墙附近按当前脚圈调高，不把背景亮斑当成入口。
+        score, x, y = gate
+        visible = score >= .76 and x >= 1190 and 470 <= y <= 585
+        if visible and feet[0] < 1200:
+            return _steer(min(1560, 1920 - feet[0]), y - feet[1], 3100)
+        if feet[0] >= 1200 and attempt:
+            dy = (y if visible else 540) - feet[1]
+            if dy < -34 or (visible and dy > 34):
+                return _steer(75, dy, 680)
+            if visible or attempt <= 3:
+                return 626, 818, 890
     # 第二阶段出生房只有右门。人物遮住箭头时先沿墙向上靠拢，避免在门下反复横移。
     if (spawn and way == 'right' and 0 < attempt < 5 and not frame.attack_button
             and feet and feet[0] > 1200 and gate[0] < .75):

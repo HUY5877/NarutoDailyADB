@@ -119,6 +119,43 @@ def test_camp_return_follows_own_name_at_right_wall_when_ring_is_gone(y, expecte
     assert return_from_camp(f, player) is None
 
 
+@pytest.mark.parametrize('x,y', [(1337, 644), (1287, 602), (1351, 598), (1277, 602)])
+def test_camp_right_door_hidden_by_own_ring_corrects_up_from_below(monkeypatch, x, y):
+    from naruto_team_raid.limbo import navigation
+
+    f = scene()
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.65, 1070, 512))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (x, y))
+    for attempt in (2, 4, 5, 6):
+        dx, dy, ms = travel(f, 'right', attempt, camp=True)
+        assert dx > 328 and dy < 660 and 260 <= ms <= 680
+    assert travel(f, 'right', 7, camp=True) == travel(f, 'right', 7)
+    assert travel(f, 'right', 2)[1] > 826
+    assert travel(f, 'left', 2, camp=True) == travel(f, 'left', 2)
+    f.attack_button = True
+    assert travel(f, 'right', 2, camp=True) == travel(f, 'right', 2)
+
+
+def test_camp_aligns_to_visible_arrow_then_stops_adjusting_on_arrival(monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    plan = BattlePlan()
+    f = scene()
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.88, 1332, 547))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (900, 527))
+    assert plan.step(f, 3, CAMP, [], 0) == ('waiting', None)
+    way, command = plan.step(f, 3, CAMP, [], 3)
+    assert way == 'right' and 810 <= command[1] <= 845
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1337, 644))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.65, 1070, 512))
+    assert plan.step(f, 3, CAMP, [], 6)[1][1] < 650
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1320, 533))
+    assert plan.step(f, 3, CAMP, [], 8) == ('right', (626, 818, 890))
+    f.attack_button = True
+    assert plan.step(f, 3, BOSS_ROOM, [], 10) == ('waiting', None)
+    assert plan.step(f, 3, BOSS_ROOM, [], 11) == ('fight', None)
+
+
 def test_no_camp_correction_for_teammate_or_active_blue_ring():
     f = scene()
     player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
