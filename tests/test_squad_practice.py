@@ -2,9 +2,11 @@
 from types import SimpleNamespace
 
 import cv2
+import numpy as np
 import pytest
 
 from naruto_daily.common.visual import VisualError
+from naruto_team_raid.member import RaidMember
 from naruto_team_raid.pain.raid import PainPractice
 from naruto_team_raid.shinobi_war.raid import WarPractice
 from naruto_team_raid.squad_raid import REVIVE, SquadFight
@@ -658,30 +660,110 @@ def test_flag_in_second_seat_overrides_order_even_after_two_loading_frames():
         assert bool(captain.is_captain) == (seat == (3, 2))
 
 
+def named_home(seed=193, dy=0):
+    home = picture('ninja')
+    strokes = np.random.default_rng(seed).integers(0, 2, size=(19, 104), dtype=np.uint8) * 245
+    home.bgr[16+dy:35+dy, 226:330] = strokes[..., None]
+    return home
+
+
 def test_retry_waits_for_profile_to_slide_in_before_opening_hall():
     home = picture('ninja')
-    ready = picture('ninja')
-    r = setup_raid(WarPractice, home, ready, hall(), selected(WarPractice, '普通'))
-    r.home_member = lambda f: 'verified' if f is ready else None
+    ready = named_home()
+    r = setup_raid(WarPractice, home, ready, named_home(), hall(), selected(WarPractice, '普通'))
     assert r.select(home).page == 'war'
-    assert r.member == 'verified' and len(r.client.taps) == 2
+    assert r.member.matches_profile(RaidMember.from_home(ready)) and len(r.client.taps) == 2
 
 
 @pytest.mark.parametrize('cls', RAIDS)
 @pytest.mark.parametrize('start', ['hall', 'menu', 'selected'])
 def test_first_entry_outside_home_checks_profile_before_squad_practice(cls, start):
-    home = picture('ninja')
+    home = named_home()
     chosen = selected(cls, '修罗')
     menu = scene(cls, 'menu', 'back', 'challenge', cross=(1345, 46))
     first = {'hall': hall(), 'menu': menu, 'selected': chosen}[start]
     exits = [] if start == 'hall' else [hall()]
     free = scene(cls, 'no_reward', 'cancel', 'confirm')
-    r = setup_raid(cls, *exits, home, home, hall(), menu, chosen, free, lobby(cls, '修罗'), mode='修罗')
+    r = setup_raid(cls, *exits, home, home, named_home(), hall(), menu, chosen, free,
+                   lobby(cls, '修罗'), mode='修罗')
     r.member = None
-    r.home_member = lambda f: 'verified' if f is home else None
     assert r.enter(r.select(first), True).page == 'teams'
-    assert r.member == 'verified'
+    assert r.member.matches_profile(RaidMember.from_home(home))
     assert r.client.taps[:len(exits)+1] == [(167, 1021)] * len(exits) + [(1857, 51)]
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('dy', [-8, -7, -6, -4, 4])
+def test_squad_retry_does_not_replace_a_confirmed_name_with_a_sliding_profile(cls, dy):
+    moved = named_home(dy=dy)
+    assert RaidMember.from_home(moved) is not None
+    r = setup_raid(cls, moved, named_home(dy=1), hall(), selected(cls, '普通'))
+    r.confirmed_member = r.member = RaidMember.from_home(named_home())
+    assert r.select(moved).page == cls.frame_type.selected_page
+    assert r.member is r.confirmed_member
+    assert len(r.client.taps) == 2
+
+
+@pytest.mark.parametrize('cls', RAIDS)
+def test_squad_first_profile_needs_two_consecutive_aligned_names(cls):
+    home = named_home()
+    ready = named_home()
+    r = setup_raid(cls, home, picture('ninja'), home, ready)
+    r.member = None
+    confirmed, member = r._home_profile(named_home(dy=-4))
+    assert confirmed is ready and member.matches_profile(RaidMember.from_home(home))
+    assert not r.client.taps
+
+
+@pytest.mark.parametrize('wrong', ['shift', 'other', 'suffix', 'truncated', 'blank'])
+def test_squad_retry_stops_without_tapping_when_the_previous_name_is_not_confirmed(wrong):
+    home = named_home()
+    other = named_home(seed=491)
+    if wrong == 'shift':
+        home = named_home(dy=4)
+    elif wrong == 'other':
+        home = other
+    elif wrong == 'suffix':
+        home.bgr[16:35, 320:330] = other.bgr[16:35, 320:330]
+    elif wrong == 'truncated':
+        home.bgr[16:35, 299:330] = 0
+    else:
+        home.bgr[11:40, 222:402] = 255
+    assert RaidMember.from_home(home) is not None
+    r = setup_raid(WarPractice, *[home] * 16)
+    r.confirmed_member = r.member = RaidMember.from_home(named_home())
+    with pytest.raises(VisualError, match='昵称'):
+        r.select(home)
+    assert not r.client.taps and 8 <= r.client.time < 9
+
+
+def test_blank_bright_transition_cannot_confirm_itself_as_a_name():
+    home = named_home()
+    home.bgr[11:40, 222:402] = 255
+    player = RaidMember.from_home(home)
+    assert player is not None and not player.matches_profile(player)
+
+
+@pytest.mark.parametrize('damage', [None, (433, 0), (480, 36)])
+def test_squad_retry_can_only_reuse_a_template_that_identified_a_damage_row(damage):
+    r = setup_raid(WarPractice)
+    r.member.damage_bar = lambda f: damage
+    fight = SquadFight(r)
+    fight.command(scene(WarPractice, 'kinkaku'), 0)
+    assert r.confirmed_member is (None if damage is None else r.member)
+
+
+def test_squad_new_run_cannot_inherit_a_previous_confirmed_profile():
+    r = setup_raid(WarPractice, scene(WarPractice, 'mission', 'ten'),
+                   hall(), *[picture('ninja')] * 18)
+    r.member = r.confirmed_member = RaidMember.from_home(named_home())
+    with pytest.raises(VisualError, match='当前任务未完成'):
+        r.run(180)
+    assert r.confirmed_member is None and r.member is None
+    with pytest.raises(VisualError, match='昵称'):
+        r.run(180)
+    assert r.confirmed_member is None and r.member is None
+    assert r.client.taps == [(1857, 51)]
 
 
 def test_first_entry_does_not_leave_an_active_squad_challenge():

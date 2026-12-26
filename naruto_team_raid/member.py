@@ -53,6 +53,24 @@ class RaidMember:
             return None
         return cls(band[:, :end + 3].copy())
 
+    def matches_profile(self, other):
+        """只比较本次任务的两张完整昵称。留出一像素抖动，拒绝滑动中的裁切和相同前缀。"""
+        width = min(self.name.shape[1], other.name.shape[1])
+        if width < 31 or abs(self.name.shape[1] - other.name.shape[1]) > 2:
+            return False
+        sample = self.name[1:-1, 1:width-1]
+        area = other.name[:, :width]
+        # 纯色过场也会通过亮列筛选，常量模板的归一化相关度没有意义。
+        if np.ptp(sample) < 60 or np.ptp(area) < 60:
+            return False
+        score, x, y = _match(area, sample)
+        if score < .88:
+            return False
+        aligned = area[y:y+sample.shape[0], x:x+sample.shape[1]]
+        # 长昵称只有末字不同时，整行的相关度也可能很高。
+        return all(_match(a, b)[0] >= .80 for a, b in zip(
+            np.array_split(sample, 4, axis=1), np.array_split(aligned, 4, axis=1)))
+
     def seat(self, frame):
         """返回小队号和队内位置，均从 1 开始。团长可能在准备前换位。"""
         if not frame.has('room_id') or not frame.twelve_seats:

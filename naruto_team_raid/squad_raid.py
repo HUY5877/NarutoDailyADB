@@ -80,6 +80,9 @@ class SquadFight(Combat):
             self.zero_since = None
             self.reported_zero = False
         damage = self.raid.member.damage_bar(frame)
+        if damage is not None:
+            # 包括明确的零伤害。读到本号行才证明这张主页昵称可用于本次任务的重试。
+            self.raid.confirmed_member = self.raid.member
         move = self.battle.step(frame, now - self.started, damage)
         # 只在能认出本号所在行时记录。看不清伤害条不能当成零伤害。
         if not self.reported_damage:
@@ -262,6 +265,25 @@ class SquadPractice(TeamRaid):
         if difficulty not in ('普通', '修罗'):
             raise ValueError('练习难度仅支持普通或修罗')
         self.difficulty = difficulty
+        self.confirmed_member = None
+
+    def _home_profile(self, frame):
+        # 资料栏滑入途中也可能截到一行看似完整的昵称，错几像素就会丢掉整场伤害和队号。
+        end = self.clock() + 8
+        previous = None
+        while True:
+            current = self.home_member(frame)
+            if current is not None:
+                if self.confirmed_member is not None:
+                    if self.confirmed_member.matches_profile(current):
+                        return frame, self.confirmed_member
+                elif previous is not None and previous.matches_profile(current):
+                    return frame, current
+            if self.clock() >= end:
+                raise VisualError('未从主页确认本号昵称，停止组队')
+            previous = current
+            self.pause(.45)
+            frame = self.wait('home', timeout=3)
 
     def select(self, frame):
         # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
@@ -269,14 +291,6 @@ class SquadPractice(TeamRaid):
                 and not frame.challenge_active):
             self.return_home(frame)
             frame = self.wait('home')
-        # 退出原房后「忍者挑战」比左上角资料栏先出现，等昵称显示再进大厅。
-        if frame.page == 'home':
-            end = self.clock() + 8
-            while self.home_member(frame) is None:
-                if self.clock() >= end:
-                    raise VisualError('未从主页确认本号昵称，停止组队')
-                self.pause(.45)
-                frame = self.wait('home', timeout=3)
         return super().select(frame)
 
     def enter(self, frame, practice, *, retry=False):
@@ -294,4 +308,8 @@ class SquadPractice(TeamRaid):
     def run(self, seconds, *, practice=True, max_retries=2):
         if practice is not True:
             raise VisualError('十二人团仅支持无奖励练习')
-        return super().run(seconds, practice=True, max_retries=max_retries)
+        try:
+            return super().run(seconds, practice=True, max_retries=max_retries)
+        finally:
+            # 只在这一轮自动重试之间保留昵称，不带到下次任务。
+            self.member = self.confirmed_member = None
