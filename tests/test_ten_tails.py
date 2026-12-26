@@ -1746,6 +1746,39 @@ def test_ten_tails_returning_does_not_consume_the_first_move(stage, pos):
     assert len(device.moves) == 1 and not device.taps
 
 
+@pytest.mark.parametrize('case', [
+    'edge', 'wide', 'low', 'one_pixel', 'shifted', 'too_far', 'isolated', 'broken', 'red', 'blue',
+    'portrait', 'black', 'no-hp', 'no-number', 'no-dots', 'dim',
+])
+def test_empty_hp_only_ignores_a_pale_stroke_continuing_past_the_right_edge(case):
+    pos = (1, 0)
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 2, pos, 'fight', 1
+    image = returning_frame(2, pos, case).bgr
+    image[45, 227:229] = (96, 96, 123)
+    image[46:48, 226:229] = (120, 120, 139)
+    if case == 'wide':
+        image[46:48, 224:229] = 240
+    elif case == 'one_pixel':
+        image[44, 112] = (21, 73, 226)
+    elif case == 'shifted':
+        image[44, 110] = (21, 73, 226)
+    elif case == 'too_far':
+        image[46, 223:229] = 210
+    elif case == 'isolated':
+        image[47, 224] = 210
+    elif case == 'broken':
+        image[46, 228] = 20
+    elif case == 'red':
+        image[46, 226] = (21, 73, 226)
+    elif case == 'blue':
+        image[47, 227] = (177, 73, 29)
+    battle.step(Frame(image), 2, pos, None)
+    assert not device.moves
+    assert bool(device.taps) == (case not in ('edge', 'wide'))
+
+
 def test_ten_tails_dead_frame_drops_prior_arrow_without_claiming_a_boss_attack():
     device = Device()
     battle = Battle(device.raid())

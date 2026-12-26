@@ -25,7 +25,13 @@ def fallen_before_return(frame, *, faint_slot=False):
         if face.max() > 60 or face.mean() < 12 or frame.bgr[41:48, 108:228].max() > 51:
             return False
     elif hp.max() > 115:
-        return False
+        # 伤害飘字的白边会压住空槽末端。只忽略最右四列中逐行连到槽外的灰白亮边，
+        # 血条起点的一点残血、孤立亮点或带颜色的亮点都保留出招。
+        edge = frame.hsv[41:48, 224:229]
+        bright = edge[:, :, 2] > 115
+        if (frame.bgr[41:48, 108:224].max() > 115 or (edge[:, :, 1][bright] > 80).any()
+                or (bright[:, :-1] & ~bright[:, 1:]).any()):
+            return False
     # 空槽仍有暗红底色。黑屏、特效遮罩或剩余一小截亮血都不据此停手。
     blue, green, red = cv2.split(hp)
     gap = 3 if faint_slot else 5
