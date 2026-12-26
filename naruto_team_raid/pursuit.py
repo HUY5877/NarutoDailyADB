@@ -84,17 +84,27 @@ def _visible(region):
     return cv2.matchTemplate(bright, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .86
 
 
+def _arrow_regions(frame):
+    return cv2.flip(frame.hsv[355:466, 15:129], 1), frame.hsv[355:466, 1202:1320]
+
+
 def enemy_side(frame):
-    left = _visible(cv2.flip(frame.hsv[355:466, 15:129], 1))
-    right = _visible(frame.hsv[355:466, 1202:1320])
+    left, right = map(_visible, _arrow_regions(frame))
     if left != right:
         return 'left' if left else 'right'
+
+
+def _dim_arrow(region):
+    # 轮墓奥义压暗整幅画面时，原来的亮度下限会截断橙箭头。仅接受轮廓完整的暗橙色。
+    orange = cv2.inRange(region, (4, 122, 75), (24, 255, 135))
+    return cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() >= .90
 
 
 class Pursuit:
     """同一场战斗连续两帧指向同一侧才移动，避免特效闪过或连续冲过头。"""
 
-    def __init__(self):
+    def __init__(self, *, confirm_dim=False):
+        self.confirm_dim = confirm_dim
         self.side = None
         self.last_seen = 0
         self.next_move = 0
@@ -102,7 +112,15 @@ class Pursuit:
     def observe(self, frame, now):
         """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
         side = enemy_side(frame)
-        confirmed = side is not None and side == self.side and 0 < now - self.last_seen < 2.8
+        fresh = 0 < now - self.last_seen < 2.8
+        if (self.confirm_dim and self.side and not side and fresh and now >= self.next_move
+                and not frame.impact_flash):
+            # 暗箭头只复核上一帧的清晰方向，不能单独发起追击或在冷却期间延续方向。
+            left, right = _arrow_regions(frame)
+            same, other = (left, right) if self.side == 'left' else (right, left)
+            if _dim_arrow(same) and not _visible(other) and not _dim_arrow(other):
+                side = self.side
+        confirmed = side is not None and side == self.side and fresh
         self.side, self.last_seen = side, now
         return confirmed
 

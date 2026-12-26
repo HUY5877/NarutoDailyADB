@@ -415,6 +415,62 @@ def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monke
     assert act(9) == act(10) == act(11) == ('fight', None)
 
 
+def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
+    frame = frame or scene()
+    points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+    if side == 'left':
+        points[:, 0] = 1331 - points[:, 0]
+    cv2.fillPoly(frame.bgr, [points], color)
+    if obscure:
+        x = 42 if side == 'left' else 1230
+        frame.bgr[400:427, x:x+62] = 0
+    return frame
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+def test_madara_confirms_dark_arrow_only_after_a_clear_one(side, x):
+    from naruto_team_raid.pursuit import enemy_side
+    boss = MadaraBattle()
+    clear = arrow_frame(side)
+    dim = arrow_frame(side, (7, 49, 94))
+    assert enemy_side(clear) == side and enemy_side(dim) is None
+    assert boss.move(clear, 13) is None
+    assert boss.move(arrow_frame(side, (8, 60, 115), obscure=True), 14) is None
+    assert boss.move(clear, 15) is None
+    assert boss.move(dim, 17.1) == (x, 849, 920)
+    assert boss.move(clear, 18) is None
+    assert boss.move(dim, 19) is None
+    assert boss.move(dim, 21.5) is None
+
+
+@pytest.mark.parametrize('case', ['stale', 'partial', 'opposite', 'both-dark', 'both-bright', 'mixed',
+                                  'too-dark', 'not-orange', 'flash', 'no-first', 'dark-first', 'negative-time'])
+def test_madara_ignores_ambiguous_or_expired_dark_arrows(case):
+    b = MadaraBattle()
+    dim = (7, 49, 94)
+    first = arrow_frame('left', dim) if case == 'dark-first' else arrow_frame('left')
+    if case != 'no-first':
+        assert b.move(first, 12) is None
+    color = {'too-dark': (3, 22, 55), 'not-orange': (15, 117, 14),
+             'both-bright': (18, 111, 247)}.get(case, dim)
+    f = arrow_frame('right' if case == 'opposite' else 'left', color, obscure=case == 'partial')
+    if case in ('both-dark', 'both-bright', 'mixed'):
+        arrow_frame('right', dim if case == 'both-dark' else (18, 111, 247), frame=f)
+    if case == 'flash':
+        f.impact_flash = True
+    assert b.move(f, {'stale': 15.2, 'negative-time': 11}.get(case, 13.1)) is None
+    assert b.move(arrow_frame('left', dim), 14) is None
+
+
+def test_dark_arrow_confirmation_does_not_apply_to_other_raids():
+    from naruto_team_raid.pursuit import Pursuit
+    b = Pursuit()
+    assert b.follow(arrow_frame('left'), 15) is None
+    assert b.follow(arrow_frame('left', (7, 49, 94)), 17.1) is None
+    assert b.follow(arrow_frame('left'), 18.2) is None
+    assert b.follow(arrow_frame('left'), 19.4) == (52, 849, 920)
+
+
 def test_madara_follows_arrow_before_falling_back_to_the_center(monkeypatch):
     from naruto_team_raid.limbo import battle
     from naruto_team_raid import pursuit
