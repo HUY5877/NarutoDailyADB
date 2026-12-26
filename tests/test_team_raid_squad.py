@@ -119,6 +119,50 @@ def crowded_map(phase=2, *extra):
     return draw('squad_switch', 'squad_stats', 'squad_column', 'phase_time', f'phase_{phase}', *extra)
 
 
+def test_war_swordsmen_crowded_return_steps_aside_once_and_needs_fresh_authority():
+    captain = SquadCaptain(130, (4, 2))
+    captain.battle()
+    frame = crowded_map(2, 'war_swords', 'war_fuguki')
+    frame.hsv[5:56, 860:896, 2] = 156
+    for t in range(8):
+        assert captain.step(frame, t, None, None) is None
+    assert captain.step(frame, 8, None, None) == ('移出人群复核队号', (600, 794, 740))
+    for t in range(9, 22):
+        assert captain.step(frame, t, None, None) is None
+    assert not captain.is_captain and not captain.attempt
+    assert captain.step(frame, 22, False, 4) is None
+    assert captain.step(frame, 23, True, 4) is None
+    assert not captain.is_captain
+    assert captain.step(frame, 24, True, 4) is None
+    assert captain.is_captain
+    assert captain.step(frame, 25, True, 4)[0] == '西瓜山'
+
+
+@pytest.mark.parametrize('reason', ['phase', 'header', 'flag', 'member', 'squad', 'popup', 'gap', 'battle', 'wait'])
+def test_war_swordsmen_step_aside_requires_continuous_unknown_role_on_same_map(reason):
+    captain = SquadCaptain(130, (4, 2))
+    frame = crowded_map(2, 'war_swords')
+    for t in range(13):
+        view, flag, squad = frame, None, None
+        if t == 6:
+            if reason == 'phase':
+                view = crowded_map(3, 'war_swords')
+            elif reason == 'header':
+                view = crowded_map(2)
+            elif reason in ('flag', 'member'):
+                flag = reason == 'flag'
+            elif reason == 'squad':
+                squad = 4
+            elif reason == 'battle':
+                captain.battle()
+            elif reason in ('popup', 'wait'):
+                view = crowded_map(2, 'war_swords', 'confirm' if reason == 'popup' else 'squad_wait_captain')
+        if reason == 'gap' and 5 <= t <= 8:
+            continue
+        assert captain.step(view, t, flag, squad) is None
+    assert not captain.is_captain and not captain.attempt
+
+
 def test_hidden_beast_member_steps_aside_once_per_phase_then_rechecks_identity():
     captain = SquadCaptain(140, (2, 3))
     for phase, start in ((2, 0), (3, 50)):

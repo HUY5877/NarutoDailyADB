@@ -75,9 +75,10 @@ class SquadCaptain:
             return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
     def _step_aside(self, frame, now):
-        # 尾兽战场开局和转场都会叠在出生点。第一阶段多等几秒，让队长先选关。
+        # 尾兽转场、忍刀七人众战后回图时多人可能叠在同一点。挪开只为复核，不推断权限。
         phase = map_phase(frame)
         if (phase not in (1, 2, 3) or phase in self.stepped_aside
+                or (self.level == 130 and (phase != 2 or not frame.has('war_swords', .68)))
                 or (phase == 1 and not frame.has('beast_hosts_header', .71))):
             self.hidden_name = None
             return
@@ -100,7 +101,7 @@ class SquadCaptain:
         if frame.page or not on_team_map(frame):
             self.transition()
             return None
-        if self.level == 140 and not self.is_captain and flag is None and squad is None:
+        if self.level in (130, 140) and not self.is_captain and flag is None and squad is None:
             action = self._step_aside(frame, now)
             if action:
                 return action
