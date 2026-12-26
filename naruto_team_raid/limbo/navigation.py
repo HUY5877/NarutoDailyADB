@@ -23,15 +23,23 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
         return 570, 696, 454
 
 
-def return_from_camp(frame, member):
+def return_from_camp(frame, member, *, attempt=0):
     """复活后脚下光圈消失时，用本号名牌修正右门高度。只在三阶段营地调用。"""
     if frame.attack_button or cannot_leave_camp(frame) or player_ring(frame):
         return None
     feet = respawn_feet(frame, member)
-    if not feet or feet[0] < 1190:
+    if not feet:
+        return None
+    x, y = feet
+    if x < 1190:
+        # 复活点可能紧靠上沿。先短推离开上门一排，再按右门高度横穿营地。
+        # 连续没能离开时交回常规过门流程，不能在同一位置反复按名牌推杆。
+        if attempt < 2 and y < 510:
+            return _steer(92, 568 - y, 620)
+        if attempt < 4 and 510 <= y <= 600:
+            return _steer(min(1560, 1920 - x), 548 - y, 3100)
         return None
     # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。
-    y = feet[1]
     if y > 500:
         return 485, 612, min(1340, max(343, int((y - 449) * 4.7)))
     return 625, 825, 996

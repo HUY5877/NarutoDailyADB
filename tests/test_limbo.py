@@ -156,6 +156,74 @@ def test_camp_aligns_to_visible_arrow_then_stops_adjusting_on_arrival(monkeypatc
     assert plan.step(f, 3, BOSS_ROOM, [], 11) == ('fight', None)
 
 
+def respawn_scene(x, y):
+    player = RaidMember(np.random.default_rng(71).integers(0, 255, (29, 143), dtype=np.uint8))
+    f = scene()
+    f.bgr[y-241:y-209, x-45:x+112] = player.map_name[:, :, None]
+    return f, player
+
+
+@pytest.mark.parametrize('x,y', [(337, 472), (425, 472), (444, 450), (696, 502)])
+def test_return_from_upper_camp_leaves_the_up_door_lane_before_crossing(x, y):
+    f, player = respawn_scene(x, y)
+    assert respawn_feet(f, player) == (x, y)
+    for attempt in (0, 1):
+        dx, dy, ms = return_from_camp(f, player, attempt=attempt)
+        assert 328 < dx < 515 and dy > 998 and 300 <= ms <= 630
+    assert return_from_camp(f, player, attempt=2) is None
+
+
+@pytest.mark.parametrize('x,y', [(424, 540), (424, 564), (966, 589)])
+def test_camp_name_in_door_lane_stays_out_of_upper_row(x, y):
+    f, player = respawn_scene(x, y)
+    dx, dy, ms = return_from_camp(f, player, attempt=3)
+    assert dx > 550 and 790 <= dy <= 865 and 1300 < ms < 2700
+    assert return_from_camp(f, player, attempt=4) is None
+
+
+@pytest.mark.parametrize('problem', ['unknown', 'twin', 'ring', 'combat', 'blocked', 'empty', 'lower'])
+def test_hidden_camp_ring_requires_unique_own_name_and_permission(problem):
+    f, player = respawn_scene(337, 665 if problem == 'lower' else 472)
+    if problem == 'unknown':
+        player = None
+    elif problem == 'twin':
+        f.bgr[311:343, 778:935] = player.map_name[:, :, None]
+    elif problem == 'ring':
+        cv2.ellipse(f.bgr, (602, 572), (92, 28), 0, 0, 360, (245, 199, 42), 10)
+        f = Frame(f.bgr)
+    elif problem == 'combat':
+        f.attack_button = True
+    elif problem != 'lower':
+        stamp(f, 'limbo_' + problem)
+    assert return_from_camp(f, player) is None
+
+
+def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
+    f, player = respawn_scene(337, 472)
+    plan = BattlePlan(player)
+    for t in (0, 1.9):
+        assert plan.step(f, 3, CAMP, [], t) == ('waiting', None)
+    for t in (2.2, 4):
+        way, move = plan.step(f, 3, CAMP, [], t)
+        assert way == 'return' and move[1] > 998
+    assert plan.step(f, 3, CAMP, [], 6) == ('right', travel(f, 'right', 2, camp=True))
+    lane, _ = respawn_scene(424, 540)
+    assert plan.step(lane, 3, CAMP, [], 9)[1][1] == 826
+    wall, _ = respawn_scene(1305, 564)
+    assert plan.step(wall, 3, CAMP, [], 13) == ('return', (485, 612, 540))
+    assert plan.step(f, 3, BOSS_ROOM, [], 16) == ('waiting', None)
+    assert plan.step(f, 3, CAMP, [], 18) == ('waiting', None)
+    assert plan.step(f, 3, CAMP, [], 21)[0] == 'return'
+
+
+def test_second_stage_or_non_camp_room_does_not_use_camp_name_correction():
+    f, player = respawn_scene(337, 472)
+    for phase, tile in ((2, (0, 1)), (2, CAMP), (3, (2, 1)), (3, BOSS_ROOM)):
+        plan = BattlePlan(player)
+        assert plan.step(f, phase, tile, [], 1) == ('waiting', None)
+        assert plan.step(f, phase, tile, [], 4)[0] != 'return'
+
+
 def test_no_camp_correction_for_teammate_or_active_blue_ring():
     f = scene()
     player = RaidMember(np.random.default_rng(8).integers(0, 255, (29, 143), dtype=np.uint8))
