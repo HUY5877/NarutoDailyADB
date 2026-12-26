@@ -392,6 +392,18 @@ def test_solicitation_requires_a_specific_phrase(message):
     assert promotes(message)
 
 
+@pytest.mark.parametrize('message', ['蚪喑嗖某某某', '蚪暗嗖小队', '抖 暗·嗖 AB', '第一行\n蚪喑嗖12'])
+def test_room_ocr_variant_needs_a_search_term_on_the_same_line(message):
+    assert promotes(message)
+
+
+@pytest.mark.parametrize('message', [
+    '蚪喑嗖', '蚪暗嗖甲', '科暗虎小队', '暗嗖小队', '蚪喑\n嗖小队', '蚪喑嗖\n小队', '小蚪喑嗖小队',
+])
+def test_room_similar_characters_or_separate_names_do_not_trigger_an_exit(message):
+    assert not promotes(message)
+
+
 @pytest.mark.parametrize('message', [
     '抖音小南', '团本', '找个车队', '来个大佬', '老板', '抖音\n搜忍者', '队伍已满', '加微笑', '进团加微笑', '进团\n加微',
 ])
