@@ -13,17 +13,23 @@ def active_hud(frame):
     return cv2.countNonZero(number) >= 132 and cv2.countNonZero(chakra) >= 590
 
 
-def fallen_before_return(frame):
+def fallen_before_return(frame, *, faint_slot=False):
     """倒地回营前地图和箭头仍在。头像压暗且血条确实清空时，核对亮着的队标和奥义点。"""
     face = frame.hsv[28:66, 55:82, 2]
     if face.max() > 72 or face.std() < 5:
         return False
     hp = frame.bgr[41:48, 112:228]
-    if hp.max() > 115:
+    if faint_slot:
+        # 轮墓首房的空槽偏灰。放宽红底色差前，要求头像仍有纹理、
+        # 血条连同最左侧几列都处于暗部，压缩后只剩一个亮点也保留出招。
+        if face.max() > 60 or face.mean() < 12 or frame.bgr[41:48, 108:228].max() > 51:
+            return False
+    elif hp.max() > 115:
         return False
     # 空槽仍有暗红底色。黑屏、特效遮罩或剩余一小截亮血都不据此停手。
     blue, green, red = cv2.split(hp)
-    if ((red > blue + 5) & (red > green + 5)).mean() < .60:
+    gap = 3 if faint_slot else 5
+    if ((red > blue + gap) & (red > green + gap)).mean() < .60:
         return False
     return active_hud(frame)
 

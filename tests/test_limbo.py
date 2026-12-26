@@ -489,6 +489,58 @@ def test_limbo_does_not_assume_a_dark_portrait_or_a_red_effect_means_offline(cas
     assert p.step(f, 3, BOSS_ROOM, [], 3) == ('fight', None)
 
 
+def faint_first_portrait():
+    f = limbo_portrait(empty=True)
+    # 一半暗红、一半偏灰。数格外侧更亮的边框不在血量区内。
+    f.bgr[41:48, 112:170] = (23, 24, 33)
+    f.bgr[41:48, 170:228] = (24, 25, 29)
+    return f
+
+
+def test_first_room_stops_only_the_empty_frame_and_resets_madara_direction():
+    plan = BattlePlan()
+    pos = (0, 0)
+    live = limbo_portrait()
+    assert plan.step(live, 1, pos, [], 0) == ('waiting', None)
+    assert plan.step(live, 1, pos, [], 1) == ('fight', None)
+    plan.boss.chase.side = 'left'
+    plan.boss.edge = 'right'
+    assert plan.step(faint_first_portrait(), 1, pos, [], 2) == ('waiting', None)
+    assert plan.boss.chase.side is None and plan.boss.edge is None and not plan.hold
+    assert plan.step(live, 1, pos, [], 3) == ('fight', None)
+    assert plan.step(live, 1, (0, 1), [], 4) == ('waiting', None)
+
+
+@pytest.mark.parametrize('case', [
+    'last-pixel', 'shifted', 'low', 'bright', 'black', 'flat', 'no-dots', 'no-number', 'grey', 'last-room',
+])
+def test_faint_empty_bar_requires_dark_first_room_portrait_and_lit_hud(case):
+    f = faint_first_portrait()
+    if case == 'last-pixel':
+        f.bgr[44, 112] = (27, 83, 200)
+    elif case == 'shifted':
+        f.bgr[41:48, 109] = (23, 32, 70)
+    elif case == 'low':
+        f.bgr[41:48, 113:118] = (25, 83, 245)
+    elif case == 'bright':
+        f.bgr[40:47, 62:76] = 190
+    elif case == 'black':
+        f.bgr[28:66, 55:82] = 0
+        f.bgr[39:41, 59:80] = 33
+    elif case == 'flat':
+        f.bgr[28:66, 55:82] = 35
+    elif case == 'no-dots':
+        f.bgr[56:72, 108:174] = 0
+    elif case == 'no-number':
+        f.bgr[32:69, 13:50] = 0
+    elif case == 'grey':
+        f.bgr[41:48, 112:228] = (28, 26, 30)
+    phase, pos = (3, BOSS_ROOM) if case == 'last-room' else (1, (0, 0))
+    plan = BattlePlan()
+    plan.step(f, phase, pos, [], 0)
+    assert plan.step(f, phase, pos, [], 1) == ('fight', None)
+
+
 def test_limbo_plan_rejoins_madara_when_camp_name_is_visible():
     member = RaidMember(np.random.default_rng(3).integers(0, 255, (29, 143), dtype=np.uint8))
     camp = scene()

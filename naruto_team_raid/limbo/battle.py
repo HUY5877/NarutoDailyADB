@@ -111,9 +111,10 @@ class BattlePlan:
             self.hold = self.hold or (not frame.attack_button and cannot_leave_camp(frame))
             if self.hold:
                 return 'camp', None
-        elif phase == 3 and pos == BOSS_ROOM:
+        elif (phase, pos) in ((1, (0, 0)), (3, BOSS_ROOM)):
             self.hold = False
-            if frame.attack_button and (fallen_before_return(frame) or watching_offline(frame)):
+            if frame.attack_button and (fallen_before_return(frame, faint_slot=phase == 1)
+                                        or phase == 3 and watching_offline(frame)):
                 # 只暂停当前帧，队友视角的箭头和角落位置不能带到复活后。
                 self.boss = MadaraBattle()
                 return WAIT
