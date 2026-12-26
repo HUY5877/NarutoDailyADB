@@ -318,8 +318,8 @@ class HostBattle:
                 move = (604 if feet[0] < 720 else 52), 843, 965
         if not move and damage is not None and stalled and not low_share:
             feet = frame.feet
-            if self.hit and self.width >= 180 and not feet and second_stage(frame):
-                # 排名第一的橙条始终满格。四尾全屏特效遮住本号时不能用满条推断连续打空。
+            if self.hit and self.width >= 180 and not feet:
+                # 第一名橙条始终满格。全屏特效有时连阶段标题也会遮住，满条本身不能证明打空。
                 return
             # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
             if feet and abs(feet[0] - 720) > 220:

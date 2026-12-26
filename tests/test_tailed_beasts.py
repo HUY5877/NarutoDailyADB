@@ -309,11 +309,14 @@ def test_four_tails_waits_for_a_current_ring_after_the_ground_fire_warning():
     assert other.step(ground_fire_scene(warning=False), 26, (386, 189)) is None
 
 
-def test_four_tails_does_not_search_blindly_in_a_flash_when_ranked_first():
+@pytest.mark.parametrize('obscured', [False, True])
+def test_four_tails_does_not_search_blindly_in_a_flash_when_ranked_first(obscured):
     fight = TailBattle()
     f = scene('four_beasts')
     f.bgr[110:] = 249
     for elapsed in (6, 18, 32):
+        if obscured and elapsed > 6:
+            f.mask[:65] = 0
         assert fight.step(f, elapsed, (386, 189)) is None
 
 
