@@ -23,6 +23,17 @@ class Battle(SixPlayerBattle):
         self.cover_until = 0
         self.cover_start = 0
         self.cover_moves = 0
+        self.reached_boss = False
+        self.attacked_boss = False
+
+    def run(self):
+        result = super().run()
+        if result.victory and self.stage == 3 and not self.attacked_boss:
+            # 队友已打完时仍应正常结算，不能因为自己没出招就重开或再次使用门票。
+            detail = '已到最终首领房，未记录到出招' if self.reached_boss else '未确认进入最终首领房'
+            LOGGER.warning('十尾人柱力队伍已胜利，本号%s，最后位置为第 %d 行第 %d 列',
+                           detail, self.pos[1] + 1, self.pos[0] + 1)
+        return result
 
     def move(self, command):
         check_execution()
@@ -121,6 +132,8 @@ class Battle(SixPlayerBattle):
                 self.raid.pause(.25)
                 return
         self.attack(tap)
+        if self.stage == 3 and self.pos == (4, 4):
+            self.attacked_boss = True
 
     def step(self, frame, stage, pos, tap):
         if (stage, pos) != (self.stage, self.pos):
@@ -128,6 +141,8 @@ class Battle(SixPlayerBattle):
                 self.raid.progress(stage + 1, '十尾人柱力进入第 %d 阶段', stage)
             self.previous = self.pos if self.stage == stage else None
             self.stage, self.pos = stage, pos
+            if stage == 3 and pos == (4, 4):
+                self.reached_boss = True
             self.way = None
             self.pursuit = Pursuit()
             self.first_health = HealthWatch()

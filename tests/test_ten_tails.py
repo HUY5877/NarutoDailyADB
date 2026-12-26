@@ -1024,6 +1024,47 @@ def test_second_stage_recovers_when_ring_is_cut_off_at_right_edge():
     assert not Frame(image).clipped_ring_on_right()
 
 
+@pytest.mark.parametrize('col,feet', [(2, (625, 561)), (3, (332, 569)), (2, None)])
+def test_last_row_leaves_the_upper_gate_lane_before_crossing_from_left(col, feet):
+    pos = (col, 4)
+    f = combat(3, pos, 'guide', fist=False)
+    f.feet = feet
+    for previous in ((col - 1, 4), None):
+        x, y, ms = travel(f, 3, pos, previous, 'right', 0)
+        assert x > 500 and y > 900 and 850 <= ms <= 1350
+    assert travel(f, 3, pos, (col, 3), 'right', 0) == (635, 859, 2540)
+
+
+def test_last_row_uses_own_name_instead_of_a_false_ring_on_the_left_door():
+    member = RaidMember(np.random.default_rng(25).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (3, 4)
+    f = combat(3, pos, 'guide', fist=False)
+    f.bgr[225:257, 287:444] = member.map_name[:, :, None]
+    f.feet = (172, 496)
+    assert travel(f, 3, pos, (2, 4), 'right', 0, member) == steer(690, 690 - 569)
+    assert travel(f, 3, pos, (2, 4), 'right', 0) == (605, 963, 1070)
+    f.attack_button = True
+    assert travel(f, 3, pos, (2, 4), 'right', 0, member) == travel(f, 3, pos, (2, 4), 'right', 0)
+
+
+def test_last_row_long_crossing_requires_a_lower_left_combat_spawn():
+    f = combat(3, (1, 4))
+    f.feet = (219, 753)
+    assert travel(f, 3, (1, 4), (0, 4), 'right', 0) == (640, 832, 4100)
+    f.feet = (1280, 700)
+    assert travel(f, 3, (1, 4), (0, 4), 'right', 0)[2] < 1500
+
+
+def test_camp_entered_through_wrong_gate_returns_to_the_nearby_lower_door():
+    pos = (3, 3)
+    f = combat(3, pos, 'guide', fist=False)
+    f.bgr[529:552, 255:277] = (30, 240, 30)
+    f.feet = (418, 628)
+    x, y, ms = travel(f, 3, pos, (3, 4), 'down', 0)
+    assert x < 328 and y > 970 and ms < 900
+    assert travel(f, 3, pos, None, 'down', 0) == (603, 945, 2402)
+
+
 def test_third_stage_uses_own_name_when_the_right_door_is_ahead_and_ring_is_hidden():
     member = RaidMember(np.random.default_rng(61).integers(0, 255, (29, 143), dtype=np.uint8))
     pos = (2, 4)
@@ -1407,13 +1448,39 @@ def test_flickering_arrow_does_not_repeat_initial_movement():
     assert direction(empty_hand, 1, (2, 1)) == 'left'
 
 
+@pytest.mark.parametrize('arrived', [False, True])
+def test_team_win_without_local_boss_skills_keeps_settlement_and_reports_position(arrived, caplog):
+    hall = combat(3, (3, 4), 'guide', fist=False)
+    boss = combat(3, (4, 4))
+    device = Device(hall, boss if arrived else hall, picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert not device.skills and not device.taps and not device.connected
+    assert ('已到最终首领房，未记录到出招' if arrived else '未确认进入最终首领房') in caplog.text
+    assert ('第 5 行第 5 列' if arrived else '第 5 行第 4 列') in caplog.text
+
+
+def test_last_row_rereads_the_right_arrow_after_stepping_away_from_upper_gate():
+    pos = (2, 4)
+    f = combat(3, pos, 'guide', fist=False)
+    f.feet = (625, 561)
+    near = combat(3, pos, 'guide', fist=False)
+    near.bgr[562:585, 1255:1277] = (30, 240, 30)
+    near.feet = (1115, 680)
+    next_room = combat(3, (3, 4), 'guide', fist=False)
+    device = Device(combat(3, (1, 4)), f, f, near, next_room, picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert device.moves == [(328, 826, *steer(690, 129)),
+                            (328, 826, *steer(near.doors(3)['right'][0] - 1115 - 28, -31))]
+
+
 @pytest.mark.parametrize('origin,dx', [((3, 4), 612), ((4, 3), 44)])
-def test_boss_entry_moves_away_from_the_door_then_attacks(origin, dx):
+def test_boss_entry_moves_away_from_the_door_then_attacks(origin, dx, caplog):
     boss = combat(3, (4, 4))
     device = Device(combat(3, origin), boss, boss, boss, picture('victory', 'clear_time', 'back'))
     assert Battle(device.raid()).run().victory
     assert device.moves == [(328, 826, dx, 797, 1270)]
     assert device.skills > 0
+    assert '队伍已胜利，本号' not in caplog.text
 
 
 def test_continuous_warning_does_not_start_another_long_pause():

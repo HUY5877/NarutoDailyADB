@@ -147,14 +147,17 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         if way == 'down':
             if pos == (0, 0):
                 return 602, 950, 1860
-            if pos == (3, 3):
+            if pos == (3, 3) and previous != (3, 4):
                 return 603, 945, 2402
             if pos[0] == 0:
                 return 427, 1062, 765
         if stage == 3 and way == 'right':
             if pos[0] == 0 or (previous and previous[1] < pos[1]):
+                # 从上门落地时出口在身后，原路线可直接向右下穿过。
                 return 635, 859, 2540
-            return 640, 832, 4100
+            if frame.attack_button and frame.feet and frame.feet[0] < 500 and frame.feet[1] >= 680:
+                # 战斗房远景中已在下沿，沿用长距离横穿。
+                return 640, 832, 4100
 
     doors = frame.doors(stage)
     target = doors.get(way)
@@ -162,6 +165,19 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         # 复活后有时落在营地最左边。先沿底边向右走到下门可见，再按箭头微调。
         return 620, 875, 1700
     feet = frame.feet
+    if stage == 3 and pos[1] == 4 and way == 'right':
+        if not frame.attack_button:
+            # 左门光效会被当作高处的脚圈，尤其是名牌和角色被聊天框遮住时。
+            if feet and feet[0] < 270 and feet[1] < 545:
+                feet = None
+            if not feet and member:
+                feet = member.six_feet(frame, 344, right_edge=True)
+        # 从左门出生时直走会碰到途中的上门。先斜下到右门所在的下半场，
+        # 每段后重读黄框和右门箭头。右门已近时保留精调。
+        if feet and feet[0] < 1130 and feet[1] < 630 and (not target or target[0] - feet[0] > 650):
+            return steer(min(690, 1370 - feet[0]), 690 - feet[1])
+        if not attempt and not feet:
+            return 605, 963, 1070
     if stage == 2 and pos in ((1, 2), (1, 1)) and way == 'up' and frame.attack_button:
         # 分裂体打完后仍是远景。站在门边时常规脚圈认不出，按本号的小亮圈微调。
         if not target and pos == (1, 1):
@@ -172,8 +188,6 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
         if (stage, way) in ((2, 'left'), (3, 'down')):
             feet = member.six_feet(frame, 344)
-        elif stage == 3 and way == 'right':
-            feet = member.six_feet(frame, 344, right_edge=True)
         elif stage == 2 and way == 'up' and pos == (1, 3) and attempt >= 2:
             feet = member.six_feet(frame, 344, under_map=True)
     if (stage == 3 and pos == (3, 3) and way == 'down' and attempt >= 3
