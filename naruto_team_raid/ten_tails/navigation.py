@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from ..pursuit import PLAYER_RING, player_glow, small_player_feet
+from ..vision import markers
 
 JOYSTICK = (328, 826)
 _HAND_RING = cv2.ellipse(np.zeros((48, 122), np.uint8), (61, 24), (45, 14), 0, 0, 360, 255, 7)
@@ -357,6 +358,12 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
 
 def cover(frame):
     """只向能确认的近处卷轴移动，避免从上方出口误传出首领房。"""
+    plan = cover_plan(frame)
+    return plan[0] if plan else None
+
+
+def cover_plan(frame):
+    """保留第一步的脚圈和目标，用于镜头跟随后复核是否走到了同排卷轴。"""
     feet = frame.cover_feet()
     if not feet:
         return None
@@ -372,4 +379,42 @@ def cover(frame):
     if abs(dx) < 55 and abs(dy) < 25:
         return None
     x, y, ms = steer(dx, dy)
-    return x, y, min(ms, 1650)
+    return (x, y, min(ms, 1650)), feet, (tx, ty)
+
+
+def cover_correction(frame, start, target):
+    """第一步后本号被特效遮住时，只向同排近处的卷轴横挪一次，不追别排或上门。"""
+    x, y = start
+    dx = target[0] - x
+    if frame.feet or not 100 <= abs(dx) <= 320 or abs(target[1] - y) > 55:
+        return
+    row = [(tx, ty) for tx, ty in frame.scrolls()
+           if 105 < tx < 1310 and 503 < ty < 745 and abs(ty - target[1]) <= 24]
+    if len(row) != 1:
+        return
+    tx, ty = row[0]
+    if frame.near_blue_door(tx, ty):
+        return
+    # 在卷轴两侧一起找，防止已经踩中时误把半圈匹配到后方。
+    ring = markers()['ring']
+    h, w = ring.shape
+    left = max(0, tx - 212)
+    top = ty - h // 2 - 18
+    cyan = player_glow(frame.hsv[top:top+h+36, left:tx+213])
+    scores = cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (a, b) = cv2.minMaxLoc(scores)
+    # 两处都有亮弧时不猜哪个是本号。只忽略同一脚圈附近的重叠匹配。
+    scores[:, max(0, a - w // 2):a + w // 2 + 1] = 0
+    px = left + a + w // 2
+    remaining = tx - px
+    if (score < .25 or scores.max() >= min(.25, score - .05)
+            or abs(px - x) > 105 or remaining * dx <= 0
+            or not 55 <= abs(remaining) <= min(110, abs(dx) - 30)):
+        return
+    # 护罩的白边和队友的暗圈都不能作为本号。要求上下两段亮青弧，中央没有整片青光。
+    part = cyan[b:b+h, a:a+w]
+    arc = part & ring
+    if (cv2.countNonZero(arc) >= 110 and cv2.countNonZero(arc[:18]) >= 28
+            and cv2.countNonZero(arc[-18:]) >= 28 and cv2.boundingRect(arc)[2] >= 60
+            and cv2.countNonZero(part[18:36, 32:96]) < 25):
+        return steer(remaining, 0)

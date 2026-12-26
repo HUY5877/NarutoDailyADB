@@ -2,7 +2,7 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover, direction, first_alignment, travel
+from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, travel
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
@@ -23,6 +23,7 @@ class Battle(SixPlayerBattle):
         self.cover_until = 0
         self.cover_start = 0
         self.cover_moves = 0
+        self.cover_aim = None
         self.reached_boss = False
         self.attacked_boss = False
 
@@ -84,14 +85,23 @@ class Battle(SixPlayerBattle):
                     LOGGER.info('十字奉火倒计时，暂停攻击寻找附近卷轴')
                     self.cover_start = now
                     self.cover_moves = 0
+                    self.cover_aim = None
                 # 倒计时之后还有「爆发预备」。持续可见时延后恢复，不能重新计一轮。
                 self.cover_until = max(self.cover_start + 16.5, now + 1.8)
                 # 特效消退后才可能同时看清脚圈和卷轴。倒计时尾声只补来得及的一小步。
                 elapsed = now - self.cover_start
                 if elapsed < 10 and self.cover_moves < 3:
-                    command = cover(frame)
+                    plan = cover_plan(frame)
+                    command = plan[0] if plan else None
+                    if (not plan and self.pos == (4, 4) and self.cover_aim
+                            and 0 < now - self.cover_aim[0] <= 3.2):
+                        command = cover_correction(frame, *self.cover_aim[1:])
                     if command and (elapsed < 9 or elapsed + command[2] / 1000 <= 10):
                         self.cover_moves += 1
+                        self.cover_aim = (now, *plan[1:]) if plan and self.cover_moves == 1 else None
+                        if not plan:
+                            LOGGER.info('十字奉火复核到同排卷轴，向%s横移 %d 毫秒',
+                                        '右' if command[0] > JOYSTICK[0] else '左', command[2])
                         self.move(command)
                 self.raid.pause(.38)
                 return
@@ -149,6 +159,7 @@ class Battle(SixPlayerBattle):
             self.hand_edge = None
             self.adjust_after = 0
             self.cover_until = 0
+            self.cover_aim = None
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
             return

@@ -2705,6 +2705,81 @@ def test_nearby_upper_scroll_only_allows_a_short_step_before_fire():
     assert cover(Frame(image)) is None
 
 
+def fire_warning(feet, scrolls, *, partial=False, dark=False, second=False):
+    """保留实战第一步和镜头跟随后的相对位置，用稀疏亮弧模拟被挡的脚圈。"""
+    image = combat(3, (4, 4), 'warning').bgr
+    mask = markers()['ring'].copy()
+    h, w = mask.shape
+    if partial:
+        mask[::2] = mask[:, ::2] = mask[:, 2::3] = 0
+    x, y = feet
+    for cx in ([x, x + 138] if second else [x]):
+        area = image[y-h//2:y+h//2, cx-w//2:cx+w//2]
+        area[mask != 0] = (190, 131, 30) if dark else (247, 228, 54)
+    frame = Frame(image)
+    frame.scrolls = lambda: scrolls
+    return frame
+
+
+@pytest.mark.parametrize('sign', [1, -1])
+def test_fire_checks_same_scroll_after_camera_shift_and_only_corrects_once(sign):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    x = 720
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    device.time = 5.6
+    battle.fight(fire_warning((x, 578), [(x + sign*199, 547), (x + sign*163, 642)]), None)
+    assert device.moves == [(328, 826, *steer(sign*199, -31))]
+    device.time = 7
+    battle.fight(fire_warning((x + sign*11, 552), [(x + sign*70, 642)], partial=True), None)
+    assert len(device.moves) == 1
+    after = fire_warning((x + sign*11, 552), [(x + sign*74, 549)], partial=True)
+    assert after.feet is None and cover(after) is None
+    for second in (8.3, 8.6, 9.1, 12):
+        device.time = second
+        battle.fight(after, None)
+    assert device.moves[1:] == [(328, 826, *steer(sign*63, 0))]
+    assert not device.skills and not device.taps
+
+
+@pytest.mark.parametrize('case', [
+    'no_step', 'expired', 'too_late', 'other_room', 'new_warning', 'no_scroll', 'other_row',
+    'door', 'two_scrolls', 'two_rings', 'reversed', 'arrived', 'far', 'different_player',
+    'teammate', 'one_arc', 'flash', 'high', 'long_step', 'vertical_step',
+])
+def test_fire_rejects_uncertain_or_late_partial_ring(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    device.time = 7.7 if case == 'too_late' else 5.6
+    if case != 'no_step':
+        first = {'long_step': (800, 547), 'vertical_step': (595, 664),
+                 'high': (595, 498)}.get(case, (595, 547))
+        battle.fight(fire_warning((396, 578), [first]), None)
+        assert len(device.moves) == 1
+    if case == 'other_room':
+        battle.step(combat(3, (3, 3)), 3, (3, 3), None)
+        battle.step(combat(3, (4, 4)), 3, (4, 4), None)
+        assert battle.cover_aim is None
+    x, y = (540 if case == 'different_player' else 407), (498 if case == 'high' else 552)
+    targets = {'no_scroll': [], 'other_row': [(470, 642)], 'two_scrolls': [(470, 549), (925, 548)],
+               'reversed': [(344, 549)], 'arrived': [(425, 549)], 'far': [(545, 549)],
+               'different_player': [(603, 549)], 'high': [(470, 498)]}.get(case, [(470, 549)])
+    frame = fire_warning((x, y), targets, partial=True, dark=case == 'teammate', second=case == 'two_rings')
+    if case == 'door':
+        frame.bgr[410:463, 421:508] = (217, 130, 14)
+    if case == 'one_arc':
+        frame.bgr[y-28:y] = 0
+    if case == 'flash':
+        frame.bgr[y-5:y+5, x-20:x+20] = (247, 228, 54)
+    device.time = {'expired': 9, 'too_late': 9.95, 'new_warning': 22}.get(case, 8.2)
+    battle.fight(frame, None)
+    assert len(device.moves) == int(case != 'no_step')
+    assert not device.skills and not device.taps
+
+
 def test_cover_never_tracks_a_teammate_or_an_orange_attack():
     teammate = scroll_scene(bright=False)
     assert teammate.feet is not None and teammate.scrolls()
