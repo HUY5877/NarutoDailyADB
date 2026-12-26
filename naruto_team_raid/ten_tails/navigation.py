@@ -7,6 +7,7 @@ import numpy as np
 from ..pursuit import PLAYER_RING, player_glow, small_player_feet
 
 JOYSTICK = (328, 826)
+_HAND_RING = cv2.ellipse(np.zeros((48, 122), np.uint8), (61, 24), (45, 14), 0, 0, 360, 255, 7)
 
 
 def steer(dx, dy):
@@ -110,6 +111,42 @@ def direction(frame, stage, pos):
     return 'down' if y < 4 else 'right'
 
 
+def _left_hand_exit(frame, attempt):
+    """左手房的出口在聊天框下。高处直走会撞到门的上沿，先看箭头和本号的小亮圈。"""
+    if not frame.defeated():
+        return
+    green = cv2.inRange(frame.hsv[600:655, 83:155], (35, 70, 143), (84, 255, 255))
+    _, top, w, h = cv2.boundingRect(green)
+    if not (16 <= w <= 30 and 14 <= h <= 26 and 115 <= cv2.countNonZero(green) <= 365):
+        return
+    # 门中间可能站着队友，上下两段蓝边仍要同时可见。
+    blue = cv2.inRange(frame.hsv[530:728, :92], (90, 50, 170), (115, 255, 255))
+    if (min(cv2.countNonZero(blue[:52]), cv2.countNonZero(blue[-51:])) < 550
+            or not 1800 <= cv2.countNonZero(blue) <= 12800):
+        return
+    glow = player_glow(frame.hsv[504:770, 127:1200])
+    scores = cv2.matchTemplate(glow, _HAND_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    if score >= .43:
+        scores[max(0, v-27):v+28, max(0, u-104):u+105] = 0
+        ring = glow[v:v+48, u:u+122]
+        sides = cv2.countNonZero(ring[:, :37]), cv2.countNonZero(ring[:, -37:])
+        if scores.max() > score - .10 or min(sides) < 140:
+            return
+        x, y = 127 + u + 61, 504 + v + 24
+        arrow_y = 600 + top + h // 2
+        if (x >= 365 and y < arrow_y - 18 and frame.hsv[y-9:y+10, x-26:x+26, 2].mean() < 210
+                and (not frame.feet or abs(frame.feet[0] - x) < 100)):
+            # 从门的下半部穿过。已经在下沿时沿用原来能直接过门的横向路线。
+            dx, dy, _ = steer(40 - x, min(100, arrow_y + 60 - y))
+            return dx, dy, 2450
+    elif attempt == 1 and not frame.feet and score < .25 and cv2.countNonZero(blue) >= 7800:
+        # 已走过一段，门上方、聊天框下方仍露出一截衣摆，脚圈已被门遮住。
+        above = cv2.inRange(frame.hsv[516:547, :45], (105, 22, 70), (133, 132, 175))
+        if 580 <= cv2.countNonZero(above) <= 1150:
+            return 171, 995, 640
+
+
 def _right_hand_exit(frame):
     """右手房的回营蓝门在最右边。角色贴门后脚圈会被挡住，只剩门外沿一截亮带。"""
     if not frame.defeated() or (frame.feet and frame.feet[0] < 1290):
@@ -164,6 +201,10 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
         return (65 if way == 'left' else 590), 834, 470
+    if stage == 1 and pos == (2, 1) and way == 'left' and attempt <= 1:
+        correction = _left_hand_exit(frame, attempt)
+        if correction:
+            return correction
     if stage == 1 and pos == (0, 1) and way == 'right' and 1 <= attempt <= 4:
         correction = _right_hand_exit(frame)
         if correction:

@@ -909,6 +909,58 @@ def test_defeated_hand_walks_directly_to_lit_exit_once_before_fine_adjustment(po
     assert travel(lit, 1, pos, None, way, 2)[2] < 1000
 
 
+def left_hand_exit(*, dead=True):
+    image = combat(1, (2, 1), dead=dead).bgr
+    cv2.ellipse(image, (35, 630), (45, 85), 0, 0, 360, (239, 170, 61), -1)
+    image[615:634, 108:126] = (32, 240, 32)
+    return image
+
+
+@pytest.mark.parametrize('y', [565, 587])
+def test_left_hand_exit_angles_down_if_the_player_is_above_the_gate(y):
+    image = left_hand_exit()
+    cv2.ellipse(image, (723, y), (45, 14), 0, 0, 360, (246, 223, 85), 7)
+    # 队友挡住门中心，并且在本号附近留下暗圈。
+    image[585:675, :88] = 0
+    cv2.ellipse(image, (532, 600), (45, 14), 0, 0, 360, (158, 87, 33), 7)
+    f = Frame(image)
+    assert direction(f, 1, (2, 1)) == 'left'
+    x, dy, ms = travel(f, 1, (2, 1), None, 'left', 0)
+    assert x < 160 and 875 < dy < 965 and ms == 2450
+
+
+@pytest.mark.parametrize('case', ['low', 'alive', 'no-arrow', 'missing-edge', 'second', 'flash', 'other', 'dark'])
+def test_left_hand_exit_keeps_the_straight_crossing_without_a_clear_high_ring(case):
+    image = left_hand_exit(dead=case != 'alive')
+    color = (158, 87, 33) if case == 'dark' else (246, 223, 85)
+    cv2.ellipse(image, (723, 703 if case == 'low' else 587), (45, 14), 0, 0, 360, color, 7)
+    if case == 'no-arrow':
+        image[600:655, 83:155] = 0
+    if case == 'missing-edge':
+        image[677:, :92] = 0
+    if case == 'second':
+        cv2.ellipse(image, (450, 601), (45, 14), 0, 0, 360, color, 7)
+    if case == 'flash':
+        image[578:597, 695:751] = 255
+    f = Frame(image)
+    if case == 'other':
+        f.feet = (302, 639)
+    assert travel(f, 1, (2, 1), None, 'left', 0) == (30, 824, 2450)
+
+
+def test_left_hand_exit_only_nudges_at_the_lit_door_after_the_first_crossing():
+    image = left_hand_exit()
+    pos = (2, 1)
+    assert travel(Frame(image), 1, pos, None, 'left', 1) == (30, 817, 2200)
+    image[517:547, 6:36] = (147, 115, 88)
+    edge = Frame(image)
+    assert travel(edge, 1, pos, None, 'left', 0) == (30, 824, 2450)
+    assert travel(edge, 1, pos, None, 'left', 1) == (171, 995, 640)
+    assert travel(edge, 1, pos, None, 'left', 2) != (171, 995, 640)
+    edge.feet = (370, 577)
+    assert travel(edge, 1, pos, None, 'left', 1) == (30, 817, 2200)
+
+
 def right_hand_exit(rim, *, dead=True, portal=True):
     image = combat(1, (0, 1), dead=dead).bgr
     if portal:
