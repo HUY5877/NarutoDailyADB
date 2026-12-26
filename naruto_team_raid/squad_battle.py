@@ -6,8 +6,8 @@ from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_short_return, asuma_wall_return,
     brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_recovery, swords_score, transformed,
-    upper_wall_ring, war_feet, war_opening,
+    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_recovery, swords_score,
+    transformed, upper_wall_ring, war_feet, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
@@ -190,6 +190,9 @@ class SquadBattle:
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
+            if (not action and self.war_swords and self.target == '小战' and not self.hit
+                    and self.health.value is None and not frame.impact_flash and (damage is None or not damage[1])):
+                action = swords_entry(frame, elapsed, self.last_move)
             if (not action and elapsed < 1.8 and self.last_move is None and not self.hit and not frame.impact_flash
                     and (damage is None or damage[1] == 0)):
                 action = war_opening(frame, elapsed, zetsu=self.target == '白绝')

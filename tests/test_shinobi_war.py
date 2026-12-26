@@ -1317,6 +1317,75 @@ def sword_scene(feet=None, target=None, *, teammate=False, warning=False, mark=T
     return Frame(image)
 
 
+def summons_at(x=848, bottom=642, *, feet=(440, 578), case=None):
+    f = sword_scene(feet, mark=case != 'rank', warning=case == 'charge')
+    f.attack_button = case != 'inactive'
+    if case != 'rank':
+        f.mask[386:405, 166:217] = markers()['zero_damage']
+    if case == 'teammate':
+        f.bgr[411:421, 32:221] = (17, 91, 223)
+    if case == 'health':
+        f.bgr[749:757, 269:810] = (19, 102, 234)
+    if case == 'impact':
+        f.impact_flash = True
+    if case == 'empty':
+        return f
+    half = 240 if case == 'wide' else 117
+    h = 115 if case == 'short' else 340
+    for cx in ((640, 984) if case == 'two' else (x,)):
+        f.hsv[bottom-h:bottom, cx-half:cx+half] = (108, 162, 247)
+        if case != 'dark':
+            f.hsv[bottom-h+16:bottom-18, cx-46:cx+46] = (114, 50, 253)
+    return f
+
+
+def test_swords_entry_approaches_current_summon_before_casting():
+    from naruto_team_raid.shinobi_war.battle import _swords_summon
+
+    f = summons_at()
+    assert _swords_summon(f) == (848, 626)
+    b = SquadBattle(130, phase=2)
+    assert b.step(f, 0, None) == 'wait'
+    dx, dy, ms = b.step(f, 1.3, (386, 0))
+    assert dx > 540 and dy > 826 and 550 < ms < 870
+    assert b.step(summons_at(660, feet=None), 2.9, (480, 0)) == 'wait'
+    assert b.step(f, 3.4, (480, 0)) is None
+    assert b.step(f, 4.1, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['wide', 'short', 'dark', 'two', 'empty', 'teammate', 'inactive',
+                                  'health', 'hit', 'prior', 'rank', 'impact', 'late'])
+def test_swords_summon_never_suppresses_normal_combat(case):
+    b = SquadBattle(130, phase=2)
+    b.last_move = 1.3
+    if case == 'prior':
+        b.hit = True
+    f = summons_at(case=case)
+    assert b.step(f, 3.5 if case == 'late' else 2.8, (480, 8 if case == 'hit' else 0)) is None
+
+
+@pytest.mark.parametrize('feet', [(492, 504), (481, 535), (480, 602), (820, 490), None])
+def test_swords_entry_fixes_only_a_clear_upper_lane_miss(feet):
+    b = SquadBattle(130, phase=2)
+    b.last_move = 1.3
+    f = summons_at(750, bottom=638, feet=feet)
+    move = b.step(f, 2.7, (480, 0))
+    if feet == (492, 504):
+        assert move[0] > 328 and move[1] > 960
+        assert b.step(f, 3.1, (480, 0)) == 'wait'
+    else:
+        assert move == 'wait'
+    assert b.step(f, 3.42, (480, 0)) is None
+
+
+def test_swords_summon_never_overrides_charge_or_reuses_a_vanished_column():
+    b = SquadBattle(130, phase=2)
+    b.last_move = 1.3
+    assert b.step(summons_at(case='charge'), 2.6, (480, 0)) == 'wait'
+    assert b.charge.warned == 2.6
+    assert b.step(summons_at(case='empty'), 2.9, (480, 0)) is None
+
+
 def zero_in_swords(frame, phase=2):
     fight = SquadBattle(130, phase=phase)
     for at in (4, 5.1):

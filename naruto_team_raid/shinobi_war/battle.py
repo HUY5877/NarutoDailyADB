@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 
+from ..member import RaidMember
 from ..pursuit import (
     PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, small_player_feet,
     squad_feet, verified_squad_feet,
@@ -24,6 +25,43 @@ def _zetsu_wave_feet(frame):
 def swords_score(frame):
     # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
     return frame.locate('war_swords', (481, 0, 570, 64))[0]
+
+
+def _swords_summon(frame):
+    """忍刀开场的竖直蓝光包住棺木。用下沿估计落地高度，排除技能键和横向特效。"""
+    blue = cv2.inRange(frame.hsv[182:732, 430:1220], (92, 30, 190), (126, 218, 255))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if not (210 <= w <= 415 and 265 <= h <= 410 and 25000 <= n <= 86000):
+            continue
+        cx, bottom = int(430 + x + w // 2), int(182 + y + h)
+        if not (585 <= cx <= 1120 and 600 <= bottom <= 705):
+            continue
+        light = frame.hsv[bottom-284:bottom-40, cx-75:cx+75]
+        if (cv2.countNonZero(cv2.inRange(light, (0, 0, 202), (179, 90, 255))) < 9500
+                or cv2.countNonZero(blue[y:y+h//3, x:x+w]) < 6000):
+            continue
+        if found:
+            return
+        found = cx, min(650, bottom - 16)
+    return found
+
+
+def swords_entry(frame, elapsed, last_move):
+    """只在全队尚未出伤、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
+    if (not 1.12 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
+            or frame.has('war_charge', .78) or RaidMember._bar_at(frame, 386) != (386, 0)):
+        return
+    target = _swords_summon(frame)
+    if not target:
+        return
+    feet = verified_squad_feet(frame)
+    if feet and 350 <= feet[0] <= 580 and 445 <= feet[1] <= 625 and target[0] - feet[0] > 145:
+        # 先前按默认出生点走过，但仍明显在上排时，趁首领还在出场只补一次纵向偏差。
+        if last_move is None or (elapsed - last_move > 1.2 and target[1] - feet[1] > 95):
+            return approach(feet, target)
+    if last_move is not None or elapsed >= 1.8:
+        return 'wait'
 
 
 def _upper_swords_feet(frame):
