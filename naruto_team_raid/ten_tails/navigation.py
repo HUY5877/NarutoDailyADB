@@ -110,10 +110,31 @@ def direction(frame, stage, pos):
     return 'down' if y < 4 else 'right'
 
 
+def _right_hand_exit(frame):
+    """右手房的回营蓝门在最右边。角色贴门后脚圈会被挡住，只剩门外沿一截亮带。"""
+    if not frame.defeated() or (frame.feet and frame.feet[0] < 1290):
+        return
+    # 先确认完整蓝门，排除奥义按钮、击破瞬间的特效和还没走到出口的远景。
+    blue = cv2.inRange(frame.hsv[520:705, 1340:], (90, 50, 170), (115, 255, 255))
+    if (not 6200 <= cv2.countNonZero(blue) <= 13800
+            or min(cv2.countNonZero(blue[:40]), cv2.countNonZero(blue[-40:])) < 800):
+        return
+    rim = cv2.inRange(frame.hsv[557:673, 1430:], (86, 0, 215), (123, 64, 255))
+    upper, lower = cv2.countNonZero(rim[:41]), cv2.countNonZero(rim[68:])
+    if upper >= 185 and lower < 120:
+        return 550, 894, 710
+    if lower >= 185 and upper < 120:
+        return 548, 675, 515
+
+
 def travel(frame, stage, pos, previous, way, attempt, member=None):
     """第一步按房间出生点走，没过门就根据脚下光圈和箭头纠正。"""
     if stage == 1 and pos[0] != 1 and not frame.attack_button:
         return (65 if way == 'left' else 590), 834, 470
+    if stage == 1 and pos == (0, 1) and way == 'right' and 1 <= attempt <= 4:
+        correction = _right_hand_exit(frame)
+        if correction:
+            return correction
     if stage == 1 and pos[0] != 1 and attempt == 1:
         # 手被击败后的动画会吃掉第一段移动。蓝门已亮时继续直走，别在半路上下探门。
         right = way == 'right'

@@ -909,6 +909,38 @@ def test_defeated_hand_walks_directly_to_lit_exit_once_before_fine_adjustment(po
     assert travel(lit, 1, pos, None, way, 2)[2] < 1000
 
 
+def right_hand_exit(rim, *, dead=True, portal=True):
+    image = combat(1, (0, 1), dead=dead).bgr
+    if portal:
+        cv2.ellipse(image, (1390, 612), (42, 86), 0, 0, 360, (239, 170, 61), -1)
+    if rim in ('upper', 'both'):
+        image[564:590, 1430:] = (245, 222, 204)
+    if rim in ('lower', 'both'):
+        image[638:664, 1430:] = (245, 222, 204)
+    return Frame(image)
+
+
+def test_right_hand_exit_rechecks_height_instead_of_pushing_against_the_portal():
+    high, low = right_hand_exit('upper'), right_hand_exit('lower')
+    pos = (0, 1)
+    assert high.defeated() and high.near_blue_door(1380, 650)
+    assert travel(high, 1, pos, None, 'right', 0) == (636, 824, 2450)
+    assert travel(high, 1, pos, None, 'right', 1) == (550, 894, 710)
+    assert travel(low, 1, pos, None, 'right', 2) == (548, 675, 515)
+    assert travel(high, 1, pos, None, 'right', 6) != (550, 894, 710)
+
+
+@pytest.mark.parametrize('case', ['no-door', 'both', 'no-rim', 'alive', 'still-far', 'flash'])
+def test_right_hand_needs_defeat_full_portal_and_one_clear_height(case):
+    f = right_hand_exit(case if case in ('both', 'no-rim') else 'upper',
+                        dead=case != 'alive', portal=case != 'no-door')
+    if case == 'still-far':
+        f.feet = (750, 567)
+    if case == 'flash':
+        f.bgr[520:705, 1340:1430] = (239, 170, 61)
+    assert travel(f, 1, (0, 1), None, 'right', 1) != (550, 894, 710)
+
+
 def test_second_stage_uses_different_layouts_and_checks_for_split_enemy():
     pos = (1, 1)
     enemy = combat(2, pos, 'split')
