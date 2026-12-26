@@ -70,6 +70,7 @@ def can_revive(frame):
 
 
 _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360, 255, -1)
+_MASK_RING = cv2.ellipse(np.zeros((49, 107), np.uint8), (53, 24), (38, 14), 0, 0, 360, 255, -1)
 
 
 def _near_ground_fire(frame, feet):
@@ -564,6 +565,38 @@ def _trunk_edge(frame):
             return side
 
 
+def _mask_chase(frame, feet):
+    """躯干退场后，核对白面具的血条名称和场中唯一的红边黄心脚圈。"""
+    x, y = feet
+    if abs(x - 720) <= 570 or not 525 <= y <= 730:
+        return
+    if not frame.find('white_mask_bar', (620, 666, 846, 756), .76):
+        return
+    if not _tail_feet(frame, allow_lower=False):
+        # 同场有第二道亮圈或全屏青光时，不能用它来确定追击方向。
+        return
+    # 左右两侧是摇杆和技能按钮，下方是血条，不参与首领定位。
+    orange = cv2.inRange(frame.hsv[350:716, 244:1172], (0, 80, 146), (33, 255, 255))
+    small = cv2.resize(orange, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, _MASK_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (a, b) = cv2.minMaxLoc(scores)
+    if score < .72:
+        return
+    scores[max(0, b-30):b+31, max(0, a-78):a+79] = 0
+    if scores.max() >= .68:
+        return
+    tx, ty = 244 + a * 2 + _MASK_RING.shape[1], 350 + b * 2 + _MASK_RING.shape[0]
+    ring = frame.hsv[ty-29:ty+30, tx-80:tx+81]
+    rim = cv2.inRange(ring[10:46], (0, 72, 125), (13, 255, 255))
+    core = cv2.inRange(ring[15:44, 52:109], (12, 58, 174), (32, 240, 255))
+    if (min(cv2.countNonZero(rim[:, 14:45]), cv2.countNonZero(rim[:, -45:-14])) < 350
+            or cv2.countNonZero(core) < 900):
+        return
+    if abs(tx - x) < 300 and abs(ty - y) < 65:
+        return 'attack'
+    return approach(feet, (tx + (100 if tx < x else -100), ty))
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -613,9 +646,12 @@ class StatueBattle:
         if damage is None:
             self.zeros = 0
         elif damage[1] > 0:
-            if not self.hit or damage[1] > self.last_width:
+            # 低占比时条长常在相邻两个像素间跳动。保留基准，让连续两次各涨一格仍计作进展。
+            if not self.hit or damage[1] >= self.last_width + (2 if low_share else 1):
                 self.last_progress = elapsed
-            self.last_width = damage[1]
+                self.last_width = damage[1]
+            else:
+                self.last_width = min(self.last_width, damage[1])
             self.hit = True
             self.zeros = 0
         elif not self.hit:
@@ -642,11 +678,17 @@ class StatueBattle:
                 if (not side and previous and previous[0] == 'left' and 0 < elapsed - previous[1] <= 3
                         and elapsed - self.last_progress >= 5 and _dim_left_ring(frame)):
                     side = 'left'
-                if side:
-                    # 中间有清晰的本号脚圈时，技能键旁的蓝光不能当作另一个墙角的本号。
-                    feet = verified_squad_feet(frame) if low_share else None
-                    if feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
+                # 中间有清晰的本号脚圈时，技能键旁的蓝光不能当作另一个墙角的本号。
+                feet = verified_squad_feet(frame) if low_share else None
+                if side and feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
+                    return
+                if feet and not attacking_trunk and elapsed - self.last_progress >= 5:
+                    move = _mask_chase(frame, feet)
+                    if move == 'attack':
                         return
+                if move:
+                    self.last_progress = elapsed
+                elif side:
                     self.corner = side, elapsed
                     # 普攻键会隔帧遮住脚圈。仍须在当前帧看见同侧脚圈，才允许摇杆回场。
                     same = previous and previous[0] == side and 0 < elapsed - previous[1] <= 5

@@ -959,6 +959,94 @@ def test_disabled_statue_clears_old_corner_and_share_before_white_mask(monkeypat
     assert not fight.damage_watch.active
 
 
+def white_mask_scene(own=(1353, 573), target=(595, 633), *, case=None):
+    labels = ['masked_man']
+    if case != 'label':
+        labels.append('white_mask_bar')
+    if case == 'exhausted':
+        labels.append('statue_exhausted')
+    image = scene(*labels).bgr
+    if own:
+        x, y = own
+        image[y-27:y+27, x-64:x+64][markers()['ring'] > 0] = (
+            (189, 128, 41) if case == 'teammate' else (246, 223, 85))
+    if target:
+        for x, y in ([target, (940, 548)] if case == 'two' else [target]):
+            rim = (41, 60, 189) if case != 'rim' else (86, 170, 218)
+            cv2.ellipse(image, (x, y), (76, 28), 0, 0, 360, rim, -1)
+            if case != 'core':
+                cv2.ellipse(image, (x, y), (36, 22), 0, 0, 360, (86, 170, 218), -1)
+    for row, width in ((386, 189), (433, 158), (480, 40)):
+        image[row+27:row+34, 32:32+width] = (18, 83, 224)
+    return BeastFrame(image)
+
+
+@pytest.mark.parametrize('own,target', [((1353, 573), (595, 633)), ((90, 633), (830, 565))])
+def test_white_mask_low_share_uses_both_current_rings_to_rejoin(own, target):
+    battle = SquadBattle(140, phase=3)
+    start = white_mask_scene(own=None, target=None)
+    assert battle.step(start, 1, (480, 42)) is None
+    assert battle.step(start, 4.3, (480, 40)) is None
+    f = white_mask_scene(own, target)
+    x, y, ms = battle.step(f, 6.1, (480, 40))
+    assert battle.damage_watch.active
+    assert (x - 328) * (target[0] - own[0]) > 0 and (y - 826) * (target[1] - own[1]) > 0
+    assert 800 <= ms <= 1050
+    assert battle.step(f, 8.6, (480, 39)) is None
+
+
+@pytest.mark.parametrize('case', ['label', 'teammate', 'two', 'rim', 'core', 'center', 'close', 'header',
+                                  'unreadable', 'arrow', 'gaining', 'cooldown', 'normal', 'exhausted'])
+def test_white_mask_cannot_chase_incomplete_or_conflicting_evidence(case, monkeypatch):
+    battle = StatueBattle()
+    assert battle.step(white_mask_scene(own=None), 1, (480, 41)) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    f = white_mask_scene((710, 573) if case == 'center' else (1353, 573),
+                         (1063, 565) if case == 'close' else (595, 633), case=case)
+    if case == 'header':
+        f.mask[:65] = 0
+    damage = {'unreadable': None, 'gaining': (480, 44)}.get(case, (480, 40))
+    action = battle.step(f, 5.9 if case == 'cooldown' else 9, damage, low_share=case != 'normal')
+    assert action == ('wait' if case == 'exhausted' else None)
+
+
+@pytest.mark.parametrize('widths,should_turn', [
+    ((37, 38, 37), True), ((37, 38, 38), True),
+    ((37, 38, 39), False), ((37, 39, 37), False),
+])
+def test_statue_low_share_distinguishes_one_pixel_jitter_from_accumulated_gain(widths, should_turn):
+    battle = StatueBattle()
+    right = scene('masked_man')
+    clipped_ring(right, 1301)
+    assert battle.step(scene('masked_man'), 1, (480, widths[0]), low_share=True) is None
+    assert battle.step(right, 5.6, (480, widths[1]), low_share=True) is None
+    result = battle.step(right, 6.7, (480, widths[2]), low_share=True)
+    assert result == ((114, 649, 1570) if should_turn else None)
+
+
+@pytest.mark.parametrize('case', ['competing', 'full_screen'])
+def test_white_mask_needs_one_current_player_ring(case):
+    image = white_mask_scene().bgr
+    if case == 'competing':
+        image[:, :220] = white_mask_scene(own=(90, 580)).bgr[:, :220]
+    else:
+        image[445:505, 264:998] = (246, 223, 85)
+    battle = StatueBattle()
+    battle.step(scene('masked_man'), 1, (480, 41))
+    assert battle.step(BeastFrame(image), 7, (480, 40), low_share=True) is None
+
+
+def test_non_low_statue_still_treats_small_gain_as_progress():
+    f = scene('masked_man')
+    clipped_ring(f, 1301)
+    battle = StatueBattle()
+    assert battle.step(f, 3, (433, 80)) is None
+    assert battle.step(f, 7.2, (433, 81)) is None
+    assert battle.step(f, 8.7, (433, 80)) is None
+    assert battle.last_progress == 7.2
+
+
 def test_visible_player_in_field_overrides_false_right_corner_during_low_damage():
     fight = SquadBattle(140, phase=3)
     assert fight.step(trunk_scene(width=30), 4, (480, 30)) is None

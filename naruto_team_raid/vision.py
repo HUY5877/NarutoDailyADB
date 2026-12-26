@@ -112,6 +112,7 @@ ORIGINS = {
     'squad_not_captain': (620, 380), 'squad_wait_captain': (570, 383),
     'four_beasts': (604, 12),
     'statue_trunk_bar': (629, 710), 'statue_exhausted': (453, 181),
+    'white_mask_bar': (706, 708),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'tail_ground_fire': (731, 182),
