@@ -1,7 +1,31 @@
 """六人团本共用的战斗结束判断，具体移动和出招由各关卡决定。"""
+import cv2
+
 from naruto_daily.common.visual import VisualError
 from .combat import Combat, SKILLS
 from .vision import live_frames
+
+
+def active_hud(frame):
+    """队标和奥义点仍亮着，排除整场黑屏或镜头切换时的全局压暗。"""
+    number = cv2.inRange(frame.hsv[32:69, 13:50], (14, 106, 130), (40, 255, 255))
+    chakra = cv2.inRange(frame.hsv[56:72, 108:174], (80, 30, 56), (134, 255, 255))
+    return cv2.countNonZero(number) >= 132 and cv2.countNonZero(chakra) >= 590
+
+
+def fallen_before_return(frame):
+    """倒地回营前地图和箭头仍在。头像压暗且血条确实清空时，核对亮着的队标和奥义点。"""
+    face = frame.hsv[28:66, 55:82, 2]
+    if face.max() > 72 or face.std() < 5:
+        return False
+    hp = frame.bgr[41:48, 112:228]
+    if hp.max() > 115:
+        return False
+    # 空槽仍有暗红底色。黑屏、特效遮罩或剩余一小截亮血都不据此停手。
+    blue, green, red = cv2.split(hp)
+    if ((red > blue + 5) & (red > green + 5)).mean() < .60:
+        return False
+    return active_hud(frame)
 
 
 class SixPlayerBattle(Combat):

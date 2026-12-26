@@ -2,11 +2,29 @@
 import cv2
 import numpy as np
 
+from ..six_player import active_hud
 from ..vision import Frame, markers
 
 CELLS = tuple((x, y) for x in range(1, 4) for y in range(3))
 CAMP = (3, 1)
 BOSS_ROOM = (4, 1)
+
+
+def watching_offline(frame):
+    """阵亡后有时先切到离线队友，血条会回满。核对暗头像中并排的两个红字。"""
+    hsv = frame.hsv
+    if hsv[27:38, 55:81, 2].max() > 75 or hsv[65:74, 59:78, 2].max() > 75:
+        return False
+    patch = hsv[35:68, 46:92]
+    red = cv2.inRange(patch, (0, 90, 113), (9, 255, 255))
+    red |= cv2.inRange(patch, (171, 90, 113), (179, 255, 255))
+    glyphs = sorted((x, y, w, h) for x, y, w, h, n in cv2.connectedComponentsWithStats(red)[2][1:]
+                    if 12 <= w <= 20 and 15 <= h <= 22 and 115 <= n <= 255 and n < .87 * w * h)
+    if len(glyphs) != 2:
+        return False
+    (x, y, w, h), (xx, yy, _, hh) = glyphs
+    return (1 <= x <= 9 and 20 <= xx <= 29 and 1 <= xx - x - w <= 7
+            and abs(y - yy) < 4 and abs(h - hh) < 4 and active_hud(frame))
 
 
 class LimboFrame(Frame):

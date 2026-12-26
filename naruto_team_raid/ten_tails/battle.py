@@ -2,13 +2,10 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import (
-    JOYSTICK, cover_correction, cover_plan, direction, fallen_before_return, first_alignment, front_wall,
-    has_cover, travel,
-)
+from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, front_wall, has_cover, travel
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
-from ..six_player import SixPlayerBattle
+from ..six_player import SixPlayerBattle, fallen_before_return
 
 LOGGER = logging.getLogger('naruto_daily')
 

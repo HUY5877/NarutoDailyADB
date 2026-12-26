@@ -1,7 +1,8 @@
 """六人团轮墓边狱。根据当前房间和战斗画面决定一步操作，不在这里发送按键。"""
 from ..pursuit import Pursuit
+from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
-from .vision import BOSS_ROOM, CAMP, cannot_leave_camp, player_ring, portal, respawn_feet
+from .vision import BOSS_ROOM, CAMP, cannot_leave_camp, player_ring, portal, respawn_feet, watching_offline
 
 WAIT = ('waiting', None)
 
@@ -112,6 +113,10 @@ class BattlePlan:
                 return 'camp', None
         elif phase == 3 and pos == BOSS_ROOM:
             self.hold = False
+            if frame.attack_button and (fallen_before_return(frame) or watching_offline(frame)):
+                # 只暂停当前帧，队友视角的箭头和角落位置不能带到复活后。
+                self.boss = MadaraBattle()
+                return WAIT
         clear = self._finished(frame, targets, now)
         if frame.attack_button and not clear:
             return self._fight(frame, now)

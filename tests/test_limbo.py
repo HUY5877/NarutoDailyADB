@@ -436,6 +436,59 @@ def test_limbo_plan_holds_in_camp_until_reentry_even_if_blocking_message_fades()
     assert not p.hold
 
 
+def limbo_portrait(*, offline=False, empty=False):
+    f = scene()
+    f.attack_button = True
+    f.bgr[25:78, 52:86] = (20, 21, 30)
+    f.bgr[42:59, 59:74] = (34, 39, 48)
+    f.bgr[41:48, 112:228] = (17, 21, 40) if empty else (25, 83, 245)
+    f.bgr[36:49, 16:48] = (10, 169, 231)
+    f.bgr[57:71, 110:170] = (186, 121, 37)
+    if offline:
+        for x in (51, 70):
+            f.bgr[42:60, x:x+15] = (58, 55, 235)
+            f.bgr[48:55, x+3:x+12] = 0
+    return f
+
+
+@pytest.mark.parametrize('offline,empty', [(False, True), (True, False)])
+def test_limbo_waits_only_on_the_fallen_or_offline_frame_and_forgets_old_direction(offline, empty):
+    plan = BattlePlan()
+    alive = limbo_portrait()
+    assert plan.step(alive, 3, BOSS_ROOM, [], 1) == ('waiting', None)
+    assert plan.step(alive, 3, BOSS_ROOM, [], 2) == ('fight', None)
+    plan.boss.edge = 'right'
+    plan.boss.chase.side = 'left'
+    held = limbo_portrait(offline=offline, empty=empty)
+    assert plan.step(held, 3, BOSS_ROOM, [], 3) == ('waiting', None)
+    assert plan.boss.edge is None and plan.boss.chase.side is None and not plan.hold
+    assert plan.step(alive, 3, BOSS_ROOM, [], 4) == ('fight', None)
+
+
+@pytest.mark.parametrize('case', ['low', 'one', 'misaligned', 'block', 'bright', 'flash', 'no-dots', 'no-number'])
+def test_limbo_does_not_assume_a_dark_portrait_or_a_red_effect_means_offline(case):
+    f = limbo_portrait(offline=case != 'low', empty=case == 'low')
+    if case == 'low':
+        f.bgr[42:47, 113:116] = (26, 86, 246)
+    if case == 'one':
+        f.bgr[40:63, 69:88] = 0
+    if case == 'misaligned':
+        f.bgr[36:64, 69:88] = np.roll(f.bgr[36:64, 69:88], -5, axis=0)
+    if case == 'block':
+        f.bgr[41:60, 52:86] = (42, 50, 232)
+    if case == 'bright':
+        f.bgr[30:36, 58:80] = 185
+    if case == 'flash':
+        f.bgr[27:78, :240] //= 4
+    if case == 'no-dots':
+        f.bgr[56:72, 108:174] = 0
+    if case == 'no-number':
+        f.bgr[30:70, 12:50] = 0
+    p = BattlePlan()
+    p.step(f, 3, BOSS_ROOM, [], 2)
+    assert p.step(f, 3, BOSS_ROOM, [], 3) == ('fight', None)
+
+
 def test_limbo_plan_rejoins_madara_when_camp_name_is_visible():
     member = RaidMember(np.random.default_rng(3).integers(0, 255, (29, 143), dtype=np.uint8))
     camp = scene()
