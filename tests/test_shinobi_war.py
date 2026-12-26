@@ -481,6 +481,75 @@ def test_asuma_overexposed_edge_requires_two_arcs_and_one_complete_enemy(x, targ
         assert (move[0] - 328) * (target - x) > 0 and move[1] > 826 and move[2] <= 1050
 
 
+def support_at_wall(x=1310, y=612, *, joystick=False, green=111, missing=None):
+    f = Frame(screen())
+    f.feet = None
+    if missing != 'health':
+        f.bgr[749:757, 269:810] = (21, green, 242)
+    for row, width in ((386, 189), (433, 29), (480, 12)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    hue = 109 if missing == 'teammate' else 92
+    start, end = (8, 80) if missing == 'fallen' else (-83, 14)
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, start, end, (hue, 125, 242), 8)
+    if missing == 'filled':
+        f.hsv[y-16:y+14, x-20:x+56] = (91, 109, 224)
+    if missing == 'second':
+        cv2.ellipse(f.hsv, (678, 569), (84, 28), 0, 0, 360, (91, 155, 232), 12)
+    if missing == 'flash':
+        f.impact_flash = True
+    target = (307, 661) if joystick else (112, 631)
+    if missing == 'row':
+        target = target[0], 512
+    if missing == 'near':
+        target = 731, 630
+    if missing != 'rim':
+        cv2.ellipse(f.hsv, target, (94, 39), 0, 0, 360, (4, 178, 191), 11 if joystick else -1)
+    if missing != 'core':
+        cv2.ellipse(f.hsv, target, (23 if joystick else 54, 21), 0, 0, 360, (17, 145, 253), -1)
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(1288, 598), (1300, 616), (1310, 612), (1322, 620)])
+@pytest.mark.parametrize('joystick', [False, True])
+def test_asuma_recovers_from_skill_buttons_when_low_share_and_far_target_agree(x, y, joystick):
+    b = SquadBattle(130, phase=3)
+    f = support_at_wall(x, y, joystick=joystick)
+    for t in (4, 5.3, 6.9):
+        assert b.step(f, t, (433, 29)) is None
+    dx, dy, ms = b.step(f, 7.2, (433, 29))
+    assert b.damage_watch.active and dx < 328 and dy >= 826 and ms <= 1050
+    assert b.step(f, 8.4, (433, 29)) is None
+
+
+@pytest.mark.parametrize('case', ['fallen', 'filled', 'teammate', 'flash', 'second', 'rim', 'core', 'row', 'near'])
+@pytest.mark.parametrize('joystick', [False, True])
+def test_asuma_requires_own_arc_and_an_independent_enemy_ring(case, joystick):
+    from naruto_team_raid.shinobi_war.battle import asuma_wall_return
+    f = support_at_wall(joystick=joystick, missing=case)
+    assert asuma_wall_return(f, low=True) is None
+
+
+@pytest.mark.parametrize('case', [None, 'gap', 'health', 'progress', 'second', 'fallen', 'rim', 'joystick',
+                                  'other_rank', 'teammate', 'core', 'unknown', 'arrow', 'partial'])
+def test_asuma_first_place_needs_a_stalled_health_bar_and_an_uncovered_target(case, monkeypatch):
+    b = SquadBattle(130, phase=3)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    for t in (4, 6, 8, 10, 11.5, 12):
+        if case == 'gap' and t == 10:
+            continue
+        f = support_at_wall(joystick=case == 'joystick', green=68 if case == 'progress' and t > 9 else 111,
+                            missing=case)
+        damage = {'unknown': None, 'other_rank': (433, 189), 'partial': (386, 170)}.get(case, (386, 189))
+        action = b.step(f, t, damage)
+        if case == 'arrow':
+            assert not action or action[0] > 328
+        elif t == 12 and case is None:
+            assert action and action[0] < 328 and not b.damage_watch.active
+        else:
+            assert action is None
+
+
 def smoke_wall(x=1120, *, false_ring=True, teammate=False):
     f = gold_scene()
     if false_ring:

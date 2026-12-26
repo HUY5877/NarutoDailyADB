@@ -4,7 +4,8 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, brothers, brothers_banner, brothers_recovery,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_wall_return,
+    brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_recovery, swords_score, transformed,
     upper_wall_ring, war_feet, war_opening,
 )
@@ -258,6 +259,10 @@ class SquadBattle:
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction
+                    # 第一名的条一直全满。只有首领也停伤、左右两端分别看清目标与本号才回身。
+                    full = stuck and damage[0] == 386 and damage[1] >= 180 and elapsed - self.last_progress > 7.5
+                    if not move and ((low and stalled) or full):
+                        move = asuma_wall_return(frame, low=low)
                 elif self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self._war_skirmish:
                         move = approach(self.low_ring[1], (724, 525))

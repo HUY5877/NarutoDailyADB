@@ -219,6 +219,53 @@ def _support_target(frame):
     return found
 
 
+def _joystick_target(frame):
+    """阿斯玛的红圈被摇杆挡住左半边时，核对剩余橙心、上下红边和右侧外沿。"""
+    area = frame.hsv[552:733, 135:520]
+    rim = cv2.inRange(area, (0, 122, 145), (7, 255, 255))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(rim)[2][1:]:
+        if not (134 <= w <= 230 and 48 <= h <= 98 and w >= 2 * h and 2000 <= n <= 9100):
+            continue
+        cx, cy = int(x + w // 2), int(y + h // 2)
+        if not (105 <= cx <= 220 and 62 <= cy <= 141):
+            continue
+        red = rim[y:y+h, x:x+w]
+        core = cv2.inRange(area[cy-24:cy+26, cx-27:cx+67], (8, 92, 221), (32, 255, 255))
+        if (cv2.countNonZero(core) < 780 or cv2.countNonZero(red[:h // 3]) < 450
+                or cv2.countNonZero(red[-(h // 3):]) < 680 or cv2.countNonZero(red[:, 2 * w // 3:]) < 820):
+            continue
+        if found:
+            return
+        found = cx + 135, cy + 552
+    return found
+
+
+def asuma_wall_return(frame, *, low):
+    """只在右侧技能键外沿看清本号脚圈、左下方也有独立敌方红圈时回身。"""
+    if frame.impact_flash or war_feet(frame):
+        return
+    target = _support_target(frame)
+    if target is None and low:
+        target = _joystick_target(frame)
+    if not target or target[0] > 432 or target[1] < 565:
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .27 or not (1270 <= x <= 1330 and 573 <= y <= 654 and abs(y - target[1]) <= 88):
+        return
+    # 技能键右侧需要同时看到上弧和外弧。角色倒地后露出的下半圈不足以确认站位。
+    row = y - 298
+    arc = blue[row-38:row+39, x:x+109]
+    if (cv2.countNonZero(arc[:22]) < 135 or cv2.countNonZero(arc[23:52, 49:]) < 280
+            or cv2.countNonZero(arc[27:49, :42]) > 60 or cv2.countNonZero(arc) > 1830):
+        return
+    blue[row-50:row+50, x-114:x+119] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    return approach((x, y), target)
+
+
 def _support_pair(frame, previous):
     """岩石遮住下排红圈时，复核上排的淡青圈及朝向它的红圈外沿。"""
     dim = cv2.inRange(frame.hsv[298:759], (86, 30, 142), (106, 255, 255))
