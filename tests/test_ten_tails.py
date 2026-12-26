@@ -1628,6 +1628,58 @@ def fallen_arrow(side, case):
     return Frame(image)
 
 
+def returning_frame(stage, pos, case='fallen'):
+    f = combat(stage, pos)
+    f.bgr[24:78, :238] = fallen_arrow(None, case).bgr[24:78, :238]
+    return Frame(f.bgr)
+
+
+@pytest.mark.parametrize('stage,pos,attempt', [
+    (1, (1, 0), 1), (1, (2, 1), 2), (2, (1, 0), 1), (3, (4, 4), 1),
+])
+@pytest.mark.parametrize('case', ['fallen', 'low', 'portrait', 'black', 'no-hp', 'no-number', 'no-dots', 'dim'])
+def test_ten_tails_needs_both_empty_hp_and_dim_portrait_to_stop_ordinary_attacks(stage, pos, attempt, case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.attempt = stage, pos, attempt
+    battle.way = 'fight'
+    f = returning_frame(stage, pos, case)
+    battle.step(f, stage, pos, None)
+    assert not device.moves
+    assert bool(device.taps) == (case != 'fallen')
+    assert battle.attacked_boss == (stage == 3 and case != 'fallen')
+    if case == 'fallen':
+        battle.step(combat(stage, pos), stage, pos, None)
+        assert device.taps and not device.moves
+
+
+@pytest.mark.parametrize('stage,pos', [(1, (1, 0)), (1, (0, 1)), (2, (1, 0)), (3, (4, 4))])
+def test_ten_tails_returning_does_not_consume_the_first_move(stage, pos):
+    device = Device()
+    battle = Battle(device.raid())
+    f = returning_frame(stage, pos)
+    battle.step(f, stage, pos, None)
+    battle.step(f, stage, pos, None)
+    assert not device.moves and not device.taps and not battle.attacked_boss
+    assert battle.attempt == 0
+    battle.step(combat(stage, pos), stage, pos, None)
+    assert len(device.moves) == 1 and not device.taps
+
+
+def test_ten_tails_dead_frame_drops_prior_arrow_without_claiming_a_boss_attack():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    battle.cover_aim = (10, (687, 493), (695, 488))
+    battle.pursuit.follow(boss_arrow('left'), 9)
+    device.time = 10
+    battle.step(fallen_arrow('left', 'fallen'), 3, (4, 4), None)
+    assert not device.taps and not device.moves and not battle.attacked_boss and battle.cover_aim is None
+    device.time = 11
+    battle.step(boss_arrow('left'), 3, (4, 4), None)
+    assert not device.moves and device.taps and battle.attacked_boss
+
+
 @pytest.mark.parametrize('side', ['left', 'right'])
 @pytest.mark.parametrize('case', ['fallen', 'low', 'portrait', 'black', 'no-hp', 'no-number', 'no-dots', 'dim'])
 def test_ten_tails_does_not_chase_an_arrow_while_returning_after_death(side, case):
@@ -1638,9 +1690,9 @@ def test_ten_tails_does_not_chase_an_arrow_while_returning_after_death(side, cas
         battle.step(boss_arrow(mark), 3, (4, 4), None)
     f = fallen_arrow(side, case)
     device.time += 1.05
-    before = device.skills
+    before = len(device.taps)
     battle.step(f, 3, (4, 4), None)
-    assert device.skills == before
+    assert len(device.taps) == before
     if case == 'fallen':
         assert device.moves == [(328, 826, 612, 797, 1270)]
     else:

@@ -93,6 +93,14 @@ class Battle(SixPlayerBattle):
                 return (607 if left_room else 49), 682, 1120
 
     def fight(self, frame, tap):
+        # 回营前小地图、技能键和方向箭头可能仍在。确认本号已阵亡时，
+        # 不发出招和移动指令，也不能把这一帧算作首领房参战。
+        if fallen_before_return(frame):
+            self.pursuit = Pursuit(confirm_blink=True)
+            self.first_health = HealthWatch()
+            self.hand_edge = self.front_edge = self.cover_aim = None
+            self.raid.pause(.25)
+            return
         now = self.clock()
         if self.stage == 3:
             if frame.find('warning', (460, 140, 972, 241)):
@@ -160,10 +168,6 @@ class Battle(SixPlayerBattle):
         if self.stage == 3 and self.pos == (4, 4):
             command = self.pursuit.follow(frame, now)
             if command:
-                if fallen_before_return(frame):
-                    # 回营前仍会短暂保留箭头。等下一帧重新确认房间，避免把长拉杆带到营地。
-                    self.raid.pause(.25)
-                    return
                 LOGGER.info('十尾人柱力首领离开画面，沿箭头向%s追击', '左' if command[0] < JOYSTICK[0] else '右')
                 self.move(command)
                 self.raid.pause(.25)
