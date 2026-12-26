@@ -477,18 +477,35 @@ def _right_wall_ring(frame, blue):
 
 def _corner(frame):
     # 白面具常把人击退到伤害栏下方。先找两侧完整的脚圈，排除右侧技能按钮的蓝光。
-    blue = cv2.inRange(frame.hsv[446:734], (85, 40, 122), (106, 255, 255))
+    area = frame.hsv[446:734]
+    blue = cv2.inRange(area, (85, 40, 122), (106, 255, 255))
     wall_ring = _right_wall_ring(frame, blue)
     # 技能键旁的半圈不能再当作完整脚圈参与打分，尤其是队友的暗蓝弧。
     blue[10:151, 1216:] = 0
 
-    def ring(strip):
+    def ring(strip, colors):
         if cv2.countNonZero(strip) > 9000:
             return 0
-        return max(cv2.matchTemplate(strip, markers()[key], cv2.TM_CCOEFF_NORMED).max()
-                   for key in ('ring', 'glow'))
+        candidates = []
+        for key in ('ring', 'glow'):
+            scores = cv2.matchTemplate(strip, markers()[key], cv2.TM_CCOEFF_NORMED)
+            _, score, _, point = cv2.minMaxLoc(scores)
+            candidates.append((score, key, point))
+        score, key, (x, y) = max(candidates)
+        if score <= .34:
+            return score
+        # 风暴白边和队友的深蓝圈都能连续命中圆弧。只复核弧线本身，不能把上方技能键
+        # 的青色算进去。受击时本号会变暗，但仍有一段饱和的青弧。
+        shape = markers()[key]
+        h, w = shape.shape
+        arc = strip[y:y+h, x:x+w] & shape
+        cyan = cv2.inRange(colors[y:y+h, x:x+w], (85, 70, 140), (99, 255, 255))
+        if cv2.countNonZero(cyan & arc) < max(48, cv2.countNonZero(arc) / 3):
+            return 0
+        return score
 
-    left, right = ring(blue[:, :285]), ring(blue[:, -285:])
+    left = ring(blue[:, :285], area[:, :285])
+    right = ring(blue[:, -285:], area[:, -285:])
     if max(left, right) > .34:
         if abs(left - right) > .08:
             return 'left' if left > right else 'right'

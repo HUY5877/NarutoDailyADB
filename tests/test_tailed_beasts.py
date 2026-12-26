@@ -1201,6 +1201,34 @@ def test_statue_rejects_dark_or_ambiguous_clipped_rings_and_skill_glow():
         assert fight.step(frame, 8, (438, 80)) is None
 
 
+@pytest.mark.parametrize('center', [130, 1310])
+@pytest.mark.parametrize('key', ['ring', 'glow'])
+@pytest.mark.parametrize('case', ['storm', 'teammate', 'mixed', 'dim_player'])
+def test_low_share_uses_color_on_the_arc_before_treating_blue_effects_as_player(center, key, case):
+    fight = SquadBattle(140, phase=3)
+    assert fight.step(trunk_scene(width=13, title=False), 3, (480, 13)) is None
+    shape = markers()[key]
+    h, w = shape.shape
+    colors = {'storm': (252, 241, 201), 'teammate': (181, 132, 62),
+              'mixed': (181, 132, 62), 'dim_player': (170, 153, 72)}
+    for t, width in [(7, 12), (9, 13)]:
+        f = trunk_scene(width=width, title=False)
+        patch = f.bgr[616:616+h, center-w//2:center+w//2]
+        patch[shape > 0] = colors[case]
+        if case == 'mixed':
+            # 队友圈上少量青光，弧线以外还有一片技能的高饱和青色。
+            patch[(shape > 0) & (np.arange(w) < w//5)] = (239, 210, 88)
+            patch[h//2-4:h//2+4, w//2-26:w//2+26] = (239, 210, 88)
+        move = fight.step(f, t, (480, width))
+        assert fight.damage_watch.active
+        if case != 'dim_player':
+            assert move is None and fight.strategy.corner is None
+        elif t == 7:
+            assert move is None and fight.strategy.corner is not None
+        else:
+            assert move == ((566, 665, 1290) if center < 720 else (114, 649, 1570))
+
+
 def test_statue_ignores_dark_teammate_and_ambiguous_side_rings():
     f = scene('masked_man')
     f.bgr[748:798, 1370:1412] = (208, 131, 48)
