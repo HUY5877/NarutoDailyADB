@@ -1355,6 +1355,111 @@ def target_map(phase, *labels, alive=()):
     return f
 
 
+def back_scene(target='left', *, ring='bright', bar=True, stage='masked_man', shift=0):
+    names = [stage]
+    if bar:
+        names.append('statue_back_bar')
+    image = scene(*names).bgr
+    if target:
+        key = 'statue_back_' + target
+        x, y = ORIGINS[key]
+        mark = markers()[key]
+        h, w = mark.shape
+        image[y:y+h, x+shift:x+shift+w] = mark[..., None] * 255
+    if ring:
+        colors = {'dim': (173, 141, 36), 'ally': (197, 150, 32)}
+        color = colors.get(ring, (255, 216, 60))
+        cv2.ellipse(image, (1225, 525), (43, 17), 0, 0, 360, color, 6)
+        image[460:527, 1223:] = 0
+        image[527:592, 1250:] = 0
+        image[524:590, 1100:1195] = 0
+        if ring == 'upper':
+            image[530:560] = 0
+        if ring == 'lower':
+            image[495:528] = 0
+        if ring == 'flash':
+            image[502:565, 1173:1255] = color
+        if ring == 'second':
+            cv2.ellipse(image, (660, 568), (84, 28), 0, 0, 360, color, 9)
+    f = Frame(image)
+    f.attack_button = True
+    return f
+
+
+@pytest.mark.parametrize('target,shift', [('left', 0), ('left', 42), ('center', 5)])
+def test_back_switch_checks_target_twice_at_high_share_and_moves_only_once(target, shift):
+    b = StatueBattle()
+    full = (386, 189)
+    assert b.step(back_scene('right'), 32, full) is None
+    assert b.step(back_scene('right'), 35, full) is None
+    f = back_scene(target, shift=shift)
+    assert b.step(f, 45, full) is None
+    move = b.step(f, 46.2, full)
+    assert move[0] < 90 and move[1] == 826
+    assert 550 <= move[2] <= 1050
+    assert b.step(f, 47.4, full) is None
+    assert b.step(f, 53, full) is None
+    assert b.step(f, 54, full) is None
+
+
+@pytest.mark.parametrize('case', ['no-bar', 'no-hint', 'other-stage', 'ally', 'dim', 'upper', 'lower',
+                                  'second', 'flash', 'impact', 'no-attack', 'exhausted', 'no-damage'])
+def test_back_switch_does_not_chase_during_ambiguous_states(case):
+    b = StatueBattle()
+    bar = (433, 89)
+    f = back_scene(None if case == 'no-hint' else 'left', bar=case != 'no-bar',
+                   ring=case, stage='six_hosts' if case == 'other-stage' else 'masked_man')
+    if case == 'impact':
+        f.impact_flash = True
+    if case == 'no-attack':
+        f.attack_button = False
+    if case == 'exhausted':
+        x, y = ORIGINS['statue_exhausted']
+        mark = markers()['statue_exhausted']
+        f.mask[y:y+mark.shape[0], x:x+mark.shape[1]] = mark
+    if case == 'no-damage':
+        bar = None
+    for t in (47, 48.2, 50.1):
+        assert b.step(f, t, bar) in (None, 'wait')
+
+
+@pytest.mark.parametrize('gap', ['absent', 'right', 'different', 'long', 'zero-time', 'lost-ring', 'flash'])
+def test_back_switch_discards_unconfirmed_task_or_missing_current_feet(gap):
+    b = StatueBattle()
+    d = (433, 52)
+    assert b.step(back_scene('left'), 47, d) is None
+    if gap in ('absent', 'right', 'different', 'flash'):
+        other = {'right': 'right', 'different': 'center', 'flash': 'left'}.get(gap)
+        card = back_scene(other)
+        card.impact_flash = gap == 'flash'
+        assert b.step(card, 48, d) is None
+    f = back_scene(ring=None if gap == 'lost-ring' else 'bright')
+    assert b.step(f, {'zero-time':47, 'long':52}.get(gap, 49), d) is None
+
+
+def test_back_switch_rearms_for_center_and_left_with_two_confirmations_each():
+    battle = StatueBattle()
+    for t, side in [(51, 'left'), (68, 'center'), (84, 'left')]:
+        assert battle.step(back_scene(side), t, (433, 158)) is None
+        x, y, ms = battle.step(back_scene(side), t+1.2, (433, 151))
+        assert x < 100 and y == 826
+        assert ms < 900 if side == 'center' else ms > 900
+
+
+def test_back_switch_right_from_confirmed_left_foot_and_no_turn_from_middle():
+    b = StatueBattle()
+    d = (386, 189)
+    for x, ms in ((312, 64), (720, 90)):
+        f = back_scene('right', ring=None)
+        cv2.ellipse(f.bgr, (x, 545), (84, 28), 0, 0, 360, (255, 225, 74), 10)
+        assert b.step(f, ms, d) is None
+        move = b.step(f, ms+1, d)
+        if x == 312:
+            assert move[0] > 510 and move[1] == 826
+        else:
+            assert move is None
+
+
 def test_hosts_rotate_only_through_colored_portraits():
     frame = target_map(1, 'beast_utakata', 'beast_roshi', alive=(1008, 861))
     assert select(frame, 1, 0) == ('羽高', (509, 176))

@@ -638,6 +638,40 @@ def _mask_chase(frame, feet):
     return approach(feet, (tx + (100 if tx < x else -100), ty))
 
 
+def _back_target(frame):
+    """以雷球熄灭提示为准，右上角的血条在换边后仍可能显示上一个目标。"""
+    if frame.impact_flash or not frame.attack_button:
+        return
+    # 计时从两位变一位，或只剩最后一块后背时，整行提示会向右移。
+    field = (488, 174, 700, 218)
+    scores = sorted((frame.locate('statue_back_' + side, field)[0], side)
+                    for side in ('left', 'center', 'right'))
+    score, side = scores[-1]
+    if score >= .84 and score - scores[-2][0] >= .07:
+        return side
+
+
+def _back_feet(frame):
+    feet = verified_squad_feet(frame)
+    if not feet and frame.feet and frame.feet[0] < 1155:
+        return
+    # 右侧尽头的本号脚圈被两个技能键夹住。仅核对按键外的上弧和下弧，
+    # 下弧要有亮青色且与中心、下方地面分离，排除队友暗圈与雷电特效。
+    strip = frame.hsv[500:565, 1170:1255]
+    arc = cv2.inRange(strip, (85, 37, 115), (101, 255, 255))
+    lower = strip[31:52, 28:83]
+    if (cv2.countNonZero(arc[:25, 7:46]) >= 40 and 100 <= cv2.countNonZero(arc[31:52, 28:83]) <= 550
+            and cv2.countNonZero(arc[23:30, 42:70]) < 35 and cv2.countNonZero(arc[53:, 28:83]) < 50
+            and cv2.countNonZero(player_glow(lower)) >= 50
+            and cv2.countNonZero(cv2.inRange(lower, (85, 70, 165), (100, 255, 255))) >= 45):
+        if feet and (abs(feet[0] - 1224) > 70 or abs(feet[1] - 525) > 40):
+            return
+        return 1224, 525
+    # 这个位置只剩下半圈时，普通脚圈模板也可能给出高分，不能重复采信。
+    if feet and 425 <= feet[1] <= 625 and not (feet[0] >= 1155 and feet[1] < 565):
+        return feet
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -654,6 +688,26 @@ class StatueBattle:
         self.pursuit = Pursuit()
         self.trunk_bar = None
         self.trunk_changed = -10
+        self.back_hint = self.back_moved = None
+
+    def _follow_back(self, frame, elapsed, previous):
+        # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
+        target = _back_target(frame)
+        if not target:
+            return
+        self.back_hint = target, elapsed
+        if not previous or previous[0] != target or not 0 < elapsed - previous[1] < 2.8:
+            return
+        if self.back_moved == target:
+            return
+        self.back_moved = None
+        feet = _back_feet(frame)
+        if not feet:
+            return
+        x, y = feet
+        if (x < 360 and target != 'left') or (x > 1080 and target != 'right'):
+            self.back_moved = target
+            return approach(feet, ({'left': 308, 'center': 720, 'right': 1132}[target], y))
 
     def _trunk_progress(self, frame, elapsed):
         # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
@@ -676,11 +730,13 @@ class StatueBattle:
         """返回摇杆终点和持续毫秒数，'wait' 表示暂停出招，None 表示正常出招。"""
         previous, obscured = self.corner, self.obscured
         self.corner = self.obscured = None
+        back, self.back_hint = self.back_hint, None
         if frame.has('statue_exhausted', .80) and final_stage(frame):
             # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
             self.pursuit = Pursuit()
             self.trunk_bar = None
             self.trunk_changed = -10
+            self.back_moved = None
             self.last_progress = elapsed
             self.zeros = 0
             return 'wait'
@@ -711,6 +767,12 @@ class StatueBattle:
             if self.pursuit.side:
                 return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
+                if frame.find('statue_back_bar', (600, 669, 836, 754), .74):
+                    move = self._follow_back(frame, elapsed, back)
+                    if move:
+                        self.next_move = elapsed + 3.85
+                        self.last_progress = elapsed
+                    return move
                 edge = _trunk_edge(frame) if low_share and attacking_trunk else None
                 side = _corner(frame)
                 if edge and side and edge != side:
