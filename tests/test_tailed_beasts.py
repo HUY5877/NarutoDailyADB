@@ -595,6 +595,72 @@ def test_host_obscured_opener_still_searches_within_ten_seconds():
     assert fight.step(f, 10, (438, 0)) is not None
 
 
+def water_wall_scene(case='', *, y=621, target=370):
+    f = scene('four_beasts' if case == 'stage' else 'six_hosts')
+    f.attack_button = case != 'button'
+    if case == 'arrow':
+        points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+        cv2.fillPoly(f.bgr, [points], (11, 121, 250))
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'block':
+        f.hsv[y-20:y+21, 1380:1418] = (91, 153, 240)
+    elif case != 'hidden':
+        hue = 112 if case == 'ally' else 91
+        cv2.ellipse(f.hsv, (1310, y), (91, 26), 0, -43, 43, (hue, 153, 240), 9)
+    if case == 'elsewhere':
+        f.feet = 370, 516
+    if case == 'ring':
+        cv2.ellipse(f.hsv, (1094, 550), (94, 34), 0, 0, 360, (18, 171, 247), -1)
+    if target:
+        for x in (target, 730) if case == 'two' else (target,):
+            if case != 'robe':
+                f.hsv[418:590, x-47:x+48] = (101, 67, 205)
+            if case != 'lapel':
+                f.hsv[420:472, x-12:x+9] = (121, 153, 91)
+            if case != 'sash':
+                f.hsv[473:486, x-27:x+27] = (14, 180, 210)
+    return f
+
+
+@pytest.mark.parametrize('x', [317, 656, 824])
+@pytest.mark.parametrize('gap', [False, True])
+def test_low_utakata_tracks_the_same_outer_arc_through_water(x, gap):
+    b = HostBattle()
+    assert b.step(water_wall_scene(target=None), 27.25, (480, 41)) is None
+    if gap:
+        assert b.step(water_wall_scene('hidden'), 28.33, (480, 37)) is None
+    move = b.step(water_wall_scene(target=x), 29.39, (480, 37), low_share=True)
+    assert move[0] < 100 and 826 < move[1] < 870 and 640 < move[2] <= 1050
+    assert b.lower_arc is None
+    assert b.step(water_wall_scene(), 30.6, (480, 37), low_share=True) is None
+
+
+def test_utakata_wall_follows_visible_enemy_ring_first():
+    b = HostBattle()
+    assert b.step(water_wall_scene(), 20, (480, 41)) is None
+    x, y, ms = b.step(water_wall_scene('ring'), 22, (480, 37), low_share=True)
+    assert x < 180 and y < 760 and ms < 600
+
+
+@pytest.mark.parametrize('case', ['stage', 'ally', 'block', 'flash', 'button', 'elsewhere', 'two',
+                                  'robe', 'lapel', 'sash', 'hidden', 'moved', 'once', 'gap', 'late',
+                                  'no_bar', 'not_low', 'growing', 'burn', 'arrow', 'old_target'])
+def test_utakata_wall_rejects_uncertain_or_outdated_cues(case):
+    b = HostBattle()
+    if case != 'once':
+        assert b.step(water_wall_scene(), 20, (480, 41)) is None
+    if case == 'gap':
+        for elapsed in (20.7, 21.3):
+            assert b.step(water_wall_scene('hidden'), elapsed, (480, 40)) is None
+    f = water_wall_scene(case, y=656 if case == 'moved' else 621,
+                         target=None if case == 'old_target' else 370)
+    if case == 'burn':
+        b.last_burn = 20
+    bar = None if case == 'no_bar' else (480, 43 if case == 'growing' else 37)
+    assert b.step(f, 23 if case == 'late' else 22, bar, low_share=case != 'not_low') is None
+
+
 def host_rings(own, enemy=None):
     frame = scene('six_hosts')
     frame.feet = None

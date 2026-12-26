@@ -308,6 +308,47 @@ def _clipped_host(frame, elapsed, previous):
     return None, None
 
 
+def _lower_right_arc(frame):
+    """下排被普攻键挡住时，键外的青弧上下两端都应发亮，整块水光不算。"""
+    strip = frame.hsv[555:706, 1372:1438]
+    cyan = cv2.inRange(strip, (84, 75, 170), (99, 255, 255))
+    cyan = cv2.morphologyEx(cyan, cv2.MORPH_OPEN, None)
+    x, y, w, h = cv2.boundingRect(cyan)
+    if not (18 <= w <= 50 and 28 <= h <= 65 and 280 <= cv2.countNonZero(cyan) <= 1400):
+        return
+    if cv2.countNonZero(cyan) > .76 * w * h:
+        return
+    bright = player_glow(strip[y:y+h, x:x+w])
+    if (min(cv2.countNonZero(bright[:h//2]), cv2.countNonZero(bright[h//2:])) < 40
+            or cv2.countNonZero(cyan[y:y+h, x+2*w//3:x+w]) < 100):
+        return
+    return 555 + y + h // 2
+
+
+def _utakata_position(frame):
+    """水面会冲淡羽高的脚圈。保留原有脚圈识别的优先级。"""
+    orange = cv2.inRange(frame.hsv[298:759], (0, 65, 209), (32, 255, 255))
+    if field_circle(orange, _HOST)[0] >= .60:
+        return
+    # 橙色腰带、上下浅蓝长袍与深蓝衣襟缺一不可，避免追向白绝或同色特效。
+    sash = cv2.inRange(frame.hsv[360:566, 228:920], (7, 145, 156), (26, 255, 255))
+    target = None
+    for u, v, width, height, n in cv2.connectedComponentsWithStats(sash)[2][1:]:
+        if not (40 <= width <= 86 and 8 <= height <= 32 and width > 2 * height and 290 <= n <= 1200):
+            continue
+        cx, cy = int(228 + u + width // 2), int(360 + v + height // 2)
+        robe = frame.hsv[cy-65:cy+152, cx-74:cx+74]
+        pale = cv2.inRange(robe, (93, 29, 141), (116, 96, 239))
+        lapel = cv2.inRange(robe, (112, 87, 55), (138, 225, 160))
+        if (cv2.countNonZero(pale[:57]) < 1450 or cv2.countNonZero(pale[75:]) < 4800
+                or cv2.countNonZero(lapel) < 520):
+            continue
+        if target:
+            return
+        target = cx, cy + 160
+    return target
+
+
 class HostBattle:
     """首轮人柱力在右侧出场。长时间没有新伤害时先从屏幕边缘回到战斗区。"""
 
@@ -323,6 +364,7 @@ class HostBattle:
         self.fire_until = -1
         self.right_ring = None
         self.clipped_host = None
+        self.lower_arc = None
         self.can_search = True
         self.side = 1
         self.pursuit = Pursuit()
@@ -338,10 +380,11 @@ class HostBattle:
 
     def step(self, frame, elapsed, damage, *, low_share=False):
         previous_host, self.clipped_host = self.clipped_host, None
+        previous_arc, self.lower_arc = self.lower_arc, None
         if damage is not None:
             width = damage[1]
             if self.width is not None and width > self.width:
-                previous_host = None
+                previous_host = previous_arc = None
             if width > 0:
                 self.hit = True
             if width != self.width:
@@ -406,14 +449,34 @@ class HostBattle:
         if not move:
             stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
             move = self._rejoin(frame, elapsed, damage, stalled, low_share, missed)
-            if (not move and low_share and damage is not None and 0 < damage[1] < 96
+            if (not move and damage is not None and 0 < damage[1] < 96
                     and self.last_burn is None and first_stage(frame)):
-                self.clipped_host, move = _clipped_host(frame, elapsed, previous_host)
+                if low_share:
+                    self.clipped_host, move = _clipped_host(frame, elapsed, previous_host)
+                if not move and not self.clipped_host:
+                    move = self._water_wall(frame, elapsed, previous_arc, low_share)
         if move:
+            self.lower_arc = None
             self.can_search = False
             self.side = 1 if move[0] < 328 else -1
             self.last_move = elapsed
         return move
+
+    def _water_wall(self, frame, elapsed, previous, low_share):
+        # 水花会短暂盖住脚圈。允许两次同位置的亮弧之间隔一帧，目标只能看当前帧。
+        if not frame.attack_button or frame.feet or verified_squad_feet(frame):
+            return
+        y = _lower_right_arc(frame)
+        recent = previous and 0 < elapsed - previous[0] <= 2.8
+        if not y:
+            if recent and not previous[2]:
+                self.lower_arc = previous[0], previous[1], True
+            return
+        self.lower_arc = elapsed, y, False
+        if low_share and recent and abs(y - previous[1]) <= 18:
+            target = _utakata_position(frame)
+            if target:
+                return approach((1310, y), target)
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         move = None
