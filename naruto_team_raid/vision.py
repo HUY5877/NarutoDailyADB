@@ -117,6 +117,7 @@ ORIGINS = {
     'statue_trunk_bar': (629, 710), 'statue_exhausted': (453, 181),
     'statue_back_bar': (705, 709), 'statue_back_left': (510, 179),
     'statue_back_center': (510, 179), 'statue_back_right': (510, 179),
+    'statue_leg_left': (1242, 20), 'statue_leg_right': (1242, 20),
     'white_mask_bar': (706, 708),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),

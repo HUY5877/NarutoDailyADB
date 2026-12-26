@@ -7,6 +7,7 @@ import numpy as np
 from ..combat import HealthWatch
 from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
 from ..vision import markers
+from .legs import StatueLegs
 
 
 def first_stage(frame):
@@ -750,6 +751,7 @@ class StatueBattle:
         self.trunk_bar = None
         self.trunk_changed = -10
         self.back_hint = self.back_moved = None
+        self.legs = StatueLegs()
 
     def _follow_back(self, frame, elapsed, previous):
         # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
@@ -798,6 +800,7 @@ class StatueBattle:
             self.trunk_bar = None
             self.trunk_changed = -10
             self.back_moved = None
+            self.legs = StatueLegs()
             self.last_progress = elapsed
             self.zeros = 0
             return 'wait'
@@ -836,6 +839,14 @@ class StatueBattle:
                     return move
                 edge = _trunk_edge(frame) if low_share and attacking_trunk else None
                 side = _corner(frame)
+                if damage[1] >= 180:
+                    leg = self.legs.step(frame, elapsed, side)
+                    if leg == 'attack':
+                        return
+                    if leg:
+                        self.next_move = elapsed + 3.85
+                        self.last_progress = elapsed
+                        return leg
                 if edge and side and edge != side:
                     return
                 side = side or edge
