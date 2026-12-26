@@ -14,6 +14,16 @@ LOGGER = logging.getLogger('naruto_daily')
 MIN_BATTLE_SECONDS = 18 * 60
 
 
+def _battle_stage(frame):
+    """只用无遮挡的战场复核续战。六人团还要看清小地图内的本号房间。"""
+    if frame.page or frame.has('confirm') or frame.has('cancel'):
+        return None
+    stage = frame.stage
+    if not stage or (isinstance(stage, int) and frame.tile(stage) is None) or frame.failure:
+        return None
+    return stage
+
+
 class RaidUnavailable(VisualError):
     def __init__(self, frame, reason):
         super().__init__(reason)
@@ -76,9 +86,7 @@ class TeamRaid:
                     unchanged += 1
             if allow_rejoin:
                 # 闪退后再次点挑战可能直接进原战场，先等连续两帧，正常确认框优先。
-                stage = frame.stage if not frame.page and not frame.has('confirm') and not frame.has('cancel') else None
-                if isinstance(stage, int) and frame.tile(stage) is None:
-                    stage = None
+                stage = _battle_stage(frame)
                 if stage and stage == previous:
                     return frame
                 previous = stage
@@ -257,8 +265,8 @@ class TeamRaid:
         self.progress(self.final_step, f'{self.name}挑战任务已结算')
         self.return_home(frame)
 
-    def leave(self, frame):
-        """团长可能紧接着又开准备。只在原房间的退出按钮可见时重试。"""
+    def leave(self, frame, *, after_failure=False):
+        """只在原房间重试退出。匹配期间可能恰好开战，退出确认前后都要复核。"""
         if frame.page != 'member':
             raise VisualError('未确认队员退出入口，不操作团长菜单')
         room = frame.room_code
@@ -266,22 +274,41 @@ class TeamRaid:
         self.tap(1326, 744)
         retry_at = self.clock() + 1.75
         retries = 0
-        while self.clock() < deadline:
+        confirmed = False
+        previous = None
+        while True:
+            # 最后一次取图可能跨过超时点。仅允许多读一帧复核战场，不再点退出。
+            overdue = self.clock() >= deadline
+            if overdue and not previous:
+                break
             frame = self.frame()
-            if frame.page in ('teams', 'missions', *self.entry):
-                return frame
-            if frame.page == 'expired_room':
-                return self.wait_room_closed(frame)
-            if frame.page == 'leave':
-                self.tap(585, 510, delay=1.2)
-                frame = self.wait('teams', 'missions', 'expired_room', *self.entry)
-                return self.wait_room_closed(frame) if frame.page == 'expired_room' else frame
+            if frame.page == 'update_required':
+                raise VisualError('游戏要求重启更新，暂停团本')
             if frame.page in ('host', 'disband'):
                 raise VisualError('退队期间已是团长，停止点击')
+            if frame.page in ('teams', 'missions', *self.entry):
+                return frame
+            if (not after_failure and frame.page is None and frame.victory
+                    and not frame.has('confirm') and not frame.has('cancel')):
+                return frame
+            stage = None if after_failure else _battle_stage(frame)
+            if stage and stage == previous:
+                self.progress(1, f'{self.name}退队时已开战，继续原战场')
+                return frame
+            if overdue or (not stage and self.clock() >= deadline):
+                break
+            previous = stage
+            if frame.page == 'expired_room':
+                return self.wait_room_closed(frame)
+            if not confirmed and frame.page == 'leave' and not frame.stage:
+                self.tap(585, 510, delay=1.2)
+                confirmed = True
+                deadline = self.clock() + 16
+                continue
             if frame.page == 'member' and room is not None and frame.room_code is not None:
                 if not same_room(room, frame.room_code):
                     raise VisualError('退队期间房间已变更，停止点击')
-                if self.clock() >= retry_at and retries < 2:
+                if not confirmed and retry_at <= self.clock() < deadline and retries < 2:
                     LOGGER.info('回到原房，重试退出队伍')
                     self.tap(1326, 744)
                     retries += 1
@@ -416,6 +443,9 @@ class TeamRaid:
                             continue
                     self.progress(1, f'{self.name}%s，退出当前队伍', room.leave_reason)
                     frame = self.leave(frame)
+                    if frame.page is None:
+                        # 已确认开战或通关。保留原房号和小队席位，走正常开战判断。
+                        continue
                     if frame.page != 'teams':
                         return self.recover(frame)
                     last_queue = None
@@ -487,7 +517,8 @@ class TeamRaid:
         if frame.page in ('host', 'expired_room'):
             frame = self.wait_room_closed(frame)
         if frame.page == 'member':
-            frame = self.leave(frame)
+            # 失败结算后可能闪回旧战场，不能将它当作一次新的开团。
+            frame = self.leave(frame, after_failure=True)
         if frame.page == 'missions':
             if frame.final_claim:
                 return frame

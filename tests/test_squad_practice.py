@@ -113,6 +113,18 @@ def test_select_then_match_only_the_confirmed_difficulty(cls, mode):
 
 
 @pytest.mark.parametrize('cls', RAIDS)
+@pytest.mark.parametrize('scene_name', ['battle', 'map'])
+def test_start_while_leaving_keeps_original_squad_seat(cls, scene_name):
+    room = cls.frame_type(member('ad_watch', code=1).bgr)
+    start = (action(cls) if scene_name == 'battle'
+             else scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1'))
+    r = setup_raid(cls, lobby(cls, '修罗'), room, start, start, mode='修罗')
+    assert r.match(180) is start
+    assert r.last_room == room.room_code and r.seat == (3, 2)
+    assert r.client.taps == [(1289, 885), (1768, 992)]
+
+
+@pytest.mark.parametrize('cls', RAIDS)
 def test_unknown_or_wrong_difficulty_cannot_start_queue(cls):
     r = setup_raid(cls)
     with pytest.raises(VisualError, match='难度'):

@@ -576,6 +576,91 @@ def test_leaving_after_timeout_handles_leader_reopening_ready():
     assert device.taps == [(1768, 992), (1768, 992), (780, 680)]
 
 
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_battle_starts_while_leaving_after_three_preparations(confirmed, caplog):
+    room = member(code=1)
+    ready = picture('prepare', 'ready')
+    before = [room, ready, picture('ninja_confirm', 'proceed', 'cancel')] * 3
+    prompt = [dialog('exit_team')] * 2 if confirmed else []
+    hand = combat(1, (0, 1))
+    won = picture('victory', 'clear_time', 'back')
+    device = Device(menu(), dialog('no_reward'), lobby(), *before, room, *prompt, ready,
+                    picture('skip'), *([hand] * 6), won, won, hall(), picture('ninja'))
+    raid = device.raid()
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert raid.run(180, practice=True, max_retries=0) == 'cleared'
+    assert raid.last_room == room.room_code
+    assert caplog.text.count('退队时已开战') == 1
+    assert device.taps == ([(1693, 900), (780, 680), (1289, 885)] + [(947, 900), (780, 683)] * 3
+                           + [(1768, 992)] + [(780, 680)] * int(confirmed) + [(173, 1021), (1857, 51)])
+    assert device.moves and device.skills and not device.connected
+
+
+@pytest.mark.parametrize('gap', ['stage', 'tile', 'skip', 'confirm', 'cancel', 'notice', 'leave', 'failed'])
+def test_exit_needs_two_consecutive_unobstructed_battle_frames(gap):
+    room = member(code=1)
+    hand = combat(1, (0, 1))
+    if gap == 'stage':
+        middle = combat(2, (1, 0))
+    elif gap == 'tile':
+        middle = picture('first', 'revive', 'map')
+    elif gap == 'skip':
+        middle = picture('skip')
+    elif gap == 'notice':
+        middle = with_text_input(combat(1, (0, 1)))
+    elif gap == 'leave':
+        middle = combat(1, (0, 1), 'exit_team', 'confirm', 'cancel')
+    elif gap == 'failed':
+        middle = combat(1, (0, 1), 'raid_defeat', 'raid_expired')
+    else:
+        middle = combat(1, (0, 1), gap)
+    device = Device(hand, middle, hand, lobby())
+    assert device.raid().leave(room).page == 'teams'
+    assert device.taps == [(1768, 992)] and not device.moves and not device.skills
+
+
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_leaving_accepts_victory_without_opening_another_room(confirmed):
+    won = picture('victory', 'clear_time', 'back')
+    prompt = [dialog('exit_team')] if confirmed else []
+    device = Device(menu(), dialog('no_reward'), lobby(), member('ad_watch', code=1),
+                    *prompt, won, won, hall(), picture('ninja'))
+    assert device.raid().run(180, practice=True, max_retries=0) == 'cleared'
+    assert device.taps == ([(1693, 900), (780, 680), (1289, 885), (1768, 992)]
+                           + [(780, 680)] * int(confirmed) + [(173, 1021), (1857, 51)])
+    assert not device.moves and not device.skills
+
+
+@pytest.mark.parametrize('followup', ['battle', 'prompt', 'different_stage'])
+def test_slow_battle_frame_can_only_get_one_extra_read_during_exit(followup):
+    first = combat(1, (0, 1))
+    second = {'battle': combat(1, (0, 1)), 'prompt': dialog('exit_team'),
+              'different_stage': combat(2, (1, 0))}[followup]
+    device = Device(first, second)
+    raid = device.raid()
+
+    def slow():
+        frame = device.frame()
+        if frame is first:
+            device.sleep(45)
+        return frame
+
+    raid.frame = slow
+    if followup == 'battle':
+        assert raid.leave(member(code=1)) is second
+    else:
+        with pytest.raises(VisualError, match='未确认离开'):
+            raid.leave(member(code=1))
+    assert device.taps == [(1768, 992)]
+
+
+def test_battle_flash_after_failure_does_not_reenter_a_closed_battle():
+    hand = combat(1, (0, 1))
+    device = Device(hand, hand, hall(), picture('ninja'))
+    assert device.raid().recover(member(code=1)) is None
+    assert device.taps == [(1768, 992), (1857, 51)] and not device.skills
+
+
 def test_delayed_exit_after_scene_change_retries_only_on_same_room():
     room = member('six', code=1)
     device = Device(*[room] * 6, dialog('exit_team'), hall())
