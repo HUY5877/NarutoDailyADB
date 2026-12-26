@@ -169,6 +169,8 @@ class SquadBattle:
             return
         else:
             move = self.chase.follow(frame, elapsed)
+            if move and self.target == '白绝' and not self.hit:
+                self.zetsu.chased(move, elapsed)
             if not move and not self.chase.side and damage is None and self.target == '金银角':
                 move = self._return_from_wall(frame, elapsed, previous_wall)
             if not move and not self.chase.side and damage is not None:

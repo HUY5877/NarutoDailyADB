@@ -6,15 +6,27 @@ from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow,
 from ..vision import markers
 
 
+def _zetsu_wave_feet(frame):
+    # 「第 1 波来袭」会同时压暗角色和脚圈。只在横幅的红字横跨场中时复核暗下来的青圈。
+    red = cv2.inRange(frame.hsv[272:400, 520:960], (0, 140, 130), (10, 255, 255))
+    if not 5000 <= cv2.countNonZero(red) <= 23000 or any(
+            cv2.countNonZero(part) < 650 for part in np.hsplit(red, 4)):
+        return
+    cyan = cv2.inRange(frame.hsv[298:759], (85, 37, 150), (99, 255, 255))
+    score, x, y = field_circle(cyan, PLAYER_RING)
+    if score >= .50 and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 185:
+        return x, y
+
+
 def war_opening(frame, elapsed, *, zetsu=False):
     # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
     # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
     if zetsu:
-        feet = verified_squad_feet(frame)
+        feet = verified_squad_feet(frame) or _zetsu_wave_feet(frame)
     else:
         score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
         feet = (x, y) if score > .42 and 640 <= y <= 700 else None
-    if feet and 350 <= feet[0] <= 580 and 425 <= feet[1] <= 700:
+    if feet and 350 <= feet[0] <= (630 if zetsu else 580) and 425 <= feet[1] <= 700:
         return 'wait' if elapsed < .75 else approach(feet, (916, 538))
     if zetsu:
         return
@@ -37,10 +49,17 @@ class ZetsuRecovery:
 
     def __init__(self):
         self.previous = None
+        self.last_chase = None
         self.turn = 1
+
+    def chased(self, move, elapsed):
+        # 已沿箭头追过。箭头消失后若仍连续零伤且看不清脚圈，先短推回身，避免再次同向冲过头。
+        self.previous = None
+        self.last_chase = elapsed, move[0]
 
     def step(self, feet, elapsed):
         previous, self.previous = self.previous, None
+        chase, self.last_chase = self.last_chase, None
         if feet:
             x, y = feet
             # 回场后仍在原地，短推反方向试一次。靠墙时不能向场外转身。
@@ -53,6 +72,8 @@ class ZetsuRecovery:
                     self.turn = 1 if move[0] < 328 else -1
                     return move
         # 已经接近场中或技能遮挡脚圈时，不按固定时长横穿战场。
+        if chase and 0 < elapsed - chase[0] <= 8:
+            self.turn = -1 if chase[1] > 328 else 1
         side, self.turn = self.turn, -self.turn
         return 328 + side * 260, 826, 300
 

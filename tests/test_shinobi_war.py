@@ -164,6 +164,68 @@ def test_zetsu_approaches_once_from_left_spawn_before_skills(y):
     assert fight.step(frame, 2.4, (480, 18)) is None
 
 
+def zetsu_wave(*, hue=92, x=596, banner=True):
+    frame = zetsu_scene()
+    if banner:
+        for left in (535, 645, 755, 865):
+            frame.hsv[303:354, left:left+45] = (4, 210, 191)
+    cv2.ellipse(frame.hsv, (x, 590), (84, 28), 0, 0, 360, (hue, 140, 175), 10)
+    return frame
+
+
+def test_zetsu_first_wave_waits_for_dimmed_cyan_ring_then_approaches_before_attack():
+    frame = zetsu_wave()
+    fight = SquadBattle(130, phase=1)
+    # 普通模板命中旁边的暗蓝色队友，青圈在其右下方。
+    frame.feet = (505, 553)
+    assert fight.step(frame, 0, (386, 0)) == 'wait'
+    x, y, ms = fight.step(frame, .86, (386, 0))
+    assert x > 328 and y < 826 and 500 < ms < 650
+    assert fight.step(frame, 1.5, (480, 0)) is None
+    bright = zetsu_scene((596, 590))
+    assert SquadBattle(130).step(bright, 1, (386, 0))[0] > 328
+
+
+@pytest.mark.parametrize('case', ['ally', 'right', 'no_banner', 'red_flash', 'white', 'hit', 'late', 'other'])
+def test_dim_spawn_requires_first_wave_text_and_own_ring_before_any_hit(case):
+    frame = zetsu_wave(hue=109 if case == 'ally' else 92, x=1000 if case == 'right' else 596,
+                       banner=case != 'no_banner')
+    if case == 'red_flash':
+        frame.hsv[272:400, 520:960] = (1, 200, 229)
+    if case == 'white':
+        frame.hsv[575:606, 545:655] = (0, 0, 255)
+    fight = SquadBattle(130, phase=2 if case == 'other' else 1)
+    assert fight.step(frame, 2 if case == 'late' else 1, (480, 9 if case == 'hit' else 0)) is None
+
+
+@pytest.mark.parametrize('case', ['hidden', 'left', 'stale', 'realign', 'hit', 'new_arrow'])
+def test_zetsu_turns_once_after_unproductive_arrow_chase_unless_new_evidence(monkeypatch, case):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene()
+    direction = 'left' if case == 'left' else 'right'
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: direction)
+    assert fight.step(frame, 1.9, (480, 0)) is None
+    push = fight.step(frame, 2.38, (480, 0))
+    assert (push[0] > 328) == (direction == 'right')
+    direction = 'right' if case == 'new_arrow' else None
+    delay = 5 if case == 'stale' else 0
+    frame = zetsu_scene((452, 575)) if case == 'realign' else zetsu_scene()
+    for t in (6.39, 7.48):
+        move = fight.step(frame, t + delay, (480, 0))
+        if move:
+            assert case == 'new_arrow' and move == push
+    move = fight.step(frame, 8.69 + delay, (480, 10 if case == 'hit' else 0))
+    if case in ('hit', 'new_arrow'):
+        assert move is None
+    elif case == 'realign':
+        assert move[0] > 328 and move[1] < 826 and move[2] > 300
+    else:
+        assert move == (68 if case == 'hidden' else 588, 826, 300)
+        for t in (10.84, 12.05, 13.16):
+            again = fight.step(frame, t + delay, (480, 0))
+        assert again[0] != move[0] and again[2] == 300
+
+
 @pytest.mark.parametrize('feet', [(927, 607), (515, 452)])
 def test_zetsu_zero_damage_realigns_both_axes_instead_of_running_past_center(feet):
     fight = SquadBattle(130, phase=1)
