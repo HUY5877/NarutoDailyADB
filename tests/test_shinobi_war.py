@@ -1749,12 +1749,85 @@ def test_kinkaku_joystick_arc_yields_to_a_confirmed_chase(monkeypatch):
     assert fight.step(f, 9, (480, 41)) == (52, 849, 920)
 
 
+@pytest.mark.parametrize('x', [190, 306, 1186])
+@pytest.mark.parametrize('case', ['teammate', 'small_glint', 'middle_flash', 'impact'])
+def test_kinkaku_normal_share_does_not_chase_from_an_unverified_ally_ring(x, case):
+    fight = KinkakuBattle()
+    assert fight.step(spawn(), 8, (433, 146)) is None
+    f = at_edge(x, color=(205, 132, 40), y=500)
+    f.feet = (x, 500)
+    if case == 'small_glint':
+        for y in (470, 527):
+            f.bgr[y:y+4, x:x+15] = (245, 220, 50)
+    elif case == 'middle_flash':
+        f.bgr[469:532, x-51:x+51] = (245, 220, 50)
+    elif case == 'impact':
+        f = at_edge(x, y=500)
+        f.feet = (x, 500)
+        f.impact_flash = True
+    assert fight.step(f, 15, (433, 139)) is None
+    # 留给右侧本号的回场机会，不让队友圈占用走位冷却。
+    actual = at_edge(1313, y=557)
+    actual.feet = (1313, 557)
+    assert fight.step(actual, 16, (433, 138))[0] < 100
+
+
+@pytest.mark.parametrize('x,y,sign', [(139, 510, 1), (1263, 764, -1), (1193, 563, -1)])
+def test_kinkaku_normal_return_can_see_the_arc_around_a_white_center(x, y, sign):
+    f = at_edge(x, y=y)
+    f.bgr[y-10:y+11, x-39:x+40] = 255
+    f.feet = (x, y)
+    fight = KinkakuBattle()
+    assert fight.step(f, 1, (386, 189)) is None
+    assert fight.step(f, 7, (386, 188)) is None
+    assert (fight.step(f, 7.1, (386, 188))[0] - 328) * sign > 150
+    assert fight.step(f, 8.1, (386, 188)) is None
+
+
+@pytest.mark.parametrize('case', [None, 'other_boss', 'no_button', 'impact', 'no_target',
+                                  'upper_hidden', 'lower_hidden', 'teammate', 'blue_light'])
+def test_kinkaku_normal_share_rechecks_the_hidden_ring_only_when_the_target_is_visible(case):
+    from naruto_team_raid.shinobi_war.battle import _behind_skills
+
+    f = obscured_beast_ring(case)
+    # 遮掉半截下弧，确认独立的完整右下弧匹配在这批画面中不会触发。
+    f.bgr[578:620, 1308:1348] = 0
+    assert _behind_skills(f) is None
+    f.feet = None
+    fight = KinkakuBattle()
+    assert fight.step(f, 4, (433, 146)) is None
+    assert fight.step(f, 9, (433, 142)) is None
+    after = fight.step(f, 11, (433, 141))
+    if case is None:
+        assert after[0] < 100 and after[1] < 826
+    else:
+        assert after is None
+
+
+@pytest.mark.parametrize('chosen', [(190, 520), (1200, 565)])
+@pytest.mark.parametrize('other', ['bright', 'dark'])
+def test_kinkaku_normal_share_skips_conflicting_bright_arcs_on_opposite_walls(chosen, other):
+    x, y = chosen
+    f = at_edge(x, y=y)
+    f.feet = chosen
+    color = (249, 220, 38) if other == 'bright' else (194, 138, 35)
+    cv2.ellipse(f.bgr, (1440-x, 637), (84, 28), 0, 0, 360, color, 10)
+    fight = KinkakuBattle()
+    assert fight.step(f, 1, (386, 189)) is None
+    step = fight.step(f, 8, (386, 189))
+    if other == 'bright':
+        assert step is None
+    else:
+        assert step and (step[0] - 328) * (720 - x) > 0
+
+
 def test_confirmed_hit_does_not_trigger_opening_until_reentry():
     battle = KinkakuBattle()
     frame = spawn(520)
     assert battle.step(frame, .6, (433, 36)) is None
     for moment in [1.3, 2.8, 4.6, 6.4]:
         assert battle.step(frame, moment, (480, 0)) is None
+    frame = at_edge(1193, y=563)
     frame.feet = (1193, 563)
     assert battle.step(frame, 7, (386, 183)) is None
     assert battle.step(frame, 14, (386, 181))[0] < 328

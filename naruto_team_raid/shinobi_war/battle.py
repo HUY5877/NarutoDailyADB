@@ -839,6 +839,45 @@ def _ready(frame):
             np.count_nonzero(frame.hsv[696:745, 1101:1150, 1] > 110) > 580)
 
 
+def _lit_arc(frame, x, y):
+    # 核对上下弧，保留中心被奥义照白的本号，排除暗蓝队友和整片蓝光。
+    glow = player_glow(frame.hsv[y-35:y+36, max(0, x-90):x+91])
+    upper, lower = cv2.countNonZero(glow[:19]), cv2.countNonZero(glow[-19:])
+    return upper + lower >= 150 and max(upper, lower) > cv2.countNonZero(glow[25:46])
+
+
+def _opposite_ring(frame, x):
+    # 奥义伤害数字下面的亮边也可能胜过脚圈。对侧还有近似脚圈时不据此转身。
+    left = 0 if x > 1025 else 935
+    area = frame.foot_ring_mask(430, 805)[:, left:left+505]
+    for name in ('ring', 'glow'):
+        ring = markers()[name]
+        _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(area, ring, cv2.TM_CCOEFF_NORMED))
+        if score >= .37 and _lit_arc(frame, left + dx + ring.shape[1] // 2, 430 + dy + ring.shape[0] // 2):
+            return True
+    return False
+
+
+def _beast_return_feet(frame, *, low_share):
+    """尾兽化金角停伤后先核对本号位置，避免同模队友的暗圈把方向带反。"""
+    if frame.impact_flash:
+        return
+    if low_share:
+        feet = verified_squad_feet(frame)
+        if feet:
+            return feet
+    elif frame.feet:
+        x, y = frame.feet
+        if (x < 405 or x > 1025) and _lit_arc(frame, x, y) and not _opposite_ring(frame, x):
+            return x, y
+        return
+    # 右墙技能键后的双弧还需核对左侧金角。已有普通定位时，不用单侧残弧覆盖它。
+    edge = _beast_wall_ring(frame)
+    if edge or frame.feet:
+        return edge
+    return _behind_skills(frame) or _behind_joystick(frame)
+
+
 class KinkakuBattle:
     """每次进入尾兽化金角的小战都新建一个实例，不继承上一次的命中。"""
 
@@ -909,11 +948,7 @@ class KinkakuBattle:
             if not move and self.zeroes >= 3 and elapsed > 3.3:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
-                feet = verified_squad_feet(frame) if low_share else frame.feet
-                if not feet and low_share:
-                    feet = _beast_wall_ring(frame)
-                if not feet and not frame.feet:
-                    feet = _behind_skills(frame) or _behind_joystick(frame)
+                feet = _beast_return_feet(frame, low_share=low_share)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:
