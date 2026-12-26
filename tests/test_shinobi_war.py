@@ -330,6 +330,147 @@ def test_brothers_low_share_rechecks_gold_even_after_early_hit():
     assert fight.step(frame, 11, (480, 40)) is None
 
 
+@pytest.mark.parametrize('gold,hit', [(True, False), (True, True), (False, False), (False, True)])
+def test_brothers_cannot_guess_a_direction_after_losing_the_player(gold, hit):
+    fight = SquadBattle(130, phase=3)
+    f = gold_scene(missing=None if gold else 'gold')
+    damage = (433, 49 if hit else 0)
+    fight.step(f, 4, damage)
+    if gold:
+        assert fight.step(gold_scene(fire=True), 6, damage) == ('wait' if not hit else None)
+    for t in (10, 12, 13, 18, 25):
+        assert fight.step(f, t, damage) is None
+    assert fight.last_move is None and fight.retries == 0
+    ally = gold_scene((1180, 534), missing='own')
+    assert fight.step(ally, 26, damage) is None
+    center = gold_scene((540, 530))
+    assert fight.step(center, 27, damage) is None
+    edge = gold_scene((1180, 534))
+    assert fight.step(edge, 28, damage)[0] < 328
+
+
+def silver_wall(x=1168, *, missing='gold'):
+    frame = gold_scene((x, 404), missing=missing)
+    for row, width in ((386, 189), (433, 44), (480, 12)):
+        frame.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    return frame
+
+
+@pytest.mark.parametrize('x', [1168, 272])
+def test_silver_rejoins_inward_after_gourd_and_two_stable_rings(x):
+    fight = SquadBattle(130, phase=3)
+    f = gold_scene(missing='gold')
+    assert fight.step(f, 10, (433, 83)) is None
+    notice = Frame(screen('ginkaku', 'war_gourd'))
+    assert fight.step(notice, 16.5, (433, 83))[0] == 328
+    for t in (19, 21, 23, 25.2):
+        assert fight.step(notice, t, (433, 55)) is None
+    assert fight.step(f, 26.2, (433, 49)) is None  # 倒地，不能按上次方向右推
+    first = silver_wall(x)
+    first.hsv[300:460] = 0
+    assert fight.step(first, 28, (433, 44)) is None
+    assert fight.step(silver_wall(x + 6), 30, (433, 44)) is None
+    assert not fight.damage_watch.active
+    dx, dy, ms = fight.step(silver_wall(x), 31.1, (433, 44))
+    assert fight.damage_watch.active and (dx - 328) * (x - 720) < 0
+    assert dy > 826 and 360 <= ms <= 1050 and fight.retries == 0
+    assert fight.step(silver_wall(x), 32, (433, 44)) is None
+
+
+@pytest.mark.parametrize('reason', ['missing', 'flash', 'other_side', 'center', 'gap', 'progress',
+                                    'teammate', 'arrow', 'fireball', 'gourd', 'normal_feet'])
+def test_silver_wall_review_must_still_be_valid_on_the_second_frame(reason, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(silver_wall(), 5, (433, 44)) is None
+    assert fight.step(silver_wall(), 9, (433, 44)) is None
+    f = silver_wall({'center': 790, 'other_side': 272}.get(reason, 1168))
+    if reason == 'missing':
+        f.hsv[300:460] = 0
+    elif reason == 'flash':
+        cv2.circle(f.hsv, (1168, 404), 18, (90, 100, 230), -1)
+    elif reason == 'teammate':
+        f.hsv[300:460, :, 0] = 109
+    elif reason == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    elif reason in ('fireball', 'gourd'):
+        monkeypatch.setattr(f, 'has', lambda name, *_: name == 'war_' + reason)
+    elif reason == 'normal_feet':
+        cv2.ellipse(f.hsv, (610, 524), (84, 28), 0, 0, 360, (92, 140, 244), 10)
+    move = fight.step(f, 12.2 if reason == 'gap' else 10, (433, 48 if reason == 'progress' else 44))
+    if reason == 'gourd':
+        assert move[0] == 328
+    else:
+        assert move is None
+
+
+def test_brothers_recovery_keeps_confirmed_arrow_when_unable_to_locate_feet(monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'left')
+    f = gold_scene(missing='gold')
+    assert fight.step(f, 8, (433, 49)) is None
+    assert fight.step(f, 9, (433, 49)) == (52, 849, 920)
+
+
+def washed_gold(*, x=436, case=None, feet=(520, 536)):
+    frame = gold_scene(feet, missing='gold' if case == 'silver' else None)
+    hsv = frame.hsv
+    if case != 'shadow':
+        hsv[168:252, x-119:x-48] = (0, 8, 252)
+    hsv[202:238, x-24:x+24] = (22, 49, 253)
+    if case != 'pale':
+        hsv[204:220, x-16:x-6] = (22, 102, 230)
+    if case != 'robe':
+        width = 150 if case == 'wave' else 70
+        hsv[300:358, x-width:x+width] = (137, 73, 179)
+    fan = x-108
+    y = 316
+    hsv[y:y+68, fan:fan+42] = (173, 80, 194)
+    if case != 'faint':
+        hsv[y+2:y+20, fan+5:fan+16] = (173, 132, 200)
+    if case != 'white':
+        hsv[y:y+68, fan-22:fan] = (0, 6, 247)
+    if case == 'digits':
+        hsv[y:y+68:8, fan:fan+42] = 0
+    if case == 'button':
+        # 扇缘和白边一同移到技能键上，躯干仍在其上方，避免单凭距离排除。
+        hsv[295:540, 1190:1410] = hsv[150:395, 300:520]
+        hsv[150:395, 300:520] = 0
+    return frame
+
+
+@pytest.mark.parametrize('case', ['shadow', 'pale', 'robe', 'wave', 'button', 'faint', 'white',
+                                  'digits', 'silver'])
+def test_gold_after_fire_rejects_unrelated_light_and_fragmented_fan(case):
+    f = washed_gold(case=case)
+    assert brothers_recovery(f, after_fire=True) is None
+
+
+@pytest.mark.parametrize('boss_x', [436, 604])
+def test_gold_after_fire_turns_during_lane_change_only_if_boss_is_clear(boss_x):
+    frame = washed_gold(x=boss_x)
+    assert brothers_recovery(frame) is None
+    assert brothers_recovery(washed_gold(x=boss_x, feet=None), after_fire=True) is None
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(gold_scene(), 1.2, (433, 0)) == (602, 806, 860)
+    assert fight.step(gold_scene(fire=True), 6.3, (480, 0)) == 'wait'
+    x, y, ms = fight.step(frame, 10.27, (480, 0))
+    assert (x - 328) * (boss_x - 520) > 0 and y < 826 and 360 <= ms < 650
+    assert fight.step(gold_scene(), 11.35, (480, 0)) is None
+    assert fight.last_move == 10.27 and fight.retries == 0
+
+
+def test_gold_after_fire_rejects_two_candidates_or_a_stale_flash():
+    f = washed_gold()
+    other = washed_gold(x=925)
+    f.hsv[:, 700:] = other.hsv[:, 700:]
+    assert brothers_recovery(f, after_fire=True) is None
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(gold_scene(fire=True), 5.9, (480, 0)) == 'wait'
+    assert fight.step(washed_gold(), 10.6, (480, 0)) is None
+    assert fight.step(gold_scene(), 11.35, (480, 0)) is None
+    assert fight.last_move is None and fight.retries == 0
+
+
 def zetsu_scene(feet=None, *, title=True, hue=92, offset=0):
     frame = Frame(screen(*(['war_zetsu'] if title else []), offset=offset))
     if feet:

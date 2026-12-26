@@ -76,10 +76,7 @@ class SquadBattle:
             self.side = 1 if feet[0] < 724 else -1
         elif self.retries:
             self.side = -self.side
-        if self.target == '金银角' and not self.hit:
-            move = 328 + self.side * 275, 824, 740 if self.retries < 2 else 1180
-        else:
-            move = 328 + self.side * 276, 742 if feet and feet[1] > 608 else 834, 1370 if self.retries % 2 else 970
+        move = 328 + self.side * 276, 742 if feet and feet[1] > 608 else 834, 1370 if self.retries % 2 else 970
         self.retries += 1
         return move
 
@@ -91,10 +88,18 @@ class SquadBattle:
         elif not feet and previous and elapsed - previous[0] < 1.8:
             self.low_ring = previous
 
-    def _return_from_wall(self, frame, elapsed, previous):
-        # 本号的短伤害条可能缩到不足一像素。连续看清贴在同一处才回场。
-        if not 0 < self.last_width <= 8 or elapsed - self.last_progress <= 7.5:
-            return
+    def _return_from_wall(self, frame, elapsed, previous, damage):
+        if damage is None:
+            # 本号的短伤害条可能缩到不足一像素。其他读不出排行的情况不推断停滞。
+            if not 0 < self.last_width <= 8 or elapsed - self.last_progress <= 7.5:
+                return
+        else:
+            feet = verified_squad_feet(frame)
+            if feet:
+                if abs(feet[0] - 720) > 380:
+                    return approach(feet, (724, 525))
+                return
+        # 葫芦吸到上沿、倒地时常看不见脚圈。等两帧青圈稳定后再往场内推。
         feet = upper_wall_ring(frame)
         if not feet:
             return
@@ -166,12 +171,14 @@ class SquadBattle:
 
         recovery = None
         recent_fire = elapsed - self.last_ground_fire <= 4.5
+        stalled = self.hit and (low and elapsed - self.last_progress >= 3
+                                or self.last_width < 158 and elapsed - self.last_progress > 7.5)
         if (self.target == '金银角' and elapsed > 3.3 and damage is not None
-                and (self.zeroes or low and self.hit and elapsed - self.last_progress >= 3)):
+                and (self.zeroes or stalled)):
             # 金角地火期间可能倒地，脚圈消失时短等一帧。起身后有明确目标才缩短追击间隔。
             if frame.has('war_fireball', .90):
                 return
-            recovery = brothers_recovery(frame)
+            recovery = brothers_recovery(frame, after_fire=recent_fire)
             if recovery == 'blocked':
                 self.last_ground_fire = elapsed
                 return None if recent_fire else 'wait'
@@ -189,18 +196,18 @@ class SquadBattle:
         elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
             return
-        elif recovery and (recent_fire or self.zeroes >= 2 or low):
+        elif recovery and (recent_fire or self.zeroes >= 2 or stalled):
             move = recovery
             self.last_ground_fire = -10
         else:
             move = self.chase.follow(frame, elapsed)
             if move and self.target == '白绝' and not self.hit:
                 self.zetsu.chased(move, elapsed)
-            if not move and not self.chase.side and damage is None and self.target == '金银角':
-                move = self._return_from_wall(frame, elapsed, previous_wall)
-            if not move and not self.chase.side and damage is not None:
-                if recent_fire:
-                    return
+            if not move and not self.chase.side and self.target == '金银角':
+                # 地火消退或葫芦提示消失不代表已起身。无定位时不能沿默认方向横推。
+                if not recent_fire and (damage is None or stalled or self.zeroes >= 3 and elapsed > 3.3):
+                    move = self._return_from_wall(frame, elapsed, previous_wall, damage)
+            elif not move and not self.chase.side and damage is not None:
                 if self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self._war_skirmish:
                         move = approach(self.low_ring[1], (724, 525))

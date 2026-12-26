@@ -112,14 +112,17 @@ class FugukiCharge:
 
 def upper_wall_ring(frame):
     """金银角战里角色会被顶到场地上边，站得比普通脚圈更高。只认靠墙的亮青色下弧。"""
-    blue = player_glow(frame.hsv[298:490])
-    score, x, y = field_circle(blue, PLAYER_RING)
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue[:192], PLAYER_RING)
     if score < .33 or not 370 <= y < 425 or abs(x - 720) <= 300:
         return
     row = y - 298
     if (cv2.countNonZero(blue[row+15:row+39, x-48:x+49]) >= 240
             and cv2.countNonZero(blue[row-7:row+7, x-40:x+41]) < 100):
-        return x, y
+        # 上沿的强光圈可能抢走全屏匹配最高分。遮掉它后若还有完整青圈，无法确认本号。
+        blue[row-44:row+45, x-110:x+111] = 0
+        if field_circle(blue, PLAYER_RING)[0] < .40:
+            return x, y
 
 
 def gourd_dodge(frame):
@@ -216,16 +219,37 @@ def brothers_banner(frame):
             and cv2.countNonZero(cv2.inRange(area, (0, 0, 200), (179, 90, 255))) > 12000)
 
 
-def _gold_position(frame):
-    """第三阶段金角的黄发、紫衣、红白扇必须在一起。按躯干估计落脚处，遮挡时不猜。"""
-    hsv = frame.hsv
-    hair = cv2.inRange(hsv[176:505, 80:1360], (17, 65, 206), (34, 183, 255))
+def _lit_fan(area, red):
+    """白光下只取最大的连续扇缘。火墙、血条或多行伤害数字不能拼成一把扇子。"""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(red)
+    if len(stats) == 1:
+        return
+    index = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+    _, _, w, h, pixels = stats[index]
+    if not (28 <= w <= 154 and 24 <= h <= 128 and pixels >= 550):
+        return
+    fan = labels == index
+    if np.count_nonzero(area[:, :, 1][fan] >= 100) >= 100:
+        return fan.astype(np.uint8) * 255
+
+
+def _gold_candidates(hsv, *, glare=False):
+    # 上排换边时头发会被顶部提示压住，复核时多留一段高度，避免把发顶截掉。
+    top = 146 if glare else 176
+    hair = cv2.inRange(hsv[top:505, 80:1360], (17, 40 if glare else 65, 206), (34, 183, 255))
     hair = cv2.morphologyEx(hair, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     targets = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(hair)[2][1:]:
         if not (28 <= w <= 132 and 22 <= h <= 98 and 480 <= size <= 7800):
             continue
-        x, y = int(x + 80 + w // 2), int(y + 176 + h // 2)
+        x, y = int(x + 80 + w // 2), int(y + top + h // 2)
+        if glare:
+            # 奥义白光能冲淡黄发和扇缘。只在头部旁有大片白光且原色仍可见时复核。
+            head = hsv[y-h//2:y+(h+1)//2, x-w//2:x+(w+1)//2]
+            light = hsv[y-55:y+80, max(0, x-120):x+121]
+            if (cv2.countNonZero(cv2.inRange(head, (17, 60, 206), (34, 183, 255))) < 100
+                    or cv2.countNonZero(cv2.inRange(light, (0, 0, 232), (179, 30, 255))) < 3500):
+                continue
         left = max(0, x - 204)
         robe = cv2.inRange(hsv[y+26:y+186, left:x+205], (128, 32, 87), (148, 194, 245))
         moments = cv2.moments(robe, binaryImage=True)
@@ -233,17 +257,37 @@ def _gold_position(frame):
             continue
         cx = left + int(moments['m10'] / moments['m00'])
         cy = y + 26 + int(moments['m01'] / moments['m00'])
+        if glare:
+            if abs(cx - x) > 90 or not 60 <= cy - y <= 165:
+                continue
+            # 紫色技能圈可能横跨半屏，衣袍应当在头发下方连成一片。
+            if not any(40 <= rw <= 220 and rh >= 32 and pixels >= 1600
+                       for _, _, rw, rh, pixels in cv2.connectedComponentsWithStats(robe)[2][1:]):
+                continue
         x0, y0 = max(0, cx - 184), cy - 118
         area = hsv[y0:cy+98, x0:cx+185]
-        red = cv2.inRange(area, (163, 105, 90), (179, 255, 255))
-        red |= cv2.inRange(area, (0, 105, 90), (4, 255, 255))
+        saturation = 60 if glare else 105
+        red = cv2.inRange(area, (163, saturation, 90), (179, 255, 255))
+        red |= cv2.inRange(area, (0, saturation, 90), (4, 255, 255))
         # 技能键的红边和白图案不能充当芭蕉扇。
         red[max(0, 422-y0):, max(0, 1210-x0):] = 0
         red[max(0, 510-y0):, max(0, 1075-x0):] = 0
+        if glare:
+            red = _lit_fan(area, red)
+            if red is None:
+                continue
         white = cv2.inRange(area, (0, 0, 188), (179, 51, 255))
         if (cv2.countNonZero(red) > 550
                 and cv2.countNonZero(white & cv2.dilate(red, np.ones((19, 19), np.uint8))) > 420):
             targets.append((cx, cy + 100))
+    return targets
+
+
+def _gold_position(frame, *, after_fire=False):
+    """第三阶段金角的黄发、紫衣、红白扇必须在一起。按躯干估计落脚处，遮挡时不猜。"""
+    targets = _gold_candidates(frame.hsv)
+    if after_fire and not targets:
+        targets = _gold_candidates(frame.hsv, glare=True)
     if len(targets) == 1:
         return targets[0]
 
@@ -258,7 +302,7 @@ def _burning_lane(frame):
         return fire
 
 
-def brothers_recovery(frame):
+def brothers_recovery(frame, *, after_fire=False):
     """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
     fire = _burning_lane(frame)
     feet = verified_squad_feet(frame)
@@ -280,14 +324,15 @@ def brothers_recovery(frame):
     pair = brothers(frame)
     if not pair or not pair[0] or enemy_side(frame):
         return
-    target = _gold_position(frame)
+    target = _gold_position(frame, after_fire=after_fire)
     if not target:
         return
     dx = target[0] - x
     if abs(dx) < 190 and abs(target[1] - y) < 65:
         return 'attack'
-    # 留出近身攻击的距离，避免跑到首领背后。
-    goal = x + (1 if dx > 0 else -1) * max(0, abs(dx) - 115)
+    # 留出近身攻击的距离。地火后首领已换边且不在同一排时，纵移也要朝向首领。
+    gap = min(115, abs(dx) // 2) if after_fire and abs(dx) >= 60 else 115
+    goal = x + (1 if dx > 0 else -1) * max(0, abs(dx) - gap)
     return approach(feet, (goal, target[1]))
 
 
