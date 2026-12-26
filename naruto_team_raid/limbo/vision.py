@@ -85,6 +85,28 @@ def current_tile(frame, phase):
         return position
 
 
+def _ghost_behind_badges(frame, x, y):
+    """队号盖住头像时，按本帧露出的灰白头发复核，不沿用已消失的目标。"""
+    cell = np.s_[y-21:y+21, x-21:x+21]
+    hsv = frame.hsv[cell]
+    # 避开当前房间外圈的金色高亮，只看格内队标。
+    badges = cv2.inRange(hsv[4:-3], (15, 105, 110), (39, 255, 255))
+    if cv2.countNonZero(badges) < 100:
+        return False
+    # 队号数字偏白，轮墓头发偏蓝灰。先去掉零碎笔画，再确认剩余轮廓与图标重合。
+    bgr = frame.bgr[cell]
+    hair = cv2.inRange(hsv, (0, 0, 125), (179, 60, 222))
+    hair[cv2.subtract(bgr[:, :, 2], bgr[:, :, 0]) > 1] = 0
+    hair = cv2.morphologyEx(hair, cv2.MORPH_OPEN, None)
+    count = cv2.countNonZero(hair)
+    if count < 90 or cv2.countNonZero(hair[5:32]) < 70:
+        return False
+    # 缩放后格心会偏移几像素。只计算可见部分落在头像内的比例。
+    shape = np.pad(markers()['limbo_ghost'], 3)
+    overlap = cv2.matchTemplate(shape, np.uint8(hair != 0), cv2.TM_CCORR)
+    return overlap.max() >= .70 * count
+
+
 def targets(frame, phase):
     if phase not in (2, 3):
         return []
@@ -92,7 +114,8 @@ def targets(frame, phase):
     result = []
     for cell in CELLS:
         x, y = center(cell)
-        if frame.find(name, (x - 25, y - 25, x + 25, y + 25), .58):
+        if (frame.find(name, (x - 25, y - 25, x + 25, y + 25), .58)
+                or phase == 2 and _ghost_behind_badges(frame, x, y)):
             result.append(cell)
     return result
 

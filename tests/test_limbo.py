@@ -77,6 +77,68 @@ def test_scan_different_icons_for_each_stage():
     assert targets(frame, 3) == [(1, 2)]
 
 
+def badged_room(visible=True, offset=0, badges=(1, 2, 3, 5), color=(165, 155, 145)):
+    image = np.zeros((810, 1440, 3), np.uint8)
+    x, y = center((1, 0))
+    if visible:
+        patch = image[y-21:y+21, x-21+offset:x+21+offset]
+        patch[markers()['limbo_ghost'] != 0] = color
+    for number in badges:
+        col = x - 17 + ((number - 1) % 3) * 17
+        row = y - 8 + ((number - 1) // 3) * 17
+        cv2.rectangle(image, (col - 7, row - 7), (col + 7, row + 7), (15, 28, 57), -1)
+        cv2.rectangle(image, (col - 7, row - 7), (col + 7, row + 7), (0, 172, 235), 2)
+        cv2.line(image, (col, row - 3), (col, row + 3), (255, 255, 255), 2)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('badges', [(1, 2, 3, 5), (1, 2, 4, 5, 6)])
+@pytest.mark.parametrize('offset', [-2, 0, 2])
+def test_recognize_partly_visible_ghost_under_team_numbers(badges, offset):
+    frame = badged_room(True, offset, badges)
+    x, y = center((1, 0))
+    assert not frame.find('limbo_ghost', (x - 25, y - 25, x + 25, y + 25), .58)
+    assert targets(frame, 2) == [(1, 0)]
+    assert direction(2, (2, 2), targets(frame, 2)) == 'left'
+    assert targets(frame, 3) == []
+    assert targets(badged_room(False, offset, badges), 2) == []
+
+
+def test_ghost_needs_matching_outline_beside_badges():
+    for color in ((255, 255, 255), (169, 128, 213)):
+        assert not targets(badged_room(color=color), 2)
+    frame = badged_room(False)
+    x, y = center((1, 0))
+    # 灰色边框与队号重叠，但没有头像轮廓。
+    cv2.rectangle(frame.bgr, (x - 20, y - 20), (x + 20, y + 20), (165, 155, 145), 3)
+    assert not targets(Frame(frame.bgr), 2)
+
+
+@pytest.mark.parametrize('phase', [2, 3, None])
+def test_seek_bottom_door_after_fighting_at_the_right_wall(monkeypatch, phase):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    if phase:
+        stamp(frame, 'map', (970, 120))
+        stamp(frame, 'revive')
+        stamp(frame, 'limbo_two' if phase == 2 else 'limbo_three')
+    assert frame.stage == phase
+    frame.attack_button = True
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.63, 1223, 700))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1391, 790))
+    assert travel(frame, 'down', 0)[0] == 328
+    assert (travel(frame, 'down', 2)[0] < 328) == (phase == 2)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1391, 600))
+    assert travel(frame, 'down', 2)[0] == 328
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: None)
+    for gate in ((.82, 338, 764), (.75, 338, 764), (.82, 338, 620), (.82, 1223, 764)):
+        monkeypatch.setattr(navigation, 'portal', lambda *_, value=gate: value)
+        assert travel(frame, 'down', 0)[0] == 328
+        assert (travel(frame, 'down', 2)[0] < 328) == (phase == 2 and gate == (.82, 338, 764))
+
+
 def test_ten_revives_are_not_mistaken_for_zero():
     assert cannot_leave_camp(scene('limbo_blocked'))
     assert cannot_leave_camp(scene('limbo_empty'))

@@ -186,5 +186,13 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
     if (way == 'left' and 0 < attempt <= 3 and gate[0] < .73 and feet
             and feet[0] < 180 and feet[1] >= 525 and not frame.attack_button and frame.stage == 2):
         return 30, 548, 573
+    if way == 'down' and attempt and frame.attack_button and frame.stage == 2:
+        # 打完轮墓后技能键仍在。脚圈已经抵住右下角时，先离开墙角再找下门。
+        score, x, y = gate
+        if feet and feet[0] > 1320 and feet[1] > 745 and score < .73:
+            return 75, 866, 1510
+        # 镜头横移后脚圈容易被技能键盖住。仅接受下沿、远离技能键的清晰箭头。
+        if not feet and .80 <= score < .88 and 180 < x < 930 and y > 735:
+            return _vertical(way, attempt, feet, gate, False)
     steer = _horizontal if way in ('left', 'right') else _vertical
     return steer(way, attempt, feet, gate, frame.attack_button)
