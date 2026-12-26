@@ -20,6 +20,10 @@ def steer(dx, dy):
             round(max(128, min(2960, distance * 1.42 + 45))))
 
 
+def _front_side(x):
+    return x < 265 or x > 1175
+
+
 def _player_arc(frame, px, py, front):
     # 冰和水的特效也带蓝边，脚圈上方不应大面积发白。
     above = frame.hsv[py-50:py+16, max(0, px-62):px+62, 2]
@@ -28,8 +32,15 @@ def _player_arc(frame, px, py, front):
     patch = frame.hsv[py-28:py+28, max(0, px-62):px+62]
     halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
     arc = player_glow(patch)
-    if cv2.countNonZero(halo) < 1000 or cv2.countNonZero(arc) > 1050:
+    pixels = cv2.countNonZero(arc)
+    if cv2.countNonZero(halo) < 1000 or pixels > 1050:
         return False
+    if front and _front_side(px):
+        # 正面房多人叠圈会把队友的蓝弧照亮，白色特效还会补齐弧度。
+        # 横向回场前要求弧内有足够的高饱和亮青色，不能只凭轮廓和亮度。
+        cyan = cv2.inRange(patch, (85, 95, 203), (95, 255, 255))
+        if cv2.countNonZero(cyan) < .20 * pixels:
+            return False
     # 冰雾和地面的蓝光也可能满足颜色条件，再核对脚圈弧度。靠墙时只剩半圈。
     padded = cv2.copyMakeBorder(arc, 20, 20, 56, 56, cv2.BORDER_CONSTANT)
     score = cv2.matchTemplate(padded, PLAYER_RING, cv2.TM_CCOEFF_NORMED).max()
@@ -62,7 +73,7 @@ def first_alignment(frame, column, near_gate):
     if front:
         # 正面房冲到外墙时脚圈会被技能键遮住一半，斜着回到上方，避免沿底边继续出招。
         x, y = found[0]
-        if x < 265 or x > 1175:
+        if _front_side(x):
             return steer(720 - x, min(-65, 510 - y))
         if y >= 645:
             return 328, 550, 720

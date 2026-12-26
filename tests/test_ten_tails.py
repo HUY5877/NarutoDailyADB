@@ -2237,6 +2237,36 @@ def test_hand_never_turns_on_unconfirmed_or_ambiguous_player(case):
     assert battle.first_move(Frame(image), 5) is None
 
 
+def front_side_ring(x, *, hsv, glint=False):
+    image = hand_position(2, x, glow=False, y=573)
+    color = cv2.cvtColor(np.uint8([[hsv]]), cv2.COLOR_HSV2BGR)[0, 0].tolist()
+    cv2.ellipse(image, (x, 573), (48, 15), 0, 10, 170, color, 5)
+    if glint:
+        cv2.ellipse(image, (x, 573), (48, 15), 0, 80, 92, (248, 224, 73), 5)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [66, 146, 1290, 1374])
+@pytest.mark.parametrize('hsv', [(99, 216, 209), (98, 180, 226), (95, 90, 245)])
+def test_front_wall_rejects_bright_teammates_and_white_effects_even_when_arc_matches(x, hsv):
+    f = front_side_ring(x, hsv=hsv, glint=True)
+    # 普通的弧形、外圈及亮度条件都成立，横向回场还要再看青色占比。
+    assert navigation._player_arc(f, x, 584, False)
+    assert navigation.first_alignment(f, 1, False) is None
+
+
+@pytest.mark.parametrize('x', [66, 146, 1290, 1374])
+def test_front_rechecks_true_player_without_entering_cooldown_on_a_teammate(x):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (1, 0), 1
+    false_ring = front_side_ring(1440-x, hsv=(99, 218, 216), glint=True)
+    real_ring = front_side_ring(x, hsv=(93, 151, 229))
+    assert battle.first_move(false_ring, 10) is None
+    dx, dy, ms = battle.first_move(real_ring, 11)
+    assert (dx > 328) == (x < 720) and dy < 826 and 500 < ms < 1500
+    assert battle.first_move(real_ring, 12) is None
+
+
 @pytest.mark.parametrize('x', [0, 183, 1225, 1439])
 def test_ten_tails_front_gets_off_wall_after_knockback_while_team_is_hitting(x):
     device = Device()
