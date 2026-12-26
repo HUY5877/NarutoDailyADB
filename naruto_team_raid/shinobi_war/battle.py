@@ -50,8 +50,14 @@ def _swords_summon(frame):
 def swords_entry(frame, elapsed, last_move):
     """只在全队尚未出伤、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
     if (not 1.12 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
-            or frame.has('war_charge', .78) or RaidMember._bar_at(frame, 386) != (386, 0)):
+            or frame.has('war_charge', .78)):
         return
+    first = RaidMember._bar_at(frame, 386)
+    if first != (386, 0):
+        # 开场排行逐行滑入。首行未到位时只在第一次走位前复读，三行都要看清 0.00%。
+        if (first is not None or last_move is not None or elapsed >= 1.8
+                or any(RaidMember._bar_at(frame, y) != (y, 0) for y in (396, 433, 480))):
+            return
     target = _swords_summon(frame)
     if not target:
         return

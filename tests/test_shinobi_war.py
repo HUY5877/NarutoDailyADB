@@ -1339,6 +1339,43 @@ def summons_at(x=848, bottom=642, *, feet=(440, 578), case=None):
     return f
 
 
+def sliding_swords_board(case=None, offset=10):
+    f = summons_at(926, bottom=662, feet=(422, 578))
+    f.mask[360:528, 156:233] = 0
+    for index, y in enumerate((386 + offset, 433, 480)):
+        if case == 'missing' + str(index):
+            continue
+        f.mask[y+2:y+21, 166:217] = markers()['zero_damage']
+        if case == 'hit' + str(index):
+            f.bgr[y+25:y+35, 32:221] = (17, 91, 223)
+    if case == 'normal_hit':
+        f.bgr[411:421, 32:221] = (17, 91, 223)
+    return f
+
+
+@pytest.mark.parametrize('offset', [9, 10, 12, 14])
+def test_swords_first_step_reads_shifted_zero_only_at_summon(offset):
+    from naruto_team_raid.member import RaidMember
+
+    f = sliding_swords_board(offset=offset)
+    assert RaidMember._bar_at(f, 386) is None
+    assert RaidMember._bar_at(f, 396) == (396, 0)
+    b = SquadBattle(130, phase=2)
+    move = b.step(f, 1.36, None)
+    assert move[0] > 535 and move[1] > 850 and 740 < move[2] < 900
+    assert not b.hit and b.zeroes == 0 and b.damage_watch.share is None
+    assert b.step(sliding_swords_board(), 2.87, None) is None
+
+
+@pytest.mark.parametrize('case', ['missing0', 'missing1', 'missing2', 'hit0', 'hit1', 'hit2',
+                                  'normal_hit', 'late', 'previous', 'far'])
+def test_swords_shifted_first_row_does_not_assume_unknown_or_nonzero_is_zero(case):
+    from naruto_team_raid.shinobi_war.battle import swords_entry
+
+    f = sliding_swords_board(case, offset=25 if case == 'far' else 10)
+    assert swords_entry(f, 1.8 if case == 'late' else 1.36, 1.16 if case == 'previous' else None) is None
+
+
 def test_swords_entry_approaches_current_summon_before_casting():
     from naruto_team_raid.shinobi_war.battle import _swords_summon
 
