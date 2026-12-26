@@ -2,7 +2,8 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, front_wall, has_cover, travel
+from .navigation import (JOYSTICK, clear_scroll_row, closing_on_scroll, cover_correction, cover_plan,
+                         direction, first_alignment, front_wall, has_cover, travel)
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle, fallen_before_return
@@ -92,6 +93,43 @@ class Battle(SixPlayerBattle):
                 self.attempt += 1
                 return (607 if left_room else 49), 682, 1120
 
+    def _seek_cover(self, frame, now):
+        elapsed = now - self.cover_start
+        if elapsed >= 10 or self.covered or self.cover_moves >= 4:
+            return
+        boss = self.pos == (4, 4)
+        if boss and has_cover(frame):
+            # 白罩会被爆发和队友遮住。确认本号已取盾后，本轮不再追其他卷轴或补步。
+            self.covered = True
+            self.cover_aim = None
+            LOGGER.info('十字奉火已确认本号护罩，停止寻找卷轴')
+            return
+        aim = self.cover_aim
+        recent = boss and aim and 0 < now - aim[0] <= 3.2
+        plan = cover_plan(frame)
+        command = plan[0] if plan else None
+        if self.cover_moves == 3:
+            # 第四步不能重新找卷轴。仅在脚圈和剩余距离都明确时补一次，给输入留余量。
+            if not recent or not plan or not closing_on_scroll(frame, *aim[1:], plan):
+                return
+            if self.clock() + command[2] / 1000 + .15 > self.cover_start + 10:
+                return
+        elif not plan and recent:
+            command = cover_correction(frame, *aim[1:])
+        if not command or (elapsed >= 9 and elapsed + command[2] / 1000 > 10):
+            return
+        self.cover_moves += 1
+        self.cover_aim = None
+        if plan and (self.cover_moves == 1
+                     or self.cover_moves == 3 and boss and clear_scroll_row(frame, *plan[1:])):
+            self.cover_aim = (now, *plan[1:])
+        if self.cover_moves == 4:
+            LOGGER.info('十字奉火已接近同排卷轴，再补一步 %d 毫秒', command[2])
+        elif not plan:
+            LOGGER.info('十字奉火复核到同排卷轴，向%s横移 %d 毫秒',
+                        '右' if command[0] > JOYSTICK[0] else '左', command[2])
+        self.move(command)
+
     def fight(self, frame, tap):
         # 回营前小地图、技能键和方向箭头可能仍在。确认本号已阵亡时，
         # 不发出招和移动指令，也不能把这一帧算作首领房参战。
@@ -113,27 +151,7 @@ class Battle(SixPlayerBattle):
                     self.covered = False
                 # 倒计时之后还有「爆发预备」。持续可见时延后恢复，不能重新计一轮。
                 self.cover_until = max(self.cover_start + 16.5, now + 1.8)
-                # 特效消退后才可能同时看清脚圈和卷轴。倒计时尾声只补来得及的一小步。
-                elapsed = now - self.cover_start
-                if (elapsed < 10 and self.cover_moves < 3 and not self.covered and self.pos == (4, 4)
-                        and has_cover(frame)):
-                    # 白罩会被爆发和队友遮住。确认本号已取盾后，本轮不再追其他卷轴或补步。
-                    self.covered = True
-                    self.cover_aim = None
-                    LOGGER.info('十字奉火已确认本号护罩，停止寻找卷轴')
-                if elapsed < 10 and self.cover_moves < 3 and not self.covered:
-                    plan = cover_plan(frame)
-                    command = plan[0] if plan else None
-                    if (not plan and self.pos == (4, 4) and self.cover_aim
-                            and 0 < now - self.cover_aim[0] <= 3.2):
-                        command = cover_correction(frame, *self.cover_aim[1:])
-                    if command and (elapsed < 9 or elapsed + command[2] / 1000 <= 10):
-                        self.cover_moves += 1
-                        self.cover_aim = (now, *plan[1:]) if plan and self.cover_moves == 1 else None
-                        if not plan:
-                            LOGGER.info('十字奉火复核到同排卷轴，向%s横移 %d 毫秒',
-                                        '右' if command[0] > JOYSTICK[0] else '左', command[2])
-                        self.move(command)
+                self._seek_cover(frame, now)
                 self.raid.pause(.38)
                 return
             if now < self.cover_until:

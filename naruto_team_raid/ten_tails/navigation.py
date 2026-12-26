@@ -558,6 +558,26 @@ def cover_plan(frame):
     return (x, y, min(ms, 1650)), feet, (tx, ty)
 
 
+def clear_scroll_row(frame, feet, target):
+    """只保留本号脚圈清晰、同排只有一卷的目标。"""
+    return (not frame.impact_flash and verified_squad_feet(frame) == feet
+            and sum(abs(y - target[1]) <= 24 for _, y in frame.scrolls()) == 1)
+
+
+def closing_on_scroll(frame, start, target, plan):
+    """第三步后只补同一排、同向且确实走近的卷轴，不能换目标或追向上门。"""
+    command, feet, current = plan
+    dx = target[0] - start[0]
+    remaining = current[0] - feet[0]
+    if (command[2] > 220 or min(target[1], current[1]) <= 503
+            or abs(target[1] - start[1]) > 24 or abs(current[1] - feet[1]) > 24
+            or abs(current[1] - target[1]) > 24 or abs(feet[0] - start[0]) > 105
+            or not 100 <= abs(dx) <= 320 or remaining * dx <= 0
+            or not 55 <= abs(remaining) <= min(110, abs(dx) - 30)):
+        return False
+    return clear_scroll_row(frame, feet, current)
+
+
 def cover_correction(frame, start, target):
     """第一步后本号被特效遮住时，只向同排近处的卷轴横挪一次，不追别排或上门。"""
     x, y = start
