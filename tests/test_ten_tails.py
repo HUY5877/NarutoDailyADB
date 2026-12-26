@@ -13,6 +13,7 @@ from naruto_daily.common.visual import VisualError
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.tasks import TaskError, build_all, build_task
 from naruto_team_raid.member import RaidMember
+from naruto_team_raid.ten_tails import navigation
 from naruto_team_raid.ten_tails.battle import Battle
 from naruto_team_raid.ten_tails.navigation import cover, direction, steer, travel
 from naruto_team_raid.ten_tails.raid import Raid
@@ -1258,6 +1259,69 @@ def test_second_stage_small_ring_adjusts_to_blue_door_without_following_teammate
     assert frame.feet is None
     gate, _ = frame.doors(2)['up']
     assert travel(frame, 2, pos, None, 'up', 2) == steer(gate - 1038, 0)
+
+
+def _split_circle(image, center, *, left_hidden=False):
+    x, y = center
+    cv2.ellipse(image, center, (72, 27), 0, 0, 360, (150, 87, 35), -1)
+    cv2.ellipse(image, center, (54, 17), 0, 0, 360, (246, 223, 85), 8)
+    if left_hidden:
+        image[y-31:y+32, x-77:x+8] = 0
+
+
+@pytest.mark.parametrize('point,obscured', [((1039, 536), False), ((1096, 620), False),
+                                           ((1177, 535), True), ((614, 558), False)])
+def test_split_door_rechecks_the_smaller_ring_when_normal_detectors_miss(point, obscured, monkeypatch):
+    image = combat(2, (1, 1)).bgr
+    cv2.ellipse(image, (856, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    _split_circle(image, point, left_hidden=obscured)
+    frame = Frame(image)
+    frame.feet = None
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda f: None)
+    x, y = navigation._split_ring(frame)
+    assert abs(x - point[0]) < 5 and abs(y - point[1]) < 4
+    tx, ty = frame.split_boss_gate()
+    command = travel(frame, 2, (1, 1), None, 'up', 2)
+    assert command == steer(tx - x, ty - y if abs(ty - y) >= 23 else 0)
+
+
+@pytest.mark.parametrize('right,point,active', [(1238, (1323, 706), True), (None, (1323, 706), False),
+                                                (940, (1323, 706), False), (1238, (705, 675), False)])
+def test_split_hidden_red_door_returns_only_from_confirmed_right_exit(right, point, active):
+    image = combat(2, (1, 1)).bgr
+    if right:
+        image[560:590, right-10:right+10] = (30, 240, 30)
+    _split_circle(image, point, left_hidden=point[0] > 1100)
+    frame = Frame(image)
+    frame.feet = None
+    assert not frame.split_boss_gate()
+    x, y, _ = travel(frame, 2, (1, 1), None, 'up', 2)
+    if active:
+        assert x < 328 and y < 826
+    else:
+        assert (x, y) == (558, 895)
+
+
+@pytest.mark.parametrize('case', ['ally', 'glint', 'door', 'button', 'no-halo', 'ambiguous', 'flash', 'fragment'])
+def test_split_ring_rejects_ambiguous_arcs_and_door_effects(case):
+    image = combat(2, (1, 1)).bgr
+    if case == 'ally':
+        cv2.ellipse(image, (530, 585), (54, 17), 0, 0, 360, (159, 72, 40), 8)
+    if case == 'glint':
+        cv2.ellipse(image, (1184, 550), (54, 17), 0, 0, 360, (246, 223, 85), -1)
+    if case == 'door':
+        cv2.ellipse(image, (1348, 600), (52, 111), 0, 0, 360, (246, 223, 85), 8)
+    if case == 'no-halo':
+        cv2.ellipse(image, (620, 545), (54, 17), 0, 0, 360, (246, 223, 85), 8)
+    if case == 'button':
+        _split_circle(image, (1294, 490))
+    if case in ('ambiguous', 'flash', 'fragment'):
+        _split_circle(image, (572, 536), left_hidden=case == 'fragment')
+    if case == 'ambiguous':
+        _split_circle(image, (999, 583))
+    f = Frame(image)
+    f.impact_flash = case == 'flash'
+    assert navigation._split_ring(f) is None
 
 
 def test_second_stage_rejects_short_red_flashes_and_ambiguous_gates():

@@ -9,6 +9,7 @@ from ..vision import markers
 
 JOYSTICK = (328, 826)
 _HAND_RING = cv2.ellipse(np.zeros((48, 122), np.uint8), (61, 24), (45, 14), 0, 0, 360, 255, 7)
+_SPLIT_RING = cv2.ellipse(np.zeros((58, 144), np.uint8), (72, 29), (54, 17), 0, 0, 360, 255, 8)
 
 
 def steer(dx, dy):
@@ -251,6 +252,35 @@ def _bottom_ring(frame):
         return x, y
 
 
+def _split_ring(frame):
+    """二阶段上红门附近，小圈有时只露出技能键旁的半边。用原图核对亮弧和蓝色外圈。"""
+    if frame.impact_flash:
+        return
+    field = frame.hsv[480:775]
+    glow = player_glow(field)
+    # 蓝色技能图标自身带有一条亮弧，不能算作本号脚圈。
+    cv2.circle(glow, (1294, 6), 64, 0, -1)
+    scores = cv2.matchTemplate(glow, _SPLIT_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < .30:
+        return
+    scores[max(0, y-32):y+33, max(0, x-90):x+91] = 0
+    if scores.max() > score - .04:
+        return
+    part = glow[y:y+58, x:x+144]
+    arc = part & _SPLIT_RING
+    # 竖直蓝门和大块特效会穿过椭圆。亮色应集中在弧上，且能看到至少两个象限。
+    if cv2.countNonZero(arc) < max(270, .60 * cv2.countNonZero(part)):
+        return
+    pieces = [cv2.countNonZero(arc[v:v+29, u:u+72]) for v in (0, 29) for u in (0, 72)]
+    if sum(n >= 66 for n in pieces) < (2 if x + 72 >= 1090 else 3):
+        return
+    patch = field[y:y+58, x:x+144]
+    halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
+    if cv2.countNonZero(halo) >= 1100 and cv2.mean(patch, mask=arc)[1] >= 110:
+        return x + 72, y + 509
+
+
 def _camp_right_gate(frame):
     """二阶段复活在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
     blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
@@ -367,6 +397,11 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
             target = frame.split_boss_gate()
         if target and not feet:
             feet = small_player_feet(frame)
+        if pos == (1, 1) and not feet and (target or 'right' in doors):
+            ring = _split_ring(frame)
+            # 红门被分裂体挡住时，仅在本号确实挤到右门附近才往上门中线回拉。
+            if ring and (target or abs(doors['right'][0] - ring[0]) < 170 and ring[0] > 1130):
+                feet = ring
     if target and not feet and member and not frame.attack_button:
         # 空房视角放大，传送门会盖住脚圈。用本号名牌下方约 344 像素处复核脚底。
         if (stage, way) in ((2, 'left'), (3, 'down')):
