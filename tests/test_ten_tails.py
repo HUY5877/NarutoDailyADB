@@ -2957,6 +2957,70 @@ def fire_warning(feet, scrolls, *, partial=False, dark=False, second=False):
     return frame
 
 
+def covered_player(*, x=720, y=593, shift=0, height=0, radius=181, dark=False,
+                   body=True, arc='full', color=(240, 245, 244), flash=False):
+    image = fire_warning((x, y), [], dark=dark).bgr
+    if body:
+        image[y-176:y-83, x-29:x+29] = (242, 250, 249)
+    cx, cy = x + shift, y - 93 + height
+    start, end = {'full': (180, 360), 'missing-left': (248, 360), 'missing-right': (180, 293),
+                  'missing-top': (300, 600)}[arc]
+    cv2.ellipse(image, (cx, cy), (radius, radius), 0, start, end, color, 5)
+    if flash:
+        image[y-310:y-42, max(0, x-213):x+214] = 251
+    f = Frame(image)
+    f.scrolls = lambda: [(x + 190, y + 46)]
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(414, 522), (552, 653), (1044, 602)])
+def test_take_one_scroll_and_keep_own_shield_until_next_countdown(x, y):
+    from naruto_team_raid.ten_tails.navigation import has_cover
+    device = Device()
+    b = Battle(device.raid())
+    b.stage, b.pos = 3, (4, 4)
+    first = fire_warning((x, y), [(x + 180, y - 10)])
+    b.fight(first, None)
+    assert b.cover_aim and len(device.moves) == 1
+    shield = covered_player(x=x, y=y)
+    assert has_cover(shield) and cover(shield) is None
+    device.time = 1.8
+    b.fight(shield, None)
+    assert b.covered and b.cover_aim is None
+    device.time = 3
+    b.fight(first, None)
+    assert len(device.moves) == 1 and not device.taps
+    device.time = 25
+    b.fight(first, None)
+    assert not b.covered and len(device.moves) == 2
+
+
+@pytest.mark.parametrize('changes', [
+    {'shift': 45}, {'shift': -115}, {'height': 60}, {'height': -35}, {'radius': 159}, {'radius': 203},
+    {'body': False}, {'arc': 'missing-left'}, {'arc': 'missing-right'}, {'arc': 'missing-top'},
+    {'color': (17, 194, 251)}, {'color': (115, 120, 142)}, {'flash': True}, {'dark': True},
+])
+def test_teammate_shield_effect_or_partial_arc_cannot_cancel_cover(changes):
+    from naruto_team_raid.ten_tails.navigation import has_cover
+    view = covered_player(**changes)
+    assert not has_cover(view)
+    if not changes.get('dark') and not changes.get('flash'):
+        assert cover(view) is not None
+
+
+def test_already_covered_at_start_never_chases_another_scroll():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(covered_player(), None)
+    assert battle.covered
+    device.time = 4
+    battle.fight(fire_warning((720, 593), [(900, 560)]), None)
+    assert not device.moves and not device.taps
+    battle.step(combat(3, (3, 3)), 3, (3, 3), None)
+    assert not battle.covered
+
+
 @pytest.mark.parametrize('sign', [1, -1])
 def test_fire_checks_same_scroll_after_camera_shift_and_only_corrects_once(sign):
     device = Device()

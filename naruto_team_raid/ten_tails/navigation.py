@@ -424,8 +424,33 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
     return (64, 915, 620) if attempt % 2 else (125, 706, 480)
 
 
+def has_cover(frame):
+    """确认白色护罩属于本号。卷轴、队友的罩子和整屏白光都不能证明已经取盾。"""
+    feet = frame.cover_feet()
+    if not feet or frame.impact_flash or verified_squad_feet(frame) != feet:
+        return False
+    x, y = feet
+    torso = frame.hsv[y-222:y-60, max(0, x-70):x+70]
+    if cv2.countNonZero(cv2.inRange(torso, (0, 0, 214), (179, 59, 255))) < 2300:
+        return False
+    # 白罩中心比脚圈高约 93 像素。半径约 180，沿上半圆检查白边至外侧的亮度落差。
+    angle = np.deg2rad(np.linspace(4, 176, 57))
+    radius = np.arange(173, 199)[:, None]
+    px = x + np.rint(np.cos(angle) * radius).astype(int)
+    py = y - 93 - np.rint(np.sin(angle) * radius).astype(int)
+    samples = frame.hsv[py, px.clip(0, 1439)]
+    value = samples[..., 2]
+    white = (samples[..., 1] < 72) & (px >= 0) & (px < 1440)
+    rim = np.where(white[:17], value[:17], 0).max(axis=0)
+    distinct = (rim >= 180) & (rim - value[19:].mean(axis=0) >= 45)
+    # 左、上、右三段要同时成立，避免自己只站在队友护罩的边缘。
+    return bool(distinct.sum() >= 42 and distinct.reshape(3, -1).sum(axis=1).min() >= 10)
+
+
 def cover(frame):
     """只向能确认的近处卷轴移动，避免从上方出口误传出首领房。"""
+    if has_cover(frame):
+        return None
     plan = cover_plan(frame)
     return plan[0] if plan else None
 
