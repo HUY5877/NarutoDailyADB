@@ -28,6 +28,28 @@ def challenge_delay(frame):
     return 0
 
 
+def _attempts_exhausted(frame):
+    """尾兽化金角地图顶部的团队剩余挑战次数。只在完整读到 0/10 时停选。"""
+    counter = frame.mask[79:103, 803:856]
+    # 缩小后 0 和斜线可能相连。查找两个 0 内部狭长的空洞，避免把 6、8、9 当成 0。
+    regions = cv2.connectedComponentsWithStats(1 - counter, connectivity=4)[2][1:]
+    holes = sorted((x + w // 2, y + h // 2) for x, y, w, h, size in regions.tolist()
+                   if 3 <= w <= 6 and 7 <= h <= 11 and size >= 21)
+    if len(holes) != 2:
+        return False
+    (x, y), (other_x, other_y) = holes
+    # 10/10 多一个前导 1，居中排版也使两个 0 一起右移。
+    if not (11 <= x <= 15 and 10 <= y <= 14 and 26 <= other_x - x <= 30 and abs(y - other_y) <= 1):
+        return False
+    if cv2.countNonZero(counter[y-6:y+6, :x-6]) > 4:
+        return False
+    # 两个 0 中间还要看清斜线的右上、左下两端和分母 1 的竖笔。
+    one = counter[y-6:y+6, x+15:x+21]
+    return (cv2.countNonZero(counter[y-7:y-2, x+10:x+15]) >= 5
+            and cv2.countNonZero(counter[y+2:y+7, x+5:x+10]) >= 5
+            and int(one.sum(axis=0).max()) >= 10)
+
+
 def _swordsmen(frame, squad, attempt):
     # 顶部尚未变暗的头像是可以选择的忍者。不同队伍从不同目标开始找。
     alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]
@@ -134,6 +156,8 @@ def select(frame, squad, attempt, *, support=0, stable_frames=0):
         if status and not (status[2] == 0 and stable_frames < 4):
             return _brothers(frame, status, squad, attempt, support)
     if phase == 4 and transformed(frame):
+        if _attempts_exhausted(frame):
+            return None
         target = plate(frame, 'war_beast', .52)
         if target:
             return '金角尾兽化', target

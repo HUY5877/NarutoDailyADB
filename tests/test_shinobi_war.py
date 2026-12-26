@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 import pytest
 
+from naruto_team_raid.captain import SquadCaptain
 from naruto_team_raid.combat import HealthWatch
 from naruto_team_raid.shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, brothers, brothers_recovery, transformed,
@@ -919,3 +920,74 @@ def test_transformed_entry_needs_its_portrait_and_confirmed_phase():
         f = Frame(select_map(phase, 'kinkaku_beast', 'war_beast', label))
         assert select(f, 1, 0, stable_frames=5) is None
     assert select(Frame(select_map(4, 'war_beast')), 2, 0, stable_frames=4) is None
+
+
+def final_challenge_map(*, plate=True, dx=0, dy=0):
+    labels = ('squad_switch', 'squad_stats', 'squad_column', 'kinkaku_beast')
+    image = select_map(4, *labels, *(['war_beast'] if plate else []))
+    counter = image[84+dy:98+dy, 811+dx:849+dx]
+    for start in (0, 28):
+        counter[:, start:start+10] = 255
+        counter[3:11, start+3:start+7] = 0
+    for row in range(14):
+        x = 16 - row // 3
+        counter[row, x:x+2] = 255
+    counter[:, 23:26] = 255
+    counter[:3, 21:24] = 255
+    return Frame(image)
+
+
+@pytest.mark.parametrize('plate', [True, False])
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-2, 2), (2, -2)])
+def test_no_final_challenge_with_zero_team_attempts_even_after_stable_frames(plate, dx, dy):
+    f = final_challenge_map(plate=plate, dx=dx, dy=dy)
+    assert select(f, 4, 16, stable_frames=99) is None
+
+
+@pytest.mark.parametrize('width', [720, 800, 960])
+def test_final_challenge_counter_with_touching_digits_after_resizing(width):
+    image = final_challenge_map().bgr
+    small = cv2.resize(image, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+    image[76:104, 800:860] = cv2.resize(small, (1440, 810), interpolation=cv2.INTER_AREA)[76:104, 800:860]
+    assert select(Frame(image), 4, 0, stable_frames=6) is None
+
+
+@pytest.mark.parametrize('digit', [
+    '6', '8', '9', '10', 'missing', 'broken', 'no_slash', 'no_one', 'no_denominator',
+])
+def test_final_challenge_needs_an_unambiguous_zero_to_stop(digit):
+    f = final_challenge_map()
+    if digit in ('6', '8', '9'):
+        f.mask[90:92, 811:821] = 1
+        if digit == '6':
+            f.mask[87:90, 818:821] = 0
+        elif digit == '9':
+            f.mask[92:95, 811:814] = 0
+    elif digit == '10':
+        f.mask[84:98, 815:853] = f.mask[84:98, 811:849].copy()
+        f.mask[84:98, 808:815] = 0
+        f.mask[84:98, 808:812] = 1
+    elif digit == 'missing':
+        f.mask[84:98, 811:821] = 0
+    elif digit == 'broken':
+        f.mask[89:93, 811:814] = 0
+    elif digit == 'no_slash':
+        f.mask[84:98, 823:830] = 0
+    elif digit == 'no_one':
+        f.mask[84:98, 832:837] = 0
+    else:
+        f.mask[84:98, 839:849] = 0
+    assert select(f, 4, 16, stable_frames=99) == ('金角尾兽化', (735, 164))
+
+
+def test_waiting_for_team_victory_does_not_revoke_captain_or_record_attempts():
+    captain = SquadCaptain(130, (4, 1), is_captain=True)
+    empty = final_challenge_map()
+    for t in range(0, 91, 3):
+        assert captain.step(empty, t, True, 4) is None
+    assert captain.attempt == 0 and captain.last_tap is None and captain.is_captain
+    fresh = final_challenge_map()
+    fresh.mask[84:98, 811:821] = 0
+    fresh.mask[84:98, 815:819] = 1
+    assert captain.step(fresh, 91, True, 4) == ('金角尾兽化', (735, 164))
+    assert captain.attempt == 1
