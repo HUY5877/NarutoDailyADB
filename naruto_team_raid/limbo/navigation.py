@@ -1,7 +1,7 @@
 """轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
 from math import hypot
 
-from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, player_ring, portal, respawn_feet
+from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, left_exit_arc, player_ring, portal, respawn_feet
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
 SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
@@ -182,10 +182,15 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
         if feet[1] >= 525:
             # 抵住门下沿连续平推无效时，向右上调整一次，再读地图。
             return (626, 670, 640) if attempt == 3 else (626, 818, 1050)
-    # 二阶段聊天栏会挡住左门。已经贴墙且仍在门下时先向左上走，下一帧再看位置。
-    if (way == 'left' and 0 < attempt <= 3 and gate[0] < .73 and feet
-            and feet[0] < 180 and feet[1] >= 525 and not frame.attack_button and frame.stage == 2):
-        return 30, 548, 573
+    # 二阶段左门会被聊天栏遮住。打完轮墓后攻击键仍亮，贴底时不能继续按次数轮换向左下推。
+    if way == 'left' and attempt > 0 and gate[0] < .73 and frame.stage == 2:
+        if not frame.attack_button and attempt <= 3 and feet and feet[0] < 180 and feet[1] >= 525:
+            return 30, 548, 573
+        if frame.attack_button:
+            edge = feet or left_exit_arc(frame)
+            if edge and edge[0] < 180 and edge[1] >= 600:
+                # 场地左门在中排。按脚圈离门的高度分段上移，下一帧重新定位。
+                return 30, 548, min(1100, (edge[1] - 540) * 5)
     if way == 'down' and attempt and frame.attack_button and frame.stage == 2:
         # 打完轮墓后技能键仍在。脚圈已经抵住右下角时，先离开墙角再找下门。
         score, x, y = gate

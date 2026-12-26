@@ -39,6 +39,29 @@ def test_header_needs_both_map_and_lives(number, header):
     assert stage(frame) == number
 
 
+@pytest.mark.parametrize('number,header', [(1, 'limbo_one'), (2, 'limbo_two'), (3, 'limbo_three')])
+@pytest.mark.parametrize('offset', [-2, 0, 2, 4])
+def test_limbo_lives_below_common_origin_keeps_phase(number, header, offset):
+    f = scene()
+    stamp(f, 'map', (970 + offset, 120 + offset))
+    x, y = ORIGINS[header]
+    stamp(f, header, (x + offset, y + offset))
+    assert stage(f) is None
+    stamp(f, 'revive', (645 + offset, 124 + offset))
+    assert stage(f) == number
+
+
+@pytest.mark.parametrize('case', ['other_row', 'no_map', 'no_phase'])
+def test_lower_limbo_lives_do_not_replace_map_or_phase(case):
+    f = scene()
+    if case != 'no_map':
+        stamp(f, 'map', (970, 120))
+    if case != 'no_phase':
+        stamp(f, 'limbo_two')
+    stamp(f, 'revive', (645, 143 if case == 'other_row' else 126))
+    assert stage(f) is None
+
+
 def test_inconsistent_phase_waits_for_a_clear_frame():
     frame = scene('limbo_one', 'limbo_two', 'revive')
     stamp(frame, 'map', (970, 120))
@@ -445,6 +468,93 @@ def test_left_exit_under_chat_moves_up_only_during_a_confirmed_second_phase_retr
     monkeypatch.setattr(navigation, 'portal', lambda *_: (.50, 354, 417))
     stamp(f, 'limbo_three')
     assert travel(f, 'left', 2) != lift
+
+
+def left_battle_exit(phase=2):
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_two' if phase == 2 else 'limbo_three')
+    frame.attack_button = True
+    return frame
+
+
+@pytest.mark.parametrize('attempt,feet,duration', [
+    (1, (101, 792), 1100), (2, (65, 788), 1100), (3, (59, 784), 1100),
+    (4, (92, 690), 750), (5, (86, 682), 710), (6, (78, 681), 705),
+    (7, (76, 634), 470), (8, (66, 722), 910), (9, (97, 612), 360),
+    (12, (179, 600), 300),
+])
+def test_limbo_left_wall_retry_after_fight_steers_up_by_height(monkeypatch, attempt, feet, duration):
+    from naruto_team_raid.limbo import navigation
+
+    frame = left_battle_exit()
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.54, 284, 497))
+    assert travel(frame, 'left', attempt) == (30, 548, duration)
+
+
+@pytest.mark.parametrize('case', ['other_phase', 'no_ring', 'aligned', 'not_at_wall', 'first',
+                                  'clear_arrow', 'opposite', 'no_attack'])
+def test_limbo_left_wall_after_fight_preserves_other_paths(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit(3 if case == 'other_phase' else 2)
+    if case == 'no_attack':
+        f.attack_button = False
+    feet = {'no_ring': None, 'aligned': (109, 554), 'not_at_wall': (185, 740)}.get(case, (101, 792))
+    gate = (.95, 70, 523) if case == 'clear_arrow' else (.53, 284, 497)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    way = 'right' if case == 'opposite' else 'left'
+    attempt = 0 if case == 'first' else 7
+    assert travel(f, way, attempt) == navigation._horizontal(way, attempt, feet, gate, f.attack_button)
+
+
+@pytest.mark.parametrize('case', ['arc', 'two', 'filled', 'reverse', 'dim', 'no_attack', 'other_phase',
+                                  'other_feet', 'first', 'complete_gate', 'above'])
+def test_small_left_gate_arc_needs_a_single_clipped_bright_ring(case, monkeypatch):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit(3 if case == 'other_phase' else 2)
+    f.attack_button = case != 'no_attack'
+    glow = (94, 135, 121 if case == 'dim' else 240)
+    for y in ((615, 707) if case == 'two' else (578 if case == 'above' else 615,)):
+        cv2.ellipse(f.hsv, (98, y), (31, 22), 0, 0, 360, glow, -1)
+        if case != 'filled':
+            cv2.ellipse(f.hsv, (113 if case == 'reverse' else 83, y), (26, 15), 0, 0, 360, (0, 0, 0), -1)
+    if case == 'other_feet':
+        cv2.ellipse(f.hsv, (730, 675), (100, 31), 0, 0, 360, glow, 9)
+    gate = (.94, 70, 525) if case == 'complete_gate' else (.48, 282, 485)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    attempt = 0 if case == 'first' else 9
+    command = travel(f, 'left', attempt)
+    if case == 'arc':
+        assert player_ring(f) is None
+        assert command == (30, 548, 375)
+    else:
+        assert command == navigation._horizontal('left', attempt, player_ring(f), gate, f.attack_button)
+
+
+def test_cleared_ghost_rechecks_covered_left_gate_instead_of_repeating_down():
+    plan = BattlePlan()
+    f = left_battle_exit()
+    cell, last = (3, 0), (1, 2)
+    assert plan.step(f, 2, cell, [last], 0) == ('waiting', None)
+    for now in (1, 2, 3, 4):
+        assert plan.step(f, 2, cell, [last], now) == ('fight', None)
+    assert plan.step(f, 2, cell, [last], 5)[0] == 'left'
+    assert plan.step(f, 2, cell, [last], 9)[0] == 'left'
+    for now, height in [(13, 776), (16, 663)]:
+        f = left_battle_exit()
+        cv2.ellipse(f.hsv, (85, height), (72, 25), 0, 0, 360, (96, 182, 233), 8)
+        x, y = player_ring(f)
+        assert x < 180 and abs(y - height) < 5
+        assert plan.step(f, 2, cell, [last], now) == ('left', (30, 548, min(1100, (y - 540) * 5)))
+    assert plan.step(f, 2, (2, 0), [last], 19) == ('waiting', None)
+    assert plan.attempt == 0
 
 
 def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(monkeypatch):

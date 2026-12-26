@@ -48,7 +48,8 @@ class LimboFrame(Frame):
 
 
 def stage(frame):
-    if not frame.find('map', (945, 100, 1070, 162), .65) or not frame.has('revive', .63):
+    # 轮墓的复活次数比通用位置低 6 像素，正好压在默认搜索框底部。再留 4 像素给缩放偏移。
+    if not frame.find('map', (945, 100, 1070, 162), .65) or not frame.find('revive', (639, 112, 781, 155), .63):
         return None
     labels = ('limbo_one', 'limbo_two', 'limbo_three')
     hits = sorted((frame.locate(name)[0], i) for i, name in enumerate(labels, 1))
@@ -157,6 +158,23 @@ def portal(frame, way):
         _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
         candidates.append((round(score, 2), x + dx + label.shape[1] // 2, y + dy + label.shape[0] // 2))
     return max(candidates)
+
+
+def left_exit_arc(frame):
+    """清房后贴左门时，本号可能只露出青圈右弧。仅在没有完整脚圈的寻门重试中调用。"""
+    blue = cv2.inRange(frame.hsv[551:, :195], (86, 62, 169), (105, 255, 255))
+    feet = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if not (54 <= w < 68 and 34 <= h <= 62 and 800 <= n < .6 * w * h):
+            continue
+        arc = blue[y:y+h, x:x+w]
+        if (cv2.countNonZero(arc[:, w//2:]) < n * .60
+                or cv2.countNonZero(arc[h//4:3*h//4, :w//3]) > 55):
+            continue
+        if feet:
+            return None
+        feet = int(x + w // 2), int(551 + y + h // 2)
+    return feet
 
 
 def player_ring(frame):
