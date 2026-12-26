@@ -830,6 +830,173 @@ def test_swordsmen_opening_uses_current_feet_and_does_not_run_past_the_target(x)
         assert move is None
 
 
+def sword_scene(feet=None, target=None, *, teammate=False, warning=False, mark=True):
+    image = screen(*(['war_swords'] if mark else []), offset=-17)
+    if warning:
+        image |= screen('war_charge')
+    if feet:
+        color = (176, 90, 20) if teammate else (255, 224, 43)
+        cv2.ellipse(image, feet, (62, 20), 0, 0, 360, color, 9)
+    if target:
+        cv2.ellipse(image, target, (84, 26), 0, 0, 360, (8, 26, 219), -1)
+        cv2.ellipse(image, target, (49, 18), 0, 0, 360, (38, 165, 253), -1)
+    return Frame(image)
+
+
+def zero_in_swords(frame, phase=2):
+    fight = SquadBattle(130, phase=phase)
+    for at in (4, 5.1):
+        assert fight.step(frame, at, (480, 0)) is None
+    return fight, fight.step(frame, 6.2, (480, 0))
+
+
+@pytest.mark.parametrize('x,y', [(406, 538), (429, 508), (449, 550)])
+def test_swordsmen_far_upper_spawn_does_not_start_by_running_higher(x, y):
+    f = sword_scene((x, y))
+    f.feet = None
+    dx, dy, ms = SquadBattle(130, phase=2).step(f, 1.3, (480, 0))
+    assert dx > 520 and dy >= 826 and 650 < ms <= 900
+
+
+@pytest.mark.parametrize('phase', [1, 2, None])
+@pytest.mark.parametrize('x,side', [(942, -1), (1343, -1), (626, 0), (312, 1)])
+def test_swordsmen_zero_above_target_rechecks_both_axes_even_before_map(phase, x, side):
+    f = sword_scene((x, 502))
+    fight, (dx, dy, ms) = zero_in_swords(f, phase)
+    assert np.sign(dx - 328) == side and dy > 826 and 360 <= ms <= 1050
+    assert not fight.retries
+    for at in (7.4, 8.6, 10.2, 12, 15, 19):
+        assert fight.step(sword_scene(), at, (480, 0)) is None
+    assert fight.last_move == 6.2 and fight.retries == 0
+
+
+@pytest.mark.parametrize('feet,target', [((970, 504), (437, 713)), ((664, 502), (581, 675)),
+                                         ((422, 637), (860, 534))])
+def test_swordsmen_priority_to_visible_lower_or_upper_enemy(feet, target):
+    from naruto_team_raid.shinobi_war.battle import _swords_target
+
+    f = sword_scene(feet, target)
+    x, y = _swords_target(f)
+    assert abs(x - target[0]) <= 4 and abs(y - target[1]) <= 4
+    _, (dx, dy, ms) = zero_in_swords(f)
+    assert (dx - 328) * (target[0] - feet[0]) > 0
+    assert (dy - 826) * (target[1] - feet[1]) > 0 and 360 <= ms <= 1050
+
+
+@pytest.mark.parametrize('condition', ['unknown', 'ally', 'close', 'center', 'obscured', 'stale', 'missing'])
+def test_swordsmen_no_alternating_when_position_is_unproven(condition):
+    f = sword_scene((976, 504), (991, 537)) if condition == 'close' else sword_scene()
+    if condition == 'ally':
+        f = sword_scene((1330, 502), (431, 694), teammate=True)
+        f.feet = (1330, 502)
+    elif condition == 'center':
+        f = sword_scene((637, 595))
+    elif condition == 'obscured':
+        f = zetsu_impact()
+    fight = SquadBattle(130, phase=2)
+    for at in (3, 4.2, 5.5, 10, 15, 20):
+        if condition == 'stale' and at == 3:
+            current = sword_scene((1343, 502))
+        elif condition == 'missing':
+            current = sword_scene((1343, 502), (533, 697))
+        else:
+            current = f
+        assert fight.step(current, at, None if condition == 'missing' else (480, 0)) is None
+    assert fight.retries == 0 and fight.last_move is None
+
+
+@pytest.mark.parametrize('kind', ['bar', 'charge', 'skill', 'no_rim', 'no_core', 'partial', 'portrait'])
+def test_swordsmen_ignore_ui_and_incomplete_or_wrong_color_rings(kind):
+    from naruto_team_raid.shinobi_war.battle import _swords_target
+
+    f = sword_scene(target=(543, 645))
+    if kind in ('no_rim', 'no_core'):
+        color = (12, 138, 254) if kind == 'no_rim' else (5, 15, 240)
+        cv2.ellipse(f.bgr, (543, 645), (84, 26), 0, 0, 360, color, -1)
+    elif kind == 'partial':
+        f.bgr[610:685, 570:] = 0
+    elif kind == 'charge':
+        f = charge(573, 689)
+    elif kind == 'bar':
+        f = sword_scene(target=(777, 752))
+        f.bgr[738:754, 260:810] = (5, 15, 240)
+    else:
+        f = sword_scene(target=(1254, 486) if kind == 'skill' else (109, 468))
+    assert _swords_target(f) is None
+
+
+def test_swordsmen_stop_reversing_during_charge_and_follow_current_arrows(monkeypatch):
+    fight = SquadBattle(130, phase=2)
+    f = sword_scene((1029, 497), warning=True)
+    for at in (12, 13, 14.5, 15.9):
+        assert fight.step(f, at, (480, 0)) == 'wait'
+    for at in (16.3, 17.5, 18.6):
+        assert fight.step(f, at, (480, 0)) is None
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    assert fight.step(f, 19.7, (480, 0)) is None
+    assert fight.step(f, 20.8, (480, 0)) == (603, 849, 920)
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: None)
+    for at in (22, 23.3, 27.3):
+        assert fight.step(sword_scene((904, 504)), at, (480, 0)) is None
+    assert fight.step(sword_scene((904, 504)), 28.5, (480, 97)) is None
+
+
+@pytest.mark.parametrize('moving', [True, False])
+def test_swordsmen_after_first_hit_only_recheck_if_low_share_stops_rising(moving):
+    f = sword_scene((667, 502), (575, 675))
+    for row, width in ((386, 189), (433, 130)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    fight = SquadBattle(130, phase=2)
+    assert fight.step(f, 5, (480, 42)) is None
+    assert fight.step(f, 6.3, (480, 39)) is None
+    move = fight.step(f, 8.2, (480, 55 if moving else 39))
+    if moving:
+        assert move is None and not fight.damage_watch.active
+    else:
+        assert fight.damage_watch.active and move[0] < 328 and move[1] > 826
+
+
+def test_swordsmen_low_share_keeps_attack_when_in_range():
+    f = sword_scene((626, 504), (710, 546))
+    for row, width in ((386, 189), (433, 131)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    fight = SquadBattle(130, phase=2)
+    for at in (5, 6.7, 8.4, 12.2, 15.8):
+        assert fight.step(f, at, (480, 37)) is None
+    assert fight.damage_watch.active and fight.last_move is None
+
+
+@pytest.mark.parametrize('part', ['clear', 'top', 'bottom', 'left', 'right', 'middle', 'outside'])
+def test_upper_swordsmen_keep_small_ring_only_if_both_arcs_remain(monkeypatch, part):
+    from naruto_team_raid.shinobi_war import battle
+
+    x, y = (942, 654 if part == 'outside' else 502)
+    f = sword_scene((x, y))
+    ring = f.hsv[y-30:y+31, x-70:x+71]
+    if part == 'top':
+        ring[:19] = 0
+    elif part == 'bottom':
+        ring[-19:] = 0
+    elif part == 'left':
+        ring[:, :38] = 0
+    elif part == 'right':
+        ring[:, -38:] = 0
+    elif part == 'middle':
+        ring[21:-21, 42:-42] = (92, 120, 247)
+    monkeypatch.setattr(battle, 'small_player_feet', lambda *_: (x, y))
+    assert battle._upper_swords_feet(f) == ((x, y) if part == 'clear' else None)
+
+
+def test_compressed_charge_warning_only_blocks_recovery(monkeypatch):
+    f = sword_scene((1034, 504))
+    original = f.locate
+    monkeypatch.setattr(f, 'locate',
+                        lambda key, *a: (.83, (0, 0)) if key == 'war_charge' else original(key, *a))
+    fight, step = zero_in_swords(f)
+    assert not step and fight.charge.warned is None and fight.last_move is None
+    assert fight.step(sword_scene((1034, 504)), 7.5, (480, 0))[0] < 328
+
+
 def charge(*rows, warning=True, feet=None):
     image = screen('war_charge') if warning else screen()
     for y in rows:

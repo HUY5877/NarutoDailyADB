@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 
 from ..pursuit import (
-    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, squad_feet, verified_squad_feet,
+    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, small_player_feet,
+    squad_feet, verified_squad_feet,
 )
 from ..vision import markers
 
@@ -20,6 +21,25 @@ def _zetsu_wave_feet(frame):
         return x, y
 
 
+def swords_score(frame):
+    # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
+    return frame.locate('war_swords', (481, 0, 570, 64))[0]
+
+
+def _upper_swords_feet(frame):
+    """远景压缩会冲淡小圈。上排只补认中间暗、上下弧与两侧亮边都在的脚圈。"""
+    feet = small_player_feet(frame, .36)
+    if not feet or not (235 <= feet[0] <= 1170 and 475 <= feet[1] <= 550):
+        return
+    x, y = feet
+    ring = player_glow(frame.hsv[y-30:y+31, x-70:x+71])
+    if (cv2.countNonZero(ring[21:-21, 42:-42]) < 65
+            and cv2.countNonZero(ring[:19, 28:-28]) >= 24
+            and cv2.countNonZero(ring[-19:, 28:-28]) >= 80
+            and min(cv2.countNonZero(ring[:, :38]), cv2.countNonZero(ring[:, -38:])) >= 95):
+        return feet
+
+
 def war_opening(frame, elapsed, *, zetsu=False):
     # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
     # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
@@ -33,17 +53,70 @@ def war_opening(frame, elapsed, *, zetsu=False):
     if zetsu:
         return
 
-    # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
     # 开场黑带只露出半个头像时先等一帧，能确认后才从左侧往场中靠近。
-    swords, _ = frame.locate('war_swords', (481, 0, 570, 64))
+    swords = swords_score(frame)
     if elapsed < 1.12:
         return 'wait' if swords >= .52 else None
     if swords >= .80:
         feet = squad_feet(frame)
         if not feet:
+            # 远景上排出生时已经靠近上沿，不能再按左下出生位向右上走。
+            small = _upper_swords_feet(frame)
+            if small and 350 <= small[0] <= 580:
+                return approach(small, (916, 550))
             return 575, 727, 690
         if feet[0] < 760:
             return approach(feet, (916, 538))
+
+
+_SWORD_RING = cv2.ellipse(np.zeros((41, 101), np.uint8), (50, 20), (40, 12), 0, 0, 360, 255, -1)
+
+
+def _swords_target(frame):
+    """忍刀首领会在下沿贴近血条。只认两侧红边和中间黄光齐全的椭圆。"""
+    field = cv2.inRange(frame.hsv[298:780], (0, 75, 125), (25, 255, 255))
+    field[732-298:, 200:930] = 0
+    field[372-298:530-298, :226] = 0
+    field[600-298:, 940:] = 0
+    field[427-298:, 1150:] = 0
+    score, x, y = field_circle(field, _SWORD_RING)
+    if score < .65 or not 429 <= y <= 720:
+        return
+    area = frame.hsv[y-27:y+28, x-83:x+84]
+    rim = cv2.inRange(area, (0, 116, 105), (9, 255, 255))
+    core = cv2.inRange(area[12:43, 44:-44], (9, 95, 204), (29, 255, 255))
+    if (min(cv2.countNonZero(rim[:, :44]), cv2.countNonZero(rim[:, -44:])) >= 400
+            and cv2.countNonZero(core) >= 850):
+        return x, y
+
+
+def swords_recovery(frame, *, zero=False, edge_only=False, chased=False):
+    """忍刀战只按本帧可信的本号脚圈纠偏。冲撞预警中不能主动走进红带。"""
+    # 较弱的预警只阻止回场，不据此主动躲避或暂停攻击。
+    if frame.has('war_charge', .78) or frame.impact_flash:
+        return
+    feet = verified_squad_feet(frame)
+    if not feet and zero:
+        feet = _upper_swords_feet(frame)
+    if not feet:
+        return
+    x, y = feet
+    if edge_only and abs(x - 720) <= 570:
+        return
+    target = _swords_target(frame)
+    if target:
+        if abs(target[0] - x) > 165 or abs(target[1] - y) > 60:
+            return approach(feet, target)
+        return
+    if chased:
+        # 刚追到屏外的首领，虚弱时红圈会变暗。不能因为箭头消失就折返。
+        return
+    if not zero:
+        # 已打出过伤害，低占比本身不足以换排。保留原来的贴边回场距离。
+        return approach(feet, (724, 525)) if abs(x - 720) > 380 else None
+    # 上下排与首领错开时，单纯左右横移始终打不到。靠近中线就只调整纵向。
+    if abs(x - 720) > 380 or y <= 530 or y >= 650:
+        return approach(feet, (x if abs(x - 720) < 170 else 720, 600))
 
 
 class ZetsuRecovery:

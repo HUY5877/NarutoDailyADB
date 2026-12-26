@@ -5,7 +5,8 @@ from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, solo_damage, transformed, upper_wall_ring, war_opening,
+    fireball_dodge, gourd_dodge, solo_damage, swords_recovery, swords_score, transformed,
+    upper_wall_ring, war_opening,
 )
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -18,6 +19,7 @@ class SquadBattle:
             raise ValueError('只支持十二人团本')
         self.level = level
         self.war_first = level == 130 and phase in (None, 1)
+        self.war_swords = level == 130 and phase == 2
         self.war_third = level == 130 and phase == 3
         self.zetsu = None
         self.target = '小战'
@@ -54,6 +56,9 @@ class SquadBattle:
             elif self.war_first and self.target == '小战' and frame.find('war_zetsu', (648, 0, 868, 40)):
                 # 只匹配「团队共击杀白绝」，避开后面的动态击杀数。
                 self.target, self.zetsu = '白绝', ZetsuRecovery()
+                self.war_swords = False
+            elif self.war_first and self.target == '小战' and not self.war_swords:
+                self.war_swords = swords_score(frame) >= .80
         elif first_stage(frame):
             self.target, self.strategy = '人柱力', HostBattle()
         elif second_stage(frame):
@@ -165,7 +170,7 @@ class SquadBattle:
             self.zeroes = 0
         elif not self.hit:
             self.zeroes += 1
-            if self._war_skirmish and self.zeroes >= 2:
+            if self._war_skirmish and not self.war_swords and self.zeroes >= 2:
                 feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
@@ -212,7 +217,13 @@ class SquadBattle:
                 if not recent_fire and (damage is None or stalled or self.zeroes >= 3 and elapsed > 3.3):
                     move = self._return_from_wall(frame, elapsed, previous_wall, damage)
             elif not move and not self.chase.side and damage is not None:
-                if self.zeroes >= 3 and elapsed > 3.3:
+                if self.war_swords and self.target == '小战':
+                    zero = self.zeroes >= 3 and elapsed > 3.3
+                    if zero or stalled or (self.hit and stuck and elapsed - self.last_progress > 7.5):
+                        chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
+                        move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
+                                               chased=chased)
+                elif self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self._war_skirmish:
                         move = approach(self.low_ring[1], (724, 525))
                     elif self.target == '白绝':
