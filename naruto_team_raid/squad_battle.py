@@ -4,9 +4,9 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_feet, brothers_recovery,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_recovery, swords_score, transformed,
-    upper_wall_ring, war_opening,
+    upper_wall_ring, war_feet, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
@@ -44,6 +44,7 @@ class SquadBattle:
         self.retries = 0
         self.low_ring = None
         self.wall_ring = None
+        self.support_pair = None
 
     def _identify(self, frame):
         # 有些开场帧被字效挡住，能看清后才切换。确认目标后不因后续遮挡重做开场动作。
@@ -101,7 +102,7 @@ class SquadBattle:
             if not 0 < self.last_width <= 8 or elapsed - self.last_progress <= 7.5:
                 return
         else:
-            feet = brothers_feet(frame)
+            feet = war_feet(frame)
             if feet:
                 if abs(feet[0] - 720) > 380:
                     return approach(feet, (724, 525))
@@ -130,6 +131,7 @@ class SquadBattle:
                 self.damage_watch = LowDamageWatch()
             return action
         previous_wall, self.wall_ring = self.wall_ring, None
+        previous_pair, self.support_pair = self.support_pair, None
         previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
@@ -184,7 +186,7 @@ class SquadBattle:
             self.zeroes = 0
         elif not self.hit:
             self.zeroes += 1
-            if self._war_skirmish and not self.war_swords and self.zeroes >= 2:
+            if self._war_skirmish and not self.war_swords and not self.war_third and self.zeroes >= 2:
                 feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
@@ -196,6 +198,14 @@ class SquadBattle:
         recent_fire = elapsed - self.last_ground_fire <= 4.5
         stalled = self.hit and (low and elapsed - self.last_progress >= 3
                                 or self.last_width < 158 and elapsed - self.last_progress > 7.5)
+        support = self.war_third and self.target == '小战'
+        correction = None
+        if support and damage is not None and elapsed > 3.3 and (self.zeroes >= 2 or stalled):
+            # 摇杆冷却时也观察脚圈，但仍由下面的冷却和箭头判断决定是否走位。
+            recent = previous_pair and not self.chase.side and 0 < elapsed - previous_pair[0] <= 2.5
+            pair, correction = asuma_recovery(frame, previous_pair[1] if recent else None, low=low)
+            if pair:
+                self.support_pair = elapsed, pair
         if (self.target == '金银角' and elapsed > 3.3 and damage is not None
                 and (self.zeroes or stalled)):
             # 金角地火期间可能倒地，脚圈消失时短等一帧。起身后有明确目标才缩短追击间隔。
@@ -237,6 +247,9 @@ class SquadBattle:
                         chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
                         move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
                                                chased=chased)
+                elif support:
+                    if self.zeroes >= 3 or stalled:
+                        move = correction
                 elif self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self._war_skirmish:
                         move = approach(self.low_ring[1], (724, 525))
@@ -255,7 +268,7 @@ class SquadBattle:
                     elif stuck:
                         move = self._adjust(frame, edge_only=True)
         if move:
-            self.low_ring = None
+            self.low_ring = self.support_pair = None
             self.last_move = self.last_progress = elapsed
             self.zeroes = 0
         return move

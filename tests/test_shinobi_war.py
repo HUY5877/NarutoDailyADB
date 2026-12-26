@@ -317,6 +317,103 @@ def gold_scene(feet=None, target=None, *, missing=None, fire=False):
     return frame
 
 
+def support_pair(x=975, y=520, rim=622, *, hue=102, bright=True):
+    f = Frame(screen())
+    f.feet = None
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (hue, 109, 170), 10)
+    if bright:
+        cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 53, 89, (92, 164, 230), 9)
+    if rim is not None:
+        cv2.ellipse(f.hsv, (rim, 636), (29, 20), 0, 0, 360, (175, 138, 171), -1)
+    return f
+
+
+@pytest.mark.parametrize('x,rim', [(976, 620), (430, 821), (835, 387), (534, 966)])
+def test_asuma_follows_two_aligned_pairs_instead_of_reversing_last_swipe(x, rim):
+    fight = SquadBattle(130, phase=3)
+    fight.last_move = 4.3
+    fight.retries = 2
+    for t in (6, 7.5):
+        assert fight.step(support_pair(x, rim=rim), t, (480, 0)) is None
+    assert fight.support_pair
+    dx, dy, ms = fight.step(support_pair(x + 50, rim=rim + 60), 8.7, (480, 0))
+    assert (dx - 328) * (rim - x) > 0 and dy > 826 and 430 <= ms <= 1050
+    assert fight.support_pair is None
+    assert fight.step(support_pair(x, rim=rim), 9.5, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['gap', 'reverse', 'target_jump', 'player_jump', 'ally', 'dark', 'center',
+                                  'no_rim', 'two_rims', 'hit', 'no_bar', 'earlier_blank', 'flash', 'arrow'])
+def test_asuma_partial_rings_cannot_force_a_turn(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(support_pair(), 6, (480, 0)) is None
+    a = Frame(screen()) if case == 'earlier_blank' else support_pair()
+    assert fight.step(a, 7, (480, 0)) is None
+    f = support_pair(x={'reverse': 440, 'player_jump': 1220}.get(case, 975),
+                     rim={'reverse': 855, 'no_rim': None, 'target_jump': 343}.get(case, 622),
+                     hue=112 if case == 'ally' else 102, bright=case != 'dark')
+    if case == 'center':
+        f.hsv[513:527, 945:1005] = (92, 177, 244)
+    elif case == 'two_rims':
+        cv2.ellipse(f.hsv, (410, 639), (30, 19), 0, 0, 360, (2, 143, 176), -1)
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'left')
+    d = {'no_bar': None, 'hit': (480, 8)}.get(case, (480, 0))
+    assert fight.step(f, 10 if case == 'gap' else 8.2, d) is None
+    assert not fight.retries
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_asuma_checks_both_foot_rings_on_low_share_after_first_hit(missing):
+    fight = SquadBattle(130, phase=3)
+    for t in (6, 8.5, 9.3, 10.6):
+        f = support_pair(rim=None if missing and t == 10.6 else 622)
+        for y, width in ((386, 189), (433, 131), (480, 22)):
+            f.bgr[y+27:y+34, 32:32+width] = (18, 83, 224)
+        move = fight.step(f, t, (480, 22))
+        if missing or t < 10.6:
+            assert move is None
+        else:
+            assert move[0] < 328 and move[1] > 826
+    assert fight.damage_watch.active
+
+
+@pytest.mark.parametrize('width', [0, 33])
+def test_asuma_does_not_alternate_blind_swipes_during_long_stalls(width):
+    fight = SquadBattle(130, phase=3)
+    f = Frame(screen())
+    assert fight.step(f, 1.3, (480, 0)) == (602, 806, 860)
+    for t in range(2, 30):
+        assert fight.step(f, t, (480, width)) is None
+    assert fight.last_move == 1.3 and fight.retries == 0
+
+
+@pytest.mark.parametrize('x,target', [(114, 1064), (1368, 97)])
+@pytest.mark.parametrize('missing', [None, 'core', 'rim', 'upper', 'lower', 'duplicate'])
+def test_asuma_overexposed_edge_requires_two_arcs_and_one_complete_enemy(x, target, missing):
+    fight = SquadBattle(130, phase=3)
+    f = Frame(screen())
+    f.feet = x, 550
+    for label, cy in [('upper', 497), ('lower', 558)]:
+        if label != missing:
+            f.hsv[cy-4:cy+4, x-59:x+59] = (92, 180, 231)
+    for cx in ([target, 684] if missing == 'duplicate' else [target]):
+        if missing != 'rim':
+            cv2.ellipse(f.hsv, (cx, 568), (93, 38), 0, 0, 360, (4, 180, 181), -1)
+        if missing != 'core':
+            cv2.ellipse(f.hsv, (cx, 568), (54, 21), 0, 0, 360, (17, 145, 253), -1)
+    f.hsv[540:557, x-40:x+40] = (0, 0, 254)
+    assert fight.step(f, 4, (480, 0)) is None
+    assert fight.step(f, 5, (480, 0)) is None
+    move = fight.step(f, 6, (480, 0))
+    if missing:
+        assert not move
+    else:
+        assert (move[0] - 328) * (target - x) > 0 and move[1] > 826 and move[2] <= 1050
+
+
 def smoke_wall(x=1120, *, false_ring=True, teammate=False):
     f = gold_scene()
     if false_ring:

@@ -183,7 +183,7 @@ class FugukiCharge:
         return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
 
 
-def brothers_feet(frame):
+def war_feet(frame):
     """强光掠过排行时也会留下蓝色半圈。中心暗可能只是排行文字的遮罩。"""
     feet = verified_squad_feet(frame)
     if feet:
@@ -194,6 +194,93 @@ def brothers_feet(frame):
             if min(cv2.countNonZero(arc[:23]), cv2.countNonZero(arc[-23:])) < 55:
                 return
     return feet
+
+
+def _support_target(frame):
+    """阿斯玛的地面红圈比忍刀的宽。只认同时露出橙黄中心和大片红边的单一落点。"""
+    ground = frame.hsv[414:710, :1190]
+    yellow = cv2.inRange(ground, (8, 92, 226), (31, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(yellow)
+    found = None
+    for x, y, w, h, n in stats[1:]:
+        if not (55 <= w <= 158 and 18 <= h <= 56 and n >= 1250 and w > 2 * h):
+            continue
+        cx, cy = int(x + w//2), int(y + h//2 + 414)
+        if (cx < 240 and cy < 560) or (cx > 910 and cy > 585):
+            continue
+        area = frame.hsv[cy-44:cy+44, max(0, cx-100):cx+100]
+        red = cv2.inRange(area, (0, 122, 145), (7, 255, 255))
+        mid = red.shape[1] // 2
+        if (cv2.countNonZero(red) >= 2700
+                and min(cv2.countNonZero(red[:, :mid]), cv2.countNonZero(red[:, mid:])) >= 650):
+            if found:
+                return
+            found = cx, cy
+    return found
+
+
+def _support_pair(frame, previous):
+    """岩石遮住下排红圈时，复核上排的淡青圈及朝向它的红圈外沿。"""
+    dim = cv2.inRange(frame.hsv[298:759], (86, 30, 142), (106, 255, 255))
+    score, x, y = field_circle(dim, PLAYER_RING)
+    if score < .40:
+        if not previous:
+            return
+        score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        if score < .25:
+            return
+    if not 435 <= y <= 555:
+        return
+    row = y - 298
+    area = dim[row-41:row+42, x-50:x+51]
+    if (cv2.countNonZero(area[32:51]) > 95
+            or min(cv2.countNonZero(area[:24]), cv2.countNonZero(area[-24:])) < 205
+            or cv2.countNonZero(player_glow(frame.hsv[y-40:y+41, x-100:x+101])) < 125):
+        return
+    lane = frame.hsv[y+54:y+167, 240:1130]
+    rim = cv2.inRange(lane, (0, 85, 135), (12, 255, 255)) | cv2.inRange(lane, (172, 85, 135), (179, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(rim)
+    target = None
+    for u, v, w, h, n in stats[1:]:
+        if not (39 <= w <= 95 and 28 <= h <= 70 and w >= h and 730 <= n <= .84 * w * h):
+            continue
+        edge = int(u + 240 + w//2)
+        if abs(edge - x) < 200:
+            continue
+        if target:
+            return
+        target = edge + (-70 if x > edge else 70), int(y + 54 + v + h//2)
+    if target:
+        return (x, y), target
+
+
+def asuma_recovery(frame, previous, *, low=False):
+    """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
+    feet = war_feet(frame)
+    if low and feet and abs(feet[0] - 720) > 380:
+        return None, approach(feet, (724, 525))
+    target = _support_target(frame)
+    if target:
+        if not feet and frame.feet and abs(frame.feet[0] - 720) > 555:
+            # 强光遮住靠墙的脚圈时，独立核对同处的上下亮弧。远端必须有完整的敌方红圈。
+            x, y = frame.feet
+            arc = player_glow(frame.hsv[y-68:y+28, max(0, x-95):x+96])
+            if (435 <= y <= 628 and abs(target[0] - x) > 650
+                    and min(cv2.countNonZero(arc[:32]), cv2.countNonZero(arc[-32:])) > 350
+                    and cv2.countNonZero(arc[39:55]) < 190):
+                feet = frame.feet
+        if feet and (abs(target[0] - feet[0]) > 165 or abs(target[1] - feet[1]) > 60):
+            return None, approach(feet, target)
+        return None, None
+    if feet:
+        if not low and (abs(feet[0] - 720) > 380 or feet[1] >= 640):
+            return None, approach(feet, (724, 525))
+        return None, None
+    pair = _support_pair(frame, previous)
+    if pair and previous and all(abs(x - u) <= 180 and abs(y - v) < 36
+                                 for (x, y), (u, v) in zip(previous, pair)):
+        return None, approach(*pair)
+    return pair, None
 
 
 def shadow_wall_ring(frame):
@@ -461,7 +548,7 @@ def _burning_lane(frame):
 def brothers_recovery(frame, *, after_fire=False):
     """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
     fire = _burning_lane(frame)
-    feet = brothers_feet(frame)
+    feet = war_feet(frame)
     if not feet:
         return 'blocked' if fire is not None else None
     # 另一个角色和本号重叠时，常规模板可能落在脚圈上方。用同处的两道亮弧复核高度。
