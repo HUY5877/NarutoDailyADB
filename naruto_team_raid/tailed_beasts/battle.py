@@ -142,14 +142,18 @@ def _upper_host_ring(frame, x, y):
             and _host_ring_colors(frame, x, y, 800))
 
 
-def _airborne_host_move(frame):
-    """羽高跃到右上方时脚圈高于常规搜索区。被击退到左下方后先回到首领所在一侧。"""
-    orange = cv2.inRange(frame.hsv[150:360, 970:], (0, 86, 152), (32, 255, 255))
+def _airborne_host_move(frame, *, feet=None):
+    """羽高和枫跃起时脚圈会高于常规搜索区。只追到地面上缘。"""
+    upper_left = feet and feet[0] <= 500 and 425 <= feet[1] <= 500
+    left = 680 if upper_left else 970
+    orange = cv2.inRange(frame.hsv[150:360, left:], (0, 86, 152), (32, 255, 255))
     small = cv2.resize(orange, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(small, _HOST, cv2.TM_CCOEFF_NORMED))
-    tx, ty = 970 + x * 2 + _HOST.shape[1], 150 + y * 2 + _HOST.shape[0]
+    tx, ty = left + x * 2 + _HOST.shape[1], 150 + y * 2 + _HOST.shape[0]
     if score < .68 or not _host_ring_colors(frame, tx, ty, 580):
         return
+    if upper_left:
+        return approach(feet, (tx, 425))
     score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
     if score < .42:
         if frame.feet:
@@ -243,6 +247,7 @@ class HostBattle:
         self.last_recovery = -10
         self.fire_until = -1
         self.right_ring = None
+        self.can_search = True
         self.side = 1
         self.pursuit = Pursuit()
 
@@ -276,6 +281,10 @@ class HostBattle:
         missed = not self.hit and damage is not None and damage[1] == 0
         missed_tail = missed and second_stage(frame)
         missed_host = missed and first_stage(frame)
+        if frame.impact_flash and first_stage(frame):
+            self.pursuit.side = None
+            self.right_ring = None
+            return
         if frame.has('tail_ground_fire', .62) and second_stage(frame):
             # 提示消失后场地仍可能有火，须在新帧重新定位本号和地火。
             self.fire_until = elapsed + 8
@@ -286,6 +295,7 @@ class HostBattle:
         if missed_host and self.opened and elapsed < 4 and elapsed - self.last_move >= 1.5:
             move = _host_move(frame, realign=True)
             if move:
+                self.can_search = False
                 self.last_move = elapsed
                 return move
         if elapsed - self.last_move < (2 if missed_tail or missed_host else 4):
@@ -294,6 +304,7 @@ class HostBattle:
         if elapsed - self.last_recovery > 9:
             recovery = _clear_burn(frame, ground_fire)
             if recovery:
+                self.can_search = False
                 self.last_recovery = self.last_move = elapsed
                 return recovery
         move = self.pursuit.follow(frame, elapsed)
@@ -310,37 +321,50 @@ class HostBattle:
             stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
             move = self._rejoin(frame, elapsed, damage, stalled, low_share, missed)
         if move:
+            self.can_search = False
             self.side = 1 if move[0] < 328 else -1
             self.last_move = elapsed
         return move
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         move = None
-        missed_host = missed and first_stage(frame)
-        if low_share and first_stage(frame):
+        if not first_stage(frame):
+            return
+        if missed:
+            # 被击退或封印后，不能假定上次摇杆已把本号带到了另一侧。
+            # 一旦看清过本号，后面只能靠新位置纠偏，不能沿旧方向来回搜索。
+            feet = verified_squad_feet(frame)
+            if feet:
+                self.can_search = False
+        if low_share:
             # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。
-            move = _airborne_host_move(frame) or _right_host_move(frame) or _host_move(frame, require_target=True)
+            move = (_airborne_host_move(frame, feet=verified_squad_feet(frame))
+                    or _right_host_move(frame) or _host_move(frame, require_target=True))
             if move == 'attack':
                 return
-        if not move and missed_host and elapsed - self.last_progress >= 5 and elapsed - self.last_move >= 3:
-            move = _airborne_host_move(frame)
-        if not move and missed_host and elapsed - self.last_progress >= 8:
+        if not move and missed and elapsed - self.last_progress >= 5 and elapsed - self.last_move >= 3:
+            move = _airborne_host_move(frame, feet=feet)
+        if not move and missed and elapsed - self.last_progress >= 8:
             move = _right_host_move(frame)
-        if not move and not low_share and stalled and (damage is not None or self.hit) and first_stage(frame):
+        if not move and not low_share and stalled and (damage is not None or self.hit):
             # 占比很低时橙条会短到读不出来。已命中过人柱力时只依靠当前敌我脚圈追击。
-            move = _host_move(frame, require_target=damage is None)
+            move = _host_move(frame, require_target=damage is None or missed)
             if move == 'attack':
                 return
         if not move and damage is not None and stalled and not low_share:
+            if missed:
+                if feet and abs(feet[0] - 720) > 220:
+                    return (604 if feet[0] < 720 else 52), 843, 965
+                # 开局全程没有定位成功时只向首领出生侧试一次。暗圈不能代替本号。
+                if self.can_search and not frame.feet and (not self.opened or elapsed >= 10):
+                    return 604, 843, 965
+                return
             feet = frame.feet
             if self.hit and self.width >= 180 and not feet:
                 # 第一名橙条始终满格。全屏特效有时连阶段标题也会遮住，满条本身不能证明打空。
                 return
-            # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
             if feet and abs(feet[0] - 720) > 220:
                 self.side = 1 if feet[0] < 720 else -1
-            elif self.opened and not self.hit and elapsed < 10:
-                return
             move = (328 + self.side * 276, 843, 965)
         return move
 

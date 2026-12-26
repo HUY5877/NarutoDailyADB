@@ -473,6 +473,7 @@ def test_host_interrupted_opener_waits_for_feet_before_turning():
     assert fight.step(f, 1.3, None)[0] > 328
     assert fight.step(f, 4.3, zero) is None
     assert fight.step(f, 7.45, zero) is None
+    f = host_rings((172, 534))
     f.feet = (172, 534)
     assert fight.step(f, 9.1, zero)[0] > 328
 
@@ -493,6 +494,97 @@ def host_rings(own, enemy=None):
     if enemy:
         cv2.ellipse(frame.bgr, enemy, (94, 34), 0, 0, 360, (58, 131, 243), -1)
     return frame
+
+
+def missed_opener():
+    battle = HostBattle()
+    assert battle.step(scene('six_hosts'), 1.5, (433, 0))[0] > 328
+    return battle
+
+
+@pytest.mark.parametrize('lost', ['storm', 'hidden', 'ally', 'wrong-stage', 'unknown'])
+def test_host_lost_after_knockback_does_not_reverse_blindly(lost):
+    battle = missed_opener()
+    assert battle.step(host_rings((308, 456)), 5.5, (433, 0)) is None
+    frame = scene('four_beasts' if lost == 'wrong-stage' else 'six_hosts')
+    if lost == 'storm':
+        frame.bgr[220:715] = 251
+    if lost == 'ally':
+        cv2.ellipse(frame.bgr, (1320, 538), (84, 28), 0, 0, 360, (197, 150, 32), 10)
+        frame.feet = (1320, 538)
+    damage = None if lost == 'unknown' else (433, 0)
+    for elapsed in (11.2, 17.3, 24.5, 29.6):
+        assert battle.step(frame, elapsed, damage) is None
+
+
+def test_host_fully_obscured_searches_only_once_toward_spawn_target():
+    battle = missed_opener()
+    frame = scene('six_hosts')
+    assert battle.step(frame, 10, (433, 0))[0] > 328
+    for elapsed in (16, 22, 28):
+        assert battle.step(frame, elapsed, (433, 0)) is None
+    assert battle.step(host_rings((1170, 460)), 29, (433, 0))[0] < 328
+
+
+def high_host(own=(126, 463), *, case=None):
+    frame = host_rings(own)
+    if case == 'ally':
+        frame.bgr[380:540] = 0
+        cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (197, 150, 32), 10)
+        frame.feet = own
+    if case != 'no-rim':
+        cv2.ellipse(frame.bgr, (887, 255), (94, 34), 0, 0, 360, (36, 64, 200), -1)
+    if case != 'no-center':
+        cv2.ellipse(frame.bgr, (887, 255), (74, 23), 0, 0, 360, (94, 196, 255), -1)
+    return frame
+
+
+def test_upper_host_reacquired_on_right_after_storm_at_left_wall():
+    battle = missed_opener()
+    zero = (433, 0)
+    assert battle.step(host_rings((308, 456)), 5.5, zero) is None
+    assert battle.step(scene('six_hosts'), 11.2, zero) is None
+    x, y, ms = battle.step(high_host(), 12.9, zero)
+    assert x > 560 and 760 < y < 826 and 850 <= ms <= 1050
+    assert battle.step(high_host(), 15.1, zero) is None
+    assert battle.step(scene('six_hosts'), 19.4, zero) is None
+
+
+@pytest.mark.parametrize('case', ['no-rim', 'no-center', 'ally', 'early', 'hit', 'unknown', 'right', 'flash'])
+def test_high_host_recovery_requires_current_rings_and_confirmed_miss(case):
+    battle = missed_opener()
+    f = high_host((1176, 463) if case == 'right' else (126, 463), case=case)
+    if case == 'flash':
+        f.impact_flash = True
+    damage = {'hit': (433, 7), 'unknown': None}.get(case, (433, 0))
+    move = battle.step(f, 5.3 if case == 'early' else 12.9, damage)
+    if case in ('ally', 'flash'):
+        assert move is None
+    assert move is None or move[1] >= 826
+
+
+def test_host_confirmed_arrow_does_not_start_a_blind_search_later():
+    battle = missed_opener()
+    arrow = scene('six_hosts')
+    points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+    cv2.fillPoly(arrow.bgr, [points], (11, 121, 250))
+    assert battle.step(arrow, 3.8, (433, 0)) is None
+    assert battle.step(arrow, 5, (433, 0)) == (603, 849, 920)
+    assert battle.step(scene('six_hosts'), 11, (433, 0)) is None
+    assert battle.step(scene('six_hosts'), 12, (433, 40)) is None
+
+
+def test_host_impact_flash_interrupts_arrow_tracking_before_turning():
+    battle = missed_opener()
+    arrow = scene('six_hosts')
+    points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+    cv2.fillPoly(arrow.bgr, [points], (11, 121, 250))
+    assert battle.step(arrow, 3.8, (433, 0)) is None
+    flash = high_host()
+    flash.impact_flash = True
+    assert battle.step(flash, 4.8, (433, 0)) is None
+    assert battle.step(arrow, 5.9, (433, 0)) is None
+    assert battle.step(arrow, 7, (433, 0)) == (603, 849, 920)
 
 
 def upper_host_scene(*, rim=True, center=True):
