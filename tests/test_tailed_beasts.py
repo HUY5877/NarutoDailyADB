@@ -980,6 +980,67 @@ def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(cent
     assert fight.step(f, 8, (438, 80)) == expected
 
 
+def isobu_view(x, *, bright=False, y=610, claw=True, stage=True, shell=False, other=False, glow=False):
+    labels = (['four_beasts'] if stage else []) + (['isobu_claw'] if claw else [])
+    f = scene(*labels)
+    f.attack_button = True
+    f.bgr[750:756, 269:809] = (232, 155, 81) if shell else (20, 162, 253)
+    if bright:
+        cv2.ellipse(f.bgr, (x, y), (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    else:
+        ring = markers()['ring']
+        h, w = ring.shape
+        for at in (x, 1330) if other else (x,):
+            f.bgr[y-h//2:y+h//2, at-w//2:at+w//2][ring > 0] = (115, 106, 77)
+    if glow:
+        f.bgr[547:688, 864:] = (150, 133, 86)
+    return f
+
+
+def test_isobu_push_requires_two_sightings_after_bright_ring_and_turns_once():
+    fight = TailBattle()
+    share = (386, 189)
+    assert fight.step(isobu_view(840, bright=True, claw=False, shell=True), 20, share) is None
+    assert fight.step(isobu_view(840, bright=True, claw=False), 32, share) is None
+    assert fight.step(isobu_view(989), 33, share) is None
+    x, y, ms = fight.step(isobu_view(1160), 34, share)
+    assert x < 100 and 780 < y < 860 and 800 <= ms <= 1050
+    assert fight.step(isobu_view(1160), 35, share) is None
+    assert fight.step(isobu_view(1310), 46, share) is None
+
+
+@pytest.mark.parametrize('case', [
+    'dark-start', 'no-start', 'shell-start', 'shell-mid', 'shell-end', 'flash', 'other-ring',
+    'no-claw-mid', 'no-claw-end', 'wrong-phase', 'whiteout', 'old-mid', 'old-end', 'short',
+    'backwards', 'too-far', 'other-row', 'no-attack', 'changing-hp', 'damage-grew', 'missing-row',
+    'short-bar', 'fresh-hit', 'moved', 'low-alone', 'duplicate-time', 'small-first', 'small-second',
+])
+def test_isobu_push_rejects_unconfirmed_or_interrupted_motion(case):
+    fight = TailBattle()
+    share = (386, 148 if case == 'short-bar' else 189)
+    start = isobu_view(840, bright=case != 'dark-start', shell=case == 'shell-start', claw=False)
+    middle = isobu_view(870 if case == 'small-first' else 989, claw=case != 'no-claw-mid',
+                        shell=case == 'shell-mid', stage=case != 'wrong-phase')
+    end = isobu_view({'short': 1060, 'backwards': 958, 'too-far': 1280, 'small-second': 1010}.get(case, 1160),
+                     y=657 if case == 'other-row' else 610, claw=case != 'no-claw-end', shell=case == 'shell-end',
+                     other=case == 'other-ring', glow=case == 'whiteout')
+    if case == 'changing-hp':
+        end.bgr[750:756, 269:809] = (9, 109, 249)
+    if case == 'flash':
+        middle.impact_flash = True
+    if case == 'no-attack':
+        end.attack_button = False
+    assert fight.step(start, 28 if case in ('fresh-hit', 'low-alone') else 20, share) is None
+    if case != 'no-start':
+        assert fight.step(start, 30 if case == 'old-mid' else 32, share, low_share=case == 'low-alone') is None
+    assert fight.step(middle, 33, None if case == 'missing-row' else share, low_share=case == 'low-alone') is None
+    if case == 'moved':
+        fight.last_move = 33
+    elapsed = {'old-end': 36, 'duplicate-time': 33}.get(case, 34)
+    last = (386, 193) if case == 'damage-grew' else share
+    assert fight.step(end, elapsed, last, low_share=case == 'low-alone') is None
+
+
 def clipped_ring(f, x, *, bright=True):
     # 被击退时中心在画面最下方，只有上半圈露出，中间一小段仍是亮青色。
     ring = markers()['ring']

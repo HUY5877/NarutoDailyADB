@@ -450,6 +450,7 @@ class TailBattle(HostBattle):
     def __init__(self):
         super().__init__()
         self.direction = None
+        self.knockback = None
 
     def _opening(self, frame, elapsed):
         if self.direction is None:
@@ -460,12 +461,17 @@ class TailBattle(HostBattle):
             return 328 + 264 * self.direction, 738, 830
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
+        previous, self.knockback = self.knockback, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
         if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
             return
         if not second_stage(frame):
             return
         feet = _tail_feet(frame, allow_lower=damage is not None)
+        if stalled and damage is not None and damage[1] >= 180 and frame.attack_button and not frame.impact_flash:
+            move = self._isobu_push(frame, elapsed, feet, previous)
+            if move:
+                return move
         if not feet:
             return
         x, y = feet
@@ -474,6 +480,52 @@ class TailBattle(HostBattle):
         # 本号橙条缩至一像素以下仍能复核贴墙位置。不能直接采信可能属于队友的暗圈。
         if abs(x - 720) > 570:
             return (604 if x < 720 else 52), 843, 965
+
+    def _isobu_push(self, frame, elapsed, feet, previous):
+        # 三尾破壳结束后恢复橙色血条。占比接近满条时，用首领血条排除仍在命中的情况。
+        bar = frame.hsv[750:756, 269:809]
+        warm = cv2.inRange(bar, (0, 130, 150), (32, 255, 255))
+        if cv2.countNonZero(warm) < warm.size * .88:
+            return
+        health = cv2.mean(frame.bgr[750:756, 269:809])[:3]
+        if feet:
+            if 680 <= feet[0] <= 980 and 565 <= feet[1] <= 645:
+                self.knockback = elapsed, feet, health, False
+            return
+        if not previous:
+            return
+        when, (x, y), start, tracked = previous
+        if not self.last_move < when < elapsed <= when + 1.8 or max(abs(a-b) for a, b in zip(start, health)) > 2:
+            return
+        claw = frame.find('isobu_claw', (0, 536, 225, 671), .84)
+        if not claw:
+            return
+        # 技能键后方只剩暗弧。必须从本号亮圈起连续两次向右后退，同期左侧都能看到三尾的爪。
+        arc = _fading_ring(frame)
+        if not arc or not 50 <= arc[0] - x <= 265 or abs(arc[1] - y) > 35:
+            return
+        if tracked:
+            if arc[0] >= 1110:
+                return approach(arc, (claw[0] + 370, claw[1] + 28))
+            return
+        self.knockback = elapsed, arc, start, True
+
+
+def _fading_ring(frame):
+    # 保留起点左侧的弧，裁到半圈时模板会把同一位置错当作前进了半个身位。
+    cyan = cv2.inRange(frame.hsv[547:688, 764:], (82, 26, 92), (101, 218, 255))
+    if cv2.countNonZero(cyan) > 2700:
+        return
+    ring = markers()['ring']
+    scores = cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    h, w = ring.shape
+    if score < .23 or cv2.countNonZero(cyan[y:y+h, x:x+w] & ring) < 135:
+        return
+    scores[max(0, y-41):y+42, max(0, x-82):x+83] = 0
+    if scores.max() >= score - .06:
+        return
+    return x + 764 + w // 2, y + 547 + h // 2
 
 
 def _tail_feet(frame, *, allow_lower):
