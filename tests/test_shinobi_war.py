@@ -579,6 +579,52 @@ def test_brothers_cannot_guess_a_direction_after_losing_the_player(gold, hit):
     assert fight.step(edge, 28, damage)[0] < 328
 
 
+def silver_combo(x=222, player=(1030, 486), *, missing=None):
+    f = gold_scene(player, missing=None if missing == 'silver' else 'gold')
+    for cx in ([x, 494] if missing == 'two' else [x]):
+        if missing != 'hair':
+            f.hsv[222:249, cx-22:cx+45] = (111, 22, 198)
+        if missing != 'shoulder':
+            f.hsv[270:292, cx-46:cx-26] = (9, 51, 223)
+        if missing != 'vest':
+            f.hsv[270:292, cx+2:cx+23] = (125, 76, 119)
+            if missing != 'split':
+                f.hsv[304:326, cx-24:cx+24] = (125, 76, 119)
+        if missing != 'belt':
+            f.hsv[329:355, cx-37:cx+38] = (100, 16, 211)
+        if missing != 'numbers':
+            for y in (174, 212):
+                cv2.putText(f.hsv, '93714', (cx, y), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 242), 4)
+    return f
+
+
+@pytest.mark.parametrize('x,px', [(232, 1012), (335, 938), (919, 391), (1085, 423)])
+def test_only_silver_combo_and_stalled_low_share_allow_a_short_horizontal_return(x, px):
+    fight = SquadBattle(130, phase=3)
+    f = silver_combo(x, (px, 487))
+    for row, width in ((386, 189), (433, 22), (480, 11)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    # 本号先有伤害，连续低占比但未停滞满五秒时不能离开原地。
+    for t in (6, 8.3, 9.2, 10.8):
+        assert fight.step(f, t, (433, 22)) is None
+    assert fight.damage_watch.active
+    dx, dy, ms = fight.step(f, 11.4, (433, 22))
+    assert (dx - 328) * (x - px) > 0 and dy == 826 and 680 <= ms <= 854
+    assert fight.step(f, 12.6, (433, 22)) is None
+
+
+@pytest.mark.parametrize('case', ['hair', 'shoulder', 'vest', 'split', 'belt', 'numbers', 'silver', 'two',
+                                  'near', 'row', 'hidden', 'arrow', 'fire', 'flash', 'normal_share'])
+def test_silver_ignores_partial_body_or_unreliable_turns(case, monkeypatch):
+    feet = {'near': (533, 495), 'row': (1064, 630), 'hidden': None}.get(case, (995, 507))
+    f = silver_combo(player=feet, missing=case)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
+    elif case == 'flash':
+        f.impact_flash = True
+    assert brothers_recovery(f, after_fire=case == 'fire', low_share=case != 'normal_share') is None
+
+
 def silver_wall(x=1168, *, missing='gold'):
     frame = gold_scene((x, 404), missing=missing)
     for row, width in ((386, 189), (433, 44), (480, 12)):

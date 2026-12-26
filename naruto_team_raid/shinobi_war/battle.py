@@ -545,7 +545,42 @@ def _burning_lane(frame):
         return fire
 
 
-def brothers_recovery(frame, *, after_fire=False):
+def _silver_position(frame):
+    """银角被连击时，复核白发、紫色上衣、肩膀、浅色腰带和附近成串的伤害数字。"""
+    colors = frame.hsv
+    vest = cv2.inRange(colors[173:467], (122, 40, 65), (136, 140, 174))
+    # 倒计时横过肩部时上下两段会断开，只沿纵向接合，并核对原图的紫色面积。
+    joined = cv2.morphologyEx(vest, cv2.MORPH_CLOSE, np.ones((17, 1), np.uint8))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(joined)
+    found = None
+    for x, y, w, h, n in stats[1:]:
+        if (not (35 <= w <= 87 and 38 <= h <= 92 and 800 <= n <= 5400)
+                or cv2.countNonZero(vest[y:y+h, x:x+w]) < 785):
+            continue
+        cx = int(x + w // 2)
+        top = int(y + 173)
+        if not (130 <= cx < 1250 and 212 <= top < 433):
+            continue
+        head = colors[top-54:top-14, cx-22:cx+50]
+        shoulder = colors[top-10:top+24, cx-47:cx+64]
+        waist = colors[top+h:top+h+36, cx-33:cx+46]
+        white = cv2.countNonZero(cv2.inRange(head, (0, 0, 150), (179, 38, 241)))
+        tan = cv2.countNonZero(cv2.inRange(shoulder, (0, 25, 130), (20, 117, 255)))
+        gray = cv2.countNonZero(cv2.inRange(waist, (0, 0, 145), (179, 52, 251)))
+        if white < 925 or tan < 230 or gray < 850:
+            continue
+        attack = colors[max(115, top-144):top+24, max(0, cx-95):min(1420, cx+275)]
+        bright = cv2.inRange(attack, (0, 0, 190), (179, 58, 255))
+        outline = cv2.morphologyEx(bright, cv2.MORPH_GRADIENT, np.ones((5, 5), np.uint8))
+        contrast = cv2.countNonZero(outline & cv2.inRange(attack, (0, 0, 0), (179, 255, 112)))
+        if contrast >= 1200:
+            if found:
+                return
+            found = cx, top + 210
+    return found
+
+
+def brothers_recovery(frame, *, after_fire=False, low_share=False):
     """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
     fire = _burning_lane(frame)
     feet = war_feet(frame)
@@ -565,7 +600,15 @@ def brothers_recovery(frame, *, after_fire=False):
                     return approach(feet, (x, lane))
             return 'blocked'
     pair = brothers(frame)
-    if not pair or not pair[0] or enemy_side(frame):
+    if not pair or enemy_side(frame):
+        return
+    if not pair[0]:
+        if low_share and pair[1] and fire is None and not after_fire and not frame.impact_flash:
+            target = _silver_position(frame)
+            # 连击会使银角浮空。只在双方相隔很远且落点接近同排时短推，不追空中的纵坐标。
+            if target and abs(target[0] - x) > 460 and abs(target[1] - y) < 80:
+                dx = target[0] - x
+                return approach(feet, (x + max(-550, min(550, dx)), y))
         return
     target = _gold_position(frame, after_fire=after_fire)
     if not target:

@@ -211,7 +211,8 @@ class SquadBattle:
             # 金角地火期间可能倒地，脚圈消失时短等一帧。起身后有明确目标才缩短追击间隔。
             if frame.has('war_fireball', .90):
                 return
-            recovery = brothers_recovery(frame, after_fire=recent_fire)
+            recovery = brothers_recovery(frame, after_fire=recent_fire,
+                                         low_share=low and elapsed - self.last_progress >= 5)
             if recovery == 'blocked':
                 self.last_ground_fire = elapsed
                 return None if recent_fire else 'wait'
