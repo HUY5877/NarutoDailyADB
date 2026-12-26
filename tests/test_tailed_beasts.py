@@ -180,6 +180,15 @@ def test_tail_opening_stays_put_on_hit_or_ambiguous_blue_flash():
     assert TailBattle().step(f, 1.2, (438, 0)) is None
 
 
+def tail_ring(x, y, color=(246, 223, 85)):
+    image = scene('four_beasts').bgr
+    shape = markers()['ring']
+    h, w = shape.shape
+    left, top = x - w // 2, y - h // 2
+    image[top:top+h, left:left+w][shape > 0] = color
+    return BeastFrame(image)
+
+
 @pytest.mark.parametrize('edge,sign', [(80, 1), (1360, -1)])
 def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, sign):
     fight = TailBattle()
@@ -190,7 +199,8 @@ def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, s
         f.feet = feet
         assert fight.step(f, elapsed, (438, 0)) is None
     assert fight.step(f, 12, None) is None
-    f.feet = (edge, 692)
+    f = tail_ring(edge, 692)
+    assert f.feet == (edge, 692)
     assert (fight.step(f, 13, None)[0] - 328) * sign > 0
     assert fight.step(f, 14, None) is None
     assert fight.step(f, 19, (438, 40)) is None
@@ -198,13 +208,108 @@ def test_tail_interrupted_opener_waits_for_edge_when_share_is_unreadable(edge, s
     assert (fight.step(f, 31, None)[0] - 328) * sign > 0
 
 
+@pytest.mark.parametrize('x,side', [(81, 1), (1363, -1)])
+def test_tail_low_share_checks_horizontal_walls_without_waiting_for_stall(x, side):
+    fight = SquadBattle(140, phase=2)
+    for t, width in [(10, 6), (11.1, 4), (12.1, 3), (13.4, 2)]:
+        f = tail_ring(x, 594)
+        # 本号位于第三行，第二行仍有可读的短橙条。
+        for row, length in ((386, 189), (433, 12), (480, width)):
+            f.bgr[row+27:row+34, 32:32+length] = (18, 83, 224)
+        action = fight.step(f, t, (480, width))
+        if t < 13:
+            assert not fight.damage_watch.active and action is None
+    assert fight.damage_watch.active
+    assert (action[0] - 328) * side > 0 and action[2] <= 1050
+    assert fight.step(f, 14.6, (480, 2)) is None
+
+
+@pytest.mark.parametrize('damage', [None, (433, 2), (433, 0)])
+@pytest.mark.parametrize('x,y', [(94, 739), (1357, 593)])
+def test_tail_never_steers_by_a_dark_teammate_ring(x, y, damage):
+    frame = tail_ring(x, y, color=(200, 116, 48))
+    assert frame.feet == (x, y)
+    fight = TailBattle()
+    prior = damage if damage else (433, 2)
+    assert fight.step(frame, 7, prior) is None
+    assert fight.step(frame, 19, damage) is None
+    assert fight.step(frame, 23, damage, low_share=bool(damage and damage[1])) is None
+    assert fight.last_move == 0
+
+
+def test_tail_tiny_share_disappears_and_only_own_current_ring_can_restart_pursuit():
+    fight = TailBattle()
+    assert fight.step(scene('four_beasts'), 15, (433, 2)) is None
+    right = tail_ring(1363, 594)
+    assert fight.step(right, 24.32, (433, 2), low_share=True) == (52, 843, 965)
+    for t in (25, 32, 38):
+        assert fight.step(scene('four_beasts'), t, None) is None
+    left_ally = tail_ring(94, 739, color=(200, 116, 48))
+    assert fight.step(left_ally, 42.62, None) is None
+    assert fight.last_move == 24.32
+    assert fight.step(right, 47.46, None) == (52, 843, 965)
+    for t in (50.58, 52.74):
+        assert fight.step(right, t, None) is None
+    assert fight.step(tail_ring(995, 594), 62, None) is None
+
+
+@pytest.mark.parametrize('case', ['dark', 'white', 'skill', 'flash', 'center', 'no_header', 'other_stage',
+                                  'ground_fire', 'first_arrow', 'full_rank'])
+def test_tail_unconfirmed_edge_cannot_force_a_turn(case, monkeypatch):
+    f = tail_ring(1360, 594)
+    if case == 'dark':
+        f = tail_ring(94, 739, color=(189, 128, 41))
+    elif case == 'white':
+        f.bgr[582:606, 1319:1401] = 255
+    elif case == 'skill':
+        f = tail_ring(1300, 470)
+    elif case == 'flash':
+        f.bgr[490:560, 250:1080] = (246, 223, 85)
+    elif case == 'center':
+        f = tail_ring(1100, 580)
+    elif case == 'no_header':
+        f.bgr[:70] = 0
+    elif case == 'other_stage':
+        f.bgr[:70] = scene('six_hosts').bgr[:70]
+    elif case == 'ground_fire':
+        f.bgr[:340] = scene('tail_ground_fire', 'four_beasts').bgr[:340]
+    elif case == 'first_arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    elif case == 'full_rank':
+        f = scene('four_beasts')
+    f = BeastFrame(f.bgr)
+    fight = TailBattle()
+    damage = (386, 189) if case == 'full_rank' else (433, 2)
+    assert fight.step(scene('four_beasts'), 7, damage) is None
+    assert fight.step(f, 22, damage, low_share=case != 'full_rank') is None
+    assert fight.last_move == 0
+
+
+def test_tail_with_multiple_rings_uses_current_bright_player_not_dark_template():
+    dark = tail_ring(94, 739, color=(189, 128, 41))
+    dark.bgr[:, 1120:] = tail_ring(1360, 594).bgr[:, 1120:]
+    dark.feet = (94, 739)
+    fight = TailBattle()
+    assert fight.step(scene('four_beasts'), 11, (433, 2)) is None
+    assert fight.step(dark, 22, None) == (52, 843, 965)
+
+
+@pytest.mark.parametrize('other', [705, 1357])
+def test_two_bright_tail_rings_cannot_decide_direction(other):
+    image = tail_ring(94, 594).bgr
+    image[:, 550:] = tail_ring(other, 594).bgr[:, 550:]
+    frame = BeastFrame(image)
+    fight = TailBattle()
+    assert fight.step(frame, 9, (433, 2), low_share=True) is None
+    assert fight.step(frame, 22, None) is None
+
+
 def test_tail_retries_interrupted_diagonal_before_searching_blindly():
-    f = scene('four_beasts')
-    f.feet = (440, 751)
+    f = tail_ring(440, 751)
     fight = TailBattle()
     assert fight.step(f, 1.34, (438, 0))[0] > 328
     assert fight.step(f, 9.34, (438, 0))[1] < 826
-    f.feet = (393, 751)
+    f = tail_ring(393, 751)
     assert fight.step(f, 10.75, (438, 0)) is None
     x, y, _ = fight.step(f, 13.91, (438, 0))
     assert x > 328 and y < 826
@@ -549,8 +654,7 @@ def test_one_ring_or_wrong_side_cannot_skip_the_host_wait(own, enemy):
 
 
 def test_tail_zero_damage_at_lower_edge_returns_toward_center():
-    f = scene('four_beasts')
-    f.feet = (448, 684)
+    f = tail_ring(448, 684)
     fight = TailBattle()
     assert fight.step(f, 1.3, (433, 0))
     assert fight.step(f, 5, (433, 0)) is None

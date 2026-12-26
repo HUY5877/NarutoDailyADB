@@ -305,14 +305,18 @@ class HostBattle:
                 and self.last_move < previous and 0 < elapsed - previous < 3 and elapsed - self.last_move >= 3):
             # 两帧都卡在上排同一侧时斜向回场，不沿用上次搜索后的反方向。
             move = approach((1306, 456), (690, 560))
-        stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
-        stalled_tail = (stalled or low_share) and self.hit and damage is not None and second_stage(frame)
-        if not move and (stalled_tail or (missed_tail and elapsed - self.last_move >= 4)):
-            # 开场被打断或命中后被四尾击退。伤害还在变化时不要打断连招。
-            feet = (verified_squad_feet(frame) if low_share else frame.feet) or _tail_lower_feet(frame)
-            if feet and feet[1] >= 650:
-                move = approach(feet, (724, 560))
-        if not move and low_share and first_stage(frame):
+        if not move:
+            stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
+            move = self._rejoin(frame, elapsed, damage, stalled, low_share, missed)
+        if move:
+            self.side = 1 if move[0] < 328 else -1
+            self.last_move = elapsed
+        return move
+
+    def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
+        move = None
+        missed_host = missed and first_stage(frame)
+        if low_share and first_stage(frame):
             # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。
             move = _airborne_host_move(frame) or _right_host_move(frame) or _host_move(frame, require_target=True)
             if move == 'attack':
@@ -326,10 +330,6 @@ class HostBattle:
             move = _host_move(frame, require_target=damage is None)
             if move == 'attack':
                 return
-        if not move and stalled and damage is None and second_stage(frame):
-            feet = frame.feet
-            if feet and abs(feet[0] - 720) > 570:
-                move = (604 if feet[0] < 720 else 52), 843, 965
         if not move and damage is not None and stalled and not low_share:
             feet = frame.feet
             if self.hit and self.width >= 180 and not feet:
@@ -341,9 +341,6 @@ class HostBattle:
             elif self.opened and not self.hit and elapsed < 10:
                 return
             move = (328 + self.side * 276, 843, 965)
-        if move:
-            self.side = 1 if move[0] < 328 else -1
-            self.last_move = elapsed
         return move
 
 
@@ -375,6 +372,52 @@ class TailBattle(HostBattle):
             return 'wait'
         if self.direction:
             return 328 + 264 * self.direction, 738, 830
+
+    def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
+        # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
+        if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
+            return
+        if not second_stage(frame):
+            return
+        feet = _tail_feet(frame, allow_lower=damage is not None)
+        if not feet:
+            return
+        x, y = feet
+        if damage is not None and y >= 650:
+            return approach(feet, (724, 560))
+        # 本号橙条缩至一像素以下仍能复核贴墙位置。不能直接采信可能属于队友的暗圈。
+        if abs(x - 720) > 570:
+            return (604 if x < 720 else 52), 843, 965
+
+
+def _tail_feet(frame, *, allow_lower):
+    """只用本帧亮青色脚圈。大招横扫全屏时，常规模板也可能误中技能的青色边缘。"""
+    cyan = player_glow(frame.hsv[430:805])
+    mask_tail_bar(frame, cyan, 430)
+    if cv2.countNonZero(cyan) > 12000:
+        return
+    # 右侧大招按钮的圆弧会在冷却期间亮起。
+    cyan[:95, 1210:] = 0
+    feet = verified_squad_feet(frame)
+    if feet and feet[0] > 1210 and feet[1] < 525:
+        return
+    # 贴墙时技能键和队友暗圈可能抢走常规模板的高分。只在亮青色图上寻找完整的小圈。
+    ring = markers()['ring']
+    matches = cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (left, top) = cv2.minMaxLoc(matches)
+    if score < .50:
+        # 血条上方的残弧只能辅助已读到本人伤害行的贴底判断。
+        return feet or (_tail_lower_feet(frame) if allow_lower else None)
+    x, y = left + ring.shape[1] // 2, 430 + top + ring.shape[0] // 2
+    if feet and (abs(feet[0] - x) > 90 or abs(feet[1] - y) > 45):
+        return
+    matches[max(0, top-45):top+46, max(0, left-90):left+91] = 0
+    if matches.max() >= .50:
+        return
+    if feet:
+        return feet
+    if abs(x - 720) > 570 and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 220:
+        return x, y
 
 
 def _bottom_ring(hsv):
