@@ -322,7 +322,7 @@ def _split_ring(frame):
 
 
 def _camp_right_gate(frame):
-    """二阶段复活在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
+    """二阶段出生在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
     blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
     for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
         if not (105 <= w <= 155 and 215 <= h <= 270 and size >= 13000):
@@ -373,13 +373,18 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         if not gate:
             return (78, 805, 635) if attempt % 3 else (548, 826, 510)
         return (78, 835, 375) if gate[0] < 680 else (549, 825, 245)
-    if (stage == 2 and pos == (1, 3) and previous == (1, 0) and way == 'up'
+    if (stage == 2 and pos == (1, 3) and previous in (None, (1, 0)) and way == 'up'
             and not frame.attack_button and attempt < 2):
-        # 首领房阵亡后有两种出生点。只在上门不可见且确认右侧门时向左找上门。
         gate = frame.doors(stage).get('up')
         if not gate and _camp_right_gate(frame):
-            return 78, 743, 1220
-        if gate:
+            if previous == (1, 0):
+                return 78, 743, 1220
+            # 换阶段也会从右门出生。第一步用本号名牌确认站位，避免贴着上沿直推。
+            if attempt == 0 and member and not frame.feet:
+                feet = member.six_feet(frame, 344, under_map=True)
+                if feet and 300 <= feet[0] <= 720 and 590 <= feet[1] <= 650:
+                    return 78, 743, 1220
+        if gate and (previous == (1, 0) or attempt == 1):
             feet = frame.feet or (member and member.six_feet(frame, 344, under_map=True))
             if feet:
                 return steer(gate[0] - feet[0], gate[1] - feet[1])

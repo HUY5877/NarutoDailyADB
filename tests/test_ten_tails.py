@@ -1177,6 +1177,44 @@ def test_second_stage_empty_left_gate_uses_own_name_when_the_portal_hides_the_ri
     assert travel(frame, 2, pos, (1, 2), 'left', 2, player) == travel(frame, 2, pos, (1, 2), 'left', 2)
 
 
+def right_spawn_camp(x=440, y=614, case=None):
+    member = RaidMember(np.random.default_rng(28).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(2, (1, 3)).bgr if case == 'battle' else combat(2, (1, 3), 'guide', fist=False).bgr
+    if case != 'no_gate':
+        cv2.ellipse(image, (810, 567), (63, 121), 0, 0, 360, (236, 161, 40), -1)
+    if case != 'no_arrow':
+        image[553:578, 680:711] = (30, 240, 30)
+    if case == 'upper':
+        image[279:311, 370:395] = (30, 240, 30)
+    if case != 'no_name':
+        image[y-344:y-312, x-45:x+112] = member.map_name[:, :, None]
+    if case == 'duplicate':
+        image[355:387, 960:1117] = member.map_name[:, :, None]
+    f = Frame(image)
+    if case == 'other_ring':
+        f.feet = (1205, 560)
+    return f, member
+
+
+@pytest.mark.parametrize('x', [414, 440, 661])
+def test_second_stage_can_start_by_the_camp_right_gate_without_dying(x):
+    frame, member = right_spawn_camp(x)
+    assert frame.feet is None and member.six_feet(frame, 344, under_map=True) == (x, 614)
+    assert 'up' not in frame.doors(2) and navigation._camp_right_gate(frame)
+    assert travel(frame, 2, (1, 3), None, 'up', 0, member) == (78, 743, 1220)
+    assert travel(frame, 2, (1, 3), None, 'up', 1, member) != (78, 743, 1220)
+    assert travel(frame, 2, (1, 3), (1, 2), 'up', 0, member) == (328, 570, 680)
+
+
+@pytest.mark.parametrize('case', ['upper', 'no_gate', 'no_arrow', 'no_name', 'duplicate', 'other_ring',
+                                  'battle', 'top', 'left', 'far_right'])
+def test_second_stage_does_not_guess_a_first_step_from_a_lone_right_gate(case):
+    x = {'left': 220, 'far_right': 955}.get(case, 440)
+    frame, member = right_spawn_camp(x, 548 if case == 'top' else 614, case)
+    assert frame.attack_button == (case == 'battle')
+    assert travel(frame, 2, (1, 3), None, 'up', 0, member) == (328, 570, 680)
+
+
 def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
     member = RaidMember(np.random.default_rng(35).integers(0, 255, (29, 143), dtype=np.uint8))
     pos = (1, 3)
@@ -1189,6 +1227,7 @@ def test_second_stage_camp_uses_both_ends_of_own_name_obscured_by_map():
     assert not f.feet and not member.six_feet(f, 344)
     assert member.six_feet(f, 344, under_map=True) == (1018, 547)
     gate_x, gate_y = f.doors(2)['up']
+    assert travel(f, 2, pos, None, 'up', 1, member) == steer(gate_x - 1018, gate_y - 547)
     assert travel(f, 2, pos, None, 'up', 3, member) == steer(gate_x - 1018, gate_y - 547)
     assert travel(f, 2, pos, None, 'up', 0, member) == (328, 570, 680)
     image[203:235, 1090:1130] = 0
