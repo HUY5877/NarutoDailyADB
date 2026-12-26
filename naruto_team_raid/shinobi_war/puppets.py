@@ -32,12 +32,18 @@ def _scroll(frame):
         return x, y + 65
 
 
-def _edge_feet(frame):
-    # 右侧技能特效压住脚圈中央，只在地面卷轴清楚时复核上下两弧。
+def _edge_feet(frame, *, full_ring=False):
+    # 右侧技能特效压住脚圈中央，只在卷轴或偶忍清楚时复核上下两弧。
     score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
     if score < .26 or not (1020 <= x <= 1220 and 425 <= y <= 510):
         return
     ring = cv2.inRange(frame.hsv[y-39:y+40, x-85:x+86], (85, 39, 168), (100, 255, 255))
+    if full_ring:
+        if (score >= .32 and cv2.countNonZero(ring[:25, 20:-20]) >= 480
+                and cv2.countNonZero(ring[-25:, 20:-20]) >= 480
+                and cv2.countNonZero(ring[28:-28, 40:-40]) < 150):
+            return x, y
+        return
     if (cv2.countNonZero(ring[:25, 20:-20]) >= 85 and cv2.countNonZero(ring[-25:, 20:-20]) >= 350
             and cv2.countNonZero(ring[28:-28, 40:-40]) < 65):
         return x, y
@@ -86,6 +92,78 @@ def _fire_puppet(frame):
         return candidates[0]
 
 
+def _wind_puppet(frame):
+    # 风偶忍的头巾常被横幅挡住。改看绿围巾、同色袖口、白腰带和深蓝衣服。
+    cloth = frame.hsv[210:674]
+    area = cv2.inRange(cloth, (46, 61, 79), (78, 173, 245))
+    area[:127, :252] = 0
+    area[156:327, :227] = 0
+    area[352:, 1020:] = 0
+    area = cv2.morphologyEx(area, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    parts = [(x + w // 2, 210 + y + h // 2) for x, y, w, h, size in
+             cv2.connectedComponentsWithStats(area)[2][1:].tolist()
+             if 17 <= w <= 72 and 16 <= h <= 48 and 260 <= size <= 1660 and 110 <= x <= 1180]
+    targets = []
+    for x, y in parts:
+        for u, v in parts:
+            if not (75 <= v - y <= 142 and abs(x - u) <= 85 and 345 <= v <= 598):
+                continue
+            sash = frame.hsv[y+32:v+2, min(x, u)-60:max(x, u)+55]
+            body = frame.hsv[y+12:v-5, min(x, u)-39:max(x, u)+40]
+            white = cv2.inRange(sash, (0, 0, 139), (179, 52, 255))
+            blue = cv2.inRange(body, (98, 38, 31), (138, 159, 121))
+            if 480 <= cv2.countNonZero(white) <= 2400 and cv2.countNonZero(blue) >= 1650:
+                targets.append((u, v + 86))
+    if len(targets) == 1:
+        return targets[0]
+
+
+def _wind_defeated(frame):
+    # 右上角血条只表示状态。风字、头像灰化、红叉同时出现才记为已击破。
+    score, (x, y) = frame.locate('war_wind_unit', (1140, 6, 1196, 65))
+    if score < .80:
+        return False
+    face = frame.hsv[y-12:y+41, x+146:x+195]
+    cross = cv2.inRange(face, (0, 180, 170), (10, 255, 255))
+    gray = cv2.inRange(face, (0, 0, 129), (179, 26, 255))
+    green = cv2.inRange(face, (44, 50, 80), (81, 255, 255))
+    ends = cross[:21, :22], cross[:21, 27:], cross[32:, :22], cross[32:, 27:]
+    return (cv2.countNonZero(cross) >= 410 and cv2.countNonZero(gray) >= 270
+            and cv2.countNonZero(green) < 40 and all(cv2.countNonZero(p) >= 20 for p in ends))
+
+
+def _wind_landing(frame):
+    """卷轴被技能键完全盖住时，复核下方金环与正上方露出的两段本号青弧。"""
+    gold = cv2.inRange(frame.hsv[588:662, 1050:1210], (9, 93, 161), (37, 255, 255))
+    fields = [(x, y, w, h) for x, y, w, h, size in cv2.connectedComponentsWithStats(gold)[2][1:].tolist()
+              if 94 <= w <= 149 and 34 <= h <= 63 and 2450 <= size <= 5250 and x + w >= 135]
+    if len(fields) != 1:
+        return
+    u, v, w, h = fields[0]
+    # 光圈右侧被大招键遮住了一小段。记录中心黄环大小，下一帧复核它是否在闪动。
+    x = 1050 + u + w // 2 + 12
+    y = 588 + v + h - 20
+    core = frame.hsv[y-8:y+9, x-23:x+24]
+    if cv2.countNonZero(cv2.inRange(core, (11, 85, 220), (34, 245, 255))) < 540:
+        return
+    pulse = cv2.countNonZero(cv2.inRange(core, (19, 65, 224), (39, 245, 255)))
+    band = frame.hsv[y-182:y-106, x-100:x+100]
+    arcs = cv2.inRange(band, (84, 36, 159), (100, 255, 255))
+    bright = cv2.inRange(band, (84, 45, 203), (100, 255, 255))
+    if (not 240 <= cv2.countNonZero(arcs) <= 1500 or cv2.countNonZero(bright) < 105
+            or cv2.countNonZero(arcs[:, :90]) < 95 or cv2.countNonZero(arcs[:, 132:]) < 30):
+        return
+    left, top, width, height = cv2.boundingRect(arcs)
+    if not (105 <= width <= 192 and 23 <= height <= 72):
+        return
+    u, v = x - 100 + left + width // 2, y - 182 + top + height // 2
+    # 整圈能定位在别处时，不能根据技能键附近的零碎亮边移动。
+    feet = verified_squad_feet(frame)
+    if feet and (abs(u - feet[0]) > 65 or abs(v - feet[1]) > 40):
+        return
+    return (x, y), (u, v), pulse
+
+
 class PuppetGuard:
     """一轮预警最多追一次偶忍、走向一次卷轴。没有卷轴时不把击杀当作已经获得护盾。"""
 
@@ -94,6 +172,33 @@ class PuppetGuard:
         self.seen = -10
         self.chased = self.attempted = False
         self.covered = None
+        self.wind_fell = -10
+        self.landing = None
+
+    def _wind_step(self, frame, elapsed):
+        if _wind_defeated(frame):
+            self.wind_fell = elapsed
+        if elapsed - self.wind_fell <= 6:
+            # 只对连续两次看清的同一对脚圈和落点短移，不用血条猜方位。
+            pair = _wind_landing(frame)
+            if pair:
+                (x, y), (u, v), pulse = pair
+                last = self.landing
+                self.landing = elapsed, x, y, u, v, pulse
+                if (last and 0 < elapsed - last[0] <= 2.7
+                        and abs(x - last[1]) <= 16 and abs(y - last[2]) <= 14
+                        and abs(u - last[3]) <= 42 and abs(v - last[4]) <= 24
+                        and abs(pulse - last[5]) >= 50):
+                    self.attempted = True
+                    return 328, 1057, 470
+                return
+        if not self.chased:
+            target = _wind_puppet(frame)
+            if target:
+                feet = verified_squad_feet(frame) or _edge_feet(frame, full_ring=True)
+                if feet and (abs(target[0] - feet[0]) > 140 or abs(target[1] - feet[1]) > 55):
+                    self.chased = True
+                    return approach(feet, target)
 
     def _recheck_scroll(self, frame, elapsed):
         # 只剩一端时至少要两次读到相近落点。技能闪动可短暂漏掉一帧。
@@ -114,6 +219,8 @@ class PuppetGuard:
             if kind != self.kind or elapsed - self.seen > 5:
                 self.chased = self.attempted = False
                 self.covered = None
+                self.wind_fell = -10
+                self.landing = None
             self.kind, self.seen = kind, elapsed
         elif elapsed - self.seen > 1.8 or frame.has('war_puppet_hint', .83):
             # 提示刚消失时卷轴可能仍在地面。短暂补看，不沿用上一帧的卷轴坐标。
@@ -131,6 +238,8 @@ class PuppetGuard:
             self.attempted = True
             if abs(scroll[0] - feet[0]) > 55 or abs(scroll[1] - feet[1]) > 25:
                 return approach(feet, scroll)
+        elif kind == 'wind':
+            return self._wind_step(frame, elapsed)
         elif kind == 'fire' and not self.chased:
             target = _fire_puppet(frame)
             feet = verified_squad_feet(frame) if target else None

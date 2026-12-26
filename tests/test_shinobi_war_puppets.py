@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.shinobi_war.puppets import (
-    PuppetGuard, _covered_scroll, _fire_puppet, _notice, _scroll,
+    PuppetGuard, _covered_scroll, _fire_puppet, _notice, _scroll, _wind_defeated, _wind_landing,
 )
 from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -182,3 +182,102 @@ def test_fire_puppet_may_be_followed_by_one_scroll_then_new_warning():
 def test_five_elements_do_not_move_other_fights(level, phase):
     f = Frame(add_scroll(field()))
     assert SquadBattle(level, phase=phase).step(f, 18, (386, 189)) is None
+
+
+def wind_enemy(x=724, y=324, *, omit=None, **options):
+    image = field(**options)
+    if omit != 'coat':
+        image[y+9:y+97, x-22:x+40] = (76, 53, 42)
+    if omit != 'sash':
+        image[y+46:y+64, x-32:x+16] = 201
+    if omit != 'scarf':
+        image[y-10:y+12, x-15:x+12] = (114, 190, 113)
+    if omit != 'cuff':
+        image[y+89:y+113, x+14:x+38] = (114, 190, 113)
+    return image
+
+
+@pytest.mark.parametrize('case', ['full', 'coat', 'sash', 'scarf', 'cuff', 'other', 'multi',
+                                  'unknown', 'teammate', 'close', 'higher', 'gone'])
+def test_chase_visible_wind_unit_only_with_matching_alert_and_own_position(case):
+    feet = {'close': (722, 520), 'unknown': None}.get(case, (1118, 442))
+    image = wind_enemy(y=244 if case == 'higher' else 324, omit=case, feet=feet,
+                       ally=case == 'teammate', kind='fire' if case == 'other' else 'wind',
+                       notice=case != 'gone')
+    if case == 'multi':
+        image = cv2.max(image, wind_enemy(x=481, y=378, feet=None))
+    f = Frame(image)
+    guard = PuppetGuard()
+    move = guard.step(f, 15)
+    if case in ('full', 'higher'):
+        assert move and move[0] < 328 and 400 <= move[2] <= 870
+        assert guard.chased and not guard.attempted
+        assert guard.step(f, 17) is None
+        assert guard.step(Frame(add_scroll(field())), 18)
+    else:
+        assert move is None
+
+
+def wind_icon(problem=None):
+    image = field(feet=None)
+    if problem != 'no_word':
+        stamp(image, 'war_wind_unit')
+    if problem != 'no_gray':
+        cv2.rectangle(image, (1320, 20), (1358, 65), (120, 205, 110) if problem == 'alive' else (181,)*3, -1)
+    if problem != 'no_cross':
+        cv2.line(image, (1320, 20), (1358, 65), (11, 28, 238), 9)
+        if problem != 'partial':
+            cv2.line(image, (1320, 65), (1358, 20), (11, 28, 238), 9)
+    return Frame(image)
+
+
+def hidden_landing(pulse, *, problem=None, x=1148, y=620):
+    image = field(feet=None, kind='fire' if problem == 'other' else 'wind')
+    if problem != 'no_halo':
+        cv2.ellipse(image, (x, y), (63, 20), 0, 0, 360, (58, 152, 252), -1)
+        if pulse:
+            cv2.ellipse(image, (x, y), (17, 5), 0, 0, 360, (43, 227, 250), 3)
+    if problem == 'glare':
+        image[440:504, 1077:1240] = (255, 226, 71)
+    elif problem != 'no_player':
+        color = (155, 100, 14) if problem == 'dark' else (252, 222, 56)
+        cv2.ellipse(image, (1150, 478), (65, 24), 0, 141, 227, color, 5)
+        if problem != 'single_arc':
+            cv2.ellipse(image, (1150, 478), (65, 24), 0, -42, 51, color, 5)
+    if problem == 'fireball':
+        stamp(image, 'war_fireball')
+    if problem == 'elsewhere':
+        cv2.ellipse(image, (522, 530), (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('problem', [None, 'no_word', 'no_gray', 'alive', 'no_cross', 'partial'])
+def test_dead_wind_icon_is_only_a_prerequisite_never_a_position(problem):
+    guard = PuppetGuard()
+    f = wind_icon(problem)
+    assert _wind_defeated(f) == (problem is None)
+    assert guard.step(f, 10) is None
+    assert guard.step(hidden_landing(False), 13) is None
+    assert guard.step(hidden_landing(True), 15) == ((328, 1057, 470) if problem is None else None)
+
+
+@pytest.mark.parametrize('problem', ['ok', 'other', 'no_player', 'elsewhere', 'dark', 'glare', 'single_arc',
+                                     'no_halo', 'stale_icon', 'no_icon', 'same_frame', 'frozen',
+                                     'moved', 'late', 'fireball', 'new_notice'])
+def test_hidden_wind_drop_needs_two_sightings_and_a_pulsing_halo(problem):
+    guard = PuppetGuard()
+    if problem != 'no_icon':
+        assert guard.step(wind_icon(), 8 if problem == 'stale_icon' else 10) is None
+    first = hidden_landing(False)
+    assert _wind_landing(first)
+    assert guard.step(first, 13) is None
+    if problem == 'new_notice':
+        assert guard.step(Frame(field(kind='fire')), 13.5) is None
+    second = hidden_landing(problem != 'frozen', problem=problem, y=642 if problem == 'moved' else 620)
+    at = 13 if problem == 'same_frame' else 15.8 if problem == 'late' else 15
+    move = guard.step(second, at)
+    if problem == 'ok':
+        assert move == (328, 1057, 470) and guard.attempted
+        assert guard.step(first, at+.5) is None
+    else:
+        assert move is None
