@@ -538,13 +538,44 @@ def cover(frame):
     return plan[0] if plan else None
 
 
-def cover_plan(frame):
+def _veiled_scrolls(frame, feet, seen):
+    """借用刚才看清的位置缩小搜索范围，卷轴的白纸花纹和金光都必须在当前帧重新出现。"""
+    if not seen or frame.impact_flash or verified_squad_feet(frame) != feet:
+        return []
+    paper = markers()['scroll_paper']
+    found = set()
+    for x, y in seen:
+        if not (105 < x < 1310 and 503 < y < 745 and abs(x - feet[0]) <= 230 and abs(y - feet[1]) <= 85):
+            continue
+        # 罩子能冲淡金边，还能从蓝色通道分出白纸和金壳。两种匹配必须落在同一位置。
+        area = frame.hsv[y-70:y+4, x-34:x+34]
+        # 压缩会让纸面边缘的亮度和饱和度跨过阈值，按接近白色的程度保留轮廓。
+        _, saturation, value = cv2.split(area.astype(np.float32))
+        white = np.clip((42 - saturation) / 32, 0, 1) * np.clip((value - 175) / 55, 0, 1)
+        blue = frame.bgr[y-70:y+4, x-34:x+34, 0]
+        for template in (paper, cv2.flip(paper, 1)):
+            mask = cv2.matchTemplate(white, template.astype(np.float32), cv2.TM_CCOEFF_NORMED)
+            detail = cv2.matchTemplate(blue, template, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (a, b) = cv2.minMaxLoc(mask)
+            if score < .55 or detail[b, a] < .42:
+                continue
+            tx, ty = x - 34 + a + template.shape[1] // 2, y - 70 + b + 50
+            if abs(tx - x) > 10 or abs(ty - y) > 16 or ty <= 503:
+                continue
+            glow = frame.hsv[ty-51:ty+9, tx-24:tx+25]
+            if cv2.countNonZero(cv2.inRange(glow, (10, 110, 165), (34, 255, 255))) > 610:
+                found.add((tx, ty))
+    return list(found) if len(found) == 1 else []
+
+
+def cover_plan(frame, seen=()):
     """保留第一步的脚圈和目标，用于镜头跟随后复核是否走到了同排卷轴。"""
     feet = frame.cover_feet()
     if not feet:
         return None
+    scrolls = frame.scrolls() or _veiled_scrolls(frame, feet, seen)
     # 上排卷轴会浮到 y≈487。仅补走脚边的上排目标，不跨场追向上方出口。
-    targets = [(x, y) for x, y in frame.scrolls()
+    targets = [(x, y) for x, y in scrolls
                if 105 < x < 1310 and 475 < y < 745
                and (y > 503 or abs(x - feet[0]) < 250 and abs(y - feet[1]) < 110)
                and not frame.near_blue_door(x, y)]

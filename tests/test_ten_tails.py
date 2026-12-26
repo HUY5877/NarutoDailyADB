@@ -3470,6 +3470,77 @@ def test_fire_rejects_uncertain_or_late_partial_ring(case):
     assert not device.skills and not device.taps
 
 
+def veiled_scroll_scene(case='', mirror=False):
+    x, y = (710 if mirror else 729), 519
+    feet = (873 if mirror else 567, 574) if case != 'far' else (349, 574)
+    f = fire_warning(feet, [], dark=case == 'teammate')
+    if case == 'shield':
+        f = covered_player(x=567, y=574)
+    bgr = f.bgr
+    paper = markers()['scroll_paper']
+    if mirror:
+        paper = cv2.flip(paper, 1)
+    for tx in ([729, 409] if case == 'multiple' else [x]):
+        if case != 'no_gold':
+            bgr[y-51:y+9, tx-24:tx+25] = (22, 155, 244)
+        if case != 'no_paper':
+            bgr[y-50:y-15, tx-19:tx+20][paper != 0] = 247
+    if case == 'door':
+        bgr[368:416, 694:773] = (217, 130, 14)
+    frame = Frame(bgr)
+    if case == 'flash':
+        frame.impact_flash = True
+    assert not frame.scrolls()
+    return frame
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+def test_fire_rechecks_the_paper_in_this_frame_before_using_a_recent_scroll(mirror):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    first = fire_warning((567, 574), [(710 if mirror else 729, 515)], partial=True)
+    assert not first.cover_feet()
+    battle.fight(first, None)
+    device.time = 1.1
+    battle.fight(fire_warning((567, 574), [(896, 499)], partial=True), None)
+    device.time = 2.25
+    frame = veiled_scroll_scene(mirror=mirror)
+    assert cover(frame) is None
+    battle.fight(frame, None)
+    assert len(device.moves) == 1 and not device.taps and not battle.cover_seen
+    _, _, x, y, ms = device.moves[0]
+    assert (x < 328) == mirror and y < 826 and 320 <= ms <= 370
+
+
+@pytest.mark.parametrize('case', [
+    'no_history', 'stale', 'new_warning', 'late', 'other_room', 'no_gold', 'no_paper', 'teammate',
+    'flash', 'door', 'shield', 'shifted', 'row', 'multiple', 'far', 'earlier_flash', 'after_move',
+])
+def test_fire_rejects_old_or_uncertain_scroll_under_a_shield(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    device.time = 7.1 if case == 'late' else 1
+    targets = {'no_history': [], 'shifted': [(754, 515)], 'row': [(729, 575)],
+               'multiple': [(729, 515), (409, 515)]}.get(case, [(729, 515)])
+    first = fire_warning((567, 574), targets, partial=True)
+    if case == 'earlier_flash':
+        first.impact_flash = True
+    battle.fight(first, None)
+    if case == 'other_room':
+        battle.step(combat(3, (3, 3)), 3, (3, 3), None)
+        battle.step(combat(3, (4, 4)), 3, (4, 4), None)
+    if case == 'after_move':
+        device.time = 1.8
+        battle.fight(fire_warning((567, 574), [(375, 549)]), None)
+    device.time = {'stale': 4.1, 'late': 9.3, 'new_warning': 22}.get(case, 3.25)
+    battle.fight(veiled_scroll_scene(case), None)
+    assert len(device.moves) == int(case == 'after_move')
+    assert not device.taps
+
+
 def approach_third_scroll_step(sign=1, *, last=7.81, feet=(701, 605), target=(951, 610), unclear=None):
     device = Device()
     battle = Battle(device.raid())
