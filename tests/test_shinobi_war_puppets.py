@@ -231,6 +231,57 @@ def wind_icon(problem=None):
     return Frame(image)
 
 
+def top_scroll(case=None, x=208, y=259):
+    image = wind_icon('alive' if case == 'alive' else None).bgr
+    if case in ('fire', 'missing_notice'):
+        image[:215] = field(kind='fire' if case == 'fire' else None,
+                            notice=case != 'missing_notice', feet=None)[:215]
+    if case != 'missing_feet':
+        color = (168, 121, 36) if case == 'ally' else (252, 218, 50)
+        cv2.ellipse(image, (1175, 474), (84, 28), 0, 0, 360, color, 10)
+    add_scroll(image, (x, y), case)
+    if case == 'taken':
+        cv2.ellipse(image, (x, y+42), (82, 26), 0, 0, 360, (191, 127, 39), 9)
+    if case == 'duplicate':
+        add_scroll(image, (683, 274))
+    if case == 'glare':
+        image[y+42:y+91, x-69:x+70] = (48, 185, 245)
+    if case == 'partial':
+        image[y+42:y+91, x-69:x-17] = 0
+    if case == 'fireball':
+        stamp(image, 'war_fireball')
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(208, 259), (420, 258), (633, 295)])
+def test_wind_scroll_near_timer_needs_two_defeat_readings_and_a_free_landing(x, y):
+    guard = PuppetGuard()
+    f = top_scroll(x=x, y=y)
+    assert _scroll(f) is None
+    assert guard.step(f, 18) is None
+    assert guard.step(f, 18) is None
+    dx, dy, delay = guard.step(f, 19.5)
+    assert dx < 160 and dy < 826 and 600 < delay <= 1050
+    assert guard.attempted and guard.step(f, 21) is None
+
+
+@pytest.mark.parametrize('case', [
+    'alive', 'fire', 'missing_notice', 'missing_feet', 'ally', 'paper', 'tube', 'halo', 'taken',
+    'duplicate', 'glare', 'partial', 'fireball', 'flash', 'stale', 'next_warning',
+])
+def test_upper_wind_drop_rejects_other_elements_occupied_targets_or_unclear_paper(case):
+    guard = PuppetGuard()
+    assert guard.step(wind_icon(), 16) is None
+    if case == 'next_warning':
+        assert guard.step(Frame(field(kind='fire')), 16.8) is None
+    f = top_scroll(case)
+    assert guard.step(f, 19.5 if case == 'stale' else 17.5) is None
+    assert not guard.attempted
+
+
 def hidden_landing(pulse, *, problem=None, x=1148, y=620):
     image = field(feet=None, kind='fire' if problem == 'other' else 'wind')
     if problem != 'no_halo':

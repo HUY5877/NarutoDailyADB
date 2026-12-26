@@ -15,20 +15,48 @@ def _notice(frame):
         return 'fire' if fire else 'wind'
 
 
-def _scroll(frame):
-    # 五行卷轴的纸面比十尾大。另核对金色筒身与下方发亮的落点，排除技能数字。
-    scene = cv2.inRange(frame.hsv[260:708, 100:1320], (0, 0, 152), (179, 84, 255))
+def _scroll_paper(area, *, upper=False):
+    # 五行卷轴的纸面比十尾大。靠近倒计时时会被文字遮住一角，要求场上只有一个候选。
+    scene = cv2.inRange(area, (0, 0, 152), (179, 84, 255))
     paper = cv2.resize(markers()['scroll_paper'], None, fx=1.4, fy=1.4, interpolation=cv2.INTER_NEAREST)
     scores = cv2.max(cv2.matchTemplate(scene, paper, cv2.TM_CCOEFF_NORMED),
                      cv2.matchTemplate(scene, cv2.flip(paper, 1), cv2.TM_CCOEFF_NORMED))
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
-    if score < .71:
+    if score < (.61 if upper else .71):
         return
-    x, y = 100 + x + paper.shape[1] // 2, 260 + y + paper.shape[0] // 2
+    if upper:
+        scores[max(0, y-32):y+33, max(0, x-38):x+39] = 0
+        if scores.max() >= .56:
+            return
+    return x + paper.shape[1] // 2, y + paper.shape[0] // 2
+
+
+def _scroll(frame):
+    point = _scroll_paper(frame.hsv[260:708, 100:1320])
+    if not point:
+        return
+    x, y = 100 + point[0], 260 + point[1]
     if not 340 <= y <= 638 or (x > 1070 and y > 452):
         return
     gold = cv2.inRange(frame.hsv[y-38:y+86, x-65:x+66], (10, 110, 165), (34, 255, 255))
     if cv2.countNonZero(gold[:68, 32:-32]) >= 1100 and cv2.countNonZero(gold[80:122, 10:-10]) >= 1350:
+        return x, y + 65
+
+
+def _upper_wind_scroll(frame):
+    """倒计时旁的风卷轴在常规搜索区上方。核对金筒和落点，并避开队友的脚圈。"""
+    point = _scroll_paper(frame.hsv[212:366, 120:1300], upper=True)
+    if not point:
+        return
+    x, y = 120 + point[0], 212 + point[1]
+    if not 240 <= y < 340:
+        return
+    gold = cv2.inRange(frame.hsv[y-34:y+35, x-34:x+35], (10, 110, 165), (34, 255, 255))
+    halo = cv2.inRange(frame.hsv[y+42:y+91, x-65:x+66], (10, 66, 181), (36, 255, 255))
+    blue = cv2.inRange(frame.hsv[y+20:y+103, x-90:x+91], (85, 54, 119), (119, 255, 255))
+    if (cv2.countNonZero(gold) >= 1400 and 2700 <= cv2.countNonZero(halo) <= 5800
+            and min(cv2.countNonZero(halo[:, :43]), cv2.countNonZero(halo[:, -43:])) >= 600
+            and cv2.countNonZero(blue) < 180):
         return x, y + 65
 
 
@@ -177,7 +205,14 @@ class PuppetGuard:
 
     def _wind_step(self, frame, elapsed):
         if _wind_defeated(frame):
+            recent = 0 < elapsed - self.wind_fell <= 3
             self.wind_fell = elapsed
+            if recent:
+                scroll = _upper_wind_scroll(frame)
+                feet = verified_squad_feet(frame) if scroll else None
+                if feet and (abs(scroll[0] - feet[0]) > 55 or abs(scroll[1] - feet[1]) > 25):
+                    self.attempted = True
+                    return approach(feet, scroll)
         if elapsed - self.wind_fell <= 6:
             # 只对连续两次看清的同一对脚圈和落点短移，不用血条猜方位。
             pair = _wind_landing(frame)
