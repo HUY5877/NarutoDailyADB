@@ -315,6 +315,45 @@ def test_upper_host_needs_full_ring_and_early_miss(case):
     assert fight.step(frame, 4.4 if case == 'late' else 2.9, damage) is None
 
 
+def airborne_host(case=None):
+    f = scene('four_beasts' if case == 'tail' else 'six_hosts')
+    if case != 'no-rim':
+        cv2.ellipse(f.bgr, (1307, 255), (94, 34), 0, 0, 360, (41, 55, 221), -1)
+    if case != 'no-center':
+        cv2.ellipse(f.bgr, (1307, 255), (53, 20), 0, 0, 360, (91, 186, 252), -1)
+    if case == 'bright':
+        cv2.ellipse(f.bgr, (400, 614), (84, 28), 0, 0, 360, (252, 222, 85), 10)
+    elif case == 'flash':
+        f.bgr[600:690, :240] = (175, 156, 70)
+    elif case != 'no-feet':
+        arc = markers()['glow'][36:, 45:135]
+        f.bgr[623:659, 84:174][arc > 0] = (177, 92, 25) if case == 'ally' else (175, 156, 70)
+    f.feet = None
+    return f
+
+
+@pytest.mark.parametrize('case', ['bright', 'dim'])
+def test_host_above_normal_field_recovers_after_interrupted_opener(case):
+    fight = HostBattle()
+    zero = (480, 0)
+    assert fight.step(scene('six_hosts'), 1.3, zero)[0] > 328
+    assert fight.side == -1
+    f = airborne_host(case)
+    x, y, ms = fight.step(f, 16, zero)
+    assert x > 500 and 670 < y < 795 and 700 <= ms <= 1050
+    assert fight.step(f, 17, zero) is None
+    assert fight.step(f, 21, (433, 40)) is None
+
+
+@pytest.mark.parametrize('case', ['no-rim', 'no-center', 'no-feet', 'ally', 'flash', 'tail', 'hit', 'unknown'])
+def test_host_above_field_needs_confirmed_zero_and_both_rings(case):
+    fight = HostBattle()
+    fight.step(scene('six_hosts'), 1.3, (480, 0))
+    bar = {'hit': (433, 21), 'unknown': None}.get(case, (480, 0))
+    move = fight.step(airborne_host(case), 16, bar)
+    assert move is None or move[1] >= 826
+
+
 def test_host_closes_vertical_gap_after_opener_when_enemy_ring_is_dim():
     fight = HostBattle()
     assert fight.step(scene('six_hosts'), 1.2, (386, 0)) == (606, 841, 1150)

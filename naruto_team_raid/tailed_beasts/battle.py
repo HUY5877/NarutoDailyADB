@@ -76,15 +76,45 @@ def _clear_burn(frame):
         return approach(feet, (x, y))
 
 
-def _upper_host_ring(frame, x, y):
-    """枫跑到右上方时，确认技能键上方的橙圈有两侧红边和亮黄中心。"""
-    if not (1150 <= x <= 1310 and 375 <= y <= 430 and first_stage(frame)):
-        return False
+def _host_ring_colors(frame, x, y, minimum):
+    """检查首领脚圈两侧的红边和亮黄中心，排除火光及普通小怪。"""
     ring = frame.hsv[y-36:y+37, x-85:x+86]
     rim = cv2.inRange(ring, (0, 120, 135), (12, 255, 255))
     center = cv2.inRange(ring[18:54, 50:-50], (8, 68, 222), (31, 244, 255))
-    return (cv2.countNonZero(rim[:, :45]) > 800 and cv2.countNonZero(rim[:, -45:]) > 800
+    return (min(cv2.countNonZero(rim[:, :45]), cv2.countNonZero(rim[:, -45:])) > minimum
             and cv2.countNonZero(center) > 1100)
+
+
+def _upper_host_ring(frame, x, y):
+    """枫跑到右上方时，确认技能键上方的橙圈。"""
+    return (1150 <= x <= 1310 and 375 <= y <= 430 and first_stage(frame)
+            and _host_ring_colors(frame, x, y, 800))
+
+
+def _airborne_host_move(frame):
+    """羽高跃到右上方时脚圈高于常规搜索区。被击退到左下方后先回到首领所在一侧。"""
+    orange = cv2.inRange(frame.hsv[150:360, 970:], (0, 86, 152), (32, 255, 255))
+    small = cv2.resize(orange, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(small, _HOST, cv2.TM_CCOEFF_NORMED))
+    tx, ty = 970 + x * 2 + _HOST.shape[1], 150 + y * 2 + _HOST.shape[0]
+    if score < .68 or not _host_ring_colors(frame, tx, ty, 580):
+        return
+    score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    if score < .42:
+        if frame.feet:
+            return
+        # 水泡会压暗本号脚圈，摇杆盖住右端。仅在首领位置已确定时核对左侧下弧。
+        ring = markers()['glow']
+        h, w = ring.shape
+        arc = ring[h//2:, w//4:3*w//4]
+        cyan = cv2.inRange(frame.hsv[535:712, :560], (85, 40, 122), (99, 255, 255))
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, arc, cv2.TM_CCOEFF_NORMED))
+        if score < .66 or cv2.countNonZero(cyan[y+h//2:y+h//2+10, x:x+arc.shape[1]]) > 230:
+            return
+        x, y = x + arc.shape[1] // 2, y + 535
+    if x < 700 and 540 <= y <= 695:
+        # 空中的红圈不代表可走到的纵坐标，只朝地面上缘靠拢。
+        return approach((x, y), (tx, 425))
 
 
 def _host_move(frame, *, opening=False, require_target=False, realign=False):
@@ -224,6 +254,8 @@ class HostBattle:
             feet = frame.feet or _tail_lower_feet(frame)
             if feet and feet[1] >= 650:
                 move = approach(feet, (724, 560))
+        if not move and missed_host and elapsed - self.last_progress >= 5 and elapsed - self.last_move >= 3:
+            move = _airborne_host_move(frame)
         if not move and missed_host and elapsed - self.last_progress >= 8:
             move = _right_host_move(frame)
         if not move and stalled and (damage is not None or self.hit) and first_stage(frame):

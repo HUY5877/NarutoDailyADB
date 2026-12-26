@@ -130,9 +130,9 @@ class SquadFight(Combat):
         elif move:
             check_execution()
             self.client.swipe(328, 826, *move)
-            if self.battle.target == '白绝' and not self.reported_damage:
-                LOGGER.info('%s·白绝，开场 %.1f 秒走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
-                            self.raid.name, now - self.started, *move)
+            if self.battle.target in ('白绝', '人柱力') and not self.reported_damage:
+                LOGGER.info('%s·%s，开场 %.1f 秒走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
+                            self.raid.name, self.battle.target, now - self.started, *move)
             self.raid.pause(.22)
         else:
             self.attack(tap)
