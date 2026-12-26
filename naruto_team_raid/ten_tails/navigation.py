@@ -366,8 +366,11 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
     if stage == 2 and way == 'up' and pos[1] in (1, 2) and not frame.attack_button:
         # 同一格没有分裂体时地图会放大，出生点只看到下门和右门，上门在左侧屏外。
         gate = frame.doors(stage).get('up')
-        if gate and frame.feet:
-            return steer(gate[0] - frame.feet[0], gate[1] - frame.feet[1])
+        if gate:
+            # 镜头会跟着本号移动，上门在屏幕右半边仍可能在本号左侧。
+            feet = frame.feet or (member and member.six_feet(frame, 344, under_map=True))
+            if feet and feet[1] <= 810:
+                return steer(gate[0] - feet[0], gate[1] - feet[1])
         if not attempt:
             return 78, 743, 1220
         if not gate:

@@ -1163,6 +1163,47 @@ def test_left_door_alone_and_scattered_blue_pixels_do_not_trigger_upward_move():
     assert travel(frame, 2, (2, 2), (1, 2), 'left', 1)[0] < 328
 
 
+@pytest.mark.parametrize('row', [1, 2])
+@pytest.mark.parametrize('gate_x, player_x, attempt', [
+    (812, 1017, 3), (869, 990, 5), (569, 1010, 2), (184, 436, 6),
+    (580, 436, 1), (812, 436, 0), (436, 436, 2),
+])
+def test_empty_middle_room_uses_own_name_relative_to_upper_door(row, gate_x, player_x, attempt):
+    pos = (1, row)
+    member = RaidMember(np.random.default_rng(36).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(2, pos, 'guide', fist=False).bgr
+    image[286:306, gate_x-11:gate_x+9] = (30, 240, 30)
+    left = player_x - 45
+    image[215:247, left:left+157] = member.map_name[:, :, None]
+    if player_x > 1000:
+        image[215:247, left+40:left+117] = 0  # 小地图挡住昵称中部
+    f = Frame(image)
+    assert direction(f, 2, pos) == 'up' and f.feet is None
+    assert f.doors(2)['up'] == (gate_x, 518)
+    assert member.six_feet(f, 344, under_map=True) == (player_x, 559)
+    assert travel(f, 2, pos, (1, row + 1), 'up', attempt, member) == steer(gate_x - player_x, -41)
+
+
+@pytest.mark.parametrize('case', ['missing', 'duplicate', 'no_gate', 'ring', 'combat', 'offscreen'])
+def test_empty_middle_room_only_uses_a_unique_visible_name_without_a_ring(case):
+    pos = (1, 2)
+    member = RaidMember(np.random.default_rng(36).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(2, pos).bgr if case == 'combat' else combat(2, pos, 'guide', fist=False).bgr
+    if case != 'no_gate':
+        image[286:306, 801:821] = (30, 240, 30)
+    if case != 'missing':
+        top = 500 if case == 'offscreen' else 215
+        image[top:top+32, 950:1107] = member.map_name[:, :, None]
+    if case == 'duplicate':
+        image[215:247, 384:541] = member.map_name[:, :, None]
+    f = Frame(image)
+    assert f.attack_button == (case == 'combat')
+    if case == 'ring':
+        f.feet = (455, 605)
+        assert travel(f, 2, pos, None, 'up', 3) == steer(812 - 455, 518 - 605)
+    assert travel(f, 2, pos, None, 'up', 3, member) == travel(f, 2, pos, None, 'up', 3)
+
+
 def test_second_stage_empty_left_gate_uses_own_name_when_the_portal_hides_the_ring():
     player = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
     pos = (2, 2)
