@@ -1540,6 +1540,65 @@ def with_text_input(frame):
     return type(frame)(image)
 
 
+def with_reconnect_prompt(frame, missing=None):
+    image = frame.bgr.copy()
+    image[317:493, 414:1026] = 255
+    for name in ('reconnect_title', 'reconnect_question'):
+        if name != missing:
+            x, y = ORIGINS[name]
+            label = markers()[name]
+            h, w = label.shape
+            image[y:y+h, x:x+w] = label[:, :, None] * 255
+    for name, x in [('login', 891), ('continue', 963)]:
+        if name != missing:
+            image[455:468, x:x+26] = (135, 154, 22)
+    if missing == 'panel':
+        image[410:440, 435:1005] = 0
+    return type(frame)(image)
+
+
+@pytest.mark.parametrize('missing', ['reconnect_title', 'reconnect_question', 'login', 'continue', 'panel'])
+def test_reconnect_requires_both_text_lines_and_two_buttons(missing):
+    assert not with_reconnect_prompt(picture(), missing).reconnect_prompt
+    assert not Frame(np.full((810, 1440, 3), 255, np.uint8)).reconnect_prompt
+
+
+@pytest.mark.parametrize('underlying', ['battle', 'victory', 'skip'])
+def test_network_prompt_suspends_six_player_battle_without_extending_timeout(underlying, caplog):
+    under = {'battle': combat(2, (1, 0)), 'victory': picture('victory', 'clear_time', 'back'),
+             'skip': picture('skip')}[underlying]
+    popup = with_reconnect_prompt(under)
+    assert popup.reconnect_prompt and popup.page == 'notice'
+    device = Device(*([popup] * 100))
+    with pytest.raises(VisualError, match='网络重连提示后未恢复战斗.*未确认通关'):
+        Battle(device.raid()).run()
+    assert caplog.text.count('检测到游戏网络重连提示') == 1
+    assert 90 <= device.time < 92 and not device.connected
+    assert not device.moves and not device.taps and not device.skills
+
+
+def test_network_prompt_can_clear_without_retrying_or_mislabeling_a_later_failure(caplog):
+    battle = combat(3, (4, 4))
+    popup = with_reconnect_prompt(battle)
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(popup, popup, battle, battle, battle, popup, finish)
+    assert Battle(device.raid()).run() is finish
+    assert caplog.text.count('检测到游戏网络重连提示') == 2
+    assert len(device.moves) == 1 and device.skills and not device.taps
+    device = Device(popup, battle, *([picture()] * 170))
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        Battle(device.raid()).run()
+    assert not device.moves and not device.taps and not device.skills
+
+
+def test_network_prompt_preserves_daily_deadline():
+    device = Device(*([with_reconnect_prompt(picture())] * 10))
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(2.5, clock=lambda: device.time, sleep=device.sleep):
+        Battle(device.raid()).run()
+    assert device.time == 2.5 and not device.connected
+    assert not device.taps and not device.skills and not device.moves
+
+
 def test_text_input_blocks_movement_and_skills_until_a_fresh_frame():
     fight = combat(3, (4, 4))
     typing = with_text_input(fight)

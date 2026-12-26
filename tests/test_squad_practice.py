@@ -11,7 +11,7 @@ from naruto_team_raid.squad_raid import REVIVE, SquadFight
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.vision import markers
 from test_limbo import stamp
-from test_ten_tails import Device, hall, member, picture, with_text_input
+from test_ten_tails import Device, hall, member, picture, with_reconnect_prompt, with_text_input
 
 RAIDS = (PainPractice, WarPractice, BeastPractice)
 
@@ -245,6 +245,31 @@ def test_text_input_covers_the_squad_scene_without_triggering_commands():
     r = setup_raid(WarPractice, f, f, finish)
     assert SquadFight(r).run() is finish
     assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_reconnect_over_squad_fight_stops_skills_and_reports_network_timeout(cls, caplog):
+    popup = with_reconnect_prompt(action(cls))
+    popup.attack_button = True
+    assert popup.stage == 'battle'
+    r = setup_raid(cls, *([popup] * 130))
+    with pytest.raises(VisualError, match='网络重连提示后未恢复战斗'):
+        SquadFight(r).run()
+    assert caplog.text.count('检测到游戏网络重连提示') == 1
+    assert 126 <= r.client.time < 128 and not r.client.connected
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
+@pytest.mark.parametrize('first', ['prompt', 'room_closed', 'hall'])
+def test_reconnect_blocks_a_pending_squad_confirmation(first, caplog):
+    start = {'prompt': scene(WarPractice, 'phase_done', 'phase_ok'),
+             'room_closed': scene(WarPractice, 'phase_ok', 'room_expired'), 'hall': hall()}[first]
+    popup = with_reconnect_prompt(victory(WarPractice))
+    end = victory(WarPractice)
+    r = setup_raid(WarPractice, start, popup, action(WarPractice), end)
+    assert SquadFight(r).run() is end
+    assert caplog.text.count('检测到游戏网络重连提示') == 1
+    assert r.client.skills and not r.client.taps and not r.client.moves
 
 
 @pytest.mark.parametrize('cls', [WarPractice, BeastPractice])

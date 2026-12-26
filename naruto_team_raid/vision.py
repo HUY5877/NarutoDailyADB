@@ -97,6 +97,7 @@ ORIGINS = {
     'war_busy_silver': (201, 99),
     'room_expired': (565, 337), 'raid_new_version': (435, 337),
     'raid_system_version': (430, 372),
+    'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
     'beast_statue_header': (640, 11), 'beast_utakata': (493, 129),
     'beast_fu': (723, 217), 'beast_roshi': (1204, 175),
@@ -451,9 +452,30 @@ class Frame:
         return np.mean(np.all(bar > 240, axis=2)) > .84
 
     @cached_property
+    def reconnect_prompt(self):
+        """安卓系统白底「重连提示」。只报告弹窗，不代选重登或继续。"""
+        if cv2.countNonZero(self.mask[412:438, 440:1000]) < 14000:
+            return False
+        # 同时核对「重登」和「继续」所在位置的青色字，排除白光和单按钮弹窗。
+        hsv = cv2.cvtColor(self.bgr[448:477, 879:1007], cv2.COLOR_BGR2HSV)
+        ink = cv2.inRange(hsv, (74, 42, 79), (99, 255, 255))
+        if min(cv2.countNonZero(ink[:, :52]), cv2.countNonZero(ink[:, 71:])) < 120:
+            return False
+        # 正文笔画很细，缩放后容易断开。用灰度对照平滑后的标题和完整问句。
+        for name in ('reconnect_title', 'reconnect_question'):
+            x, y = ORIGINS[name]
+            template = cv2.GaussianBlur(markers()[name] * 255, (5, 5), .94)
+            h, w = template.shape
+            area = self.bgr[y-6:y+h+6, x-6:x+w+6]
+            gray = cv2.GaussianBlur(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), (3, 3), .68)
+            if cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED).max() < .87:
+                return False
+        return True
+
+    @cached_property
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
-        if self.text_input_open():
+        if self.reconnect_prompt or self.text_input_open():
             return 'notice'
         if self.has('confirm') and self.has('cancel'):
             if self.ticket_prompt():

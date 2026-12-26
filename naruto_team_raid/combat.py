@@ -1,8 +1,12 @@
 """团本战斗中分段发送技能，切图后重新判断。"""
+import logging
+
 import cv2
 
 from naruto_daily.common.execution import check_execution
+from naruto_daily.common.visual import VisualError
 
+LOGGER = logging.getLogger('naruto_daily')
 SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
 
 
@@ -32,6 +36,21 @@ class Combat:
         self.raid = raid
         self.client = raid.client
         self.clock = raid.clock
+        self.reconnecting = False
+
+    def wait_for_network(self, frame):
+        if frame.page != 'notice' or not frame.reconnect_prompt:
+            return False
+        if not self.reconnecting:
+            LOGGER.warning('%s检测到游戏网络重连提示，暂停操作，等待恢复', self.raid.name)
+            self.reconnecting = True
+        # 保留战斗原有的无操作时限。弹窗背后可能仍有小地图、技能或结算按钮。
+        self.raid.pause(.8)
+        return True
+
+    def check_network_timeout(self):
+        if self.reconnecting:
+            raise VisualError(f'{self.raid.name}出现网络重连提示后未恢复战斗，未确认通关')
 
     def attack(self, tap):
         # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。

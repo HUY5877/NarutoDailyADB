@@ -21,6 +21,9 @@ class SixPlayerBattle(Combat):
         with live_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
                 f = frame()
+                if self.wait_for_network(f):
+                    last_exit = None
+                    continue
                 if f.victory:
                     return f
                 if f.page == 'update_required':
@@ -72,11 +75,13 @@ class SixPlayerBattle(Combat):
                     self.raid.pause(.3)
                     continue
                 last_seen = self.clock()
+                self.reconnecting = False
                 if stage != self.stage:
                     # 从首次确认本阶段开始计时。再次过门或短暂恢复小地图都不能续期。
                     stage_end = last_seen + 10 * 60
                 reported_wait = False
                 self.step(f, stage, pos, tap)
+        self.check_network_timeout()
         if reported_wait:
             raise VisualError(f'{self.raid.name}等待进入下个房间后长时间未恢复战斗，未确认通关')
         raise VisualError(f'{self.raid.name}长时间没有可操作的战斗画面，未确认通关')

@@ -163,6 +163,8 @@ class SquadFight(Combat):
         with live_frames(self.raid) as read, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 126:
                 frame = read()
+                if self.wait_for_network(frame):
+                    continue
                 if frame.victory:
                     self._reset_battle()
                     return frame
@@ -170,6 +172,8 @@ class SquadFight(Combat):
                 if frame.timeout_confirm or frame.page == 'expired_room':
                     self.raid.pause(.55)
                     fresh = self.raid.frame()
+                    if self.wait_for_network(fresh):
+                        continue
                     if fresh.victory or (frame.timeout_confirm and fresh.timeout_confirm) or (
                             frame.page == fresh.page == 'expired_room'):
                         return fresh
@@ -189,6 +193,7 @@ class SquadFight(Combat):
                         self.settling = False
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
+                    self.reconnecting = False
                     if frame.stage == 'map':
                         self.map_step(frame)
                     else:
@@ -198,6 +203,8 @@ class SquadFight(Combat):
                 if frame.page in (*self.raid.entry, 'teams', 'missions', 'member', 'host'):
                     self.raid.pause(3.1)
                     fresh = self.raid.frame()
+                    if self.wait_for_network(fresh):
+                        continue
                     if fresh.victory or (fresh.page == frame.page and not fresh.stage):
                         return fresh
                     continue
@@ -208,6 +215,8 @@ class SquadFight(Combat):
                 if prompt:
                     self.raid.pause(.45)
                     fresh = self.raid.frame()
+                    if self.wait_for_network(fresh):
+                        continue
                     if fresh.victory:
                         return fresh
                     if self.prompt(fresh) == prompt:
@@ -241,6 +250,7 @@ class SquadFight(Combat):
                 elif not frame.page and waiting_for_result(frame):
                     self._reset_battle(settling=True)
                 self.raid.pause(.71)
+        self.check_network_timeout()
         raise VisualError(f'{self.raid.name}长时间未确认小战、地图或结算')
 
 
