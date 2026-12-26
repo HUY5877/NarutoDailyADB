@@ -6,13 +6,15 @@ from types import SimpleNamespace
 import pytest
 
 from naruto_daily.common.adb_client import AdbClient
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_team_raid import vision
 from naruto_team_raid.limbo.raid import LimboBattle, LimboRaid
 from naruto_team_raid.limbo.vision import BOSS_ROOM, CAMP, LimboFrame, center
+from naruto_team_raid.ten_tails.battle import Battle as TenTailsBattle
 from naruto_team_raid.vision import Frame
 from test_limbo import ring, stamp
-from test_ten_tails import Device, hall, member, menu, picture
+from test_ten_tails import Device, combat, hall, member, menu, picture
 
 
 def screen(*names, cross=None):
@@ -178,8 +180,8 @@ def test_spawn_without_guide_and_members_still_walks_right(header, tile):
     assert not r.client.skills and not r.client.taps
 
 
-def delayed_raid(hidden, *frames):
-    r = raid(*frames)
+def delayed_raid(hidden, *frames, ten_tails=False):
+    r = Device(*frames).raid() if ten_tails else raid(*frames)
 
     def read():
         frame = r.client.frame()
@@ -191,10 +193,104 @@ def delayed_raid(hidden, *frames):
     return r
 
 
-def no_map():
-    f = screen(cross=(1393, 38))
+def no_map(*names, cross=(1393, 38)):
+    f = screen(*names, cross=cross)
     f.bgr[632:689, 1260:1310] = (10, 180, 235)
     return f
+
+
+def ghost_room(tile=(3, 0)):
+    f = screen('limbo_two', 'revive')
+    stamp(f, 'map', (970, 120))
+    ring(f, *center(tile))
+    f.bgr[632:689, 1260:1310] = (10, 180, 235)
+    return f
+
+
+@pytest.mark.parametrize('after', ['same_stage', 'next_stage', 'victory', 'failure', 'hall'])
+def test_ghost_room_wait_resumes_only_after_map_or_result(after, caplog):
+    hidden = no_map('limbo_room_wait', 'skip')
+    end = screen('limbo_result', 'clear_time', 'back')
+    resume = []
+    if after == 'same_stage':
+        resume = [ghost_room((2, 0))] * 2
+    elif after == 'next_stage':
+        resume = [fight()] * 2
+    elif after == 'failure':
+        end = screen('raid_defeat', 'raid_expired')
+    elif after == 'hall':
+        end = hall()
+    r = delayed_raid(hidden, ghost_room(), *([hidden] * 13), *resume, *([end] * 10))
+    with caplog.at_level('INFO', logger='naruto_daily'):
+        assert LimboBattle(r).run() is end
+    assert r.client.time > 380
+    assert caplog.text.count('等待进入下个房间') == 1
+    assert bool(r.client.skills) == bool(resume)
+    assert not r.client.moves and not r.client.taps and not r.client.connected
+
+
+@pytest.mark.parametrize('hidden', [
+    no_map(), no_map('limbo_room_wait', cross=None),
+    screen('limbo_room_wait', cross=(1393, 38)),
+    no_map('limbo_room_wait', 'confirm'), no_map('limbo_room_wait', 'cancel'),
+])
+def test_ghost_room_requires_full_wait_prompt_and_controls(hidden):
+    r = delayed_raid(hidden, ghost_room(), *([hidden] * 6))
+    with pytest.raises(VisualError, match='未确认通关'):
+        LimboBattle(r).run()
+    assert 90 <= r.client.time < 120
+    assert not r.client.moves and not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('initial', [[], [ghost_room()]])
+def test_ghost_room_wait_has_fixed_stage_limit_even_after_another_room(initial):
+    hidden = no_map('limbo_room_wait')
+    entered = [ghost_room((2, 0))] if initial else []
+    r = delayed_raid(hidden, *initial, *([hidden] * 12), *entered, *([hidden] * 20))
+    reason = '等待进入下个房间.*未确认通关' if initial else '长时间没有可操作'
+    with pytest.raises(VisualError, match=reason):
+        LimboBattle(r).run()
+    limit = 690 if initial else 90
+    assert limit - 30 <= r.client.time < limit + 30
+    assert not r.client.moves and not r.client.taps and not r.client.skills
+
+
+def test_ghost_room_wait_stops_extending_when_the_message_disappears():
+    hidden = no_map('limbo_room_wait')
+    blank = no_map()
+    r = delayed_raid(blank, ghost_room(), hidden, *([blank] * 6))
+    with pytest.raises(VisualError, match='等待进入下个房间.*未确认通关'):
+        LimboBattle(r).run()
+    assert 90 <= r.client.time < 120
+    assert not r.client.moves and not r.client.taps and not r.client.skills
+
+
+def test_ghost_room_message_does_not_extend_ten_tails_second_stage():
+    hidden = Frame(no_map('limbo_room_wait').bgr)
+    r = delayed_raid(hidden, combat(2, (1, 0)), *([hidden] * 6), ten_tails=True)
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        TenTailsBattle(r).run()
+    assert 90 <= r.client.time < 120
+    assert not r.client.moves and not r.client.taps and not r.client.skills
+
+
+@pytest.mark.parametrize('names,reason', [
+    (('disband', 'confirm', 'cancel'), '解散团队'), (('raid_new_version',), '重启更新'),
+])
+def test_ghost_room_never_waits_past_a_stop_dialog(names, reason):
+    hidden = no_map('limbo_room_wait')
+    r = delayed_raid(hidden, ghost_room(), *([hidden] * 4), no_map('limbo_room_wait', *names))
+    with pytest.raises(VisualError, match=reason):
+        LimboBattle(r).run()
+    assert not r.client.moves and not r.client.taps and not r.client.skills
+
+
+def test_ghost_room_wait_honors_shared_deadline():
+    r = raid(ghost_room(), *([no_map('limbo_room_wait')] * 10))
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(3.5, clock=r.clock, sleep=r.sleep):
+        LimboBattle(r).run()
+    assert r.client.time == 3.5 and not r.client.connected
+    assert not r.client.moves and not r.client.taps and not r.client.skills
 
 
 @pytest.mark.parametrize('back_in_fight', [False, True])

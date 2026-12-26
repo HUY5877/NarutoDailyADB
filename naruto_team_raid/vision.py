@@ -118,7 +118,7 @@ ORIGINS = {
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
     'limbo_gate_left': (6, 302), 'limbo_gate_right': (850, 302),
     'limbo_gate_up': (6, 330), 'limbo_gate_down': (6, 638),
-    'limbo_ghost_health': (793, 688),
+    'limbo_ghost_health': (793, 688), 'limbo_room_wait': (595, 182),
     'limbo_result': (511, 24), 'limbo_blocked': (367, 388), 'limbo_empty': (795, 127),
     'limbo_mission': (576, 148), 'limbo_question': (535, 318), 'limbo_selected': (116, 548),
     'limbo_story': (1030, 199), 'limbo_title': (19, 18),

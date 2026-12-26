@@ -15,6 +15,10 @@ class LimboBattle(SixPlayerBattle):
         # 二阶段出生点只有摇杆和小地图，三阶段营地也可能不显示攻略按钮。
         return (stage, pos) in ((2, (0, 1)), (3, CAMP)) or super().actionable(frame, stage, pos)
 
+    def waiting_for_room(self, frame):
+        # 二阶段还有轮墓未被击败时，过门可能只显示「等待进入下个房间」。
+        return self.stage == 2 and frame.has('limbo_room_wait', .90)
+
     def step(self, frame, stage, pos, tap):
         if stage != self.stage:
             self.raid.progress(stage + 1, '轮墓边狱进入第 %d 阶段', stage)
