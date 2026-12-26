@@ -1411,6 +1411,61 @@ def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
     assert fight.step(f, 11, (438, 86)) is None
 
 
+def mask_bottom_arc(x=10, y=771, width=55, *, teammate=False, label='white_mask_bar'):
+    f = scene('masked_man', label)
+    arc = markers()['ring'][:27, :width]
+    f.hsv[y:y+27, x:x+width][arc > 0] = (110 if teammate else 94, 140, 236)
+    return f
+
+
+def mask_first_contact():
+    b = StatueBattle()
+    assert b.step(scene('masked_man'), 2, (433, 62)) is None
+    assert b.step(mask_bottom_arc(), 10, (433, 36), low_share=True) is None
+    assert b.mask_arc
+    return b
+
+
+@pytest.mark.parametrize('x,y', [(10, 771), (31, 764), (2, 782)])
+@pytest.mark.parametrize('width', [20, 21, 23])
+def test_mask_rechecks_a_partial_lower_arc_between_clear_observations(x, y, width):
+    b = mask_first_contact()
+    for t, size in [(11, 0), (12, 0), (13.5, width), (14.6, 0), (15.7, 0)]:
+        assert b.step(mask_bottom_arc(x, y, size), t, (433, 34), low_share=True) is None
+    assert b.mask_arc[1] == 13.5
+    assert b.step(mask_bottom_arc(), 16.9, (433, 35), low_share=True) == (566, 665, 1290)
+    assert b.step(mask_bottom_arc(), 18, (433, 35), low_share=True) is None
+    assert b.mask_arc is None
+
+
+@pytest.mark.parametrize('case', ['no_midpoint', 'midpoint_only', 'ally', 'other_corner', 'center',
+                                  'flash', 'interrupted', 'no_share', 'gain', 'arrow', 'shift', 'no_end',
+                                  'timeout', 'no_bar', 'target', 'no_player'])
+def test_mask_does_not_join_different_targets_players_or_stale_arcs(case, monkeypatch):
+    b = mask_first_contact()
+    f = mask_bottom_arc(x=68 if case == 'shift' else 10, width=0 if case == 'no_midpoint' else 22,
+                        teammate=case == 'ally', label='statue_trunk_bar' if case == 'target' else 'white_mask_bar')
+    if case == 'other_corner':
+        f.hsv[764:775, 1360:1410] = (94, 140, 236)
+    elif case == 'center':
+        cv2.ellipse(f.hsv, (650, 568), (84, 28), 0, 0, 360, (92, 110, 238), 11)
+    elif case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'left')
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'interrupted':
+        f = scene('masked_man', 'statue_exhausted')
+    d = {'no_bar': None, 'gain': (433, 42)}.get(case, (433, 34))
+    move = b.step(f, 13.2, d, low_share=case != 'no_share')
+    assert move == ('wait' if case == 'interrupted' else None)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: None)
+    end = mask_bottom_arc(width=22 if case == 'midpoint_only' else 55, teammate=case == 'no_player')
+    if case == 'no_end':
+        end = scene('masked_man', 'white_mask_bar')
+    assert b.step(end, 18 if case == 'timeout' else 16.4, (433, 34), low_share=True) is None
+
+
 def test_statue_does_not_combine_two_corner_sightings_after_a_long_gap():
     right = scene('masked_man')
     clipped_ring(right, 1301)

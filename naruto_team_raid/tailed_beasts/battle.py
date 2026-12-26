@@ -834,6 +834,7 @@ class StatueBattle:
         self.last_width = 0
         self.last_progress = 0
         self.corner = self.obscured = None
+        self.mask_arc = None
         self.pursuit = Pursuit()
         self.trunk_bar = None
         self.trunk_changed = -10
@@ -859,6 +860,37 @@ class StatueBattle:
             self.back_moved = target
             return approach(feet, ({'left': 308, 'center': 720, 'right': 1132}[target], y))
 
+    def _mask_corner(self, frame, elapsed, side, previous):
+        """白面具战下沿会裁掉半个圈。两次清晰定位之间，只接受同一处的淡青弧。"""
+        # 特效压暗血条时只能维持观察，开始和结束两帧必须看清白面具名称。
+        label = frame.locate('white_mask_bar', (620, 666, 846, 756))[0]
+        if (side == 'right' or frame.impact_flash or (frame.feet and frame.feet[0] >= 285)
+                or label < .64
+                or cv2.countNonZero(player_glow(frame.hsv[738:, -224:])) >= 180):
+            return False
+        if previous:
+            start, seen, px, py = previous
+            if not (0 < elapsed - seen <= 4 and elapsed - start <= 7.5):
+                previous = None
+        area = frame.hsv[739:, :205]
+        blue = cv2.inRange(area, (85, 42, 118), (99, 255, 255))
+        ring = markers()['ring']
+        arc = ring[:ring.shape[0] // 2]
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
+        h, w = arc.shape
+        hits = cv2.countNonZero(player_glow(area[y:y+h, x:x+w]) & arc)
+        if score < .29 or hits < (35 if score >= .32 else 45) or y + h < 47:
+            self.mask_arc = previous
+            return False
+        strong = side == 'left' and label >= .74 and score >= .38 and hits >= 115
+        if previous and abs(x - px) <= 34 and abs(y - py) <= 14:
+            if strong:
+                return True
+            self.mask_arc = start, elapsed, px, py
+        elif strong:
+            self.mask_arc = elapsed, elapsed, x, y
+        return False
+
     def _trunk_progress(self, frame, elapsed):
         # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
         label = frame.find('statue_trunk_bar', (570, 672, 833, 754), .72)
@@ -880,6 +912,7 @@ class StatueBattle:
         """返回摇杆终点和持续毫秒数，'wait' 表示暂停出招，None 表示正常出招。"""
         previous, obscured = self.corner, self.obscured
         self.corner = self.obscured = None
+        mask_arc, self.mask_arc = self.mask_arc, None
         back, self.back_hint = self.back_hint, None
         if frame.has('statue_exhausted', .80) and final_stage(frame):
             # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
@@ -944,6 +977,9 @@ class StatueBattle:
                 feet = verified_squad_feet(frame) if low_share else None
                 if side and feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
                     return
+                same_arc = (low_share and not attacking_trunk and elapsed - self.last_progress >= 5
+                            and (side == 'left' or mask_arc) and (not feet or feet[0] < 285)
+                            and self._mask_corner(frame, elapsed, side, mask_arc))
                 if feet and not attacking_trunk and elapsed - self.last_progress >= 5:
                     move = _mask_chase(frame, feet)
                     if move == 'attack':
@@ -956,7 +992,7 @@ class StatueBattle:
                     same = previous and previous[0] == side and 0 < elapsed - previous[1] <= 5
                     repeated = obscured and obscured[0] == side and elapsed - obscured[1] <= 2.8
                     verified = edge == side and elapsed - self.last_progress >= 3
-                    if verified or ((same or repeated) and elapsed - self.last_progress >= 5):
+                    if verified or same_arc or ((same or repeated) and elapsed - self.last_progress >= 5):
                         self.last_progress = elapsed
                         move = (566, 665, 1290) if side == 'left' else (114, 649, 1570)
                 elif previous and elapsed - previous[1] <= 1.6:
