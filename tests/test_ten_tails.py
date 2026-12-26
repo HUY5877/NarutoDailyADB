@@ -428,7 +428,7 @@ def test_text_detection_only_scans_names_and_rescans_on_roster_change(monkeypatc
     assert names_image(Frame(image)).shape == (13 * 49, 204)
 
 
-def test_slow_text_check_rechecks_room_before_exit(monkeypatch):
+def test_slow_text_check_does_not_ready_in_rejected_room_even_if_team_starts(monkeypatch):
     image = member(code=0).bgr
     image[331:350, 719:800] = 230
     device = Device(lobby(), Frame(image), picture('prepare', 'ready'), picture('skip'))
@@ -438,8 +438,40 @@ def test_slow_text_check_rechecks_room_before_exit(monkeypatch):
         return True
 
     monkeypatch.setattr('naruto_team_raid.room.read_promotion', read)
-    assert device.raid().match(180)
-    assert device.taps == [(1289, 885), (947, 900)]
+    raid = device.raid()
+    assert raid.match(180).has('skip')
+    assert device.taps == [(1289, 885)]
+    assert raid.last_room in raid.avoided
+
+
+@pytest.mark.parametrize('destination', ['old', 'changed', 'list'])
+def test_slow_ad_read_waits_for_room_identity_then_leaves_only_the_original(monkeypatch, destination):
+    image = member(code=1).bgr
+    image[331:350, 719:800] = 230
+    old = Frame(image)
+    new = member('six', code=2)
+    ready = picture('prepare', 'ready')
+    confirm = picture('ninja_confirm', 'proceed', 'cancel')
+    returning = {'old': [member(code=1), dialog('exit_team'), lobby()],
+                 'changed': [], 'list': [lobby()] * 7}[destination]
+    notice = picture()
+    notice.bgr[751:807] = 255
+    notice.bgr[769:779, 1385:1395] = 0
+    assert notice.page == 'notice'
+    device = Device(lobby(), old, ready, notice, ready, confirm, *returning,
+                    new, ready, picture('skip'))
+
+    def read(page):
+        device.sleep(.5)
+        return True
+
+    monkeypatch.setattr('naruto_team_raid.room.read_promotion', read)
+    raid = device.raid()
+    assert raid.match(180).has('skip')
+    assert raid.avoided == {old.room_code} and raid.last_room == new.room_code
+    switch = {'old': [(1768, 992), (780, 680), (1289, 885)],
+              'changed': [], 'list': [(1289, 885)]}[destination]
+    assert device.taps == [(1289, 885), *switch, (947, 900)]
 
 
 def test_similar_ink_count_in_a_different_name_prompts_a_new_read(monkeypatch):

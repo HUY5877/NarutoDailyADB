@@ -390,8 +390,10 @@ class TeamRaid:
             elif page == 'member':
                 last_seen = now
                 requested = True
-                if (room.code is not None and frame.room_code is not None
+                if (room.leave_reason and (room.code is None or frame.room_code is None)) or (
+                        room.code is not None and frame.room_code is not None
                         and not same_room(room.code, frame.room_code)):
+                    # 准备倒计时结束后，房号变化或看不清都先重新检查，不能沿用旧房间的退出决定。
                     room = RoomWait(self.avoided)
                     self.seat = None
                     self.squad_leader = False
@@ -400,16 +402,19 @@ class TeamRaid:
                     if seat:
                         self.seat = seat
                         self.squad_leader = frame.captain_at(seat)
-                reason = room.check(frame, now)
+                reason = room.leave_reason or room.check(frame, now)
                 if reason or now >= end:
+                    room.leave_reason = reason or '匹配超时'
                     room.block()
                     if self.clock() - now >= .25:
                         # 文字识别期间可能已切换到准备界面。只能点当前房间的退出键。
                         frame = self.frame()
-                        if frame.page != 'member' or not same_room(frame.room_code, room.code):
+                        if frame.page != 'member':
+                            continue
+                        if not same_room(frame.room_code, room.code):
                             room = RoomWait(self.avoided)
                             continue
-                    self.progress(1, f'{self.name}%s，退出当前队伍', reason or '匹配超时')
+                    self.progress(1, f'{self.name}%s，退出当前队伍', room.leave_reason)
                     frame = self.leave(frame)
                     if frame.page != 'teams':
                         return self.recover(frame)
@@ -419,6 +424,9 @@ class TeamRaid:
                 last_queue = now
             elif page == 'notice':
                 self.pause(.4)
+            elif room.leave_reason:
+                # 识别广告时团长可能已经发起准备。等返回房间或列表，期间不确认准备或忍者。
+                self.pause(.5)
             elif requested and frame.has('prepare') and frame.has('ready'):
                 room.prepare()
                 self.progress(1, f'{self.name}团长已开团，确认准备')

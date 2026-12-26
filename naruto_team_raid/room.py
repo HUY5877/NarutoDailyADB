@@ -18,6 +18,7 @@ class RoomWait:
         self.joined = self.full = None
         self.preparations = 0
         self.names = None
+        self.leave_reason = None
 
     def prepare(self):
         # 有时匹配后直接进入准备页。首轮计一次，此后必须回过房间才算新一轮。
