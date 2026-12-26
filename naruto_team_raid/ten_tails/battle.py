@@ -2,7 +2,7 @@
 import logging
 
 from naruto_daily.common.execution import check_execution
-from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, travel
+from .navigation import JOYSTICK, cover_correction, cover_plan, direction, first_alignment, front_wall, travel
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle
@@ -16,6 +16,7 @@ class Battle(SixPlayerBattle):
         self.pursuit = Pursuit()
         self.first_health = HealthWatch()
         self.hand_edge = None
+        self.front_edge = None
         self.adjust_after = 0
         self.pos = self.previous = None
         self.way = None
@@ -44,6 +45,7 @@ class Battle(SixPlayerBattle):
         left_room = self.pos == (0, 1)
         stalled = self.first_health.stalled(frame, now)
         previous, self.hand_edge = self.hand_edge, None
+        edge, self.front_edge = self.front_edge, None
         if now < self.adjust_after:
             return
         # 血条是全队共享的，队友命中时本号仍可能在外墙朝反方向打。
@@ -56,6 +58,12 @@ class Battle(SixPlayerBattle):
             self.adjust_after = now + (4 if correction[0] == JOYSTICK[0] else 2.5)
             return correction
         if front:
+            if stalled:
+                command, self.front_edge = front_wall(frame, now, edge)
+                if command:
+                    self.first_health = HealthWatch()
+                    self.adjust_after = now + 4
+                    return command
             # 被特效挡住且血条一直不动时，先上移一次。没有脚圈依据不猜左右。
             if stalled and self.attempt == 1:
                 self.attempt += 1
@@ -157,6 +165,7 @@ class Battle(SixPlayerBattle):
             self.pursuit = Pursuit()
             self.first_health = HealthWatch()
             self.hand_edge = None
+            self.front_edge = None
             self.adjust_after = 0
             self.cover_until = 0
             self.cover_aim = None

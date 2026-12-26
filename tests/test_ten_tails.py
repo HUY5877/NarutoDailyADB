@@ -2055,6 +2055,95 @@ def test_ten_tails_front_with_hidden_player_only_lifts_once_on_stalled_hp():
     assert len(device.moves) == 2
 
 
+def front_edge_view(*, left=True, bright=True, y=590, halo=9, gate=True, arrow=True, both=False,
+                    warning=False, flash=False, fist=True, center=False, damage=113):
+    f = combat(1, (1, 0), fist=fist)
+    image = f.bgr
+    image[749:757, 269:810] = (15, damage, 251)
+    if gate:
+        image[648:716, 687:753] = (228, 156, 57)
+    if arrow:
+        cv2.fillConvexPoly(image, np.array([[711, 587], [729, 587], [720, 609]]), (28, 229, 119))
+    for x in (0, 1439) if both else (0 if left else 1439,):
+        cv2.ellipse(image, (x, y), (58, 19), 0, 0, 360, (165, 103, 50), halo)
+        if bright:
+            cv2.ellipse(image, (x, y), (58, 19), 0, -40 if not x else 191,
+                        -12 if not x else 220, (243, 209, 37), 5)
+    if warning:
+        cv2.ellipse(image, (720, 568), (49, 14), 0, 0, 360, (44, 57, 102), 4)
+    if flash:
+        image[535:611, 318:1110] = (254, 249, 245)
+    if center:
+        cv2.ellipse(image, (685, 566), (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    return Frame(image)
+
+
+def stalled_front():
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (1, 0), 2
+    for t in (20, 22, 24, 26):
+        assert battle.first_move(front_edge_view(), t) is None
+    return battle
+
+
+@pytest.mark.parametrize('left', [True, False])
+@pytest.mark.parametrize('bright_first', [True, False])
+def test_front_wall_after_the_single_lift_needs_two_readings_and_returns_inward(left, bright_first):
+    battle = stalled_front()
+    first = front_edge_view(left=left, bright=bright_first)
+    last = front_edge_view(left=left, bright=not bright_first, halo=7)
+    assert battle.first_move(first, 28) is None
+    x, y, duration = battle.first_move(last, 29.2)
+    assert (x > 328) == left and 660 < y < 826 and 800 <= duration <= 1250
+    assert battle.front_edge is None and battle.first_health.value is None
+    assert battle.first_move(first, 30) is None
+    assert battle.first_move(last, 31) is None
+
+
+@pytest.mark.parametrize('case', [
+    'gate', 'arrow', 'both', 'flat', 'shift', 'time', 'same-time', 'backwards', 'other-side',
+    'dark', 'strike', 'warning', 'fresh', 'center', 'not-fighting', 'impact', 'missing', 'interrupted',
+])
+@pytest.mark.parametrize('left', [True, False])
+def test_front_wall_ignores_teammates_red_circles_and_stale_evidence(case, left):
+    battle = stalled_front()
+    first = front_edge_view(left=left, bright=case != 'dark')
+    assert battle.first_move(first, 28) is None
+    last = front_edge_view(left=not left if case == 'other-side' else left, gate=case != 'gate',
+                           arrow=case != 'arrow', bright=False, halo=7, both=case == 'both',
+                           y=619 if case == 'shift' else 590, warning=case == 'warning',
+                           flash=case == 'strike', damage=129 if case == 'fresh' else 113,
+                           fist=case != 'not-fighting', center=case == 'center')
+    if case == 'flat':
+        last = first
+    if case == 'impact':
+        last.impact_flash = True
+    if case == 'missing':
+        last.bgr[749:757, 269:810] = 0
+    if case == 'interrupted':
+        assert battle.first_move(combat(1, (1, 0)), 28.4) is None
+    now = {'time': 30.9, 'same-time': 28, 'backwards': 27.9}.get(case, 29.1)
+    assert battle.first_move(last, now) is None
+
+
+def test_front_wall_cannot_move_through_lightning_or_extend_a_hidden_ring():
+    for delay in (2.1, 3.3):
+        battle = stalled_front()
+        assert battle.first_move(front_edge_view(), 28) is None
+        assert battle.first_move(front_edge_view(halo=7, flash=True, bright=False), 29.2) is None
+        move = battle.first_move(front_edge_view(halo=7, bright=False), 28 + delay)
+        assert bool(move) == (delay < 2.8)
+
+
+def test_front_wall_must_recheck_after_changing_rooms():
+    battle = stalled_front()
+    assert battle.first_move(front_edge_view(), 28) is None
+    assert battle.front_edge
+    battle.stage = 1
+    battle.step(combat(1, (1, 1)), 1, (1, 1), None)
+    assert battle.front_edge is None
+
+
 def test_red_skill_effect_is_not_a_defeated_hand():
     f = combat(1, (0, 1))
     f.bgr[690:720, 830:855] = (0, 0, 255)

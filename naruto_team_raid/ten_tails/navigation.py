@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, player_glow, small_player_feet
+from ..pursuit import PLAYER_RING, player_glow, small_player_feet, verified_squad_feet
 from ..vision import markers
 
 JOYSTICK = (328, 826)
@@ -76,6 +76,74 @@ def first_alignment(frame, column, near_gate):
         return
     dx = (1010 if left_room else 430) - x
     return steer(max(-620, min(620, dx)), min(-35, 540 - y))
+
+
+# 正面房在最左、最右墙只能看到半边蓝圈，圆心还可能落在屏幕外。
+_FRONT_ARC = cv2.ellipse(np.zeros((72, 111), np.uint8), (0, 36), (58, 19), 0, 0, 360, 255, 10)
+_STRIKE = cv2.ellipse(np.zeros((44, 126), np.uint8), (63, 22), (49, 14), 0, 0, 360, 255, 5)
+
+
+def _wall_arc(edge):
+    blue = cv2.inRange(edge, (86, 39, 95), (108, 255, 255))
+    if not 260 <= cv2.countNonZero(blue) <= 2020:
+        return
+    scores = cv2.matchTemplate(blue, _FRONT_ARC, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores[:, :17])
+    h, w = _FRONT_ARC.shape
+    if score < .31 or cv2.countNonZero(blue[y:y+h, x:x+w] & _FRONT_ARC) < 225:
+        return
+    patch = edge[y:y+h, x:x+w]
+    halo = cv2.countNonZero(cv2.inRange(patch, (92, 58, 67), (117, 255, 210)))
+    if halo < 310:
+        return
+    bright = cv2.inRange(patch, (85, 80, 193), (99, 255, 255))
+    return 526 + y + h // 2, halo, cv2.countNonZero(bright & _FRONT_ARC) >= 28
+
+
+def _front_gate(frame):
+    # 只用下方蓝门与绿色向下箭头一起定位战场中线。目标在门的上方，不能直接进门。
+    green = cv2.inRange(frame.hsv[550:636, 576:864], (33, 60, 124), (88, 255, 255))
+    gates = []
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(green)[2][1:].tolist():
+        if 12 <= w <= 27 and 15 <= h <= 32 and 115 <= n <= 375:
+            cx = 576 + x + w // 2
+            if frame.near_blue_door(cx, 716):
+                gates.append(cx)
+    if len(gates) == 1:
+        return gates[0]
+
+
+def _strike_path(frame, left):
+    path = frame.hsv[520:630, 135:707] if left else frame.hsv[520:630, 733:1305]
+    red = cv2.inRange(path, (0, 139, 69), (13, 255, 255))
+    if cv2.countNonZero(red) > 470 or np.count_nonzero(path[..., 2] > 229) > 1600:
+        return True
+    # 暗红预警圈和十尾棕红色躯干重合时，压缩会抹掉饱和度。只在红色通道提取比附近背景亮的细线。
+    area = np.s_[522:608, 186:988] if left else np.s_[522:608, 452:1254]
+    lines = cv2.morphologyEx(frame.bgr[area][..., 2], cv2.MORPH_TOPHAT, np.ones((13, 13), np.uint8))
+    return cv2.matchTemplate(lines, _STRIKE, cv2.TM_CCOEFF_NORMED).max() >= .46
+
+
+def front_wall(frame, now, previous):
+    """停伤后复查被聊天框或技能键遮挡的本号。不能用队友暗圈、静止画面或上次位置转向。"""
+    if frame.impact_flash or not frame.attack_button:
+        return None, None
+    field = frame.hsv[526:661]
+    left, right = _wall_arc(field[:, :130]), _wall_arc(field[:, -130:][:, ::-1])
+    if bool(left) == bool(right) or verified_squad_feet(frame):
+        return None, None
+    on_left = bool(left)
+    y, halo, bright = left or right
+    same = (previous and 0 < now - previous[0] < 2.8 and previous[1] == on_left
+            and abs(y - previous[2]) < 18)
+    middle = _front_gate(frame)
+    # 被扫过场地的雷光遮住时等下一帧，不能把旧门坐标当作现在的落点。
+    if middle is None or _strike_path(frame, on_left):
+        return None, previous if same else None
+    if same and (bright or previous[4]) and halo != previous[3]:
+        dx = middle - 80 if left else middle + 80 - 1440
+        return steer(dx, min(-65, 510 - y)), None
+    return None, (now, on_left, y, halo, bright)
 
 
 def direction(frame, stage, pos):
