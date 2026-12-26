@@ -18,6 +18,20 @@ def second_stage(frame):
     return frame.find('four_beasts', (580, 0, 728, 52), .80) is not None
 
 
+def mask_tail_bar(frame, region, top):
+    """从脚圈候选区去掉尾兽血条。仅修改传入的掩码或局部副本。"""
+    start, end = max(top, 710), min(top + len(region), 795)
+    if start >= end or not second_stage(frame):
+        return
+    band = frame.hsv[start:end, 229:948]
+    light = cv2.inRange(band, (100, 130, 205), (106, 194, 255))
+    # 六尾血条左端会闪亮，压缩后很像脚圈下弧。深蓝部分必须有一整段连续横线。
+    dark = cv2.inRange(band, (107, 130, 190), (115, 205, 255))
+    line = cv2.erode(dark, np.ones((1, 180), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    rows = (np.count_nonzero(light, axis=1) >= 45) | line.any(axis=1)
+    region[start-top:end-top, 229:948][rows] = 0
+
+
 def final_stage(frame):
     # 地图和战斗的目标栏相差约 17 像素。
     return frame.find('masked_man', (615, 0, 865, 49), .78) is not None
@@ -378,8 +392,10 @@ def _bottom_ring(hsv):
 
 def _tail_lower_feet(frame):
     # 被四尾击退后，亮弧可能贴着左边缘，在摇杆下方。右侧仍要避开技能键。
-    left = _bottom_ring(frame.hsv[730:, :720])
-    right = _bottom_ring(frame.hsv[730:, 720:1160])
+    lower = frame.hsv[730:, :1160].copy()
+    mask_tail_bar(frame, lower, 730)
+    left = _bottom_ring(lower[:, :720])
+    right = _bottom_ring(lower[:, 720:])
     if left and not right:
         return left[0], left[1] + 730
     if right and not left:
@@ -387,7 +403,7 @@ def _tail_lower_feet(frame):
     if left and right:
         return
     # 脚圈被画面底部截断，上半圈也被人物挡住时，只剩血条下方两侧的亮弧。
-    strip = player_glow(frame.hsv[756:, :1160])
+    strip = player_glow(lower[26:])
     # 首领血条末端偶尔有几颗亮青色像素，不能让它们把两段脚圈的外接框拉长。
     strip = cv2.morphologyEx(strip, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     x, y, w, h = cv2.boundingRect(strip)

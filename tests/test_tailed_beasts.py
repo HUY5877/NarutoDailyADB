@@ -113,6 +113,46 @@ def test_tail_blue_bar_does_not_hide_a_real_player_ring():
     assert TailBattle().step(frame, 1.2, (480, 0))[0] < 328
 
 
+def six_tails_flash(x, y, *, header='four_beasts'):
+    image = scene(header).bgr
+    image[y:y+14, 262:824] = (220, 108, 66)
+    image[y:y+14, x:x+78] = (255, 211, 68)
+    return image
+
+
+@pytest.mark.parametrize('x', [253, 480, 734])
+@pytest.mark.parametrize('y', [722, 738, 765])
+def test_six_tails_flashing_bar_does_not_cause_opening_or_low_damage_move(x, y):
+    frame = BeastFrame(six_tails_flash(x, y))
+    before = frame.hsv.copy()
+    assert frame.feet is None
+    assert TailBattle().step(frame, 1.2, (480, 0)) is None
+    assert TailBattle().step(frame, 15, (480, 16), low_share=True) is None
+    assert np.array_equal(frame.hsv, before)
+
+
+@pytest.mark.parametrize('x', [128, 378, 922, 1100])
+def test_six_tails_bar_keeps_the_real_player_ring_just_above_it(x):
+    image = six_tails_flash(482, 738)
+    ring = markers()['ring']
+    h, w = ring.shape
+    image[650:650+h, x:x+w][ring > 0] = (246, 223, 85)
+    frame = BeastFrame(image)
+    assert frame.feet == (x + w // 2, 650 + h // 2)
+    move = TailBattle().step(frame, 15, (480, 16), low_share=True)
+    assert (move[0] - 328) * (724 - frame.feet[0]) > 0 and move[1] < 826
+
+
+@pytest.mark.parametrize('other', ['six_hosts', 'masked_man', 'broken'])
+def test_dark_blue_effects_need_a_continuous_bar_in_second_stage(other):
+    image = six_tails_flash(480, 738, header='four_beasts' if other == 'broken' else other)
+    if other == 'broken':
+        # 分散的深蓝色光效不能拼成一条血条。
+        image[738:752, 360:820:100] = 0
+    frame = BeastFrame(image)
+    assert cv2.countNonZero(frame.foot_ring_mask(660, 780)[78:92, 480:558]) == 78 * 14
+
+
 @pytest.mark.parametrize('x,side', [(454, 1), (890, -1)])
 def test_tail_opening_remembers_partial_ring_through_skill_flash(x, side):
     fight = TailBattle()
