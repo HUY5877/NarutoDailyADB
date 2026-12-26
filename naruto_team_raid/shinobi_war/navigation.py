@@ -3,7 +3,7 @@ import cv2
 
 from ..gameplay import map_phase
 from ..squad import plate, plate_score
-from ..vision import markers
+from ..vision import ORIGINS, markers
 from .battle import brothers, transformed
 
 SWORDS = (
@@ -92,19 +92,47 @@ def _brother_plate(frame, key):
     return score, point
 
 
+def _covered_asuma(frame):
+    """称号能挡住竖牌首尾。分别比对中间的「阿」「斯」，还要看清两条长金边。"""
+    label = markers()['war_asuma']
+    top = ORIGINS['war_asuma'][1]
+
+    # 两个字必须在同一块牌上，不能拼接不同位置的各自最高分。
+    def letter(start, stop):
+        area = frame.mask[top+start-12:top+stop+12, 88:1392]
+        return cv2.matchTemplate(area, label[start:stop], cv2.TM_CCOEFF_NORMED)
+
+    scores = cv2.min(letter(65, 98), letter(98, 130))
+    _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+    if score < .28:
+        return None
+    x, y = 88 + dx + label.shape[1] // 2, top - 12 + dy
+    edges = cv2.inRange(frame.hsv[y:y+len(label), x-30:x+31], (11, 82, 70), (36, 255, 245))
+    columns = (edges > 0).sum(axis=0)
+    left, right = columns[:11].max(), columns[-11:].max()
+    if min(left, right) >= 60 and max(left, right) >= 100:
+        return score, (x, y + len(label) // 2)
+
+
 def _brothers(frame, status, squad, attempt, support):
     gold, silver, seal = status
     if seal is None or not (gold or silver):
         return None
     asuma = plate(frame, 'war_asuma', .60)
-    if seal > 60 and gold and silver and support < 2:
+    seek_support = seal > 60 and gold and silver and support < 2
+    if seek_support:
         if asuma:
             return '阿斯玛', asuma
+        covered = _covered_asuma(frame)
+        if covered and covered[0] >= .75:
+            return '阿斯玛', covered[1]
         anchor = plate(frame, 'war_gold', .63)
         if anchor and anchor[0] > 947:
             return '阿斯玛', (anchor[0] - 754, 244)
         if attempt % 3 < 2:
-            return '找阿斯玛', (42, 826, 885)
+            # 严重遮挡只用来决定挪动方向。没有参照时每轮换边，避免在左墙反复向左找。
+            right = covered[1][0] >= 680 if covered else attempt // 3 % 2 == 1
+            return '找阿斯玛', (607 if right else 42, 826, 885)
 
     # 可以同时支援同一个首领。优先选没人打的，再看当前视野里能否支援另一队。
     busy = [_busy(frame, key) for key in ('war_busy_gold', 'war_busy_silver')]
@@ -140,7 +168,8 @@ def _brothers(frame, status, squad, attempt, support):
     sea = cv2.inRange(frame.hsv[235:480, 470:967], (77, 60, 84), (124, 254, 255))
     if cv2.countNonZero(sea) > .81 * sea.size:
         return '从海边向左返回', (42, 824, 1940)
-    left = gold and (not silver or attempt // 2 % 2)
+    # 只剩搜索时与前两次支援搜寻共用三步周期。首领单独存活时沿用原来的搜寻方向。
+    left = attempt // 3 % 2 == 0 if seek_support else gold and (not silver or attempt // 2 % 2)
     return '找金银角', (35 if left else 603, 826, 970)
 
 

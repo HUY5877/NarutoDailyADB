@@ -1300,6 +1300,75 @@ def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     assert select(Frame(image), 2, 0)[0] == '再不斩'
 
 
+def covered_asuma(x=1183, y=176, *, missing=None, strong=True):
+    image = select_map(3, 'kinkaku', 'ginkaku')
+    for column in range(496, 565, 17):
+        image[40:55, column - 4:column + 4] = (22, 204, 245)
+    m = markers()['war_asuma']
+    # 顶部和底部被称号与角色遮挡，只剩中间两个字和部分金边。
+    image[y:y + 60, x-19:x+20] = 230
+    image[y+133:y+159, x-19:x+20] = 192
+    for letter, start, end in [('first', 65, 98), ('second', 98, 130)]:
+        if missing == letter:
+            continue
+        left = x + 125 if missing == 'split' and letter == 'first' else x - 24
+        image[y+start:y+end, left:left+48] = m[start:end, :, None] * 255
+        if not strong:
+            image[y+start:y+end:2, left:left+48] = 0
+    if missing != 'left':
+        image[y:y+157, x-26:x-23] = (13, 145, 207)
+    if missing != 'right':
+        image[y:y+142, x+22:x+25] = (13, 145, 207)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [440, 602, 1183])
+@pytest.mark.parametrize('dy', [-6, 0, 6])
+def test_asuma_covered_plate_requires_two_middle_letters_at_same_place(x, dy):
+    from naruto_team_raid.squad import plate_score
+
+    f = covered_asuma(x, 176 + dy)
+    assert plate_score(f, 'war_asuma')[0] < .60
+    for attempt in (0, 2, 5, 13):
+        assert select(f, 4, attempt, support=1) == ('阿斯玛', (x, 256 + dy))
+    assert select(f, 4, 1, support=2)[0] != '阿斯玛'
+
+
+@pytest.mark.parametrize('missing', ['first', 'second', 'left', 'right', 'split'])
+def test_asuma_one_letter_or_one_border_does_not_click(missing):
+    f = covered_asuma(missing=missing)
+    for i in range(6):
+        assert len(select(f, 4, i, support=1)[1]) == 3
+
+
+@pytest.mark.parametrize('x,side', [(716, 1), (440, -1)])
+def test_asuma_weak_match_can_only_guide_map_search(x, side):
+    f = covered_asuma(x, strong=False)
+    name, (dx, dy, ms) = select(f, 4, 0, support=1)
+    assert name == '找阿斯玛' and (dx - 328) * side > 0 and (dy, ms) == (826, 885)
+
+
+def test_asuma_blind_search_is_balanced_after_six_tries():
+    f = covered_asuma(missing='right')
+    moves = [select(f, 4, i, support=1)[1] for i in range(12)]
+    assert [x > 328 for x, _, _ in moves] == [False] * 3 + [True] * 3 + [False] * 3 + [True] * 3
+
+
+@pytest.mark.parametrize('missing', ['kinkaku', 'ginkaku', 'seal', 'cancel', 'confirm'])
+def test_asuma_partial_plate_does_not_override_stage_requirements(missing):
+    f = covered_asuma()
+    if missing == 'seal':
+        f.bgr[40:55, 491:569] = 0
+    elif missing in ('kinkaku', 'ginkaku'):
+        x, y = ORIGINS[missing]
+        h, w = markers()[missing].shape
+        f.bgr[y:y+h, x:x+w] = 0
+    else:
+        f.bgr[:] |= screen(missing)
+    action = select(Frame(f.bgr), 4, 0, support=1, stable_frames=6)
+    assert action is None or action[0] != '阿斯玛'
+
+
 def test_high_seals_favor_support_but_not_after_two_successful_support_battles():
     image = select_map(3, 'kinkaku', 'ginkaku', 'war_gold', 'war_silver', 'war_asuma')
     for x in range(496, 565, 17):
