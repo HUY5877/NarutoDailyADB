@@ -1492,6 +1492,69 @@ def test_partial_ring_ignores_dark_teammate_and_flash_and_yields_to_visible_feet
     assert fight.step(central, 11, (433, 43)) is None
 
 
+def obscured_beast_ring(case=None, x=1308, y=578):
+    image = screen(*([] if case == 'other_boss' else ['kinkaku_beast']))
+    if case != 'no_target':
+        # 橙黑轮廓出现在技能键左侧。纯白光和大片地火都不能当作目标。
+        image[298:482, 365:573] = (29, 39, 98)
+        if case != 'no_rim':
+            for i in range(375, 551, 34):
+                image[300:480, i:i+14] = (18, 76, 215)
+    if case == 'fire':
+        image[220:518, 300:823] = (14, 85, 220)
+    if case == 'red_cloud':
+        image[220:518, 623:860] = (29, 39, 98)
+    color = (163, 146, 32) if case == 'teammate' else (248, 222, 57)
+    cv2.ellipse(image, (x, y), (84, 28), 0, -80, 80, color, 9)
+    if case == 'upper_hidden':
+        image[y-44:y, x-4:x+96] = 0
+    if case == 'lower_hidden':
+        image[y:y+44, x-4:x+96] = 0
+    if case == 'blue_light':
+        image[y-14:y+14, x+6:x+66] = color
+    if case == 'other_player':
+        cv2.ellipse(image, (642, 508), (84, 28), 0, 0, 360, color, 10)
+    if case != 'no_button':
+        image[634:689, 1261:1311] = (10, 180, 235)
+    frame = Frame(image)
+    # 普通模板落在光效上，缺少本号亮色。
+    frame.feet = (1078, 494)
+    if case == 'impact':
+        frame.impact_flash = True
+    return frame
+
+
+def test_low_damage_checks_both_right_arcs_and_the_beast_across_the_field():
+    from naruto_team_raid.pursuit import verified_squad_feet
+
+    f = obscured_beast_ring()
+    assert verified_squad_feet(f) is None
+    fight = KinkakuBattle()
+    assert fight.step(f, 18, (433, 65)) is None
+    assert fight.step(f, 19, (433, 20), low_share=True) is None
+    assert fight.step(f, 22, (433, 16)) is None
+    x, y, ms = fight.step(f, 23, (433, 15), low_share=True)
+    assert x < 100 and 710 < y < 800 and 900 <= ms <= 1050
+    assert fight.step(f, 24, (433, 14), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', [
+    'other_boss', 'no_button', 'impact', 'no_target', 'no_rim', 'fire', 'red_cloud',
+    'teammate', 'upper_hidden', 'lower_hidden', 'blue_light', 'other_player',
+])
+def test_beast_recheck_rejects_ambiguous_feet_and_effects(case):
+    from naruto_team_raid.shinobi_war.battle import _beast_wall_ring
+
+    assert _beast_wall_ring(obscured_beast_ring(case)) is None
+
+
+@pytest.mark.parametrize('x,y', [(960, 580), (1090, 590), (1290, 438), (1308, 682)])
+def test_beast_recheck_does_not_apply_away_from_the_right_skill_buttons(x, y):
+    from naruto_team_raid.shinobi_war.battle import _beast_wall_ring
+
+    assert _beast_wall_ring(obscured_beast_ring(x=x, y=y)) is None
+
+
 def behind_joystick(color=(255, 226, 56)):
     image = screen('kinkaku_beast')
     # 金角的火焰遮住上半圈，右边是摇杆，只剩左下弧。

@@ -712,6 +712,36 @@ def _behind_skills(frame):
         return x + 1274, y + 478 + 4
 
 
+def _beast_wall_ring(frame):
+    """尾兽化金角把本号推到技能键后。只接受右上、右下两道青弧与左侧的橙黑色目标同时出现。"""
+    if frame.impact_flash or not frame.attack_button or not transformed(frame):
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .21 or not (1270 <= x <= 1332 and 502 <= y <= 630):
+        return
+    # 技能键后面有亮弧时，白绝、队友或场地也可能被普通脚圈模板命中。
+    row = y - 298
+    arc = blue[row-45:row+46, x-2:x+80]
+    top = cv2.countNonZero(arc[4:31])
+    bottom = cv2.countNonZero(arc[59:85])
+    if top < 140 or bottom < 75 or cv2.countNonZero(arc[33:58, 7:-10]) > 65:
+        return
+    blue[row-45:row+46, x-112:x+113] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    # 全屏白光与喷发的火柱也会染红场地。核对亮橙色轮廓紧邻的暗红色部分。
+    area = frame.hsv[215:520, 245:960]
+    hot = cv2.inRange(area, (2, 155, 130), (20, 255, 248))
+    if not 8000 <= cv2.countNonZero(hot) <= .20 * hot.size:
+        return
+    dark = cv2.inRange(area, (166, 105, 26), (179, 255, 136))
+    dark |= cv2.inRange(area, (0, 100, 31), (10, 255, 123))
+    if (cv2.countNonZero(dark) <= .23 * dark.size
+            and cv2.countNonZero(cv2.dilate(hot, np.ones((11, 11), np.uint8)) & dark) >= 2600):
+        return x, y
+
+
 def _behind_joystick(frame):
     """被金角击退到左墙后，火焰和摇杆可能只留下脚圈左下弧。"""
     ring = markers()['glow']
@@ -803,6 +833,8 @@ class KinkakuBattle:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
                 feet = verified_squad_feet(frame) if low_share else frame.feet
+                if not feet and low_share:
+                    feet = _beast_wall_ring(frame)
                 if not feet and not frame.feet:
                     feet = _behind_skills(frame) or _behind_joystick(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
