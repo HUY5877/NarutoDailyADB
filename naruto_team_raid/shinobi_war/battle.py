@@ -2,7 +2,9 @@
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
+from ..pursuit import (
+    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, squad_feet, verified_squad_feet,
+)
 from ..vision import markers
 
 
@@ -172,6 +174,89 @@ def brothers(frame):
         return gold is not None, silver is not None, seal
 
 
+def brothers_banner(frame):
+    # 开始战斗横幅尚未退场时摇杆可能无效。橙字和大面积白边要同时出现。
+    area = frame.hsv[288:513, 290:1110]
+    orange = cv2.inRange(area, (1, 110, 177), (31, 255, 255))
+    return (all(cv2.countNonZero(part) > 4000 for part in np.hsplit(orange, 5))
+            and cv2.countNonZero(cv2.inRange(area, (0, 0, 200), (179, 90, 255))) > 12000)
+
+
+def _gold_position(frame):
+    """第三阶段金角的黄发、紫衣、红白扇必须在一起。按躯干估计落脚处，遮挡时不猜。"""
+    hsv = frame.hsv
+    hair = cv2.inRange(hsv[176:505, 80:1360], (17, 65, 206), (34, 183, 255))
+    hair = cv2.morphologyEx(hair, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    targets = []
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(hair)[2][1:]:
+        if not (28 <= w <= 132 and 22 <= h <= 98 and 480 <= size <= 7800):
+            continue
+        x, y = int(x + 80 + w // 2), int(y + 176 + h // 2)
+        left = max(0, x - 204)
+        robe = cv2.inRange(hsv[y+26:y+186, left:x+205], (128, 32, 87), (148, 194, 245))
+        moments = cv2.moments(robe, binaryImage=True)
+        if not 1600 <= moments['m00'] <= 19000:
+            continue
+        cx = left + int(moments['m10'] / moments['m00'])
+        cy = y + 26 + int(moments['m01'] / moments['m00'])
+        x0, y0 = max(0, cx - 184), cy - 118
+        area = hsv[y0:cy+98, x0:cx+185]
+        red = cv2.inRange(area, (163, 105, 90), (179, 255, 255))
+        red |= cv2.inRange(area, (0, 105, 90), (4, 255, 255))
+        # 技能键的红边和白图案不能充当芭蕉扇。
+        red[max(0, 422-y0):, max(0, 1210-x0):] = 0
+        red[max(0, 510-y0):, max(0, 1075-x0):] = 0
+        white = cv2.inRange(area, (0, 0, 188), (179, 51, 255))
+        if (cv2.countNonZero(red) > 550
+                and cv2.countNonZero(white & cv2.dilate(red, np.ones((19, 19), np.uint8))) > 420):
+            targets.append((cx, cy + 100))
+    if len(targets) == 1:
+        return targets[0]
+
+
+def _burning_lane(frame):
+    # 只看地面的橙焰、黄芯和焦黑区域，避开技能键，排除全屏爆炸。
+    ground = frame.hsv[470:685, 240:1050]
+    fire = cv2.inRange(frame.hsv[350:730, 240:1050], (7, 175, 188), (34, 255, 255))
+    if (2500 <= cv2.countNonZero(fire[120:335]) <= 24000
+            and cv2.countNonZero(cv2.inRange(ground, (17, 163, 213), (34, 255, 255))) > 1000
+            and np.count_nonzero(ground[:, :, 2] < 84) > 12000):
+        return fire
+
+
+def brothers_recovery(frame):
+    """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
+    fire = _burning_lane(frame)
+    feet = verified_squad_feet(frame)
+    if not feet:
+        return 'blocked' if fire is not None else None
+    # 另一个角色和本号重叠时，常规模板可能落在脚圈上方。用同处的两道亮弧复核高度。
+    ring = _opening_edge(frame, score_limit=.32, edge=250, pixels=110)
+    if ring and abs(feet[0] - ring[0]) < 80 and abs(feet[1] - ring[1]) < 60:
+        feet = ring
+    x, y = feet
+    if fire is not None:
+        strip = fire[:, max(0, x-240-145):max(0, x-240+145)]
+        if np.count_nonzero(strip[max(0, y-350-55):y-350+55]) > 300:
+            for lane in (y-118, y+118):
+                if (405 <= lane <= 680
+                        and np.count_nonzero(strip[lane-350-45:lane-350+45]) < 100):
+                    return approach(feet, (x, lane))
+            return 'blocked'
+    pair = brothers(frame)
+    if not pair or not pair[0] or enemy_side(frame):
+        return
+    target = _gold_position(frame)
+    if not target:
+        return
+    dx = target[0] - x
+    if abs(dx) < 190 and abs(target[1] - y) < 65:
+        return 'attack'
+    # 留出近身攻击的距离，避免跑到首领背后。
+    goal = x + (1 if dx > 0 else -1) * max(0, abs(dx) - 115)
+    return approach(feet, (goal, target[1]))
+
+
 def _spawn(frame):
     # 进场时技能区可能挡住右下方的脚底光圈，只在出生区域检查亮蓝色。
     blue = player_glow(frame.hsv[677:762])
@@ -195,17 +280,17 @@ def _spawn(frame):
         return max(rings)[1]
 
 
-def _opening_edge(frame):
+def _opening_edge(frame, *, score_limit=.36, edge=300, pixels=200):
     # 镜头移到首领所在横排后，本号可能已在技能键后面。要求上下两道亮弧都在。
     blue = player_glow(frame.hsv[298:759])
     score, x, y = field_circle(blue, PLAYER_RING)
-    if score < .36 or abs(x - 720) < 300 or not 420 <= y < 645:
+    if score < score_limit or abs(x - 720) < edge or not 420 <= y < 645:
         return
     center = y - 298
     strip = blue[:, x - 76:x + 76]
     top = cv2.countNonZero(strip[center - 36:center - 21])
     bottom = cv2.countNonZero(strip[center + 21:center + 36])
-    if min(top, bottom) > 200 and cv2.countNonZero(strip[center - 7:center + 8]) < min(top, bottom):
+    if min(top, bottom) > pixels and cv2.countNonZero(strip[center - 7:center + 8]) < min(top, bottom):
         return x, y
 
 

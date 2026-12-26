@@ -4,8 +4,8 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, fireball_dodge, gourd_dodge, transformed,
-    upper_wall_ring, war_opening,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, brothers_banner, brothers_recovery,
+    fireball_dodge, gourd_dodge, transformed, upper_wall_ring, war_opening,
 )
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -33,6 +33,7 @@ class SquadBattle:
         self.last_progress = 0
         self.last_move = None
         self.last_fireball = -10
+        self.last_ground_fire = -10
         self.last_gourd = -10
         self.side = 1
         self.retries = 0
@@ -156,17 +157,34 @@ class SquadBattle:
                 feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
+        recovery = None
+        recent_fire = elapsed - self.last_ground_fire <= 4.5
+        if (self.target == '金银角' and elapsed > 3.3 and damage is not None
+                and (self.zeroes or low and self.hit and elapsed - self.last_progress >= 3)):
+            # 金角地火期间可能倒地，脚圈消失时短等一帧。起身后有明确目标才缩短追击间隔。
+            if frame.has('war_fireball', .90):
+                return
+            recovery = brothers_recovery(frame)
+            if recovery == 'blocked':
+                self.last_ground_fire = elapsed
+                return None if recent_fire else 'wait'
+            if recovery == 'attack':
+                return
+
         # 第三阶段支援阿斯玛也从左侧出生。先靠近再出招，避免被队友的奥义挡住视野后一直打空。
         # 如果已经按左下脚圈斜走过，不能再补一次横移。
         opening = self.target == '金银角' or (self.war_third and self.last_move is None)
         if opening and not self.opened and not self.hit and elapsed < 4:
-            if elapsed < 1.12:
+            if elapsed < 1.12 or (self.target == '金银角' and brothers_banner(frame)):
                 return 'wait'
             self.opened = True
             move = 602, 806, 860
-        elif self.last_move is not None and elapsed - self.last_move <= 3.85:
+        elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
             return
+        elif recovery and (recent_fire or self.zeroes >= 2 or low):
+            move = recovery
+            self.last_ground_fire = -10
         else:
             move = self.chase.follow(frame, elapsed)
             if move and self.target == '白绝' and not self.hit:
@@ -174,6 +192,8 @@ class SquadBattle:
             if not move and not self.chase.side and damage is None and self.target == '金银角':
                 move = self._return_from_wall(frame, elapsed, previous_wall)
             if not move and not self.chase.side and damage is not None:
+                if recent_fire:
+                    return
                 if self.zeroes >= 3 and elapsed > 3.3:
                     if self.low_ring and self._war_skirmish:
                         move = approach(self.low_ring[1], (724, 525))

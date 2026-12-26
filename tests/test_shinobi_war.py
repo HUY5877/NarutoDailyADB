@@ -4,7 +4,9 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.combat import HealthWatch
-from naruto_team_raid.shinobi_war.battle import FugukiCharge, KinkakuBattle, brothers, transformed
+from naruto_team_raid.shinobi_war.battle import (
+    FugukiCharge, KinkakuBattle, brothers, brothers_recovery, transformed,
+)
 from naruto_team_raid.shinobi_war.navigation import challenge_delay, select
 from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
@@ -141,6 +143,111 @@ def test_health_progress_and_missing_frames_break_stall_observation():
     assert not health.stalled(Frame(screen()), 9)
     for t in (10, 12, 14, 16, 21):
         assert not health.stalled(solo_scene(1316, 158), t)
+
+
+def gold_scene(feet=None, target=None, *, missing=None, fire=False):
+    frame = Frame(screen('ginkaku' if missing == 'gold' else 'kinkaku'))
+    frame.feet = None
+    if target:
+        x, y = target
+        if missing != 'hair':
+            frame.hsv[y-220:y-168, x-36:x+36] = (22, 110, 236)
+        if missing != 'robe':
+            frame.hsv[y-135:y-65, x-43:x+43] = (138, 83, 161)
+        if missing != 'fan':
+            fan = 1260 if missing == 'button' else x + 95
+            frame.hsv[y-108:y-57, fan:fan+47] = (171, 180, 168)
+            if missing != 'white':
+                frame.hsv[y-108:y-57, fan-23:fan] = (0, 20, 231)
+    if fire:
+        frame.hsv[505:555, 364:488] = (22, 221, 247)
+    if feet:
+        hue = 109 if missing == 'own' else 92
+        cv2.ellipse(frame.hsv, feet, (84, 28), 0, 0, 360, (hue, 140, 244), 10)
+    return frame
+
+
+def test_brothers_banner_delays_opening_without_repeating_the_move():
+    frame = gold_scene()
+    frame.hsv[325:380, 290:1110] = (15, 200, 233)
+    frame.hsv[380:409, 290:1110] = (0, 10, 245)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(frame, 1.53, None) == 'wait'
+    assert fight.step(frame, 1.9, (480, 0)) == 'wait'
+    assert fight.step(gold_scene(), 2.3, (480, 0)) == (602, 806, 860)
+    assert fight.step(gold_scene(), 3.6, (480, 0)) is None
+    assert SquadBattle(130, phase=3).step(frame, 1.53, (433, 46)) is None
+
+
+def test_brothers_knockdown_holds_blind_swipes_and_rechecks_after_getting_up():
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(gold_scene(), 1.53, None) == (602, 806, 860)
+    hidden = gold_scene(fire=True)
+    assert fight.step(hidden, 7.88, (480, 0)) == 'wait'
+    for t in (9, 11.53):
+        assert fight.step(hidden, t, (480, 0)) is None
+    assert fight.last_move == 1.53 and fight.retries == 0
+    clear = gold_scene((422, 532), (1130, 455))
+    x, y, ms = fight.step(clear, 13.73, (480, 0))
+    assert x > 328 and y < 800 and 800 < ms <= 1050
+    assert fight.step(clear, 15.5, (480, 0)) is None
+    assert fight.step(clear, 16.2, (480, 31)) is None
+
+
+@pytest.mark.parametrize('case', ['fresh', 'hidden', 'unknown', 'hit', 'too_soon', 'stale'])
+def test_brothers_only_shortens_cooldown_after_fire_with_current_evidence(case):
+    fight = SquadBattle(130, phase=3)
+    fight.last_move = 8
+    assert fight.step(gold_scene(fire=True), 8.8, (480, 0)) == 'wait'
+    frame = gold_scene(None if case == 'hidden' else (995, 449), (395, 583))
+    damage = {'unknown': None, 'hit': (480, 30)}.get(case, (480, 0))
+    if case == 'stale':
+        fight.last_move = 13
+    when = {'stale': 15, 'too_soon': 9.3}.get(case, 10.25)
+    move = fight.step(frame, when, damage)
+    if case == 'fresh':
+        assert move[0] < 328 and move[1] > 826
+    else:
+        assert move is None
+
+
+@pytest.mark.parametrize('missing', ['hair', 'robe', 'fan', 'white', 'button', 'gold', 'own'])
+def test_gold_recovery_requires_own_feet_and_unambiguous_boss(missing):
+    target = (1150, 570) if missing == 'button' else (975, 454)
+    assert brothers_recovery(gold_scene((410, 527), target, missing=missing)) is None
+
+
+def test_brothers_recovery_respects_arrow_and_melee_range(monkeypatch):
+    assert brothers_recovery(gold_scene((471, 543), (560, 545))) == 'attack'
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'left')
+    assert brothers_recovery(gold_scene((411, 525), (1080, 470))) is None
+
+
+def test_ground_flames_require_safe_lane_and_do_not_use_screen_flash():
+    # 脚圈中央已经被火光填满时不能据此选路。火在脚边且脚圈清晰时才尝试避让。
+    assert brothers_recovery(gold_scene((415, 532), fire=True)) == 'blocked'
+    frame = gold_scene((415, 532))
+    frame.hsv[505:560, 456:554] = (22, 221, 247)
+    move = brothers_recovery(frame)
+    assert move[0] == 328 and move[1] < 826
+    frame.hsv[381:435, 371:465] = (22, 230, 246)
+    assert brothers_recovery(frame)[1] > 826
+    frame.hsv[640:690, 371:465] = (22, 230, 246)
+    assert brothers_recovery(frame) == 'blocked'
+    frame.hsv[300:730] = (22, 230, 246)
+    assert brothers_recovery(frame) is None
+
+
+def test_brothers_low_share_rechecks_gold_even_after_early_hit():
+    fight = SquadBattle(130, phase=3)
+    frame = gold_scene((519, 565), (1060, 453))
+    for row, width in ((386, 189), (433, 130), (480, 40)):
+        frame.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    assert fight.step(frame, 6, (480, 40)) is None
+    assert fight.step(frame, 8.9, (480, 40)) is None
+    move = fight.step(frame, 9.5, (480, 40))
+    assert fight.damage_watch.active and move[0] > 328 and move[1] < 826
+    assert fight.step(frame, 11, (480, 40)) is None
 
 
 def zetsu_scene(feet=None, *, title=True, hue=92, offset=0):
