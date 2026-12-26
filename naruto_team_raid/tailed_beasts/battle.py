@@ -4,6 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
+from ..combat import HealthWatch
 from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
 from ..vision import markers
 
@@ -92,14 +93,42 @@ def _near_ground_fire(frame, feet):
     return False
 
 
-def _clear_burn(frame, ground_fire):
+def _grounded_host(frame, feet):
+    """击飞时青色脚圈仍留在地上。追加走位前核对上弧遮挡和圈上方的角色轮廓。"""
+    x, y = feet
+    if not (66 <= x <= 1373 and 425 <= y <= 700) or (x < 245 and y < 525) or (x > 1080 and y > 510):
+        return False
+    arc = cv2.inRange(frame.hsv[y-40:y-16, x-42:x+43], (85, 37, 165), (100, 255, 255))
+    if np.count_nonzero(arc.any(axis=0)) >= 70:
+        return False
+    # 脚圈两侧都得有轮廓。空地或只有一侧被老紫的火光盖住时不推杆。
+    area = frame.bgr[y-77:y-29, x-66:x+67]
+    edges = cv2.Canny(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), 55, 135)
+    return min(cv2.countNonZero(edges[:, :66]), cv2.countNonZero(edges[:, 67:])) >= 45
+
+
+def _burning_host(frame):
+    feet = verified_squad_feet(frame)
+    if not feet or not _grounded_host(frame, feet):
+        return
+    x, y = feet
+    body = frame.hsv[y-164:y-32, x-60:x+61]
+    yellow = cv2.inRange(body, (8, 118, 188), (34, 255, 255))
+    red = cv2.inRange(body, (0, 118, 162), (8, 255, 255))
+    if 250 <= cv2.countNonZero(yellow) <= 5500 and cv2.countNonZero(red) >= 400:
+        return feet
+
+
+def _clear_burn(frame, ground_fire, *, recent_burn=False):
     """老紫的个人灼烧和四尾的全队地火提示分开判断。"""
     burning = frame.has('roshi_burn', .84)
     hazard = False
-    if burning and first_stage(frame):
+    delayed = recent_burn and not burning
+    if (burning or delayed) and first_stage(frame):
         if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
             return
-        feet = squad_feet(frame)
+        # 个人灼烧文字可能早于回复点消失。文字已消失时还须在本号身上看到火焰。
+        feet = _burning_host(frame) if delayed else squad_feet(frame)
     elif ground_fire:
         # “靠近另外一侧的水元素”全队可见。只有本号身边有地火或已中灼烧才打断攻击。
         feet = verified_squad_feet(frame)
@@ -115,6 +144,8 @@ def _clear_burn(frame, ground_fire):
     white = cv2.inRange(frame.bgr[298:759], (210, 210, 210), (255, 255, 255))
     water = cv2.resize(markers()['roshi_water'] * 255, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     score, x, y = field_circle(white, water)
+    if delayed and (score < .72 or abs(feet[0] - x) > 300 or abs(feet[1] - y) > 120):
+        return
     if score >= .55 and cv2.countNonZero(player_glow(frame.hsv[y-24:y+24, x-82:x+82])) > 380:
         if abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52:
             return
@@ -140,6 +171,19 @@ def _upper_host_ring(frame, x, y):
     """枫跑到右上方时，确认技能键上方的橙圈。"""
     return (1150 <= x <= 1310 and 375 <= y <= 430 and first_stage(frame)
             and _host_ring_colors(frame, x, y, 800))
+
+
+def _full_bar_move(frame):
+    """第一名始终是满条，首领血条连续不动时才复核距离。"""
+    feet = verified_squad_feet(frame)
+    if not feet or not _grounded_host(frame, feet):
+        return
+    orange = cv2.inRange(frame.hsv[298:759], (0, 65, 209), (32, 255, 255))
+    score, x, y = field_circle(orange, _HOST)
+    if score < .63 or not _host_ring_colors(frame, x, y, 500):
+        return
+    if abs(feet[0] - x) >= 160 or abs(feet[1] - y) >= 65:
+        return approach(feet, (x, y))
 
 
 def _airborne_host_move(frame, *, feet=None):
@@ -245,6 +289,8 @@ class HostBattle:
         self.last_progress = 0
         self.last_move = 0
         self.last_recovery = -10
+        self.last_burn = None
+        self.health = None
         self.fire_until = -1
         self.right_ring = None
         self.can_search = True
@@ -281,10 +327,16 @@ class HostBattle:
         missed = not self.hit and damage is not None and damage[1] == 0
         missed_tail = missed and second_stage(frame)
         missed_host = missed and first_stage(frame)
+        if damage is None or damage[1] < 180 or not first_stage(frame) or frame.impact_flash:
+            self.health = None
         if frame.impact_flash and first_stage(frame):
             self.pursuit.side = None
             self.right_ring = None
             return
+        if frame.has('roshi_burn', .84) and first_stage(frame):
+            self.last_burn = elapsed
+        if self.last_burn is not None and (elapsed - self.last_burn > 9 or not first_stage(frame)):
+            self.last_burn = None
         if frame.has('tail_ground_fire', .62) and second_stage(frame):
             # 提示消失后场地仍可能有火，须在新帧重新定位本号和地火。
             self.fire_until = elapsed + 8
@@ -302,9 +354,10 @@ class HostBattle:
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
-            recovery = _clear_burn(frame, ground_fire)
+            recovery = _clear_burn(frame, ground_fire, recent_burn=self.last_burn is not None)
             if recovery:
                 self.can_search = False
+                self.last_burn = None
                 self.last_recovery = self.last_move = elapsed
                 return recovery
         move = self.pursuit.follow(frame, elapsed)
@@ -330,12 +383,22 @@ class HostBattle:
         move = None
         if not first_stage(frame):
             return
+        if self.hit and self.width >= 180:
+            if damage is None:
+                return
+            if self.health is None:
+                self.health = HealthWatch()
+            if self.health.stalled(frame, elapsed) and elapsed - self.last_move > 7.5:
+                return _full_bar_move(frame)
+            return
         if missed:
             # 被击退或封印后，不能假定上次摇杆已把本号带到了另一侧。
             # 一旦看清过本号，后面只能靠新位置纠偏，不能沿旧方向来回搜索。
             feet = verified_squad_feet(frame)
             if feet:
                 self.can_search = False
+                if self.last_burn is not None and feet[1] >= 525 and not _grounded_host(frame, feet):
+                    return
         if low_share:
             # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。
             move = (_airborne_host_move(frame, feet=verified_squad_feet(frame))
@@ -360,9 +423,6 @@ class HostBattle:
                     return 604, 843, 965
                 return
             feet = frame.feet
-            if self.hit and self.width >= 180 and not feet:
-                # 第一名橙条始终满格。全屏特效有时连阶段标题也会遮住，满条本身不能证明打空。
-                return
             if feet and abs(feet[0] - 720) > 220:
                 self.side = 1 if feet[0] < 720 else -1
             move = (328 + self.side * 276, 843, 965)

@@ -399,6 +399,114 @@ def test_no_detour_when_feet_hidden_or_already_on_recovery_point(feet):
     assert HostBattle().step(recovery_scene(feet=feet), 20, (438, 53)) is None
 
 
+def draw_host_stance(f, x, y, *, flying=False, dark=False, fire=False):
+    color = (197, 150, 32) if dark else (255, 224, 75)
+    cv2.ellipse(f.bgr, (x, y), (84, 28), 0, 0, 360, color, 9)
+    if flying:
+        return
+    for offset in (-25, 25):
+        cv2.rectangle(f.bgr, (x+offset-10, y-94), (x+offset+10, y-4), (177, 155, 160), -1)
+    if fire:
+        cv2.circle(f.bgr, (x, y-115), 27, (43, 61, 240), -1)
+        cv2.circle(f.bgr, (x+12, y-94), 19, (32, 133, 255), -1)
+
+
+def delayed_water(case=''):
+    pad = 530 if case == 'far' else 847
+    f = recovery_scene(feet=None, pad_x=pad, missing='roshi_burn')
+    if case == 'no-water':
+        f.bgr[488:556, pad-105:pad+105] = 0
+    if case == 'no-notice':
+        f.mask[180:245] = 0
+    if case == 'no-stage':
+        f.mask[:55] = 0
+    if case != 'no-feet':
+        draw_host_stance(f, 986, 456, flying=case == 'flying', dark=case == 'ally', fire=case != 'no-flame')
+    if case == 'impact':
+        f.impact_flash = True
+    return f
+
+
+def test_roshi_delayed_water_needs_recent_burn_and_visible_fire_on_grounded_player():
+    b = HostBattle()
+    assert b.step(scene('six_hosts', 'roshi_burn'), 6.98, (433, 12)) is None
+    x, y, ms = b.step(delayed_water(), 15.81, (433, 20))
+    assert 100 < x < 240 and y > 940 and 320 < ms < 550
+    assert b.step(delayed_water(), 19.8, (433, 20)) is None
+    assert b.step(delayed_water(), 25.2, (433, 21)) is None
+
+
+@pytest.mark.parametrize('case', ['no-burn', 'no-flame', 'no-water', 'no-notice', 'no-stage', 'no-feet',
+                                  'expired', 'ally', 'flying', 'impact', 'far', 'changed-stage'])
+def test_roshi_delayed_water_rejects_teammate_fire_cutscene_and_expired_sign(case):
+    b = HostBattle()
+    if case != 'no-burn':
+        b.step(scene('six_hosts', 'roshi_burn'), 7, (433, 13))
+    if case == 'changed-stage':
+        b.step(scene('four_beasts'), 8, (433, 15))
+    assert b.step(delayed_water(case), 16.1 if case == 'expired' else 15, (433, 20)) is None
+
+
+def full_host_scene(case='', *, own=784, target=488):
+    f = scene('four_beasts' if case == 'stage' else 'six_hosts')
+    if case != 'no-health':
+        f.bgr[749:757, 269:810] = (23, 171 if case == 'progress' else 93, 255)
+    if case != 'no-feet':
+        draw_host_stance(f, own, 566, flying=case == 'air', dark=case == 'ally')
+    if case != 'no-target':
+        if case != 'no-rim':
+            cv2.ellipse(f.bgr, (target, 540), (94, 34), 0, 0, 360, (36, 64, 200), -1)
+        if case != 'no-core':
+            cv2.ellipse(f.bgr, (target, 540), (74, 23), 0, 0, 360, (94, 196, 255), -1)
+    if case == 'impact':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('own,target,side', [(784, 488, -1), (520, 1000, 1)])
+def test_full_damage_row_uses_stalled_boss_health_and_current_two_rings(own, target, side):
+    battle = HostBattle()
+    f = full_host_scene(own=own, target=target)
+    for sec in (10, 12, 14, 16, 17.4):
+        assert battle.step(f, sec, (386, 189)) is None
+    x, y, ms = battle.step(f, 18, (386, 189))
+    assert (x - 328) * side > 180 and 700 <= y <= 826 and 360 <= ms <= 1050
+    for sec in (19, 20, 21, 22, 23, 24):
+        assert battle.step(f, sec, (386, 189)) is None
+
+
+@pytest.mark.parametrize('case', ['air', 'ally', 'no-feet', 'no-target', 'no-rim', 'no-core',
+                                  'no-health', 'stage', 'progress', 'impact', 'aligned', 'skill', 'missing'])
+def test_full_damage_row_does_not_send_blind_inputs(case):
+    battle = HostBattle()
+    f = full_host_scene()
+    for sec in (10, 12, 14, 16):
+        assert battle.step(f, sec, (386, 189)) is None
+    f = full_host_scene(case, own=1138 if case == 'skill' else 784, target=850 if case == 'aligned' else 488)
+    assert battle.step(f, 18, None if case == 'missing' else (386, 189)) is None
+
+
+@pytest.mark.parametrize('gap', ['unknown', 'progress', 'timer', 'flash', 'stage', 'other-row'])
+def test_full_damage_row_discards_stale_health_across_a_gap(gap):
+    b = HostBattle()
+    full = (386, 189)
+    f = full_host_scene()
+    for t in (10, 12, 14, 16):
+        assert b.step(f, t, full) is None
+    if gap != 'timer':
+        d = {'unknown': None, 'other-row': (433, 25)}.get(gap, full)
+        assert b.step(full_host_scene('impact' if gap == 'flash' else gap), 17, d) is None
+    assert b.step(f, 20 if gap == 'timer' else 18, full) is None
+
+
+def test_host_with_recent_burn_avoids_steering_during_knockback_then_rechecks():
+    b = HostBattle()
+    zero = (433, 0)
+    assert b.step(scene('six_hosts', 'roshi_burn'), 4, zero) is None
+    assert b.step(full_host_scene('air'), 10, zero) is None
+    assert b.step(full_host_scene(), 11.2, zero)[0] < 328
+
+
 def ground_fire_scene(*, warning=True, ring=True, fire=482, water=False, stage='four_beasts'):
     f = scene(stage, *(['tail_ground_fire'] if warning else []))
     f.feet = None
