@@ -792,6 +792,38 @@ def test_share_alone_never_triggers_a_trunk_turn(case):
     assert fight.step(f, 12, bar) is None
 
 
+def test_disabled_statue_clears_old_corner_and_share_before_white_mask(monkeypatch):
+    fight = SquadBattle(140, phase=3)
+    assert fight.step(trunk_scene(width=25), 7, (480, 25)) is None
+    right = trunk_scene(width=21)
+    clipped_ring(right, 1301)
+    assert fight.step(right, 11, (480, 21)) is None
+    assert fight.damage_watch.active and fight.strategy.corner == ('right', 11)
+    exhausted = trunk_scene('right', width=19, green=161)
+    exhausted.mask[:260] = scene('masked_man', 'statue_exhausted').mask[:260]
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'left')
+    fight.strategy.pursuit.side = 'left'
+    fight.strategy.pursuit.last_seen = 12
+    assert fight.step(exhausted, 13, (480, 19)) == 'wait'
+    assert not fight.damage_watch.active and fight.strategy.trunk_bar is None
+    assert fight.strategy.corner is None and fight.strategy.pursuit.side is None
+    assert fight.step(exhausted, 14, (480, 19)) == 'wait'
+    assert fight.step(trunk_scene(title=False), 15, (480, 18)) is None
+    assert not fight.damage_watch.active
+
+
+def test_visible_player_in_field_overrides_false_right_corner_during_low_damage():
+    fight = SquadBattle(140, phase=3)
+    assert fight.step(trunk_scene(width=30), 4, (480, 30)) is None
+    for t in [8, 11]:
+        f = trunk_scene(width=25)
+        clipped_ring(f, 1301)
+        f.feet = (470, 647)
+        cv2.ellipse(f.bgr, f.feet, (69, 21), 0, 0, 360, (245, 220, 80), 6)
+        assert fight.step(f, t, (480, 25)) is None
+        assert fight.damage_watch.active and fight.strategy.corner is None
+
+
 def test_declining_share_rechecks_host_alignment_despite_changing_bar_width():
     fight = SquadBattle(140, phase=1)
     for t, width in [(4, 49), (6, 38), (8, 25)]:

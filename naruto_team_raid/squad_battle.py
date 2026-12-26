@@ -108,7 +108,10 @@ class SquadBattle:
         if self.strategy is None:
             self._identify(frame)
         if self.strategy is not None:
-            return self.strategy.step(frame, elapsed, damage, low_share=low)
+            action = self.strategy.step(frame, elapsed, damage, low_share=low)
+            if action == 'wait' and self.damage_watch.share is not None:
+                self.damage_watch = LowDamageWatch()
+            return action
         previous_wall, self.wall_ring = self.wall_ring, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。

@@ -540,9 +540,17 @@ class StatueBattle:
         return elapsed - self.trunk_changed <= 3
 
     def step(self, frame, elapsed, damage, *, low_share=False):
-        """返回摇杆终点和持续毫秒数，'wait' 表示等待开场，None 表示正常出招。"""
+        """返回摇杆终点和持续毫秒数，'wait' 表示暂停出招，None 表示正常出招。"""
         previous, obscured = self.corner, self.obscured
         self.corner = self.obscured = None
+        if frame.has('statue_exhausted', .80) and final_stage(frame):
+            # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
+            self.pursuit = Pursuit()
+            self.trunk_bar = None
+            self.trunk_changed = -10
+            self.last_progress = elapsed
+            self.zeros = 0
+            return 'wait'
         if damage is None:
             self.zeros = 0
         elif damage[1] > 0:
@@ -576,6 +584,10 @@ class StatueBattle:
                         and elapsed - self.last_progress >= 5 and _dim_left_ring(frame)):
                     side = 'left'
                 if side:
+                    # 中间有清晰的本号脚圈时，技能键旁的蓝光不能当作另一个墙角的本号。
+                    feet = verified_squad_feet(frame) if low_share else None
+                    if feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
+                        return
                     self.corner = side, elapsed
                     # 普攻键会隔帧遮住脚圈。仍须在当前帧看见同侧脚圈，才允许摇杆回场。
                     same = previous and previous[0] == side and 0 < elapsed - previous[1] <= 5
