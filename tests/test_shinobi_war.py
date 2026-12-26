@@ -531,6 +531,18 @@ def test_kinkaku_rejoins_from_left_after_earning_damage_then_getting_knocked_bac
     assert fight.step(f, 78, (480, 77)) is None
 
 
+def test_kinkaku_uses_low_share_to_check_left_wall_before_regular_timeout():
+    fight = SquadBattle(130, phase=4)
+    f = behind_joystick()
+    f.bgr[413:420, 32:221] = (18, 83, 224)
+    f.bgr[460:467, 32:160] = (18, 83, 224)
+    assert fight.step(f, 40, (480, 58)) is None
+    assert fight.step(f, 42, (480, 55)) is None
+    move = fight.step(f, 44, (480, 53))
+    assert fight.damage_watch.active and move[0] > 520 and move[1] < 826
+    assert fight.step(f, 45, (480, 50)) is None
+
+
 def test_kinkaku_joystick_arc_ignores_dark_rings_flashes_and_visible_central_player():
     fight = KinkakuBattle()
     assert fight.step(behind_joystick(), 3, (480, 63)) is None

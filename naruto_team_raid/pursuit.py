@@ -47,6 +47,18 @@ def squad_feet(frame):
     return feet
 
 
+def verified_squad_feet(frame):
+    """复查低伤害时排除队友暗蓝圈和整片技能白光。"""
+    feet = squad_feet(frame)
+    if feet:
+        x, y = feet
+        glow = player_glow(frame.hsv[y-35:y+36, max(0, x-90):x+91])
+        if (cv2.countNonZero(glow) >= 150
+                and frame.hsv[y-10:y+11, max(0, x-39):x+40, 2].mean() < 220):
+            return feet
+    return small_player_feet(frame, .45)
+
+
 def approach(feet, target):
     """按小战场地的纵向透视校正方向，近距离只走一小步。"""
     dx = target[0] - feet[0]

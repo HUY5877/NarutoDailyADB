@@ -3,12 +3,44 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_team_raid.member import RaidMember, player_defeated
+from naruto_team_raid.member import LowDamageWatch, RaidMember, player_defeated
 from naruto_team_raid.vision import Frame, markers
 
 
 def blank():
     return np.zeros((810, 1440, 3), np.uint8)
+
+
+def team_bars(*widths):
+    image = blank()
+    for y, width in zip((386, 433, 480), widths):
+        image[y+27:y+34, 32:32+width] = (18, 83, 224)
+    return Frame(image)
+
+
+def test_low_share_normalizes_all_rows_and_follows_ranking_changes():
+    watch = LowDamageWatch()
+    assert not watch.observe(team_bars(189, 188, 75), 1, (433, 188))
+    assert not watch.observe(team_bars(189, 144, 73), 3, (480, 73))
+    assert watch.share == pytest.approx(73 / (189 + 144 + 73))
+    assert watch.observe(team_bars(189, 101, 49), 6, (480, 49))
+    assert watch.observe(team_bars(189, 130, 50), 7, (480, 50))
+    assert not watch.observe(team_bars(189, 135, 74), 8, (480, 74))
+    assert not watch.observe(team_bars(189, 100, 50), 11, (386, 189))
+
+
+@pytest.mark.parametrize('damage,widths', [
+    (None, (189, 100, 38)), ((480, 0), (189, 100, 0)), ((480, 38), (120, 120, 38)),
+    ((480, 38), (189, 30, 38)), ((480, 38), (189, 0, 38)), ((480, 85), (189, 100, 85)),
+])
+def test_missing_or_invalid_rankings_and_normal_share_reset_low_watch(damage, widths):
+    watch = LowDamageWatch()
+    frame = team_bars(189, 100, 38)
+    assert not watch.observe(frame, 1, (480, 38))
+    assert not watch.observe(team_bars(*widths), 4, damage)
+    assert not watch.observe(frame, 5, (480, 38))
+    assert not watch.observe(frame, 12, (480, 38))
+    assert watch.observe(frame, 15, (480, 38))
 
 
 def stamp(image, template, x, y):

@@ -9,6 +9,7 @@ from naruto_team_raid.tailed_beasts.battle import (
 from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.tailed_beasts.raid import BeastFrame
 from naruto_team_raid.captain import _avoid_menu
+from naruto_team_raid.squad_battle import SquadBattle
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 
 
@@ -681,6 +682,65 @@ def test_tail_does_not_steer_by_uncertain_half_ring_or_unconfirmed_zero(case, x)
     assert fight.step(f, 6, damage) is None
 
 
+def trunk_scene(side=None, *, width=14, green=80, title=True):
+    f = scene('masked_man', *(['statue_trunk_bar'] if title else []))
+    f.feet = None
+    for y, length in zip((386, 433, 480), (189, 121, width)):
+        f.bgr[y+27:y+34, 32:32+length] = (18, 83, 224)
+    f.bgr[749:757, 284:755] = (17, green, 246)
+    if side in ('left', 'both'):
+        ring = markers()['ring']
+        h, w = ring.shape
+        f.bgr[736:736+h, 77:77+w][ring > 0] = (114, 100, 47)
+    if side in ('right', 'both', 'partial', 'ally'):
+        # 右侧普攻键外的上弧及其左下方露出的下弧。
+        cv2.ellipse(f.bgr, (1404, 652), (8, 8), 0, 0, 360,
+                    (171, 99, 35) if side == 'ally' else (164, 150, 69), -1)
+        if side != 'partial':
+            cv2.ellipse(f.bgr, (1380, 677), (14, 5), 0, 0, 360, (109, 102, 56), -1)
+    return f
+
+
+@pytest.mark.parametrize('side,x', [('left', 566), ('right', 114)])
+def test_low_share_after_hit_checks_trunk_health_and_covered_player_ring(side, x):
+    fight = SquadBattle(140, phase=3)
+    assert fight.step(trunk_scene(width=116), 3, (480, 116)) is None
+    assert fight.step(trunk_scene(width=49), 8, (480, 49)) is None
+    assert fight.step(trunk_scene(width=17), 10, (480, 17)) is None
+    move = fight.step(trunk_scene(side, green=125), 12, (480, 14))
+    assert fight.damage_watch.active and move[0] == x and move[1] < 826
+    assert fight.step(trunk_scene(side, green=148), 13, (480, 14)) is None
+
+
+@pytest.mark.parametrize('case', ['partial', 'ally', 'both', 'flash', 'center', 'unreadable',
+                                  'no-health-change', 'different-target', 'gaining', 'burst', 'ordinary'])
+def test_share_alone_never_triggers_a_trunk_turn(case):
+    fight = SquadBattle(140, phase=3)
+    start = 110 if case in ('burst', 'ordinary') else 15
+    assert fight.step(trunk_scene(width=start), 8, (480, start)) is None
+    width = {'ordinary': 98, 'gaining': 30}.get(case, 14)
+    f = trunk_scene(case if case in ('partial', 'ally', 'both') else 'right', width=width,
+                    green=80 if case == 'no-health-change' else 125, title=case != 'different-target')
+    if case == 'flash':
+        f.bgr[610:702, 1360:] = (210, 195, 80)
+    if case == 'center':
+        f.feet = (710, 578)
+    bar = None if case == 'unreadable' else (480, width)
+    assert fight.step(f, 12, bar) is None
+
+
+def test_declining_share_rechecks_host_alignment_despite_changing_bar_width():
+    fight = SquadBattle(140, phase=1)
+    for t, width in [(4, 49), (6, 38), (8, 25)]:
+        f = airborne_host('dim')
+        f.bgr[413:420, 32:221] = (18, 83, 224)
+        f.bgr[460:467, 32:162] = (18, 83, 224)
+        move = fight.step(f, t, (480, width))
+        if t < 8:
+            assert move is None
+    assert move[0] > 510 and move[1] < 826
+
+
 @pytest.mark.parametrize('x,expected', [(11, (566, 665, 1290)), (1301, (114, 649, 1570))])
 def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
     f = scene('masked_man')
@@ -690,6 +750,15 @@ def test_statue_recovers_after_two_clipped_rings_on_stalled_damage(x, expected):
     assert fight.step(f, 9, (438, 88)) is None
     assert fight.step(f, 10, (438, 86)) == expected
     assert fight.step(f, 11, (438, 86)) is None
+
+
+def test_statue_does_not_combine_two_corner_sightings_after_a_long_gap():
+    right = scene('masked_man')
+    clipped_ring(right, 1301)
+    fight = StatueBattle()
+    assert fight.step(right, 2, (480, 50)) is None
+    assert fight.step(right, 10, (480, 41)) is None
+    assert fight.step(right, 11, (480, 40)) == (114, 649, 1570)
 
 
 def test_statue_rechecks_the_same_edge_after_one_dim_frame():

@@ -110,6 +110,7 @@ ORIGINS = {
     'beast_shura_mission': (555, 148),
     'squad_not_captain': (620, 380), 'squad_wait_captain': (570, 383),
     'four_beasts': (604, 12),
+    'statue_trunk_bar': (629, 710),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),

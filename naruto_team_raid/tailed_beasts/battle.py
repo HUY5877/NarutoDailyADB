@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
 from ..vision import markers
 
 
@@ -203,7 +203,7 @@ class HostBattle:
             return 'wait'
         return 606, 841, 1150
 
-    def step(self, frame, elapsed, damage):
+    def step(self, frame, elapsed, damage, *, low_share=False):
         if damage is not None:
             width = damage[1]
             if width > 0:
@@ -248,17 +248,22 @@ class HostBattle:
             # 两帧都卡在上排同一侧时斜向回场，不沿用上次搜索后的反方向。
             move = approach((1306, 456), (690, 560))
         stalled = elapsed - max(self.last_progress, self.last_move) > (9 if self.hit else 5)
-        stalled_tail = stalled and self.hit and damage is not None and second_stage(frame)
+        stalled_tail = (stalled or low_share) and self.hit and damage is not None and second_stage(frame)
         if not move and (stalled_tail or (missed_tail and elapsed - self.last_move >= 4)):
             # 开场被打断或命中后被四尾击退。伤害还在变化时不要打断连招。
-            feet = frame.feet or _tail_lower_feet(frame)
+            feet = (verified_squad_feet(frame) if low_share else frame.feet) or _tail_lower_feet(frame)
             if feet and feet[1] >= 650:
                 move = approach(feet, (724, 560))
+        if not move and low_share and first_stage(frame):
+            # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。
+            move = _airborne_host_move(frame) or _right_host_move(frame) or _host_move(frame, require_target=True)
+            if move == 'attack':
+                return
         if not move and missed_host and elapsed - self.last_progress >= 5 and elapsed - self.last_move >= 3:
             move = _airborne_host_move(frame)
         if not move and missed_host and elapsed - self.last_progress >= 8:
             move = _right_host_move(frame)
-        if not move and stalled and (damage is not None or self.hit) and first_stage(frame):
+        if not move and not low_share and stalled and (damage is not None or self.hit) and first_stage(frame):
             # 占比很低时橙条会短到读不出来。已命中过人柱力时只依靠当前敌我脚圈追击。
             move = _host_move(frame, require_target=damage is None)
             if move == 'attack':
@@ -267,7 +272,7 @@ class HostBattle:
             feet = frame.feet
             if feet and abs(feet[0] - 720) > 570:
                 move = (604 if feet[0] < 720 else 52), 843, 965
-        if not move and damage is not None and stalled:
+        if not move and damage is not None and stalled and not low_share:
             feet = frame.feet
             # 开场移动常被击退打断。特效遮住脚圈时再看几帧，不能假定已经走到了右侧。
             if feet and abs(feet[0] - 720) > 220:
@@ -407,6 +412,50 @@ def _dim_left_ring(frame):
     return score > .34 and y + h // 2 >= 45 and cv2.countNonZero(cyan[y:y+h, x:x+w] & ring) >= 200
 
 
+def _trunk_left_ring(frame):
+    """躯干战左下角的雨幕会压暗脚圈。底边被裁切时仍要看到本号的亮弧。"""
+    area = frame.hsv[717:, :258]
+    cyan = cv2.inRange(area, (85, 32, 90), (103, 255, 255))
+    if cv2.countNonZero(cyan) > 3400:
+        return False
+    if _bottom_ring(area[-52:]):
+        return True
+    ring = markers()['ring']
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED))
+    h, w = ring.shape
+    overlap = cyan[y:y+h, x:x+w] & ring
+    return (score >= .42 and cv2.countNonZero(overlap[:, :w//2]) >= 135
+            and cv2.countNonZero(overlap[:, w//2:]) >= 135)
+
+
+def _trunk_right_ring(frame):
+    """普攻键盖住右墙脚圈左半边。右上弧的左下方还应露出一段下弧。"""
+    area = frame.hsv[595:730, 1360:]
+    cyan = cv2.inRange(area, (84, 28, 85), (105, 255, 255))
+    if cv2.countNonZero(cyan) > 2200:
+        return False
+    arc = cv2.inRange(area[:, 22:], (85, 40, 119), (100, 255, 255))
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(arc)[2][1:]:
+        if not (11 <= w <= 36 and 10 <= h <= 29 and 80 <= size <= 580 and x + w < 54):
+            continue
+        center = int(y + h // 2)
+        if (25 <= center <= 95 and cv2.countNonZero(cyan[center+14:center+37, 4:43]) >= 105
+                and cv2.countNonZero(cyan[center-3:center+11, 4:25]) < 50
+                and cv2.countNonZero(cyan[center+16:center+38, 50:]) < 65):
+            return True
+    return False
+
+
+def _trunk_edge(frame):
+    if frame.feet and 285 <= frame.feet[0] <= 1155:
+        return
+    left, right = _trunk_left_ring(frame), _trunk_right_ring(frame)
+    if left != right:
+        side = 'left' if left else 'right'
+        if not frame.feet or (frame.feet[0] < 285) == left:
+            return side
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -421,8 +470,27 @@ class StatueBattle:
         self.last_progress = 0
         self.corner = self.obscured = None
         self.pursuit = Pursuit()
+        self.trunk_bar = None
+        self.trunk_changed = -10
 
-    def step(self, frame, elapsed, damage):
+    def _trunk_progress(self, frame, elapsed):
+        # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
+        label = frame.find('statue_trunk_bar', (570, 672, 833, 754), .72)
+        if not label:
+            return False
+        y = label[1]
+        bar = frame.bgr[y+24:y+32, 284:755]
+        if np.count_nonzero(bar.max(axis=2) > 151) < bar.shape[0] * bar.shape[1] * .65:
+            return False
+        color = cv2.mean(bar)[:3]
+        if self.trunk_bar:
+            last, previous = self.trunk_bar
+            if 0 < elapsed - last <= 8 and max(abs(a - b) for a, b in zip(color, previous)) > 3:
+                self.trunk_changed = elapsed
+        self.trunk_bar = elapsed, color
+        return elapsed - self.trunk_changed <= 3
+
+    def step(self, frame, elapsed, damage, *, low_share=False):
         """返回摇杆终点和持续毫秒数，'wait' 表示等待开场，None 表示正常出招。"""
         previous, obscured = self.corner, self.obscured
         self.corner = self.obscured = None
@@ -436,6 +504,7 @@ class StatueBattle:
             self.zeros = 0
         elif not self.hit:
             self.zeros += 1
+        attacking_trunk = self._trunk_progress(frame, elapsed) if self.hit else False
         if elapsed < self.next_move:
             self.pursuit.observe(frame, elapsed)
             return
@@ -449,16 +518,21 @@ class StatueBattle:
             if self.pursuit.side:
                 return
             if not move and self.hit and damage and damage[1] and final_stage(frame):
+                edge = _trunk_edge(frame) if low_share and attacking_trunk else None
                 side = _corner(frame)
+                if edge and side and edge != side:
+                    return
+                side = side or edge
                 if (not side and previous and previous[0] == 'left' and 0 < elapsed - previous[1] <= 3
                         and elapsed - self.last_progress >= 5 and _dim_left_ring(frame)):
                     side = 'left'
                 if side:
                     self.corner = side, elapsed
                     # 普攻键会隔帧遮住脚圈。仍须在当前帧看见同侧脚圈，才允许摇杆回场。
-                    same = previous and previous[0] == side
+                    same = previous and previous[0] == side and 0 < elapsed - previous[1] <= 5
                     repeated = obscured and obscured[0] == side and elapsed - obscured[1] <= 2.8
-                    if (same or repeated) and elapsed - self.last_progress >= 5:
+                    verified = edge == side and elapsed - self.last_progress >= 3
+                    if verified or ((same or repeated) and elapsed - self.last_progress >= 5):
                         self.last_progress = elapsed
                         move = (566, 665, 1290) if side == 'left' else (114, 649, 1570)
                 elif previous and elapsed - previous[1] <= 1.6:

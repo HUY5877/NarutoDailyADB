@@ -133,6 +133,9 @@ class SquadFight(Combat):
             if self.battle.target in ('白绝', '人柱力') and not self.reported_damage:
                 LOGGER.info('%s·%s，开场 %.1f 秒走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
                             self.raid.name, self.battle.target, now - self.started, *move)
+            elif self.battle.damage_watch.active:
+                LOGGER.info('%s·%s，本号伤害占比估计 %.1f%%，复查后走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
+                            self.raid.name, self.battle.target, self.battle.damage_watch.share * 100, *move)
             self.raid.pause(.22)
         else:
             self.attack(tap)

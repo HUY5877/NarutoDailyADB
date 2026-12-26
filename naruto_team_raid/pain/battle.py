@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from ..pursuit import Pursuit, approach, field_circle, small_player_feet, squad_feet
+from ..pursuit import Pursuit, approach, field_circle, small_player_feet, squad_feet, verified_squad_feet
 
 _ENEMY = cv2.ellipse(np.zeros((50, 110), np.uint8), (55, 25), (40, 13), 0, 0, 360, 255, -1)
 
@@ -48,7 +48,7 @@ class PainBattle:
         self.last_seen = 0
         self.direction = 1
 
-    def step(self, frame, elapsed, damage):
+    def step(self, frame, elapsed, damage, *, low_share=False):
         if damage and damage[1] > 0:
             self.hit = True
         self.zeroes = self.zeroes + 1 if damage and damage[1] == 0 else 0
@@ -85,6 +85,11 @@ class PainBattle:
                     if feet and abs(feet[0] - 720) > 180:
                         self.direction = 1 if feet[0] < 720 else -1
                     move = 328 + self.direction * 276, 818, 805
+            elif low_share and self.hit:
+                feet = verified_squad_feet(frame)
+                target = _enemy_feet(frame) if feet else None
+                if target and not _in_range(feet, target):
+                    move = approach(feet, target)
             elif self.hit and since >= 7:
                 # 占比第一时橙条会一直满格，不能凭满格认定每秒都在命中。
                 feet = small_player_feet(frame)

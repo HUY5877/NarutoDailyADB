@@ -2,27 +2,15 @@
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, small_player_feet, squad_feet
+from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
 from ..vision import markers
-
-
-def zetsu_feet(frame):
-    """通用脚圈可能只匹配到队友。白绝战还要排除暗蓝圈和整片白光。"""
-    feet = squad_feet(frame)
-    if feet:
-        x, y = feet
-        glow = player_glow(frame.hsv[y-35:y+36, max(0, x-90):x+91])
-        if (cv2.countNonZero(glow) >= 150
-                and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 220):
-            return feet
-    return small_player_feet(frame, .45)
 
 
 def war_opening(frame, elapsed, *, zetsu=False):
     # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
     # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
     if zetsu:
-        feet = zetsu_feet(frame)
+        feet = verified_squad_feet(frame)
     else:
         score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
         feet = (x, y) if score > .42 and 640 <= y <= 700 else None
@@ -266,7 +254,7 @@ class KinkakuBattle:
             return 328 + side * 245, 700, 710
         return approach(feet, (714, 525)) or (328 + side * 232, 780, 435)
 
-    def step(self, frame, elapsed, damage):
+    def step(self, frame, elapsed, damage, *, low_share=False):
         """传入这轮开战后的秒数和本号伤害条。返回摇杆参数、'wait' 或 None（正常出招）。"""
         if damage is None:
             self.zeroes = 0
@@ -300,8 +288,10 @@ class KinkakuBattle:
                 return
             if not move and self.zeroes >= 3 and elapsed > 3.3:
                 move = self._retry(frame.feet)
-            elif not move and self.hit and elapsed - self.last_hit > 6:
-                feet = frame.feet or _behind_skills(frame) or _behind_joystick(frame)
+            elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
+                feet = verified_squad_feet(frame) if low_share else frame.feet
+                if not feet and not frame.feet:
+                    feet = _behind_skills(frame) or _behind_joystick(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:

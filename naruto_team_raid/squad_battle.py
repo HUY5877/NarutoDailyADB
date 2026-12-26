@@ -1,10 +1,11 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .combat import HealthWatch
+from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
-from .pursuit import Pursuit, approach, small_player_feet, squad_feet
+from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, brothers, fireball_dodge, gourd_dodge, transformed,
-    upper_wall_ring, war_opening, zetsu_feet,
+    upper_wall_ring, war_opening,
 )
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
 
@@ -24,6 +25,7 @@ class SquadBattle:
         self.charge = FugukiCharge() if level == 130 else None
         self.health = HealthWatch() if level == 130 else None
         self.chase = Pursuit()
+        self.damage_watch = LowDamageWatch()
         self.opened = False
         self.hit = False
         self.zeroes = 0
@@ -102,10 +104,11 @@ class SquadBattle:
 
     def step(self, frame, elapsed, damage):
         """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
+        low = self.damage_watch.observe(frame, elapsed, damage)
         if self.strategy is None:
             self._identify(frame)
         if self.strategy is not None:
-            return self.strategy.step(frame, elapsed, damage)
+            return self.strategy.step(frame, elapsed, damage, low_share=low)
         previous_wall, self.wall_ring = self.wall_ring, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
@@ -147,7 +150,7 @@ class SquadBattle:
         elif not self.hit:
             self.zeroes += 1
             if self._war_skirmish and self.zeroes >= 2:
-                feet = zetsu_feet(frame) if self.target == '白绝' else squad_feet(frame)
+                feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
         # 第三阶段支援阿斯玛也从左侧出生。先靠近再出招，避免被队友的奥义挡住视野后一直打空。
@@ -173,6 +176,11 @@ class SquadBattle:
                         move = self.zetsu.step(feet, elapsed)
                     else:
                         move = self._adjust(frame)
+                elif low and self.hit and elapsed - self.last_progress >= 3:
+                    # 低占比时只按可见的本号脚圈回场，不按上次摇杆的反方向盲走。
+                    feet = verified_squad_feet(frame)
+                    if feet and abs(feet[0] - 720) > 380:
+                        move = approach(feet, (724, 525))
                 elif self.hit and elapsed - self.last_progress > 7.5:
                     if self.last_width < 158:
                         move = self._adjust(frame)

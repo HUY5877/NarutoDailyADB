@@ -190,6 +190,19 @@ def test_move_diagonally_to_red_circle_but_ignore_orange_effect(rim):
         assert move == (604, 818, 805)
 
 
+@pytest.mark.parametrize('target', [None, (145, 612), (858, 445)])
+def test_low_share_needs_a_visible_enemy_outside_attack_range(target):
+    f = battlefield(300)
+    if target:
+        enemy(f, target)
+    battle = PainBattle()
+    move = battle.step(f, 6, (480, 31), low_share=True)
+    if target == (858, 445):
+        assert move[0] > 328 and move[1] < 826
+    else:
+        assert move is None
+
+
 def test_stay_at_edge_if_attacking_nearby_enemy():
     f = battlefield(300)
     enemy(f, (145, 612))

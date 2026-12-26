@@ -5,6 +5,7 @@ import numpy as np
 from .vision import markers
 
 
+_DAMAGE_ROWS = (386, 433, 480)
 _FLAG = np.zeros((23, 17), np.uint8)
 _FLAG[3:20, 3:6] = 1
 cv2.fillConvexPoly(_FLAG, np.array([(3, 3), (14, 8), (3, 13)]), 1)
@@ -174,7 +175,7 @@ class RaidMember:
     def damage_row(self, frame):
         """返回自己的昵称行顶端。战斗中排名会变化，不能复用上一帧的行号。"""
         matches = []
-        for y in (386, 433, 480):
+        for y in _DAMAGE_ROWS:
             area = frame.bgr[y - 5:y + 27, 23:39 + self.tally.shape[1]]
             score, x, dy = _match(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), self.tally)
             if abs(x - 8) > 4 or abs(dy - 6) > 2:
@@ -187,6 +188,10 @@ class RaidMember:
         y = self.damage_row(frame)
         if y is None:
             return None
+        return self._bar_at(frame, y)
+
+    @staticmethod
+    def _bar_at(frame, y):
         # 只在条带为空且百分比正好是 0.00% 时判零。100.00% 有相同的后缀。
         area = frame.bgr[y + 25:y + 35, 32:221].astype(np.int16)
         digits = frame.mask[y - 4:y + 26, 161:229]
@@ -225,3 +230,41 @@ class RaidMember:
             if _match(text[part], zero[part])[0] < .78:
                 return None
         return y, 0
+
+
+class LowDamageWatch:
+    """按同帧三条橙条的总长估算本号占比。持续偏低只触发复查，不能据此认定打空。"""
+
+    def __init__(self):
+        self.share = None
+        self.since = self.seen = 0
+        self.lowest = 1
+        self.active = False
+
+    @staticmethod
+    def _share(frame, damage):
+        if not damage or damage[0] not in _DAMAGE_ROWS[1:] or not 0 < damage[1] < 96:
+            # 第一名的橙条总是满格。零伤由开场逻辑单独处理。
+            return
+        widths = []
+        for row in _DAMAGE_ROWS:
+            bar = damage if damage[0] == row else RaidMember._bar_at(frame, row)
+            if not bar:
+                return
+            widths.append(bar[1])
+        # 加载占位、排名切换和特效遮挡时不估算。
+        if widths[0] >= 180 and widths[0] >= widths[1] >= widths[2]:
+            return damage[1] / sum(widths)
+
+    def observe(self, frame, elapsed, damage):
+        share = self._share(frame, damage)
+        # 连续约三秒低于两成，且没有明显回升。允许短条有一两个像素的抖动。
+        if (share is None or share >= .20 or self.share is None or self.share >= .20
+                or not 0 < elapsed - self.seen <= 4.5 or share > self.lowest + .01):
+            self.since = elapsed
+            self.lowest = 1
+        if share is not None:
+            self.lowest = min(self.lowest, share)
+        self.seen, self.share = elapsed, share
+        self.active = elapsed - self.since >= 3
+        return self.active
