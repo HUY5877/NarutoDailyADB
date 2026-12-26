@@ -163,6 +163,12 @@ class SquadBattle:
                 self.chase.side = self.wall_ring = None
                 return action
         stuck = False
+        if self.target == '金银角':
+            # 打偶忍时首领血条也会停。五行提示出现后重新计时，不能沿用之前的停滞。
+            if not low or frame.has('war_puppet_hint', .83):
+                self.health = HealthWatch()
+            else:
+                stuck = self.health.stalled(frame, elapsed)
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
@@ -212,7 +218,8 @@ class SquadBattle:
             if frame.has('war_fireball', .90):
                 return
             recovery = brothers_recovery(frame, after_fire=recent_fire,
-                                         low_share=low and elapsed - self.last_progress >= 5)
+                                         low_share=low and elapsed - self.last_progress >= 5,
+                                         stalled_boss=stuck and not self.chase.side)
             if recovery == 'blocked':
                 self.last_ground_fire = elapsed
                 return None if recent_fire else 'wait'

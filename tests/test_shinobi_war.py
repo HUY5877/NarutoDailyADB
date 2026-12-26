@@ -646,6 +646,76 @@ def test_brothers_cannot_guess_a_direction_after_losing_the_player(gold, hit):
     assert fight.step(edge, 28, damage)[0] < 328
 
 
+def upper_gold_scene(px=1073, x=766, *, missing=None, hint=False, green=96):
+    labels = ['ginkaku' if missing == 'gold' else 'kinkaku']
+    if hint:
+        labels.append('war_puppet_hint')
+    f = Frame(screen(*labels))
+    f.feet = None
+    for row, width in ((386, 189), (433, 20), (480, 12)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    if missing != 'bar':
+        f.bgr[749:757, 269:810] = (22, green, 243)
+    if missing != 'hidden':
+        hue = 110 if missing == 'teammate' else 92
+        cv2.ellipse(f.hsv, (px, 524), (84, 28), 0, 0, 360, (hue, 140, 244), 10)
+    for cx in ([x, 361] if missing == 'two' else [x]):
+        if missing != 'hair':
+            f.hsv[88:125, cx-27:cx+26] = (23, 102, 228)
+        if missing != 'vest':
+            f.hsv[133:179, cx-34:cx+32] = (8, 21, 238)
+        if missing != 'belt':
+            f.hsv[187:235, cx-76:cx+76] = (136, 83, 138)
+        if missing != 'left':
+            f.hsv[230:313, cx-103:cx-66] = (116, 98, 122)
+        if missing != 'right':
+            f.hsv[230:313, cx+66:cx+103] = (116, 98, 122)
+        if missing == 'joined':
+            f.hsv[287:305, cx-88:cx+88] = (116, 98, 122)
+    return f
+
+
+@pytest.mark.parametrize('px,x', [(1075, 832), (1040, 595), (350, 637), (365, 790)])
+def test_upper_gold_needs_low_share_and_visible_flat_boss_bar(px, x):
+    fight = SquadBattle(130, phase=3)
+    f = upper_gold_scene(px, x)
+    for t in (4, 6, 7, 9, 11, 13, 14.5):
+        assert fight.step(f, t, (433, 20)) is None
+    assert fight.damage_watch.active
+    dx, dy, ms = fight.step(f, 15, (433, 20))
+    assert (dx - 328) * (x - px) > 0 and dy < 826 and 400 <= ms <= 1050
+    assert fight.step(f, 16, (433, 20)) is None
+
+
+@pytest.mark.parametrize('case', ['hair', 'vest', 'belt', 'left', 'right', 'joined', 'gold', 'hidden',
+                                  'teammate', 'two', 'middle', 'near', 'outside', 'arrow', 'flash',
+                                  'fire', 'normal_share', 'no_stall'])
+def test_upper_gold_rejects_incomplete_or_conflicting_positions(case, monkeypatch):
+    px = 841 if case == 'middle' else 1073
+    x = {'near': 990, 'outside': 1248}.get(case, 791)
+    f = upper_gold_scene(px, x, missing=case)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
+    if case == 'flash':
+        f.impact_flash = True
+    assert brothers_recovery(f, after_fire=case == 'fire', low_share=case != 'normal_share',
+                             stalled_boss=case != 'no_stall') is None
+
+
+@pytest.mark.parametrize('case', ['bar', 'changing', 'hint', 'hint_cleared', 'personal', 'gap', 'rank'])
+def test_upper_gold_does_not_pull_away_from_an_elemental_target_or_after_progress(case):
+    fight = SquadBattle(130, phase=3)
+    for t in (4, 6, 7, 9, 11, 13, 15, 16):
+        if case == 'gap' and t == 13:
+            continue
+        hint = case == 'hint' or case == 'hint_cleared' and t == 13
+        green = 124 if case == 'changing' and t >= 13 else 96
+        f = upper_gold_scene(missing=case, hint=hint, green=green)
+        damage = (386, 189) if case == 'rank' else (433, 23 if case == 'personal' and t >= 13 else 20)
+        assert fight.step(f, t, damage) is None
+    assert fight.last_move is None
+
+
 def silver_combo(x=222, player=(1030, 486), *, missing=None):
     f = gold_scene(player, missing=None if missing == 'silver' else 'gold')
     for cx in ([x, 494] if missing == 'two' else [x]):

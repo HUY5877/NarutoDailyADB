@@ -568,13 +568,41 @@ def _gold_candidates(hsv, *, glare=False):
     return targets
 
 
-def _gold_position(frame, *, after_fire=False):
-    """第三阶段金角的黄发、紫衣、红白扇必须在一起。按躯干估计落脚处，遮挡时不猜。"""
+def _upper_gold(hsv):
+    """金角在上排举扇时扇面会出屏，只认黄发、白衣、紫腰带和分开站稳的双腿。"""
+    belt = cv2.inRange(hsv[154:292, 100:1340], (126, 32, 75), (148, 181, 238))
+    belt = cv2.morphologyEx(belt, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(belt)[2][1:]:
+        if not (110 <= w <= 205 and 36 <= h <= 90 and 2150 <= n <= 8500):
+            continue
+        cx, top = int(x + 100 + w // 2), int(y + 154)
+        # 从头像栏下方开始取色。两腿之间应当露出地面，飞行、侧身和倒地时不追。
+        hair = cv2.inRange(hsv[76:top-24, cx-95:cx+96], (17, 56, 186), (34, 183, 255))
+        vest = cv2.inRange(hsv[top-75:top+20, cx-62:cx+63], (0, 0, 185), (179, 60, 255))
+        if cv2.countNonZero(hair) < 850 or cv2.countNonZero(vest) < 1900:
+            continue
+        legs = cv2.inRange(hsv[top+93:top+152, cx-134:cx+135], (109, 32, 57), (128, 145, 178))
+        if (min(cv2.countNonZero(legs[:, :100]), cv2.countNonZero(legs[:, 169:])) < 650
+                or cv2.countNonZero(legs[:, 100:169]) > 225):
+            continue
+        if found:
+            return
+        found = cx, top + 140
+    return found
+
+
+def _gold_position(frame, *, after_fire=False, edge_x=None):
+    """优先核对金角的黄发、紫衣和红白扇。贴边且停伤时才复核上排站姿。"""
     targets = _gold_candidates(frame.hsv)
     if after_fire and not targets:
         targets = _gold_candidates(frame.hsv, glare=True)
     if len(targets) == 1:
         return targets[0]
+    if edge_x is not None and not targets:
+        high = _upper_gold(frame.hsv)
+        if high and abs(high[0] - edge_x) > 165 and (edge_x - 720) * (edge_x - high[0]) > 0:
+            return high
 
 
 def _burning_lane(frame):
@@ -622,7 +650,7 @@ def _silver_position(frame):
     return found
 
 
-def brothers_recovery(frame, *, after_fire=False, low_share=False):
+def brothers_recovery(frame, *, after_fire=False, low_share=False, stalled_boss=False):
     """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
     fire = _burning_lane(frame)
     feet = war_feet(frame)
@@ -652,7 +680,9 @@ def brothers_recovery(frame, *, after_fire=False, low_share=False):
                 dx = target[0] - x
                 return approach(feet, (x + max(-550, min(550, dx)), y))
         return
-    target = _gold_position(frame, after_fire=after_fire)
+    upper = (low_share and stalled_boss and fire is None and not after_fire and not frame.impact_flash
+             and abs(x - 720) > 300 and y > 445)
+    target = _gold_position(frame, after_fire=after_fire, edge_x=x if upper else None)
     if not target:
         return
     dx = target[0] - x
