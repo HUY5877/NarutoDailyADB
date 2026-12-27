@@ -229,6 +229,14 @@ class RaidMember:
         columns = heights >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            # 奥义大字也可能从条尾一直盖到百分号，露出的橙条看似连续。
+            # 同时看到大片黑白笔画且百分号消失时，等下一帧，避免把恢复满条当成新伤害。
+            if width < 180 and frame.attack_button:
+                end = frame.bgr[y-7:y+46, 32+width:96+width]
+                if (cv2.countNonZero(cv2.inRange(end, (220, 220, 220), (255, 255, 255))) >= 650
+                        and cv2.countNonZero(cv2.inRange(end, (0, 0, 0), (27, 27, 27))) >= 340
+                        and _match(digits[:, 37:], markers()['zero_damage'][:, 37:])[0] < .65):
+                    return None
             # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
             if columns[width + 3:].any():
                 if not teammate or not frame.attack_button:

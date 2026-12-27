@@ -428,6 +428,33 @@ def test_skill_text_across_full_bar_does_not_look_like_lost_damage(member):
     assert member.damage_bar(Frame(image)) == (386, 187)
 
 
+@pytest.mark.parametrize('row,width', [(386, 164), (386, 71), (433, 89), (480, 49)])
+def test_ultimate_covering_tail_and_percentage_does_not_shorten_a_continuous_bar(row, width):
+    image = team_bars(189, 111, 98).bgr
+    x = 32 + width
+    image[row-7:row+46, x:221] = 0
+    image[row-7:row+46, x+18:x+59] = 255
+    f = Frame(image)
+    f.attack_button = True
+    assert RaidMember._bar_at(f, row) is None
+    assert RaidMember._bar_at(f, row, teammate=True) is None
+
+
+@pytest.mark.parametrize('case', ['percentage', 'white', 'black', 'other_row', 'full', 'settled'])
+def test_large_letters_need_dark_outline_and_hidden_percentage_at_the_bar_end(case):
+    width = 189 if case == 'full' else 93
+    image = team_bars(189, width, 12).bgr
+    x, y = 32 + width, 480 if case == 'other_row' else 433
+    image[y-7:y+46, x:x+64] = 255 if case == 'white' else 0
+    if case != 'black':
+        image[y-7:y+46, x+18:x+59] = 255
+    if case == 'percentage':
+        stamp(image, markers()['zero_damage'][:, 37:] * 255, 206, y + 2)
+    f = Frame(image)
+    f.attack_button = case != 'settled'
+    assert RaidMember._bar_at(f, 433) == (433, width)
+
+
 @pytest.mark.parametrize('column', (2, 16, 26))
 def test_tiny_percentage_must_not_be_read_as_zero(member, column):
     image = blank()
