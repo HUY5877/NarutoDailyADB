@@ -56,6 +56,24 @@ def open_challenge_hall(raid, frame):
     if not point:
         raise VisualError('主界面未找到忍者挑战')
     raid.tap(*point, delay=1.6)
+    # 退队回家时入口可能先于主页动画恢复，第一次点击没有生效。
+    # 只在本号资料持续可见、末两帧标牌稳定时重试一次，不沿用原坐标。
+    if raid.member is not None:
+        previous = None
+        for i in range(5):
+            frame = raid.wait('hall', 'home')
+            if frame.page == 'hall':
+                return frame
+            profile = RaidMember.from_home(frame)
+            if not frame.home_bar or not profile or not raid.member.matches_profile(profile):
+                break
+            point = _clear_entry(frame)
+            if i == 4:
+                if point and previous and max(abs(a - b) for a, b in zip(point, previous)) <= 5:
+                    raid.tap(*point, delay=1.6)
+                break
+            previous = point
+            raid.pause(.55)
     return raid.wait('hall')
 
 

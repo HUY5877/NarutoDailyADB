@@ -2121,6 +2121,61 @@ def test_home_pan_and_hall_recognition_from_real_scenes():
     assert len(device.moves) == 1 and len(device.taps) == 2
 
 
+def profile_home(seed=74, sign=True):
+    frame = picture('home_fixed', 'rewards', *(['ninja'] if sign else []))
+    name = np.random.default_rng(seed).integers(0, 2, size=(19, 104), dtype=np.uint8)
+    frame.bgr[16:35, 226:330] = name[..., None] * 240
+    return frame
+
+
+@pytest.mark.parametrize('initially_covered', [True, False])
+def test_hall_retries_one_lost_tap_on_confirmed_home(initially_covered):
+    home = profile_home()
+    first = profile_home(sign=not initially_covered)
+    device = Device(first, home, home, home, home, hall(), menu('one'))
+    assert device.raid().select(home).page == 'ten'
+    assert len(device.taps) == 3 and device.taps[0] == device.taps[1]
+    assert not device.moves
+
+
+def test_hall_retry_uses_reappearing_entry_instead_of_last_tap():
+    home = profile_home()
+    changed = profile_home()
+    changed.ninja = (951, 410)
+    device = Device(home, changed, changed, changed, changed, hall(), menu('one'))
+    assert device.raid().select(home).page == 'ten'
+    assert len(device.taps) == 3 and device.taps[1] == (1268, 547)
+    assert device.taps[0] != device.taps[1]
+
+
+@pytest.mark.parametrize('case', ['hall', 'unreadable', 'profile', 'covered', 'moving', 'near_shop', 'slide'])
+def test_hall_retry_rejects_changed_or_unconfirmed_home(case):
+    home = profile_home()
+    alternate = profile_home(seed=68 if case == 'profile' else 74, sign=case != 'covered')
+    if case == 'unreadable':
+        alternate = picture('home_fixed', 'rewards', 'ninja')
+    elif case == 'near_shop':
+        alternate.ninja = (1322, 446)
+    elif case == 'moving':
+        alternate.ninja = (742, 328)
+    elif case == 'slide':
+        alternate = picture('ninja')
+        alternate.bgr[16:35, 226:330] = home.bgr[16:35, 226:330]
+    prior = home if case == 'moving' else alternate
+    frames = [home, home] if case == 'hall' else [home, alternate, prior, prior, alternate]
+    device = Device(*frames, hall(), menu('one'))
+    assert device.raid().select(home).page == 'ten'
+    assert len(device.taps) == 2
+
+
+def test_hall_retry_stops_after_one_recheck_without_oscillating():
+    home = profile_home()
+    device = Device(*[home] * 65)
+    with pytest.raises(VisualError, match='hall'):
+        device.raid().select(home)
+    assert len(device.taps) == 2
+
+
 def test_ninja_button_reappears_after_home_animation():
     covered = picture('home_fixed', 'rewards')
     clear = picture('ninja')
