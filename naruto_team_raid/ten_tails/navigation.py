@@ -546,6 +546,12 @@ def has_cover(frame):
     torso = frame.hsv[y-222:y-60, max(0, x-70):x+70]
     if cv2.countNonZero(cv2.inRange(torso, (0, 0, 214), (179, 59, 255))) < 2300:
         return False
+    distinct = _shield_rim(frame, x, y)
+    # 左、上、右三段要同时成立，避免自己只站在队友护罩的边缘。
+    return bool(distinct.sum() >= 42 and distinct.reshape(3, -1).sum(axis=1).min() >= 10)
+
+
+def _shield_rim(frame, x, y):
     # 白罩中心比脚圈高约 93 像素。半径约 180，沿上半圆检查白边至外侧的亮度落差。
     angle = np.deg2rad(np.linspace(4, 176, 57))
     radius = np.arange(173, 199)[:, None]
@@ -555,9 +561,34 @@ def has_cover(frame):
     value = samples[..., 2]
     white = (samples[..., 1] < 72) & (px >= 0) & (px < 1440)
     rim = np.where(white[:17], value[:17], 0).max(axis=0)
-    distinct = (rim >= 180) & (rim - value[19:].mean(axis=0) >= 45)
-    # 左、上、右三段要同时成立，避免自己只站在队友护罩的边缘。
-    return bool(distinct.sum() >= 42 and distinct.reshape(3, -1).sum(axis=1).min() >= 10)
+    return (rim >= 180) & (rim - value[19:].mean(axis=0) >= 45)
+
+
+def faint_scroll_pair(frame, scrolls):
+    """队友护罩遮住本号时，只记录场内唯一的亮青断弧和附近上排卷轴。"""
+    if len(scrolls) != 1:
+        return
+    tx, ty = scrolls[0]
+    if not (105 < tx < 1310 and 475 < ty <= 503) or frame.near_blue_door(tx, ty):
+        return
+    glow = markers()['glow']
+    h, w = glow.shape
+    # 排除摇杆和最右侧的技能键。不要用队友更完整的暗蓝圈决定方向。
+    cyan = player_glow(frame.hsv[425:750, 150:1240])
+    scores = cv2.matchTemplate(cyan, glow, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    x, y = 150 + u + w // 2, 425 + v + h // 2
+    if score < .30 or not (55 <= abs(tx-x) < 250 and 0 < y-ty < 110):
+        return
+    scores[max(0, v-h//2):v+h//2+1, max(0, u-w//2):u+w//2+1] = 0
+    part = cyan[v:v+h, u:u+w]
+    arc = part & glow
+    # 上下均有亮弧，中心没有整片青光。疑似本号已有白罩时宁可停留。
+    if (scores.max() >= .25 or cv2.countNonZero(arc) < 350 or cv2.boundingRect(arc)[2] < 125
+            or min(cv2.countNonZero(arc[:h//2]), cv2.countNonZero(arc[h//2:])) < 32
+            or cv2.countNonZero(part[26:-26, 50:-50]) > 100 or _shield_rim(frame, x, y).sum() >= 12):
+        return
+    return (x, y), (tx, ty)
 
 
 def cover(frame):

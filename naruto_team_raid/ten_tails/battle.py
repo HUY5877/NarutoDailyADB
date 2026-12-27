@@ -3,7 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution
 from .navigation import (JOYSTICK, clear_scroll_row, closing_on_scroll, cover_correction, cover_plan,
-                         direction, first_alignment, front_wall, has_cover, travel)
+                         direction, faint_scroll_pair, first_alignment, front_wall, has_cover, steer, travel)
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle, fallen_before_return
@@ -29,6 +29,7 @@ class Battle(SixPlayerBattle):
         self.cover_aim = None
         self.covered = False
         self.cover_seen = {}
+        self.cover_pair = None
         self.reached_boss = False
         self.attacked_boss = False
 
@@ -95,7 +96,28 @@ class Battle(SixPlayerBattle):
                 self.attempt += 1
                 return (607 if left_room else 49), 682, 1120
 
+    def _faint_scroll_step(self, frame, now, previous):
+        if frame.impact_flash:
+            return
+        scrolls = frame.scrolls()
+        self.cover_seen.update((p, now) for p in scrolls)
+        pair = faint_scroll_pair(frame, scrolls)
+        if not pair:
+            return
+        self.cover_pair = (now, *pair)
+        if not previous or not 0 < now - previous[0] <= 2.8:
+            return
+        (x, y), (tx, ty) = pair
+        _, (px, py), (sx, sy) = previous
+        if abs(x-px) > 32 or abs(y-py) > 18 or abs(tx-sx) > 36 or abs(ty-sy) > 14:
+            return
+        # 只用当前帧计算第一步，不把断弧当作后续补步的依据。
+        step = steer(tx-x, ty-y)
+        if self.clock() + step[2] / 1000 + .15 <= self.cover_start + 9:
+            return step
+
     def _seek_cover(self, frame, now):
+        previous, self.cover_pair = self.cover_pair, None
         elapsed = now - self.cover_start
         if elapsed >= 10 or self.covered or self.cover_moves >= 4:
             return
@@ -109,15 +131,15 @@ class Battle(SixPlayerBattle):
         aim = self.cover_aim
         recent = boss and aim and 0 < now - aim[0] <= 3.2
         seen = ()
-        if boss and not self.cover_moves and elapsed < 9:
-            # 黑炎会先遮住脚圈。只在首步前记住卷轴位置，不用历史坐标直接走位。
-            if not frame.cover_feet():
-                if not frame.impact_flash:
-                    self.cover_seen.update((p, now) for p in frame.scrolls())
-                return
-            seen = [p for p, t in self.cover_seen.items() if 0 < now - t <= 2.8]
-        plan = cover_plan(frame, seen)
-        command = plan[0] if plan else None
+        first = boss and not self.cover_moves and elapsed < 9
+        if first and not frame.cover_feet():
+            plan = None
+            command = self._faint_scroll_step(frame, now, previous)
+        else:
+            if first:
+                seen = [p for p, t in self.cover_seen.items() if 0 < now - t <= 2.8]
+            plan = cover_plan(frame, seen)
+            command = plan[0] if plan else None
         if self.cover_moves == 3:
             # 第四步不能重新找卷轴。仅在脚圈和剩余距离都明确时补一次，给输入留余量。
             if not recent or not plan or not closing_on_scroll(frame, *aim[1:], plan):
@@ -130,12 +152,15 @@ class Battle(SixPlayerBattle):
             return
         self.cover_moves += 1
         self.cover_seen.clear()
+        self.cover_pair = None
         self.cover_aim = None
         if plan and (self.cover_moves == 1
                      or self.cover_moves == 3 and boss and clear_scroll_row(frame, *plan[1:])):
             self.cover_aim = (now, *plan[1:])
         if self.cover_moves == 4:
             LOGGER.info('十字奉火已接近同排卷轴，再补一步 %d 毫秒', command[2])
+        elif not plan and first:
+            LOGGER.info('十字奉火连续确认亮弧和上排卷轴，靠近 %d 毫秒', command[2])
         elif not plan:
             LOGGER.info('十字奉火复核到同排卷轴，向%s横移 %d 毫秒',
                         '右' if command[0] > JOYSTICK[0] else '左', command[2])
@@ -149,6 +174,7 @@ class Battle(SixPlayerBattle):
             self.first_health = HealthWatch()
             self.hand_edge = self.front_edge = self.cover_aim = None
             self.cover_seen.clear()
+            self.cover_pair = None
             self.raid.pause(.25)
             return
         now = self.clock()
@@ -162,11 +188,13 @@ class Battle(SixPlayerBattle):
                     self.cover_aim = None
                     self.covered = False
                     self.cover_seen.clear()
+                    self.cover_pair = None
                 # 倒计时之后还有「爆发预备」。持续可见时延后恢复，不能重新计一轮。
                 self.cover_until = max(self.cover_start + 16.5, now + 1.8)
                 self._seek_cover(frame, now)
                 self.raid.pause(.38)
                 return
+            self.cover_pair = None
             if now < self.cover_until:
                 self.raid.pause(.3)
                 return
@@ -241,6 +269,7 @@ class Battle(SixPlayerBattle):
             self.cover_aim = None
             self.covered = False
             self.cover_seen.clear()
+            self.cover_pair = None
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
             return

@@ -3904,6 +3904,74 @@ def test_teammate_shield_effect_or_partial_arc_cannot_cancel_cover(changes):
         assert cover(view) is not None
 
 
+def faint_fire_glow(x=1032, y=578, tx=844, ty=488, *, mirror=False, case=''):
+    image = combat(3, (4, 4), 'warning').bgr
+    mask = markers()['glow'].copy()
+    h, w = mask.shape
+    if mirror:
+        x, tx = 1440-x, 1440-tx
+    # 只剩断续亮弧，队友的暗圈反而更完整。
+    mask[::2] = mask[:, ::2] = mask[:, 2::3] = 0
+    if case == 'bottom':
+        mask[:h//2] = 0
+    for cx in ([x, x-240] if case == 'double' else [x]):
+        part = image[y-h//2:y+h//2, cx-w//2:cx+w//2]
+        part[mask != 0] = (190, 131, 30) if case == 'dark' else (247, 228, 54)
+    ring = markers()['ring']
+    left = 242 if mirror else 1070
+    image[606:660, left:left+128][ring != 0] = (190, 131, 30)
+    if case == 'shield':
+        cv2.circle(image, (x, y-93), 181, (244, 245, 242), 5)
+    if case == 'flash':
+        image[y-12:y+12, x-35:x+35] = (247, 228, 54)
+    if case == 'door':
+        image[ty-63:ty-21, tx-27:tx+27] = (217, 130, 14)
+    f = Frame(image)
+    scrolls = {'gone': [], 'two': [(tx, ty), (667, 550)]}
+    f.scrolls = lambda: scrolls.get(case, [(tx, ty)])
+    assert f.cover_feet() is None
+    return f
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+def test_fire_rechecks_faint_player_glow_and_upper_scroll_before_one_short_move(mirror):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(faint_fire_glow(1022, 573, 822, 495, mirror=mirror), None)
+    assert not device.moves
+    device.time = 1.5
+    battle.fight(faint_fire_glow(mirror=mirror), None)
+    device.time = 3
+    battle.fight(faint_fire_glow(mirror=mirror), None)
+    assert len(device.moves) == battle.cover_moves == 1 and not device.taps
+    _, _, x, y, ms = device.moves[0]
+    assert (x > 328) == mirror and y < 826 and ms < 530
+
+
+@pytest.mark.parametrize('case', [
+    'dark', 'bottom', 'double', 'two', 'shield', 'flash', 'door', 'gone', 'stale', 'changed',
+    'far', 'new_scroll', 'other_room', 'late', 'interrupted', 'other_row', 'new_warning',
+])
+def test_fire_faint_glow_needs_consecutive_unambiguous_views(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(faint_fire_glow(1022, 573, 822, 495), None)
+    if case == 'interrupted':
+        device.time = .8
+        battle.fight(faint_fire_glow(case='gone'), None)
+    if case == 'other_room':
+        battle.pos = (3, 3)
+    if case == 'late':
+        battle.cover_start = -7
+    device.time = {'stale': 3.1, 'new_warning': 24}.get(case, 1.5)
+    change = {'changed': dict(x=973), 'far': dict(tx=721),
+              'new_scroll': dict(tx=907), 'other_row': dict(ty=556)}
+    battle.fight(faint_fire_glow(case=case, **change.get(case, {})), None)
+    assert not device.moves and not device.taps
+
+
 def test_already_covered_at_start_never_chases_another_scroll():
     device = Device()
     battle = Battle(device.raid())
