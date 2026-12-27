@@ -804,6 +804,44 @@ def test_hall_with_both_name_and_player_in_front_of_sign():
     assert not Frame(image).hall
 
 
+def last_hall_character(shift=-501, missing=None):
+    image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    x, y = ORIGINS['hall']
+    image[y:y+84, x:x+41] = 0
+    gold = (18, 111, 176)
+    if missing != 'left':
+        image[y+84:y+119, x-3:x] = gold
+    if missing != 'right':
+        image[y+84:y+119, x+41:x+43] = gold
+    if missing != 'bottom':
+        image[y+116:y+119, x-3:x+43] = gold
+    if missing == 'character':
+        image[y+87:y+103, x:x+41] = 0
+    if missing == 'board':
+        image[52:138] = 0
+    if missing == 'gear':
+        image[713:] = 0
+    if missing == 'cross':
+        image[:63, 1360:] = 0
+    image[64:320] = np.roll(image[64:320], shift, axis=1)
+    return Frame(image)
+
+
+def test_last_hall_character_requires_stable_camera_and_taps_only_visible_strokes():
+    start = last_hall_character(-461)
+    end = last_hall_character()
+    assert start.hall == (905, 286) and end.hall == (865, 286)
+    device = Device(end, end, menu('one'))
+    assert device.raid().select(start).page == 'ten'
+    assert device.taps == [(1153, 381)] and not device.moves
+
+
+@pytest.mark.parametrize('missing', ['character', 'left', 'right', 'bottom', 'board', 'gear', 'cross'])
+def test_last_hall_character_is_not_enough_without_anchors_and_trim(missing):
+    frame = last_hall_character(missing=missing)
+    assert frame.hall is None
+
+
 def test_hall_with_clipped_board_needs_visible_first_character_to_tap():
     image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
     image[213:310, 1320:] = 0

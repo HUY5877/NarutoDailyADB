@@ -86,7 +86,9 @@ def _settled_hall(raid, frame):
         if not point or frame.has('hall', .74):
             return frame
         # 入场时镜头可能在 y=282 暂停，尚未移到可点击的高度。
-        if previous and point[1] <= 255 and max(abs(a - b) for a, b in zip(previous, point)) <= 5:
+        # 只有末字可见时，点击位置在下方。此时另有固定高度的榜单和牌匾下沿确认。
+        if (previous and (point[1] <= 255 or point == frame.hall_lower)
+                and max(abs(a - b) for a, b in zip(previous, point)) <= 5):
             return frame
         if raid.clock() + .45 >= end:
             raise VisualError(f'团队副本入口仍在移动，停止点击（最后两次位置 {previous}、{point}）')

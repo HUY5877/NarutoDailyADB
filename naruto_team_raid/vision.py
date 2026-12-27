@@ -377,7 +377,25 @@ class Frame:
             if cv2.matchTemplate(self.mask[180:252, 1338:1396], top, cv2.TM_CCOEFF_NORMED).max() > .78:
                 return 1366, 216
             if self.hall_board:
-                return self._covered_sign()
+                return self._covered_sign() or self.hall_lower
+
+    @cached_property
+    def hall_lower(self):
+        """其他玩家的称号盖住前三字时，按榜单位置核实末字和牌匾的三条金边。"""
+        if not self.hall_board or not self.orange_x(1393, 38):
+            return
+        bx, by = self.hall_board
+        x, y = bx + 308, by + 120
+        if abs(by - 67) > 4 or x < 4 or x + 44 > self.mask.shape[1]:
+            return
+        last = markers()['hall'][84:]
+        view = self.mask[y+84:y+114, x:x+41]
+        if cv2.matchTemplate(view, last, cv2.TM_CCOEFF_NORMED)[0, 0] < .88:
+            return
+        trim = cv2.inRange(self.hsv[y+84:y+120, x-4:x+44], (10, 60, 60), (37, 255, 255))
+        if (cv2.countNonZero(trim[:30, :4]) >= 52 and cv2.countNonZero(trim[:30, -5:]) >= 36
+                and cv2.countNonZero(trim[32:35]) >= 100):
+            return x + 20, y + 99
 
     @cached_property
     def hall_board(self):
