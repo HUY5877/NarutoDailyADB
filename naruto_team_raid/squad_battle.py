@@ -195,7 +195,7 @@ class SquadBattle:
                 action = swords_entry(frame, elapsed, self.last_move)
             if (not action and elapsed < 1.8 and self.last_move is None and not self.hit and not frame.impact_flash
                     and (damage is None or damage[1] == 0)):
-                action = war_opening(frame, elapsed, zetsu=self.target == '白绝')
+                action = war_opening(frame, elapsed, zetsu=self.target == '白绝', support=self.war_third)
             if action:
                 if action != 'wait':
                     self.last_move = self.last_progress = elapsed
@@ -249,7 +249,7 @@ class SquadBattle:
                 return
 
         # 第三阶段支援阿斯玛也从左侧出生。先靠近再出招，避免被队友的奥义挡住视野后一直打空。
-        # 如果已经按左下脚圈斜走过，不能再补一次横移。
+        # 如果已经按左下脚圈走过，不能再补一次横移。
         opening = self.target == '金银角' or (self.war_third and self.last_move is None)
         if opening and not self.opened and not self.hit and elapsed < 4:
             if elapsed < 1.12 or (self.target == '金银角' and brothers_banner(frame)):

@@ -384,6 +384,21 @@ def gold_scene(feet=None, target=None, *, missing=None, fire=False):
     return frame
 
 
+@pytest.mark.parametrize('x,y,row', [(424, 664, 433), (462, 658, 386), (514, 664, 480)])
+def test_asuma_bottom_spawn_stays_in_the_summon_lane_before_first_skill(x, y, row):
+    f = Frame(screen())
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (91, 120, 245), 10)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(f, .5, None) == 'wait'
+    dx, dy, ms = fight.step(f, .86, (row, 0))
+    # 阿斯玛召唤在下排，不能像忍刀开场一样沿右上方向穿到中排。
+    assert dx > 560 and 780 <= dy <= 826 and 650 < ms < 1000
+    assert fight.step(f, 1.36, (480, 0)) is None
+    assert fight.step(f, 2.6, (480, 0)) is None
+    assert SquadBattle(130, phase=3).step(f, .86, (row, 17)) is None
+    assert SquadBattle(130, phase=2).step(f, .86, (row, 0))[1] < 730
+
+
 def support_pair(x=975, y=520, rim=622, *, hue=102, bright=True):
     f = Frame(screen())
     f.feet = None

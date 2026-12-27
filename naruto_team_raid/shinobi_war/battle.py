@@ -84,8 +84,8 @@ def _upper_swords_feet(frame):
         return feet
 
 
-def war_opening(frame, elapsed, *, zetsu=False):
-    # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
+def war_opening(frame, elapsed, *, zetsu=False, support=False):
+    # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近敌人，再放技能。
     # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
     if zetsu:
         feet = verified_squad_feet(frame) or _zetsu_wave_feet(frame)
@@ -93,7 +93,10 @@ def war_opening(frame, elapsed, *, zetsu=False):
         score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
         feet = (x, y) if score > .42 and 640 <= y <= 700 else None
     if feet and 350 <= feet[0] <= (630 if zetsu else 580) and 425 <= feet[1] <= 700:
-        return 'wait' if elapsed < .75 else approach(feet, (916, 538))
+        if elapsed < .75:
+            return 'wait'
+        # 阿斯玛的召唤落点在下排。沿用忍刀的右上走位会越过一整排，首轮技能全部打空。
+        return approach(feet, (960, 640) if support else (916, 538))
     if zetsu:
         return
 
