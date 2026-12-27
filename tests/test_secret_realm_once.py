@@ -107,26 +107,24 @@ def test_windows_recovery_still_checks_android_and_recounts_tickets(monkeypatch)
     assert not any(event[0] == 'tap' for event in scenario.events)
 
 
-@pytest.mark.parametrize('again', [(1999, 280), None])
-def test_low_android_memory_stops_before_deploy_and_does_not_use_tickets(monkeypatch, again):
+def test_low_android_memory_warns_and_continues_to_deploy(monkeypatch, caplog):
     scenario = Scenario([SUCCESS])
     install(monkeypatch, scenario)
-    samples = iter([(1999, 362), again])
+    samples = iter([(1999, 264)])
     scenario.android_memory_mib = lambda: next(samples)
-    waits = []
-    with pytest.raises(handler.NonRetryableVisualError, match='安卓内存不足.*未点击出战'):
-        handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher, sleep=waits.append)
-    assert waits == [2]
-    assert scenario.events.count(('tickets',)) == 1
-    assert not any(event[0] == 'tap' for event in scenario.events)
+    assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
+                                       sleep=lambda _: None) == 1
+    assert scenario.events.count(('tap', 1787, 920)) == 1
+    assert list(samples) == []
+    assert any(record.levelname == 'WARNING' and '安卓可用内存仅 264 MiB' in record.message
+               for record in caplog.records)
 
 
-def test_memory_recovery_requires_another_ticket_read_before_deploy(monkeypatch):
+def test_low_android_memory_still_rechecks_tickets_before_deploy(monkeypatch):
     scenario = Scenario([SUCCESS])
     install(monkeypatch, scenario)
     scenario.ticket_values = iter([1, 0])
-    samples = iter([(1999, 408), (1999, 535)])
-    scenario.android_memory_mib = lambda: next(samples)
+    scenario.android_memory_mib = lambda: (1999, 408)
     assert handler.handle_secret_realm(scenario, secret_action(), template_matcher=matcher,
                                        sleep=lambda _: None) == 0
     assert scenario.events.count(('tickets',)) == 2

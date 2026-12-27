@@ -120,13 +120,13 @@ python -m naruto_daily.cli run secret_realm --config config.example.json --resum
 
 秘境有券出战前，脚本分别检查 Windows 和安卓内存。核对券数和出战按钮后，再读一次 Windows 余量。如果需要等内存恢复，脚本会重新核对房间和券数，不再使用旧坐标。房间复查最多三轮。战斗中约每 5 秒检查一次 Windows 和安卓内存。
 
-| 脚本在以下任一项低于阈值时停手复查 | 出战前 | 战斗中 |
+| 内存指标 | 出战前 | 战斗中 |
 |---|---:|---:|
 | Windows 可用物理内存 | 512 MiB | 256 MiB |
 | Windows 提交余量（系统还能分配的额度） | 1,536 MiB | 512 MiB |
-| 安卓 `MemAvailable` | 512 MiB | 192 MiB |
+| 安卓 `MemAvailable` | 低于 512 MiB 仅记录警告 | 192 MiB |
 
-Windows 余量过低时先释放脚本的截图缓存。出战前等待 2 秒复查，战斗中等待 1 秒。恢复后重新看券数或战斗画面，复查未确认恢复就停止输入。脚本不会关闭其他应用、清理游戏数据或重启模拟器。无法读取某项指标时无法提前预警，瞬时突增也可能来不及拦截。Windows 提交余量按[微软文档中的系统提交上限和已提交量](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-performance_information)之差计算。
+Windows 余量低于表中的阈值时，先释放脚本的截图缓存，出战前等 2 秒复查，战斗中等 1 秒。安卓内存在战斗中低于阈值时也等 1 秒复查。恢复后重新看券数或战斗画面，复查未确认恢复就停止输入。脚本不会关闭其他应用、清理游戏数据或重启模拟器。无法读取某项指标时无法提前预警，瞬时突增也可能来不及拦截。Windows 提交余量按[微软文档中的系统提交上限和已提交量](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-performance_information)之差计算。
 
 每场回房日志会分开记录准备、战斗和结算用时。累计用时从开始处理秘境房间算起，包含失败重试和场间等待。看到翻牌或奖励才计入领奖场次。第一次确认领奖后，日志还会显示累计用时除以领奖场次的平均值。
 
