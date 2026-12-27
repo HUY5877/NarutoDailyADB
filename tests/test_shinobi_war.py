@@ -1835,6 +1835,35 @@ def test_swords_crossing_names_and_a_dim_teammate_near_the_summon(case, monkeypa
         assert move is None
 
 
+@pytest.mark.parametrize('case', [None, 'flat', 'split', 'side', 'too_wide', 'short', 'dull'])
+def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
+    from naruto_team_raid.shinobi_war.battle import _swords_summon
+    f = summons_at(feet=(404, 618), case='empty')
+    image = f.hsv
+    x, bottom = 972, 694
+    half = 254 if case == 'too_wide' else 237
+    start = 399 if case == 'short' else 306
+    blue, bright = (108, 162, 247), (114, 50, 253)
+    image[bottom-57:bottom, x-half:x+half] = blue
+    if case == 'flat':
+        image[start:start+20, x-half:x+half] = blue
+    left = x-196 if case == 'side' else x-25
+    image[start:bottom, left:left+120] = blue
+    if case != 'dull':
+        image[start+18:bottom-38, left+15:left+100] = bright
+    if case == 'split':
+        image[start:start+100, x-167:x-133] = blue
+        image[start+99:start+104, x-167:x] = blue
+    if case is None:
+        assert _swords_summon(f, allow_wide=True) == (1007, 650)
+        fight = SquadBattle(130, phase=2)
+        dx, dy, ms = fight.step(f, 1.52, (433, 0))
+        assert dx > 570 and 826 < dy < 880 and ms > 875
+        assert fight.step(f, 3.1, (433, 0)) is None
+    else:
+        assert _swords_summon(f, allow_wide=True) is None
+
+
 def test_swords_entry_approaches_current_summon_before_casting():
     from naruto_team_raid.shinobi_war.battle import _swords_summon
 

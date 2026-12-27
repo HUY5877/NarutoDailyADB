@@ -27,14 +27,25 @@ def swords_score(frame):
     return frame.locate('war_swords', (481, 0, 570, 64))[0]
 
 
-def _swords_summon(frame):
+def _swords_summon(frame, *, allow_wide=False):
     """忍刀开场的竖直蓝光包住棺木。用下沿估计落地高度，排除技能键和横向特效。"""
     blue = cv2.inRange(frame.hsv[182:732, 430:1220], (92, 30, 190), (126, 218, 255))
     found = None
     for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
-        if not (210 <= w <= 415 and 265 <= h <= 410 and 25000 <= n <= 86000):
+        if not (210 <= w <= 495 and 265 <= h <= 410 and 25000 <= n <= 86000):
             continue
         cx, bottom = int(430 + x + w // 2), int(182 + y + h)
+        if w > 415:
+            # 落地蓝光和脚圈连成一片时，下沿会偏宽。只按上端独立的窄光柱确定横坐标。
+            if not allow_wide or h < 330 or bottom < 640:
+                continue
+            top = blue[y:y+h//5, x:x+w]
+            stem = np.flatnonzero((top > 0).sum(axis=0) >= h//15)
+            if (not 65 <= len(stem) <= 160
+                    or stem[-1] - stem[0] > 175 or abs(stem.mean() - w//2) > 70
+                    or cv2.countNonZero(top) > 13000):
+                continue
+            cx = int(430 + x + (stem[0] + stem[-1] + 1) // 2)
         if not (585 <= cx <= 1120 and 600 <= bottom <= 705):
             continue
         light = frame.hsv[bottom-284:bottom-40, cx-75:cx+75]
@@ -62,7 +73,8 @@ def swords_entry(frame, elapsed, last_move):
         second = RaidMember._bar_at(frame, 433)
         if second != (433, 0) and (second is not None or RaidMember._bar_at(frame, 418) != (418, 0)):
             return
-    target = _swords_summon(frame)
+    # 首步后光柱可能和已经出场的首领重叠，不能因为宽光柱而延迟出招。
+    target = _swords_summon(frame, allow_wide=last_move is None and elapsed < 1.8)
     if not target:
         return
     feet = verified_squad_feet(frame)
