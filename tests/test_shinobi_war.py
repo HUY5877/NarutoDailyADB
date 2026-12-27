@@ -2185,6 +2185,42 @@ def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     assert select(Frame(image), 2, 0)[0] == '再不斩'
 
 
+def covered_fuguki(x=882, case=None):
+    image = select_map(2, 'war_swords')
+    if case != 'dead':
+        image[5:56, 860:896] = 172
+    if case != 'no_anchor':
+        zabuza = markers()['war_zabuza']
+        left = x + (252 if case == 'shifted' else 237) - zabuza.shape[1] // 2
+        image[150:150+len(zabuza), left:left+zabuza.shape[1]] = zabuza[..., None] * 255
+    plate = markers()['war_fuguki']
+    top = 132
+    left = x - plate.shape[1] // 2
+    label = image[top:top+len(plate), left:left+plate.shape[1]]
+    label[:] = plate[..., None] * 255
+    label[45:-20] = 182
+    if case == 'no_letters':
+        label[:45] = 0
+    if case != 'no_border':
+        for dx in (-26, 24):
+            image[top:top+115, x+dx:x+dx+3] = (9, 148, 197)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [267, 882, 1045])
+def test_fuguki_recovers_covered_plate_using_zabuza_and_visible_top(x):
+    from naruto_team_raid.squad import plate_score
+    f = covered_fuguki(x)
+    assert plate_score(f, 'war_fuguki')[0] < .57
+    assert select(f, 2, 1) == ('西瓜山', (x, 221))
+
+
+@pytest.mark.parametrize('case', ['dead', 'no_anchor', 'shifted', 'no_letters', 'no_border'])
+def test_covered_fuguki_does_not_use_an_offset_alone(case):
+    action = select(covered_fuguki(case=case), 2, 1)
+    assert action is None or len(action[1]) == 3
+
+
 def covered_asuma(x=1183, y=176, *, missing=None, strong=True):
     image = select_map(3, 'kinkaku', 'ginkaku')
     for column in range(496, 565, 17):
