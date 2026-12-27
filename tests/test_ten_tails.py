@@ -2445,6 +2445,35 @@ def profile_home(seed=74, sign=True):
     return frame
 
 
+@pytest.mark.parametrize('slow', [True, False])
+def test_six_player_retry_rereads_a_sliding_name_and_uses_the_latest_sign(slow):
+    home = profile_home()
+    early = profile_home()
+    early.bgr[11:40, 222:402] = np.roll(early.bgr[11:40, 222:402], -8, axis=0)
+    stable = profile_home()
+    stable.ninja = (951, 410)
+    first = RaidMember.from_home(home)
+    cropped = RaidMember.from_home(early)
+    assert cropped and not first.matches_profile(cropped)
+    missing = picture('home_fixed', 'rewards')
+    device = Device(*([missing] if slow else []), stable, hall(), menu('one'))
+    raid = device.raid()
+    raid.member = first
+    assert raid.select(early).page == 'ten'
+    assert first.matches_profile(raid.member)
+    assert device.taps[0] == (1268, 547) and len(device.taps) == 2 and not device.moves
+
+
+def test_six_player_retry_never_uses_a_different_profile_for_the_next_team():
+    other = profile_home(seed=61)
+    device = Device(*[other] * 12)
+    raid = device.raid()
+    raid.member = RaidMember.from_home(profile_home())
+    with pytest.raises(VisualError, match='核实本号昵称'):
+        raid.select(other)
+    assert not device.taps and not device.moves
+
+
 @pytest.mark.parametrize('initially_covered', [True, False])
 def test_hall_retries_one_lost_tap_on_confirmed_home(initially_covered):
     home = profile_home()

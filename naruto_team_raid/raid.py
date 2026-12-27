@@ -140,6 +140,17 @@ class TeamRaid:
             self.pause(.55)
             frame = self.wait('home', timeout=3)
             member = self.home_member(frame)
+        if self.member and member and not self.member.matches_profile(member):
+            # 六人本重试时昵称可能只滑入半行，仍能截到接近原宽的文字。
+            # 不把这张残图用于找入口和回营定位，重新读取当前主页和标牌。
+            for _ in range(2):
+                self.pause(.55)
+                frame = self.wait('home', timeout=3)
+                member = self.home_member(frame)
+                if member and self.member.matches_profile(member):
+                    break
+            else:
+                raise VisualError('团本重试时未能核实本号昵称，停止组队')
         return frame, member
 
     def select(self, frame):
