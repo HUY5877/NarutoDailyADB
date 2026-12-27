@@ -70,6 +70,55 @@ def test_two_member_low_share_needs_clear_first_and_second_rows_and_empty_last_s
     assert LowDamageWatch._share(f, damage) is None
 
 
+def short_last_bar(own, width):
+    f = team_bars(189, own, width)
+    f.attack_button = True
+    digits = f.mask[482:501, 169:220]
+    digits[:] = markers()['zero_damage']
+    # 非零的小数，不能把整行读作 0.00%。
+    digits[7:12, 30:33] = 1
+    if width:
+        digits[:, 2:13] = 0
+        digits[2:17, 7:10] = 1
+        digits[:, 16:26] = 0
+        digits[2:17, 19:22] = 1
+    return f
+
+
+def test_fading_third_bar_preserves_second_place_low_watch_without_assuming_zero_damage():
+    watch = LowDamageWatch()
+    for t, own, last in [(0, 15, 2), (1, 11, 1), (2, 10, 1), (3, 9, 0), (4, 7, 0), (5, 48, 0)]:
+        f = short_last_bar(own, last)
+        assert watch.observe(f, t, (433, own)) == (t in (3, 4))
+        if last < 2:
+            assert RaidMember._bar_at(f, 480) is None
+            if own < 48:
+                assert watch.share == pytest.approx(own / (189 + own))
+            else:
+                assert watch.share is None
+
+
+@pytest.mark.parametrize('case', ['percent', 'large_without_bar', 'gap', 'fleck', 'overlap',
+                                  'flash', 'settled', 'unidentified'])
+def test_faded_teammate_requires_readable_percentage_and_a_consistent_bar(case):
+    f = short_last_bar(11, 1)
+    if case == 'percent':
+        f.mask[482:501, 206:220] = 0
+    elif case == 'large_without_bar':
+        f.bgr[505:515, 32] = 0
+    elif case == 'gap':
+        f.bgr[507:514, 41] = (18, 83, 224)
+    elif case == 'fleck':
+        f.bgr[511:515, 32] = 0
+    elif case == 'overlap':
+        f.mask[481:503, 169:201] = 1
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'settled':
+        f.attack_button = False
+    assert LowDamageWatch._share(f, None if case == 'unidentified' else (433, 11)) is None
+
+
 def with_name_decoration(frame, row, *, shift=0):
     frame.attack_button = True
     bar = frame.bgr[row+25:row+35, 32:221]
