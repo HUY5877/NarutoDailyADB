@@ -1498,6 +1498,34 @@ def _split_circle(image, center, *, left_hidden=False):
         image[y-31:y+32, x-77:x+8] = 0
 
 
+@pytest.mark.parametrize('arrow_y, feet', [(331, (484, 636)), (351, (635, 580)), (351, (979, 562))])
+def test_split_blue_door_prefers_the_unique_bright_ring_over_light_at_the_gate(monkeypatch, arrow_y, feet):
+    image = combat(2, (1, 2)).bgr
+    cv2.ellipse(image, (844, arrow_y), (8, 12), 0, 0, 360, (30, 240, 30), -1)
+    cv2.ellipse(image, (844, 470), (46, 83), 0, 0, 360, (234, 158, 62), -1)
+    _split_circle(image, feet)
+    f = Frame(image)
+    f.feet = None
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: (970, 592) if feet[0] < 844 else None)
+    goal = f.doors(2)['up']
+    assert abs(goal[0]-844) <= 2 and goal[1] == 568
+    dx, dy, ms = travel(f, 2, (1, 2), None, 'up', 2)
+    assert (dx > 328) == (feet[0] < 844) and dy <= 826 and ms > 150
+
+
+@pytest.mark.parametrize('case', ['no-blue', 'other-stage', 'no-fight', 'too-low', 'wide', 'map'])
+def test_split_low_arrow_requires_a_blue_gate_and_fighting_layout(case):
+    image = combat(2, (1, 2)).bgr
+    x = 1120 if case == 'map' else 844
+    y = 371 if case == 'too-low' else 351
+    cv2.ellipse(image, (x, y), (18 if case == 'wide' else 8, 12), 0, 0, 360, (30, 240, 30), -1)
+    if case != 'no-blue':
+        cv2.ellipse(image, (x, 470), (46, 83), 0, 0, 360, (234, 158, 62), -1)
+    f = Frame(image)
+    f.attack_button = case != 'no-fight'
+    assert 'up' not in f.doors(3 if case == 'other-stage' else 2)
+
+
 @pytest.mark.parametrize('point,obscured', [((1039, 536), False), ((1096, 620), False),
                                            ((1177, 535), True), ((614, 558), False)])
 def test_split_door_rechecks_the_smaller_ring_when_normal_detectors_miss(point, obscured, monkeypatch):

@@ -303,7 +303,7 @@ def _bottom_ring(frame, *, right_gate=False):
 
 
 def _split_ring(frame):
-    """二阶段上红门附近，小圈有时只露出技能键旁的半边。用原图核对亮弧和蓝色外圈。"""
+    """二阶段上门附近，小圈有时只露出技能键旁的半边。用原图核对亮弧和蓝色外圈。"""
     if frame.impact_flash:
         return
     field = frame.hsv[480:775]
@@ -470,6 +470,11 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
             target = frame.split_boss_gate()
         if target and not feet:
             feet = small_player_feet(frame)
+            if pos == (1, 2) and frame.near_blue_door(*target):
+                # 蓝门前的队友和技能光也可能匹配小圈。位置缺失或冲突时，复核唯一亮弧和外圈。
+                ring = _split_ring(frame)
+                if ring and (not feet or abs(ring[0] - feet[0]) > 100):
+                    feet = ring
         if pos == (1, 1) and not feet and (target or 'right' in doors):
             ring = _split_ring(frame)
             # 红门被分裂体挡住时，仅在本号确实挤到右门附近才往上门中线回拉。

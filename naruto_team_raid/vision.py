@@ -840,6 +840,10 @@ class Frame:
                 # 空房上门箭头会上下浮动，最高处只在大约第 268 行。
                 if 275 < py < 352:
                     doors['up'] = px, 568 if self.attack_button else 518
+                elif (352 <= py <= 356 and self.attack_button and 16 <= w <= 28 and 23 <= h <= 33
+                      and 200 <= area <= 380 and self.near_blue_door(px, 568)):
+                    # 分裂体房上门箭头下浮到原范围外。核对紧邻的蓝门，避开绿色伤害数字。
+                    doors['up'] = px, 568
                 elif 264 <= py <= 275 and 27 <= h <= 34 and not self.attack_button:
                     doors['up'] = px, 518
         return doors
