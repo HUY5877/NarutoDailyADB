@@ -235,6 +235,13 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
             if edge and edge[0] < 180 and edge[1] >= 600:
                 # 场地左门在中排。按脚圈离门的高度分段上移，下一帧重新定位。
                 return 30, 548, min(1100, (edge[1] - 540) * 5)
+    if way == 'down' and attempt and not frame.attack_button and feet and feet[1] >= 746:
+        # 空房下门比直推的容差窄。脚圈已到下沿但偏离门心时，短斜推后重新读图。
+        score, x, y = gate
+        dx = x - feet[0]
+        if (score >= .78 and 220 <= x <= 1220 and y >= 735
+                and 64 <= abs(dx) < 126 and frame.stage == 2):
+            return _steer(dx, 36, 345)
     if way == 'down' and attempt and frame.attack_button and frame.stage == 2:
         # 打完轮墓后技能键仍在。脚圈已经抵住右下角时，先离开墙角再找下门。
         score, x, y = gate

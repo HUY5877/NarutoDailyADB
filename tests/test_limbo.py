@@ -692,6 +692,40 @@ def left_battle_exit(phase=2):
     return frame
 
 
+@pytest.mark.parametrize('feet,gate', [
+    ((449, 773), (.85, 540, 753)), ((458, 784), (.89, 531, 756)),
+    ((450, 785), (.87, 533, 755)), ((434, 771), (.87, 534, 755)),
+    ((451, 787), (.80, 538, 758)), ((997, 777), (.86, 895, 754)),
+])
+def test_empty_room_bottom_exit_steers_towards_arrow_on_second_phase_retry(monkeypatch, feet, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit()
+    f.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    x, y, duration = travel(f, 'down', 2)
+    assert (x - 328) * (gate[1] - feet[0]) > 0
+    assert 826 < y < 1069 and 195 <= duration <= 345
+
+
+@pytest.mark.parametrize('case', ['first', 'other_phase', 'no_ring', 'aligned', 'not_at_wall',
+                                  'attack', 'weak', 'high', 'side', 'far'])
+def test_bottom_exit_short_correction_requires_confirmed_offset(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit(3 if case == 'other_phase' else 2)
+    f.attack_button = case == 'attack'
+    feet = {'no_ring': None, 'aligned': (481, 775), 'not_at_wall': (449, 715),
+            'side': (109, 777), 'far': (363, 775)}.get(case, (449, 773))
+    gate = {'weak': (.75, 540, 753), 'high': (.89, 540, 695),
+            'side': (.89, 200, 753)}.get(case, (.89, 540, 753))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    attempt = 0 if case == 'first' else 2
+    assert travel(f, 'down', attempt) == navigation._vertical('down', attempt, feet, gate, f.attack_button)
+
+
 @pytest.mark.parametrize('attempt,feet,duration', [
     (1, (101, 792), 1100), (2, (65, 788), 1100), (3, (59, 784), 1100),
     (4, (92, 690), 750), (5, (86, 682), 710), (6, (78, 681), 705),
