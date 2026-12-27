@@ -799,11 +799,43 @@ def _silver_position(frame):
     return found
 
 
+def _damage_digits(area):
+    """只认一排大小相近的白色伤害数字。避开排行、倒计时和居中的机制提示。"""
+    white = cv2.inRange(area, (0, 0, 190), (179, 58, 255))
+    digits = [(x, y) for x, y, w, h, size in cv2.connectedComponentsWithStats(white)[2][1:].tolist()
+              if 7 <= w <= 26 and 21 <= h <= 32 and 65 <= size <= 310]
+    if not 4 <= len(digits) <= 24:
+        return False
+    return any(sum(abs(v - y) <= 3 and x <= u <= x + 90 for u, v in digits) >= 4 for x, y in digits)
+
+
+def _gold_button_return(frame):
+    """技能键截掉下弧时，核对本号上弧、左弧及远端的连击。只回到场中，不直接追数字。"""
+    if (not frame.attack_button or frame.impact_flash or frame.feet or enemy_side(frame)
+            or frame.has('war_puppet_hint', .83) or not frame.find('kinkaku', (631, 0, 737, 73))):
+        return
+    dim = cv2.inRange(frame.hsv[298:759], (86, 30, 142), (106, 255, 255))
+    score, x, y = field_circle(dim, PLAYER_RING)
+    if score < .42 or not (1100 <= x <= 1160 and 505 <= y <= 555):
+        return
+    arc = player_glow(frame.hsv[y-40:y+41, x-104:x+105])
+    if (cv2.countNonZero(arc[:24, 46:-46]) < 260 or cv2.countNonZero(arc[20:61, :55]) < 220
+            or cv2.countNonZero(arc[33:48, 63:146]) > 45):
+        return
+    dim[y-298-52:y-298+53, x-118:x+119] = 0
+    if field_circle(dim, PLAYER_RING)[0] >= .35 or _gold_position(frame):
+        return
+    if _damage_digits(frame.hsv[93:319, 234:468]) and not _damage_digits(frame.hsv[93:319, 983:1217]):
+        return approach((x, y), (724, y))
+
+
 def brothers_recovery(frame, *, after_fire=False, low_share=False, stalled_boss=False):
     """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
     fire = _burning_lane(frame)
     feet = war_feet(frame)
     if not feet:
+        if low_share and fire is None and not after_fire:
+            return _gold_button_return(frame)
         return 'blocked' if fire is not None else None
     # 另一个角色和本号重叠时，常规模板可能落在脚圈上方。用同处的两道亮弧复核高度。
     ring = _opening_edge(frame, score_limit=.32, edge=250, pixels=110)

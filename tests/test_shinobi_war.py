@@ -830,6 +830,57 @@ def test_brothers_low_share_rechecks_gold_even_after_early_hit():
     assert fight.step(frame, 11, (480, 40)) is None
 
 
+def gold_by_skill_button(case=None):
+    f = gold_scene(target=(1060, 536) if case == 'near' else None,
+                   missing='gold' if case == 'silver' else None, fire=case == 'fire')
+    f.attack_button = case != 'no_button'
+    f.impact_flash = case == 'flash'
+    x = 1118 if case != 'middle' else 814
+    ring = np.zeros(f.hsv.shape[:2], np.uint8)
+    cv2.ellipse(ring, (x, 538), (84, 28), 0, 0, 360, 1, 10)
+    ring[546:, x-49:x+50] = 0
+    f.hsv[ring > 0] = (102, 110, 172)
+    if case != 'ally':
+        for part in (np.s_[497:521, x-18:x+18], np.s_[528:552, x-98:x-57]):
+            f.hsv[part][ring[part] > 0] = (92, 136, 242)
+    if case == 'filled':
+        f.hsv[531:545, x-37:x+38] = (92, 136, 242)
+    if case == 'another':
+        cv2.ellipse(f.hsv, (619, 571), (84, 28), 0, 0, 360, (91, 143, 246), 10)
+    if case == 'other_feet':
+        f.feet = (457, 554)
+    for start in ([264, 1015] if case == 'both' else [264]):
+        if case != 'no_hits':
+            cv2.putText(f.hsv, '32' if case == 'few' else '31695', (start, 192),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 0, 242), 3)
+    for row, width in ((386, 189), (433, 130), (480, 38)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    return f
+
+
+def test_gold_returns_from_button_when_damage_stalls_and_hits_are_across_field():
+    fight = SquadBattle(130, phase=3)
+    f = gold_by_skill_button()
+    for now in (5, 7, 8.2):
+        assert fight.step(f, now, (480, 38)) is None
+    dx, dy, ms = fight.step(f, 10.5, (480, 38))
+    assert dx < 110 and 795 <= dy <= 856 and 500 < ms < 820
+    assert fight.step(f, 11.8, (480, 38)) is None
+
+
+@pytest.mark.parametrize('case', ['near', 'silver', 'fire', 'no_button', 'flash', 'middle', 'ally',
+                                  'filled', 'another', 'other_feet', 'both', 'no_hits', 'few', 'arrow',
+                                  'puppets', 'not_low', 'after_fire'])
+def test_gold_button_does_not_override_uncertain_or_conflicting_evidence(case, monkeypatch):
+    f = gold_by_skill_button(case)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
+    elif case == 'puppets':
+        monkeypatch.setattr(f, 'has', lambda name, *_: name == 'war_puppet_hint')
+    move = brothers_recovery(f, low_share=case != 'not_low', after_fire=case == 'after_fire')
+    assert move in (None, 'blocked', 'attack')
+
+
 @pytest.mark.parametrize('gold,hit', [(True, False), (True, True), (False, False), (False, True)])
 def test_brothers_cannot_guess_a_direction_after_losing_the_player(gold, hit):
     fight = SquadBattle(130, phase=3)
