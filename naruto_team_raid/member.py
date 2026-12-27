@@ -311,16 +311,22 @@ class LowDamageWatch:
         # 末名占比降到百分之一左右时，数字还在，橙条只剩首列或已短到不显示。
         # 要求看清百分号和数字区域，整条消失时还要确认开头的“0.”。
         digits = frame.mask[row-4:row+26, 161:229]
-        if not 200 <= cv2.countNonZero(digits) <= 450:
-            return False
         zero = markers()['zero_damage']
         score, x, y = _match(digits[:, 37:], zero[:, 37:])
         if score < .86 or abs(x - 8) > 2 or abs(y - 6) > 2:
             return False
-        if heights[0] >= 6:
-            return True
-        return (heights[0] < 4
-                and _match(digits[y:y+zero.shape[0], x:x+16], zero[:, :16])[0] >= .85)
+        if 200 <= cv2.countNonZero(digits) <= 450:
+            if heights[0] >= 6:
+                return True
+            if heights[0] < 4 and _match(digits[y:y+zero.shape[0], x:x+16], zero[:, :16])[0] >= .85:
+                return True
+        # 末名显示 0.51% 等窄数字时，百分号不动，“0.”向右移四像素。
+        # 场景中的亮色会透过数字周围，只在橙条完全消失时复核文字黑边内的笔画。
+        if heights[0] >= 4 or score < .89:
+            return False
+        body = digits[y+1:y+17, x:x+zero.shape[1]]
+        return (210 <= cv2.countNonZero(body) <= 390
+                and any(_match(body[:, dx:dx+16], zero[1:17, :16])[0] >= .84 for dx in (0, 4)))
 
     @staticmethod
     def _share(frame, damage):

@@ -119,6 +119,50 @@ def test_faded_teammate_requires_readable_percentage_and_a_consistent_bar(case):
     assert LowDamageWatch._share(f, None if case == 'unidentified' else (433, 11)) is None
 
 
+def narrow_teammate(shift=4, *, bright=False):
+    f = short_last_bar(27, 0)
+    digits = f.mask[482:501, 169:220]
+    digits[:, :20] = 0
+    digits[:, shift:shift+16] = markers()['zero_damage'][:, :16]
+    if bright:
+        # 场景在文字上下透出亮色，百分号和小数点仍然清晰。
+        f.mask[476:482, 161:229] = 1
+        f.mask[501:506, 161:229] = 1
+    return f
+
+
+@pytest.mark.parametrize('shift,bright', [(4, False), (4, True), (0, True)])
+def test_tiny_teammate_percentage_preserves_low_watch_at_fixed_percent_sign(shift, bright):
+    f = narrow_teammate(shift, bright=bright)
+    watch = LowDamageWatch()
+    assert not watch.observe(f, 2, (433, 27))
+    assert watch.observe(f, 5.2, (433, 27))
+    assert watch.share == pytest.approx(27 / (189 + 27))
+    assert RaidMember._bar_at(f, 480) is None
+
+
+@pytest.mark.parametrize('case', ['wrong_shift', 'missing_zero', 'missing_percent', 'overlap',
+                                  'fleck', 'longer', 'unknown', 'first_missing', 'flash', 'settled'])
+def test_narrow_percentage_is_only_an_upper_bound_with_clear_first_two_places(case):
+    f = narrow_teammate(2 if case == 'wrong_shift' else 4, bright=True)
+    if case == 'missing_zero':
+        f.mask[482:501, 173:189] = 0
+    elif case == 'missing_percent':
+        f.mask[482:501, 206:220] = 0
+    elif case == 'overlap':
+        f.mask[482:501, 190:206] = 1
+    elif case in ('fleck', 'longer'):
+        x = 32 if case == 'fleck' else 83
+        f.bgr[507:512, x] = (18, 83, 224)
+    elif case == 'first_missing':
+        f.bgr[411:421, 32:221] = 0
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'settled':
+        f.attack_button = False
+    assert LowDamageWatch._share(f, None if case == 'unknown' else (433, 27)) is None
+
+
 def with_name_decoration(frame, row, *, shift=0):
     frame.attack_button = True
     bar = frame.bgr[row+25:row+35, 32:221]
