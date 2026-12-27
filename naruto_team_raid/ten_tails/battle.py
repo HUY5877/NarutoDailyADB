@@ -209,6 +209,12 @@ class Battle(SixPlayerBattle):
 
     def step(self, frame, stage, pos, tap):
         pending, self.pending_hand = self.pending_hand, None
+        if (stage == self.stage == 3 and self.pos == (4, 4) and pos != self.pos
+                and frame.attack_button and frame.find('warning', (460, 140, 972, 241))):
+            # 十字奉火期间小地图可能先跳到相邻房，战斗画面和倒计时还在。
+            # 等位置与画面一致再过门，避免打断取盾或重新执行首领房开场。
+            self.raid.pause(.38)
+            return
         if (stage == self.stage == 1 and self.way == 'fight' and self.pos in ((0, 1), (2, 1))
                 and pos == (2 - self.pos[0], 1) and frame.attack_button):
             # 另一只手的格子偶尔会闪出金框。没经过营地就左右互换时，

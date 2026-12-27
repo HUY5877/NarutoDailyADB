@@ -2457,6 +2457,41 @@ def test_boss_entry_moves_away_from_the_door_then_attacks(origin, dx, caplog):
     assert '队伍已胜利，本号' not in caplog.text
 
 
+@pytest.mark.parametrize('pos', [(4, 3), (3, 3)])
+def test_fire_warning_keeps_boss_room_state_when_map_moves_first(pos):
+    device = Device()
+    battle = Battle(device.raid())
+    boss = (4, 4)
+    warning = combat(3, boss, 'warning')
+    battle.step(warning, 3, boss, None)
+    battle.step(warning, 3, boss, None)
+    battle.attempt = 1
+    deadline = battle.cover_until
+    assert deadline > 0
+    for _ in range(3):
+        battle.step(combat(3, pos, 'warning'), 3, pos, None)
+    assert battle.pos == boss and battle.attempt == 1 and battle.cover_until == deadline
+    battle.step(combat(3, boss), 3, boss, None)
+    assert not device.moves and not device.taps and not battle.attacked_boss
+    device.time = deadline + .5
+    battle.step(combat(3, boss), 3, boss, None)
+    assert not device.moves and len(device.taps) == 4 and battle.attacked_boss
+
+
+@pytest.mark.parametrize('label,fist', [((), True), (('warning',), False)])
+def test_real_room_change_after_fire_can_resume_navigation(label, fist):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.cover_until = 15
+    pos = (4, 3)
+    room = combat(3, pos, *label, fist=fist)
+    battle.step(room, 3, pos, None)
+    assert battle.pos == pos and not battle.cover_until
+    battle.step(room, 3, pos, None)
+    assert len(device.moves) == 1 and not device.taps
+
+
 def test_continuous_warning_does_not_start_another_long_pause():
     device = Device()
     battle = Battle(device.raid())
