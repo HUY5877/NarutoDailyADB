@@ -1564,6 +1564,39 @@ def test_last_row_uses_own_name_instead_of_a_false_ring_on_the_left_door():
     assert travel(f, 3, pos, (2, 4), 'right', 0, member) == travel(f, 3, pos, (2, 4), 'right', 0)
 
 
+@pytest.mark.parametrize('col', [1, 2, 3])
+def test_last_row_crosses_empty_lower_lane_once_after_leaving_left_door(col):
+    member = RaidMember(np.random.default_rng(137).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos, previous = (col, 4), (col - 1, 4)
+    frame = combat(3, pos, 'guide', fist=False)
+    frame.bgr[324:356, 382:539] = member.map_name[:, :, None]
+    frame.feet = None
+    assert member.six_feet(frame, 344) == (427, 668)
+    x, y, ms = travel(frame, 3, pos, previous, 'right', 1, member)
+    assert x > 520 and 804 <= y <= 834 and 1900 <= ms <= 2200
+    for attempt in (0, 2, 3):
+        assert travel(frame, 3, pos, previous, 'right', attempt, member)[2] < 1400
+
+
+@pytest.mark.parametrize('case', ['from_camp', 'unknown', 'combat', 'no_name', 'gate', 'upper', 'low',
+                                  'right_half', 'ring'])
+def test_last_row_keeps_short_step_without_clear_lower_lane(case):
+    member = RaidMember(np.random.default_rng(138).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (3, 4)
+    previous = {'from_camp': (3, 3), 'unknown': None}.get(case, (2, 4))
+    frame = combat(3, pos, 'guide', fist=False)
+    x = 830 if case == 'right_half' else 382
+    y = {'upper': 240, 'low': 405}.get(case, 324)
+    if case != 'no_name':
+        frame.bgr[y:y+32, x:x+157] = member.map_name[:, :, None]
+    if case == 'gate':
+        frame.bgr[562:585, 1091:1113] = (30, 240, 30)
+        assert 'right' in frame.doors(3)
+    frame.attack_button = case == 'combat'
+    frame.feet = (440, 662) if case == 'ring' else None
+    assert travel(frame, 3, pos, previous, 'right', 1, member)[2] < 1400
+
+
 def test_last_row_long_crossing_requires_a_lower_left_combat_spawn():
     f = combat(3, (1, 4))
     f.feet = (219, 753)

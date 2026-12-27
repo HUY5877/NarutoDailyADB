@@ -434,6 +434,11 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
                 feet = None
             if not feet and member:
                 feet = member.six_feet(frame, 344, right_edge=True)
+                # 从左门斜下离开上门所在一排后，镜头跟着本号平移。此时右门仍在屏外，
+                # 只合并一次原来的两段短推。下一帧重新核对房间，右门入镜后照常微调。
+                if (attempt == 1 and not target and 1 <= pos[0] <= 3 and previous == (pos[0] - 1, 4)
+                        and feet and 380 <= feet[0] <= 480 and 645 <= feet[1] <= 695):
+                    return steer(1450, 650 - feet[1])
         elif not feet or feet[1] >= 700:
             # 贴底后继续向下或回左会原地绕圈。先沿下半场向右，等右门出现再对准门心。
             bottom = _bottom_ring(frame)
