@@ -445,6 +445,40 @@ def test_asuma_bottom_spawn_stays_in_the_summon_lane_before_first_skill(x, y, ro
     assert SquadBattle(130, phase=2).step(f, .86, (row, 0))[1] < 730
 
 
+def asuma_middle_spawn(x=410, y=560, *, case=None):
+    f = Frame(screen())
+    hue = 110 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (hue, 120, 235), 10)
+    if case != 'missing':
+        bottom = 443 if case == 'short' else 585
+        f.hsv[330:bottom, 1140:1250] = (112, 144, 245)
+    if case == 'other':
+        cv2.ellipse(f.hsv, (747, 626), (84, 28), 0, 0, 360, (92, 125, 237), 9)
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(400, 562), (426, 564), (414, 560), (440, 558)])
+def test_asuma_middle_spawn_moves_down_once_after_banner(x, y):
+    f = asuma_middle_spawn(x, y)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(f, .85, (386, 0)) == 'wait'
+    dx, dy, ms = fight.step(f, 1.43, (386, 0))
+    assert 550 <= dx < 600 and 895 < dy < 950 and 815 <= ms <= 980
+    assert fight.step(f, 1.71, (386, 0)) is None
+    assert fight.step(f, 2.71, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['ally', 'missing', 'short', 'other', 'high', 'hit', 'swords'])
+def test_ambiguous_middle_spawn_preserves_normal_opening(case):
+    f = asuma_middle_spawn(y=538 if case == 'high' else 560, case=case)
+    fight = SquadBattle(130, phase=2 if case == 'swords' else 3)
+    action = fight.step(f, 1.42, (386, 40 if case == 'hit' else 0))
+    if case in ('hit', 'swords'):
+        assert action is None
+    else:
+        assert action == (602, 806, 860)
+
+
 def support_pair(x=975, y=520, rim=622, *, hue=102, bright=True):
     f = Frame(screen())
     f.feet = None

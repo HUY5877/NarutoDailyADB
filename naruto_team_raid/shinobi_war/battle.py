@@ -90,8 +90,19 @@ def war_opening(frame, elapsed, *, zetsu=False, support=False):
     if zetsu:
         feet = verified_squad_feet(frame) or _zetsu_wave_feet(frame)
     else:
-        score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        glow = player_glow(frame.hsv[298:759])
+        score, x, y = field_circle(glow, PLAYER_RING)
         feet = (x, y) if score > .42 and 640 <= y <= 700 else None
+        # 中排比阿斯玛落点高约一排。等开场横幅退出，复核本号亮圈与右侧召唤光柱。
+        if support and elapsed >= 1.12 and score >= .38 and 365 <= x <= 530 and 551 <= y <= 587:
+            own = war_feet(frame)
+            if own and abs(own[0] - x) <= 22 and abs(own[1] - y) <= 15:
+                pillar = cv2.inRange(frame.hsv[310:610, 1020:1335], (89, 80, 190), (126, 255, 255))
+                row = y - 298
+                glow[row-55:row+55, x-120:x+120] = 0
+                if (np.count_nonzero((pillar > 0).sum(axis=0) > 175) >= 14
+                        and field_circle(glow, PLAYER_RING)[0] < .38):
+                    return approach(own, (960, 640))
     if feet and 350 <= feet[0] <= (630 if zetsu else 580) and 425 <= feet[1] <= 700:
         if elapsed < .75:
             return 'wait'
