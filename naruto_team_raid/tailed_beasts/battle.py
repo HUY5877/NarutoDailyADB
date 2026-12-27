@@ -859,6 +859,25 @@ def _trunk_right_ring(frame):
     return False
 
 
+def _trunk_lower_lane(frame, feet):
+    """离开墙角后仍可能在躯干下排打空。核对完整青圈两侧，排除同场其他亮圈。"""
+    x, y = feet
+    if not (315 <= x <= 1125 and abs(x-720) >= 185 and 640 <= y <= 688):
+        return
+    blue = player_glow(frame.hsv[430:718, 170:1210])
+    ring = markers()['ring']
+    scores = cv2.matchTemplate(blue, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    h, w = ring.shape
+    if score < .40 or abs(u + w//2 + 170 - x) > 20 or abs(v + h//2 + 430 - y) > 12:
+        return
+    arc = blue[v:v+h, u:u+w] & ring
+    scores[max(0, v-48):v+49, max(0, u-90):u+91] = 0
+    if (min(cv2.countNonZero(arc[:, :w//2]), cv2.countNonZero(arc[:, w//2:])) >= 150
+            and scores.max() < .34):
+        return approach(feet, (650 if x < 720 else 790, 525))
+
+
 def _trunk_edge(frame):
     if frame.feet and 285 <= frame.feet[0] <= 1155:
         return
@@ -951,6 +970,7 @@ class StatueBattle:
         self.corner = self.obscured = None
         self.mask_arc = None
         self.trunk_arc = None
+        self.trunk_floor = None
         self.pursuit = Pursuit()
         self.trunk_bar = None
         self.trunk_changed = -10
@@ -1030,6 +1050,23 @@ class StatueBattle:
                     self.trunk_arc = x, elapsed
         return False
 
+    def _trunk_rejoin(self, frame, elapsed, feet, previous):
+        if frame.impact_flash or not frame.attack_button or elapsed - self.last_progress < 7.5:
+            return
+        if feet:
+            return _trunk_lower_lane(frame, feet)
+        # 本号被推到屏幕下沿时只露半圈。两次复核同一处，避开左下角原有回场逻辑。
+        if frame.feet or frame.find('white_mask_bar', (620, 666, 846, 756), .76):
+            return
+        floor = _tail_lower_feet(frame)
+        if not floor or not (325 <= floor[0] <= 1090 and floor[1] >= 770):
+            return
+        x, y = floor
+        if (previous and 0 < elapsed - previous[0] <= 3 and abs(previous[1] - x) <= 44
+                and abs(previous[2] - y) <= 16):
+            return approach(floor, (x, 552))
+        self.trunk_floor = elapsed, x, y
+
     def _trunk_progress(self, frame, elapsed):
         # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
         label = frame.find('statue_trunk_bar', (570, 672, 833, 754), .72)
@@ -1053,6 +1090,7 @@ class StatueBattle:
         self.corner = self.obscured = None
         mask_arc, self.mask_arc = self.mask_arc, None
         trunk_arc, self.trunk_arc = self.trunk_arc, None
+        floor, self.trunk_floor = self.trunk_floor, None
         back, self.back_hint = self.back_hint, None
         if frame.has('statue_exhausted', .80) and final_stage(frame):
             # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
@@ -1117,6 +1155,12 @@ class StatueBattle:
                 feet = verified_squad_feet(frame) if low_share else None
                 if side and feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
                     return
+                if low_share and attacking_trunk and not side:
+                    move = self._trunk_rejoin(frame, elapsed, feet, floor)
+                    if move:
+                        self.next_move = elapsed + 3.85
+                        self.last_progress = elapsed
+                        return move
                 if (low_share and not feet and not edge and side != 'right'
                         and elapsed - self.last_progress >= 3 and (attacking_trunk or trunk_arc)
                         and self._trunk_bottom_return(frame, elapsed, trunk_arc, attacking_trunk)):

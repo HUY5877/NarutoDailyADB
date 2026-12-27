@@ -1422,6 +1422,60 @@ def test_share_alone_never_triggers_a_trunk_turn(case):
     assert fight.step(f, 12, bar) is None
 
 
+def lower_trunk(x, y=662, *, case=None, green=142):
+    f = trunk_scene(green=green, title=case != 'mask')
+    f.attack_button = case != 'hidden'
+    f.impact_flash = case == 'flash'
+    if y >= 770:
+        clipped_ring(f, x-64, bright=case != 'dark')
+        if case == 'other':
+            clipped_ring(f, 380)
+    else:
+        ring = markers()['ring']
+        h, w = ring.shape
+        color = (185, 121, 52) if case == 'dark' else (245, 215, 47)
+        f.bgr[y-h//2:y+h//2, x-w//2:x+w//2][ring > 0] = color
+        f.feet = x, y
+        if case == 'other':
+            f.bgr[473:473+h, 668:668+w][ring > 0] = color
+    return f
+
+
+@pytest.mark.parametrize('x', [466, 974])
+def test_trunk_rechecks_a_low_lane_after_leaving_the_wall(x):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    dx, dy, ms = fight.step(lower_trunk(x), 10, (433, 14), low_share=True)
+    assert (dx - 328) * (720 - x) > 0 and dy < 675 and 465 < ms < 795
+    assert fight.step(lower_trunk(x), 12.3, (433, 12), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['mask', 'hidden', 'flash', 'dark', 'other', 'middle', 'high', 'recent',
+                                  'no_change', 'good', 'unknown', 'rising'])
+def test_trunk_lane_rejoin_does_not_follow_damage_share_alone(case):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    f = lower_trunk(721 if case == 'middle' else 466, 512 if case == 'high' else 662,
+                    case=case, green=80 if case == 'no_change' else 142)
+    damage = {'unknown': None, 'rising': (433, 58)}.get(case, (433, 14))
+    assert fight.step(f, 7 if case == 'recent' else 10, damage, low_share=case != 'good') is None
+
+
+@pytest.mark.parametrize('case', [None, 'flash', 'dark', 'other', 'mask', 'shift', 'stale', 'good',
+                                  'hidden', 'unknown', 'rising'])
+def test_trunk_clipped_feet_need_matching_positions_and_an_active_trunk(case):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    assert fight.step(lower_trunk(1048, 798), 10, (433, 24), low_share=True) is None
+    f = lower_trunk(896 if case == 'shift' else 1040, 799, case=case, green=160)
+    damage = {'unknown': None, 'rising': (433, 29)}.get(case, (433, 23))
+    move = fight.step(f, 13.7 if case == 'stale' else 11.3, damage, low_share=case != 'good')
+    if case is None:
+        assert move[:2] == (328, 566) and 775 <= move[2] <= 965
+    else:
+        assert move is None
+
+
 def split_trunk_feet(x=255, *, green=127, case=None):
     f = trunk_scene(green=green, title=case != 'missing')
     f.attack_button = case != 'no_buttons'
