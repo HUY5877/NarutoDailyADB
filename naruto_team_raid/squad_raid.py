@@ -196,7 +196,7 @@ class SquadFight(Combat):
                         self.settling = False
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
-                    self.reconnecting = False
+                    self.network_notice = None
                     if frame.stage == 'map':
                         self.map_step(frame)
                     else:

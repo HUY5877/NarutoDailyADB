@@ -36,21 +36,27 @@ class Combat:
         self.raid = raid
         self.client = raid.client
         self.clock = raid.clock
-        self.reconnecting = False
+        self.network_notice = None
 
     def wait_for_network(self, frame):
-        if frame.page != 'notice' or not frame.reconnect_prompt:
+        if frame.page != 'notice':
             return False
-        if not self.reconnecting:
-            LOGGER.warning('%s检测到游戏网络重连提示，暂停操作，等待恢复', self.raid.name)
-            self.reconnecting = True
+        if frame.reconnect_prompt:
+            notice = '网络重连提示'
+        elif frame.server_timeout:
+            notice = '服务器响应超时提示'
+        else:
+            return False
+        if self.network_notice != notice:
+            LOGGER.warning('%s检测到游戏%s，暂停操作，等待恢复', self.raid.name, notice)
+            self.network_notice = notice
         # 保留战斗原有的无操作时限。弹窗背后可能仍有小地图、技能或结算按钮。
         self.raid.pause(.8)
         return True
 
     def check_network_timeout(self):
-        if self.reconnecting:
-            raise VisualError(f'{self.raid.name}出现网络重连提示后未恢复战斗，未确认通关')
+        if self.network_notice:
+            raise VisualError(f'{self.raid.name}出现{self.network_notice}后未恢复战斗，未确认通关')
 
     def attack(self, tap):
         # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。

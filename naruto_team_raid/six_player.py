@@ -102,7 +102,7 @@ class SixPlayerBattle(Combat):
                     # 离开地图后不续期，留给上面的掉线、失败和退回大厅判断。
                     if self.clock() < stage_end and f.page is None and (stage or f.has('map', .68)):
                         last_seen = self.clock()
-                        self.reconnecting = False
+                        self.network_notice = None
                     self.raid.pause(.8)
                     continue
                 if self.stage and stage and stage < self.stage:
@@ -129,7 +129,7 @@ class SixPlayerBattle(Combat):
                     self.raid.pause(.3)
                     continue
                 last_seen = self.clock()
-                self.reconnecting = False
+                self.network_notice = None
                 if stage != self.stage:
                     # 从首次确认本阶段开始计时。再次过门或短暂恢复小地图都不能续期。
                     stage_end = last_seen + 10 * 60

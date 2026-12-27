@@ -278,6 +278,19 @@ def test_reconnect_over_squad_fight_stops_skills_and_reports_network_timeout(cls
     assert not r.client.taps and not r.client.skills and not r.client.moves
 
 
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_server_timeout_stops_squad_fight_without_accepting_exit(cls, caplog):
+    popup = scene(cls, 'squad_pause', 'squad_clock', 'server_timeout', 'timeout_exit')
+    popup.attack_button = True
+    assert popup.stage == 'battle' and popup.page == 'notice'
+    r = setup_raid(cls, *([popup] * 130))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗.*未确认通关'):
+        SquadFight(r).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert 126 <= r.client.time < 128 and not r.client.connected
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
 @pytest.mark.parametrize('first', ['prompt', 'room_closed', 'hall'])
 def test_reconnect_blocks_a_pending_squad_confirmation(first, caplog):
     start = {'prompt': scene(WarPractice, 'phase_done', 'phase_ok'),

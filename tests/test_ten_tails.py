@@ -2113,6 +2113,37 @@ def test_network_prompt_suspends_six_player_battle_without_extending_timeout(und
     assert not device.moves and not device.taps and not device.skills
 
 
+@pytest.mark.parametrize('names', [('server_timeout',), ('timeout_exit',), ('server_timeout', 'confirm')])
+def test_server_timeout_needs_both_body_and_exit_label(names):
+    assert not picture(*names).server_timeout
+
+
+@pytest.mark.parametrize('under', [('victory', 'clear_time', 'back'), ('skip',), ('revive', 'map', 'first')])
+def test_server_timeout_blocks_six_player_actions_and_preserves_deadline(under, caplog):
+    popup = picture(*under, 'server_timeout', 'timeout_exit')
+    assert popup.page == 'notice' and not popup.reconnect_prompt
+    device = Device(*([popup] * 100))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗.*未确认通关'):
+        Battle(device.raid()).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert 90 <= device.time < 92 and not device.connected
+    assert not device.moves and not device.taps and not device.skills
+
+
+def test_server_timeout_replaces_network_notice_and_clears_on_recovery(caplog):
+    old = with_reconnect_prompt(picture())
+    popup = picture('server_timeout', 'timeout_exit')
+    device = Device(old, *([popup] * 100))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗'):
+        Battle(device.raid()).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert caplog.text.count('检测到游戏网络重连提示') == 1
+    assert not device.moves and not device.taps and not device.skills
+    device = Device(popup, combat(3, (4, 4)), *([picture()] * 170))
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        Battle(device.raid()).run()
+
+
 def test_network_prompt_can_clear_without_retrying_or_mislabeling_a_later_failure(caplog):
     battle = combat(3, (4, 4))
     popup = with_reconnect_prompt(battle)

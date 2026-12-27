@@ -102,6 +102,7 @@ ORIGINS = {
     'room_expired': (565, 337), 'raid_new_version': (435, 337),
     'raid_system_version': (430, 372),
     'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
+    'server_timeout': (580, 341), 'timeout_exit': (635, 486),
     'existing_raid': (437, 316), 'raid_return': (681, 363),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
     'beast_statue_header': (640, 11), 'beast_utakata': (493, 129),
@@ -520,9 +521,14 @@ class Frame:
         return True
 
     @cached_property
+    def server_timeout(self):
+        """战斗中的「服务器响应超时！」仅提供退出战斗，不能透过弹窗操作。"""
+        return self.has('server_timeout', .89) and self.has('timeout_exit', .88)
+
+    @cached_property
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
-        if self.reconnect_prompt or self.text_input_open():
+        if self.reconnect_prompt or self.text_input_open() or self.server_timeout:
             return 'notice'
         if self.has('confirm') and self.has('cancel'):
             if self.ticket_prompt():
