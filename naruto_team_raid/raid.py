@@ -542,20 +542,35 @@ class TeamRaid:
             frame = read()
 
     def wait_room_closed(self, frame):
-        """复核离队通知。被转为团长时只等系统解散，不操作团队。"""
+        """复核离队通知。团长只等系统解散或移交，恢复原房队员后由调用方退队。"""
         if frame.page == 'host':
-            origin = frame.room_code
+            origin = frame.room_code or self.last_room
             if self.last_room is not None and origin is not None and not same_room(origin, self.last_room):
                 raise VisualError('失败后房间已变更，停止操作')
-            self.progress(1, '团本失败后已成为团长，等待原队自动解散')
+            self.progress(1, '团本失败后已成为团长，等待原队自动解散或系统移交团长')
             end = self.clock() + min(24 * 60, stage_timeout(24 * 60))
+            delay, member = 12, False
             while self.clock() < end:
-                self.pause(max(0, min(12, end - self.clock())))
+                self.pause(max(0, min(delay, end - self.clock())))
                 frame = self.frame()
-                if frame.page != 'host':
+                # 满员倒计时到期后系统可能改选团长。新团长立即开团时只等准备结束，不点准备。
+                if (frame.page is None and frame.has('prepare') and frame.has('ready')
+                        and not frame.has('confirm') and not frame.has('cancel')):
+                    delay, member = 1, False
+                    continue
+                if frame.page not in ('host', 'member'):
                     break
                 if origin and frame.room_code and not same_room(origin, frame.room_code):
                     raise VisualError('等待期间房间已变更，停止操作')
+                if frame.page == 'host':
+                    delay, member = 12, False
+                elif not origin or not frame.room_code:
+                    raise VisualError('团长移交后无法确认原房号，停止操作')
+                elif member:
+                    self.progress(1, '系统已移交团长，连续确认本号为原房队员')
+                    return frame
+                else:
+                    delay, member = .5, True
         if frame.page == 'expired_room':
             # 只有单按钮的系统通知能进这里。再读一次，排除手动解散弹窗。
             frame = self.frame()

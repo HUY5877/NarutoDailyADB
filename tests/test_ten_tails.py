@@ -3339,6 +3339,48 @@ def test_short_failure_banner_and_auto_release_can_still_rematch(saw_host):
     assert not device.connected
 
 
+@pytest.mark.parametrize('prepare_first', [True, False])
+def test_system_handoff_after_failure_confirms_same_room_twice_before_leaving(prepare_first):
+    origin = member(code=2).room_code
+    promoted = host()
+    promoted.room_code = origin
+    ready = picture('prepare', 'ready')
+    transition = [ready, ready] if prepare_first else [member(code=2), ready]
+    device = Device(*transition, member(code=2), member(code=2), dialog('exit_team'), hall(), picture('ninja'))
+    raid = device.raid()
+    raid.last_room = origin
+    raid.recover(promoted)
+    assert device.taps == [(1768, 992), (780, 680), (1857, 51)]
+
+
+def test_new_host_can_start_preparation_before_member_room_is_seen():
+    device = Device(picture('prepare', 'ready'), picture('prepare', 'ready'), hall(), picture('ninja'))
+    device.raid().recover(host())
+    assert device.taps == [(1857, 51)]
+
+
+def test_handoff_lost_on_return_to_host_never_taps_member_exit():
+    promoted = host()
+    promoted.room_code = member(code=1).room_code
+    expired = timeout_dialog('room_expired')
+    device = Device(member(code=1), promoted, member(code=1), expired, expired, hall(), picture('ninja'))
+    device.raid().recover(promoted)
+    assert device.taps == [(960, 679), (1857, 51)]
+
+
+@pytest.mark.parametrize('case', ['missing', 'unknown_host', 'different', 'changed', 'dialog', 'disband'])
+def test_host_handoff_needs_verified_unchanged_room_and_no_dialog(case):
+    promoted = host()
+    promoted.room_code = None if case == 'unknown_host' else member(code=1).room_code
+    first = member(code=2 if case == 'different' else 1)
+    second = {'dialog': dialog('exit_team'), 'disband': dialog('disband'),
+              'missing': member()}.get(case, member(code=2))
+    device = Device(first, second)
+    with pytest.raises(VisualError):
+        device.raid().recover(promoted)
+    assert not device.taps
+
+
 def test_recovered_host_in_different_room_never_triggers_a_confirmation():
     device = Device()
     raid = device.raid()
