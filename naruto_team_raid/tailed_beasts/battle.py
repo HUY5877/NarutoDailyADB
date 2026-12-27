@@ -6,7 +6,7 @@ import numpy as np
 
 from ..combat import HealthWatch
 from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
-from ..vision import markers
+from ..vision import ORIGINS, markers
 from .legs import StatueLegs
 
 
@@ -48,12 +48,28 @@ def _dark_header(frame):
     return cv2.matchTemplate(mask, markers()['masked_man'], cv2.TM_CCOEFF_NORMED).max() > .80
 
 
+def _dark_chat(frame):
+    """聊天面板遮住目标栏时，玩法标签与发送键必须同时在弹窗下方变暗。"""
+    for key in ('gameplay_tab', 'send_message'):
+        x, y = ORIGINS[key]
+        marker = markers()[key]
+        h, w = marker.shape
+        area = cv2.cvtColor(frame.bgr[y-5:y+h+5, x-5:x+w+5], cv2.COLOR_BGR2GRAY)
+        if area.max() > 83:
+            return False
+        mask = cv2.inRange(area, 34, 255)
+        if cv2.matchTemplate(mask, marker, cv2.TM_CCOEFF_NORMED).max() < .90:
+            return False
+    return True
+
+
 def boss_notice(frame):
     """只处理白面具挑战说明或「挑战白面具失败，第三阶段重置」。"""
     if not frame.has('battle_notice_ok', .92) or frame.has('cancel') or frame.has('confirm'):
         return False
     # 重置提示也会覆盖小战加载页，此时没有地图上的白面具目标栏。
-    return frame.has('mask_reset', .92) or (frame.has('battle_notice', .90) and _dark_header(frame))
+    return frame.has('mask_reset', .92) or (frame.has('battle_notice', .90)
+                                           and (_dark_header(frame) or _dark_chat(frame)))
 
 
 def revive_window(frame):

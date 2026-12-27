@@ -43,6 +43,24 @@ def test_white_mask_notice_and_live_fight_are_distinct(shift):
     assert not boss_notice(scene(*labels, 'cancel', dark=True))
 
 
+@pytest.mark.parametrize('case', [None, 'battle_notice', 'battle_notice_ok', 'gameplay_tab',
+                                  'send_message', 'bright', 'mixed', 'confirm', 'cancel'])
+def test_white_mask_notice_can_cover_chat_only_with_both_dim_controls(case):
+    labels = [k for k in ('battle_notice', 'battle_notice_ok') if k != case]
+    if case in ('confirm', 'cancel'):
+        labels.append(case)
+    image = scene(*labels).bgr
+    for key in ('gameplay_tab', 'send_message'):
+        if case == key:
+            continue
+        x, y = ORIGINS[key]
+        m = markers()[key]
+        h, w = m.shape
+        value = 220 if case == 'bright' or (case == 'mixed' and key == 'send_message') else 56
+        image[y:y+h, x:x+w] = m[..., None] * value
+    assert bool(boss_notice(Frame(image))) == (case is None)
+
+
 @pytest.mark.parametrize('count', ['squad_full_lives', 'squad_five_of_five', 'squad_four_of_five'])
 def test_revive_requires_verified_count_defeat_and_current_target(count):
     labels = ('masked_man', 'squad_revive', 'squad_lives', count)
