@@ -345,6 +345,16 @@ def _support_below_buttons(frame, feet):
             or cv2.countNonZero(rim[:, :w//3]) < 370
             or cv2.countNonZero(core[:, w//2:]) < 460 or cv2.countNonZero(core[:, :w//2]) > 70):
         return
+    player = _support_button_feet(frame, feet)
+    if player:
+        # 从红圈左缘按地面圈半径估计中心，只纠正明显的上下错位。
+        target = (1040 + u + 95, 573 + v + h//2)
+        if 76 <= target[1] - player[1] <= 145:
+            return approach(player, target)
+
+
+def _support_button_feet(frame, feet, *, partial=False):
+    """奥义键遮挡时核对青圈两翼、空心和其他候选。较短的弧只能用于跨帧复查。"""
     blue = player_glow(frame.hsv[298:759])
     score, x, y = field_circle(blue, PLAYER_RING)
     if score < .36 or not (1275 <= x <= 1335 and 490 <= y <= 550):
@@ -353,16 +363,14 @@ def _support_below_buttons(frame, feet):
         return
     row = y - 298
     arc = blue[row-36:row+35, x-100:x+100]
-    if (min(cv2.countNonZero(arc[:, :52]), cv2.countNonZero(arc[:, -52:])) < 330
+    left, right = cv2.countNonZero(arc[:, :52]), cv2.countNonZero(arc[:, -52:])
+    if (min(left, right) < (180 if partial else 330) or left + right < 580
             or cv2.countNonZero(arc[26:47, 124:147]) > 70):
         return
     blue[row-55:row+55, x-120:x+120] = 0
     if field_circle(blue, PLAYER_RING)[0] >= .40:
         return
-    # 从红圈左缘按地面圈半径估计中心，只纠正明显的上下错位。
-    target = (1040 + u + 95, 573 + v + h//2)
-    if 76 <= target[1] - y <= 145:
-        return approach((x, y), target)
+    return x, y
 
 
 def asuma_wall_return(frame, *, low):
@@ -433,6 +441,17 @@ def asuma_recovery(frame, previous, *, low=False):
         step = _support_below_buttons(frame, feet)
         if step and not _joystick_target(frame):
             return None, step
+        # 近处没有红圈时，连续两帧确认本号停在同一处才回中。缺失的目标不和敌我双圈拼接。
+        if (not feet and not frame.impact_flash
+                and cv2.countNonZero(cv2.inRange(frame.hsv[573:714, 1040:1200], (0, 86, 145), (9, 255, 255))) < 260):
+            wall = _support_button_feet(frame, feet, partial=True)
+            if wall:
+                if (previous and previous[1] is None and abs(previous[0][0] - wall[0]) <= 22
+                        and abs(previous[0][1] - wall[1]) <= 15):
+                    return None, approach(wall, (724, 525))
+                return (wall, None), None
+    if previous and previous[1] is None:
+        previous = None
     if low and feet and abs(feet[0] - 720) > 380:
         return None, approach(feet, (724, 525))
     if target:

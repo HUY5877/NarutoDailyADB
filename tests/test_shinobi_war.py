@@ -724,6 +724,39 @@ def test_asuma_near_button_adjustment_requires_two_separate_rings(case):
     assert _support_below_buttons(support_buttons(target=target, case=case), feet) is None
 
 
+def hidden_wall(x=1312, case=None):
+    f = support_buttons(x=x, case=case)
+    f.hsv[566:, 1040:] = 0
+    if case == 'near':
+        f.hsv[622:657, 1100:1160] = (4, 145, 163)
+    return f
+
+
+def test_asuma_rechecks_a_stationary_wall_ring_under_the_ultimate_when_low():
+    fight = SquadBattle(130, phase=3)
+    for t in (23, 24.4, 25.6, 26.5):
+        assert fight.step(hidden_wall(), t, (480, 12)) is None
+    dx, dy, ms = fight.step(hidden_wall(1310), 27.7, (480, 12))
+    assert fight.damage_watch.active and dx < 100 and 785 < dy < 865 and 695 <= ms <= 975
+    assert fight.step(hidden_wall(), 29, (480, 12)) is None
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'ally', 'filled', 'flash', 'near', 'other',
+                                  'missing', 'progress', 'late', 'zero', 'arrow', 'shifted', 'once'])
+def test_asuma_cannot_use_a_stale_or_ambiguous_ring_under_the_ultimate(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    damage = (480, 0 if case == 'zero' else 12)
+    for t in (23, 24.4, 25.6):
+        assert fight.step(hidden_wall(), t, damage) is None
+    first = Frame(screen()) if case == 'once' else hidden_wall()
+    assert fight.step(first, 26.5, damage) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    last = hidden_wall(1278 if case == 'shifted' else 1312, case)
+    assert fight.step(last, 30 if case == 'late' else 27.7,
+                      {'missing': None, 'progress': (480, 23)}.get(case, damage)) is None
+
+
 def test_asuma_near_skill_buttons_does_not_chase_from_occlusion_without_low_damage():
     from naruto_team_raid.shinobi_war.battle import asuma_recovery
     f = support_buttons()
