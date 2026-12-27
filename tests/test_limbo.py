@@ -329,6 +329,19 @@ def test_lower_room_return_requires_current_phase_and_location():
         assert return_from_lower_room(phase, pos, feet) is None
 
 
+@pytest.mark.parametrize('x,y,gate', [(1018, 662, 906), (983, 667, 907), (1040, 670, 897)])
+def test_lower_room_right_spawn_moves_to_visible_upper_left_gate(x, y, gate):
+    dx, dy, ms = return_from_lower_room(1, (0, 1), (x, y), gate)
+    assert 185 <= dx < 328 and 550 <= dy < 661 and 620 <= ms <= 965
+
+
+@pytest.mark.parametrize('gate', [None, 284, 1152, 1026, 699])
+def test_lower_room_right_spawn_ignores_missing_or_unrelated_arrows(gate):
+    assert return_from_lower_room(1, (0, 1), (1018, 662), gate) is None
+    assert return_from_lower_room(1, (0, 0), (1018, 662), 906) is None
+    assert return_from_lower_room(2, (0, 1), (1018, 662), 906) is None
+
+
 def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
     room = GhostRoom()
     cell, other = (1, 2), (3, 2)

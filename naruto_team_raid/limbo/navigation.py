@@ -12,6 +12,10 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
     if phase != 1 or pos != (0, 1) or feet is None:
         return None
     x, y = feet
+    # 右下出生时，左上方的门会被队友称号间歇挡住。仅凭本帧清晰且相邻的上门回场。
+    if (900 < x < 1130 and 600 < y < 750 and arrow_x is not None
+            and 760 <= arrow_x <= 1010 and 60 <= x - arrow_x <= 195):
+        return 255, 581, 777
     if 350 < x < 690 and 600 < y < 750:
         if arrow_x is not None and arrow_x > x + 90:
             return 399, 580, 920
