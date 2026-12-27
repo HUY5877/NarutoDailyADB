@@ -2446,6 +2446,61 @@ def test_hand_rechecks_defeat_before_second_step(col):
     assert not device.taps
 
 
+def fighting_hand(col):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda _: device.taps.append('attack')
+    for _ in range(4):
+        battle.step(combat(1, (col, 1)), 1, (col, 1), None)
+    assert len(device.moves) == 2 and device.taps == ['attack']
+    return device, battle
+
+
+@pytest.mark.parametrize('col', [0, 2])
+def test_single_opposite_hand_highlight_does_not_restart_entry_moves(col):
+    device, battle = fighting_hand(col)
+    start, other = (col, 1), (2 - col, 1)
+    health = battle.first_health
+    for cell in (other, start, other, start):
+        battle.step(combat(1, cell), 1, cell, None)
+        assert battle.pos == start and battle.attempt == 2
+        assert battle.first_health is health
+    assert len(device.moves) == 2 and device.taps == ['attack'] * 3
+
+
+@pytest.mark.parametrize('col', [0, 2])
+def test_opposite_hand_can_be_confirmed_on_the_next_fresh_frame(col):
+    device, battle = fighting_hand(col)
+    start, other = (col, 1), (2 - col, 1)
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == start and len(device.moves) == 2
+    device.sleep(4)
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == start
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == other and battle.previous == start and len(device.moves) == 2
+    battle.step(combat(1, other), 1, other, None)
+    assert device.moves[-1] == (328, 826, 328, 550, 1050) and len(device.moves) == 3
+
+
+@pytest.mark.parametrize('stage,pos', [(1, (1, 1)), (1, (1, 0)), (2, (2, 1)), (3, (4, 4))])
+def test_opposite_hand_recheck_never_hides_camp_front_or_stage_change(stage, pos):
+    device, battle = fighting_hand(0)
+    battle.step(combat(1, (2, 1)), 1, (2, 1), None)
+    battle.step(combat(stage, pos), stage, pos, None)
+    assert (battle.stage, battle.pos) == (stage, pos)
+    assert battle.previous == ((0, 1) if stage == 1 else None)
+    assert len(device.moves) == 2
+
+
+def test_opposite_hand_entry_after_camp_is_not_delayed():
+    device, battle = fighting_hand(0)
+    for pos in ((1, 1), (2, 1), (2, 1)):
+        battle.step(combat(1, pos), 1, pos, None)
+    assert battle.pos == (2, 1) and battle.previous == (1, 1)
+    assert device.moves[-1] == (328, 826, 328, 550, 1050) and len(device.moves) == 3
+
+
 def hand_position(col, x, *, glow=True, halo=True, door=False, y=674):
     image = combat(1, (col, 1)).bgr
     if halo:

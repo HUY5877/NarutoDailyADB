@@ -20,6 +20,7 @@ class Battle(SixPlayerBattle):
         self.front_edge = None
         self.adjust_after = 0
         self.pos = self.previous = None
+        self.pending_hand = None
         self.way = None
         self.attempt = 0
         self.cover_until = 0
@@ -207,6 +208,16 @@ class Battle(SixPlayerBattle):
             self.attacked_boss = True
 
     def step(self, frame, stage, pos, tap):
+        pending, self.pending_hand = self.pending_hand, None
+        if (stage == self.stage == 1 and self.way == 'fight' and self.pos in ((0, 1), (2, 1))
+                and pos == (2 - self.pos[0], 1) and frame.attack_button):
+            # 另一只手的格子偶尔会闪出金框。没经过营地就左右互换时，
+            # 先暂停一帧，避免把原地战斗误当成再次进房并重复两步开场走位。
+            now = self.clock()
+            if not pending or pending[0] != pos or not 0 < now - pending[1] <= 2.8:
+                self.pending_hand = pos, now
+                self.raid.pause(.35)
+                return
         if (stage, pos) != (self.stage, self.pos):
             if stage != self.stage:
                 self.raid.progress(stage + 1, '十尾人柱力进入第 %d 阶段', stage)
