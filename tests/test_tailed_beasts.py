@@ -1483,6 +1483,50 @@ def test_share_alone_never_triggers_a_trunk_turn(case):
     assert fight.step(f, 12, bar) is None
 
 
+def covered_trunk_ring(*, y=547, green=127, case=None):
+    f = trunk_scene(green=green, title=case != 'mask')
+    f.attack_button = case != 'hidden'
+    f.impact_flash = case == 'flash'
+    ring = markers()['ring']
+    h, w = ring.shape
+    color = (151, 129, 54) if case == 'dim' else (242, 216, 51)
+    f.bgr[y-h//2:y+h//2, 1356-w//2:1356+w//2][ring > 0] = color
+    f.bgr[455:598, 1200:1330] = 0
+    # 右边的特效会扩大整片蓝色的外接框，必须单独核对技能键右下方的弧。
+    f.bgr[493:498, 1380:1390] = color
+    if case == 'center':
+        f.feet = (680, 526)
+    if case == 'glare':
+        f.bgr[508:574, 1350:] = color
+    if case == 'bottom':
+        clipped_ring(f, 800)
+    if case == 'button':
+        f.bgr[498:598, 1330:] = 0
+        cv2.circle(f.bgr, (1292, 485), 52, color, -1)
+    return f
+
+
+def test_trunk_rechecks_the_arc_beside_the_ultimate_before_returning_horizontally():
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 1, (480, 43)) is None
+    assert fight.step(covered_trunk_ring(), 8, (480, 34), low_share=True) is None
+    move = fight.step(covered_trunk_ring(y=538), 9.2, (480, 34), low_share=True)
+    assert move and move[0] < 100 and 780 <= move[1] <= 826 and 850 <= move[2] <= 1050
+    assert fight.step(covered_trunk_ring(), 10, (480, 30), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['dim', 'button', 'center', 'bottom', 'hidden', 'flash', 'glare',
+                                  'mask', 'shifted', 'late', 'still', 'gaining', 'ordinary', 'missing'])
+def test_trunk_ultimate_arc_needs_two_consistent_sightings_and_stalled_damage(case):
+    fight = StatueBattle()
+    fight.step(trunk_scene(), 1, (480, 43))
+    green = 80 if case == 'still' else 127
+    assert fight.step(covered_trunk_ring(green=green), 8, (480, 34), low_share=True) is None
+    f = covered_trunk_ring(y=525 if case == 'shifted' else 545, green=green, case=case)
+    bar = None if case == 'missing' else (480, 39 if case == 'gaining' else 33)
+    assert fight.step(f, 12 if case == 'late' else 9.2, bar, low_share=case != 'ordinary') is None
+
+
 def lower_trunk(x, y=662, *, case=None, green=142):
     f = trunk_scene(green=green, title=case != 'mask')
     f.attack_button = case != 'hidden'

@@ -903,6 +903,25 @@ def _trunk_right_ring(frame):
     return False
 
 
+def _trunk_skill_arc(frame):
+    """躯干把本号击退到奥义键右侧时，脚圈只剩下弧和右半圈。"""
+    area = frame.hsv[498:598, 1330:]
+    cyan = cv2.inRange(area, (85, 35, 92), (103, 255, 255))
+    if cv2.countNonZero(cyan) > 1800:
+        return
+    ring = markers()['ring']
+    # 避开按钮本体，仅保留中心左侧的 18 像素用于定位下弧。
+    arc = ring[:, ring.shape[1]//2 - 18:]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, arc, cv2.TM_CCOEFF_NORMED))
+    if score < .38:
+        return
+    h, w = arc.shape
+    right = arc[:, 18:] & cyan[y:y+h, x+18:x+w]
+    glow = player_glow(area[y:y+h, x+18:x+w])
+    if cv2.countNonZero(right) >= 250 and cv2.countNonZero(right & glow) >= 145:
+        return 1330 + x + 18, 498 + y + h//2
+
+
 def _trunk_lower_lane(frame, feet):
     """离开墙角后仍可能在躯干下排打空。核对完整青圈两侧，排除同场其他亮圈。"""
     x, y = feet
@@ -1095,20 +1114,28 @@ class StatueBattle:
         return False
 
     def _trunk_rejoin(self, frame, elapsed, feet, previous):
-        if frame.impact_flash or not frame.attack_button or elapsed - self.last_progress < 7.5:
+        stalled = elapsed - self.last_progress
+        if frame.impact_flash or not frame.attack_button or stalled < 5:
             return
-        if feet:
-            return _trunk_lower_lane(frame, feet)
-        # 本号被推到屏幕下沿时只露半圈。两次复核同一处，避开左下角原有回场逻辑。
-        if frame.feet or frame.find('white_mask_bar', (620, 666, 846, 756), .76):
+        if feet and feet[0] < 1290:
+            if stalled >= 7.5:
+                return _trunk_lower_lane(frame, feet)
+            return
+        if (frame.feet and frame.feet[0] < 1290) or frame.find('white_mask_bar', (620, 666, 846, 756), .76):
             return
         floor = _tail_lower_feet(frame)
-        if not floor or not (325 <= floor[0] <= 1090 and floor[1] >= 770):
+        # 下沿和右墙都要两次看清同一处。已有下沿脚圈时不能跟着技能键旁的蓝光走。
+        if floor and not (stalled >= 7.5 and 325 <= floor[0] <= 1090 and floor[1] >= 770):
             return
-        x, y = floor
+        position = floor or _trunk_skill_arc(frame)
+        if not position:
+            return
+        x, y = position
+        if any(pt and (abs(pt[0]-x) > 44 or abs(pt[1]-y) > 16) for pt in (feet, frame.feet)):
+            return
         if (previous and 0 < elapsed - previous[0] <= 3 and abs(previous[1] - x) <= 44
-                and abs(previous[2] - y) <= 16):
-            return approach(floor, (x, 552))
+                and abs(previous[2] - y) <= 16 and stalled >= 7.5):
+            return approach(position, (x, 552) if floor else (750, 525))
         self.trunk_floor = elapsed, x, y
 
     def _trunk_progress(self, frame, elapsed):
