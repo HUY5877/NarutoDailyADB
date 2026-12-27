@@ -1053,6 +1053,44 @@ def test_one_ring_or_wrong_side_cannot_skip_the_host_wait(own, enemy):
     assert fight.step(f, 1.3, None) == (606, 841, 1150)
 
 
+def dim_tail_scene(x=353, y=723, *, dark=False, double=False, solid=False):
+    f = scene('four_beasts')
+    f.attack_button = True
+    f.feet = None
+    for cx in (x, 806) if double else (x,):
+        patch = np.zeros((66, 158, 3), np.uint8)
+        cv2.ellipse(patch, (79, 33), (63, 21), 0, 0, 360, (101, 198, 179), -1 if solid else 6)
+        if not dark:
+            cv2.ellipse(patch, (79, 33), (63, 21), 0, -57, 54, (99, 208, 221), 6)
+        f.bgr[y-33:y+33, cx-79:cx+79] = cv2.cvtColor(patch, cv2.COLOR_HSV2BGR)
+    return f
+
+
+@pytest.mark.parametrize('x,sign', [(353, 1), (982, -1)])
+def test_dim_tail_lower_ring_requires_two_fresh_low_share_frames(x, sign):
+    fight = TailBattle()
+    damage = (433, 22)
+    assert fight.step(dim_tail_scene(x), 22.3, damage, low_share=True) is None
+    move = fight.step(dim_tail_scene(x+9, 731), 23.55, damage, low_share=True)
+    assert (move[0] - 328) * sign > 0 and move[1] < 720
+    assert fight.step(dim_tail_scene(x), 24.7, damage, low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['dark', 'double', 'solid', 'moved', 'higher', 'normal', 'missing',
+                                  'zero', 'flash', 'stale', 'no_attack', 'different_feet'])
+def test_dim_tail_lower_ring_does_not_override_ambiguous_evidence(case):
+    fight = TailBattle()
+    assert fight.step(dim_tail_scene(), 22, (433, 22), low_share=True) is None
+    f = dim_tail_scene(548 if case == 'moved' else 353, 671 if case == 'higher' else 723,
+                       dark=case == 'dark', double=case == 'double', solid=case == 'solid')
+    f.attack_button = case != 'no_attack'
+    f.impact_flash = case == 'flash'
+    if case == 'different_feet':
+        f.feet = (948, 512)
+    damage = {'missing': None, 'zero': (433, 0)}.get(case, (433, 22))
+    assert fight.step(f, 25 if case == 'stale' else 23, damage, low_share=case != 'normal') is None
+
+
 def test_tail_zero_damage_at_lower_edge_returns_toward_center():
     f = tail_ring(448, 684)
     fight = TailBattle()

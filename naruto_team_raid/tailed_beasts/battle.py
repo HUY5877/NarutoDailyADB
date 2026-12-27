@@ -573,6 +573,7 @@ class TailBattle(HostBattle):
         self.direction = None
         self.knockback = None
         self.landing_claw = None
+        self.lower_ring = None
 
     def _opening(self, frame, elapsed):
         if self.direction is None:
@@ -585,6 +586,7 @@ class TailBattle(HostBattle):
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         previous, self.knockback = self.knockback, None
         prior_claw, self.landing_claw = self.landing_claw, None
+        prior_ring, self.lower_ring = self.lower_ring, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
         if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
             return
@@ -599,6 +601,17 @@ class TailBattle(HostBattle):
             move = self._isobu_push(frame, elapsed, feet, previous)
             if move:
                 return move
+        if (not feet and low_share and damage and 0 < damage[1] < 96
+                and frame.attack_button and not frame.impact_flash and not frame.feet):
+            # 特效会压暗脚圈。只在连续两帧看到本号仍在下沿同一位置时向内回场。
+            ring = _dim_lower_ring(frame)
+            if ring:
+                self.lower_ring = elapsed, ring
+                if prior_ring:
+                    seen, (px, py) = prior_ring
+                    if (self.last_move < seen < elapsed <= seen + 2.5
+                            and abs(px - ring[0]) <= 60 and abs(py - ring[1]) <= 25):
+                        return approach(ring, (724, 560))
         if not feet:
             return
         x, y = feet
@@ -673,6 +686,29 @@ def _fading_ring(frame):
     if scores.max() >= score - .06:
         return
     return x + 764 + w // 2, y + 547 + h // 2
+
+
+def _dim_lower_ring(frame):
+    """二阶段近景脚圈的边缘发蓝，只在弧上仍有足够亮青色时采用。"""
+    band = frame.hsv[620:807, :1176]
+    blue = cv2.inRange(band, (96, 145, 148), (103, 255, 255))
+    mask_tail_bar(frame, blue, 620)
+    joined = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, np.ones((5, 15), np.uint8))
+    candidate = None
+    for x, y, w, h, _ in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if not (123 <= w <= 144 and 45 <= h <= 58 and y + h // 2 >= 68):
+            continue
+        ring = blue[y:y+h, x:x+w]
+        glow = player_glow(band[y:y+h, x:x+w])
+        if (not 1250 <= cv2.countNonZero(ring) <= 2120 or cv2.countNonZero(ring & glow) < 240
+                or min(cv2.countNonZero(ring[:, :25]), cv2.countNonZero(ring[:, -25:])) < 90
+                or cv2.countNonZero(ring[:10, 20:-20]) < 120 or cv2.countNonZero(ring[-15:, 20:-20]) < 360
+                or cv2.countNonZero(ring[h//2-6:h//2+6, 35:-35]) > 145):
+            continue
+        if candidate:
+            return
+        candidate = int(x + w // 2), int(620 + y + h // 2)
+    return candidate
 
 
 def _tail_feet(frame, *, allow_lower):
