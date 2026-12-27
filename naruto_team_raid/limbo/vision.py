@@ -180,6 +180,22 @@ def portal(frame, way):
     return max(candidates)
 
 
+def covered_camp_gate(frame):
+    """队友挡住营地右门尖端时，复核原尺寸箭头的左侧和金色亮边。"""
+    area = frame.bgr[368:553, 1180:1332]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    gate = cv2.resize(markers()['limbo_gate_right'] * 8, _GATE_SIZE['right'])
+    part = gate[:, :60]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(light, part, cv2.TM_CCOEFF_NORMED))
+    gx, gy = 1180 + x + gate.shape[1]//2, 368 + y + gate.shape[0]//2
+    if score < .87 or not (1230 <= gx <= 1270 and 450 <= gy <= 476):
+        return
+    h, w = part.shape
+    amber = cv2.inRange(frame.hsv[368+y:368+y+h, 1180+x:1180+x+w], (10, 75, 136), (29, 255, 255))
+    if np.count_nonzero(amber[part > 120]) >= .7 * np.count_nonzero(part > 120):
+        return gx, gy
+
+
 def left_exit_arc(frame):
     """清房后贴左门时，本号可能只露出青圈右弧。仅在没有完整脚圈的寻门重试中调用。"""
     blue = cv2.inRange(frame.hsv[551:, :195], (86, 62, 169), (105, 255, 255))

@@ -4,8 +4,8 @@ from math import hypot
 from ..combat import HealthWatch
 from ..six_player import fallen_before_return
 from .vision import (
-    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, current_tile, ghost_edge, left_exit_arc, player_ring, portal, respawn_feet,
-    watching_offline,
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_camp_gate, current_tile, ghost_edge, left_exit_arc,
+    player_ring, portal, respawn_feet, watching_offline,
 )
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
@@ -51,7 +51,12 @@ def return_from_camp(frame, member, *, attempt=0):
         # 直接向入口靠拢，避免按次数轮换到向下推杆，或在门下平推过久。
         if 4 <= attempt < 7 and x >= 500 and 510 <= y <= 610:
             score, gx, gy = portal(frame, 'right')
-            if score >= .76 and gx >= 1190 and 450 <= gy <= 500 and y - gy > 34:
+            if score < .76 or gx < 1190:
+                covered = covered_camp_gate(frame)
+                if not covered:
+                    return None
+                gx, gy = covered
+            if 450 <= gy <= 500 and y - gy > 34:
                 return _steer(max(180, gx + 105 - x), gy - y, 1700)
         return None
     # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。

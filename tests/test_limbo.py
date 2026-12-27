@@ -383,6 +383,38 @@ def test_camp_visible_gate_keeps_existing_safeguards(monkeypatch, case):
     assert return_from_camp(f, player, attempt=7 if case == 'spent' else 5) is None
 
 
+@pytest.mark.parametrize('case', ['covered', 'guide', 'gray', 'dim', 'shifted', 'fragment', 'bright', 'clear-elsewhere',
+                                  'other-name', 'active', 'blocked', 'spent'])
+def test_camp_retry_checks_the_visible_half_of_a_gate_behind_a_teammate(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(540, 540)
+    gate = cv2.resize(markers()['limbo_gate_right'] * 8, (87, 141))[:, :60]
+    gate = cv2.convertScaleAbs(gate, alpha=1 if case == 'dim' else 1.3)
+    y = 369 if case == 'shifted' else 392
+    if case == 'bright':
+        gate[:] = 255
+    if case == 'fragment':
+        gate[:90] = 0
+    # 只露出箭尾，右侧被遮挡。灰白或偏红的字效不能替代门的金色亮边。
+    f.bgr[y:y+141, 1206:1266, 2] = gate
+    f.bgr[y:y+141, 1206:1266, 1] = gate if case == 'gray' else gate * .75
+    if case == 'gray':
+        f.bgr[y:y+141, 1206:1266, 0] = gate
+    if case == 'guide':
+        f.bgr[y:y+141, 1206:1266, 1] = 0
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'active'
+    full = (.94, 1251, 544) if case == 'clear-elsewhere' else (.72, 1063, 464)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: full)
+    move = return_from_camp(f, None if case == 'other-name' else player, attempt=7 if case == 'spent' else 4)
+    if case == 'covered':
+        assert move and move[0] > 500 and move[1] < 800 and 1100 < move[2] <= 1700
+    else:
+        assert move is None
+
+
 def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     f, player = respawn_scene(337, 472)
     plan = BattlePlan(player)
