@@ -701,6 +701,45 @@ def test_side_arrow_does_not_send_player_back_and_real_upper_door_still_works(mo
     assert travel(frame, 'up', 0)[0] < 328
 
 
+@pytest.mark.parametrize('feet,gate,side_score', [
+    ((1057, 439), (.78, 1157, 427), .70),
+    ((1047, 434), (.84, 1168, 427), .72),
+    ((1018, 425), (.77, 1168, 426), .72),
+    ((1020, 445), (.98, 1244, 432), .72),
+    ((420, 445), (.98, 196, 432), .72),
+])
+def test_empty_room_up_retry_aligns_with_upper_arrow_near_the_wall(monkeypatch, feet, gate, side_score):
+    from naruto_team_raid.limbo import navigation
+
+    frame = left_battle_exit()
+    frame.attack_button = False
+    ring(frame, *center((1, 1)))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda _, way: gate if way == 'up' else (side_score, 0, 0))
+    x, y, ms = travel(frame, 'up', 2)
+    assert (x - 328) * (gate[1] - feet[0]) > 0 and y < 826 and 195 <= ms <= 520
+
+
+@pytest.mark.parametrize('case', ['first', 'phase', 'room', 'attack', 'missing', 'below', 'weak',
+                                  'horizontal', 'aligned', 'far', 'other_arrow', 'clipped'])
+def test_upper_arrow_retry_keeps_side_door_safeguards(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    frame = left_battle_exit(3 if case == 'phase' else 2)
+    frame.attack_button = case == 'attack'
+    ring(frame, *center((1, 2) if case == 'room' else (1, 1)))
+    feet = {'missing': None, 'below': (1020, 486), 'aligned': (1190, 435),
+            'far': (964, 445)}.get(case, (1020, 445))
+    gate = {'weak': (.87, 1244, 432), 'horizontal': (.98, 1244, 473),
+            'clipped': (.98, 1307, 432)}.get(case, (.98, 1244, 432))
+    side = .96 if case == 'other_arrow' else .72
+    attempt = 0 if case == 'first' else 2
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda _, way: gate if way == 'up' else (side, 0, 0))
+    expected = navigation._vertical('up', attempt, feet, gate, frame.attack_button)
+    assert travel(frame, 'up', attempt) == expected
+
+
 def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypatch):
     from naruto_team_raid.limbo import navigation
 

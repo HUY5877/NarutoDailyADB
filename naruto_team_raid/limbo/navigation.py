@@ -248,6 +248,18 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
             if edge and edge[0] < 180 and edge[1] >= 600:
                 # 场地左门在中排。按脚圈离门的高度分段上移，下一帧重新定位。
                 return 30, 548, min(1100, (edge[1] - 540) * 5)
+    if way == 'up' and attempt and not frame.attack_button and feet and 410 <= feet[1] <= 460:
+        # 中排空房的上门会随镜头移到侧边。贴着上墙时先对准门心，
+        # 避免原地直推或将高置信的上箭头当成侧门，反向离开。
+        score, x, y = gate
+        dx = x - feet[0]
+        edge = x < 220 or x > 1220
+        if (140 <= x <= 1300 and 405 <= y <= 450 and score >= (.91 if edge else .77)
+                and 70 <= abs(dx) <= (260 if edge else 165) and frame.stage == 2
+                and current_tile(frame, 2) in ((1, 1), (2, 1), (3, 1))):
+            side = 'left' if x < 720 else 'right'
+            if portal(frame, side)[0] + .04 < score:
+                return _steer(dx, -32, 520)
     if way == 'down' and attempt and not frame.attack_button and feet and feet[1] >= 746:
         # 空房下门比直推的容差窄。脚圈已到下沿但偏离门心时，短斜推后重新读图。
         score, x, y = gate
