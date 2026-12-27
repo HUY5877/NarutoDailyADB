@@ -1114,6 +1114,51 @@ def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(cent
     assert fight.step(f, 8, (438, 80)) == expected
 
 
+def isobu_landing(x, y, *, own=None, case=None):
+    frame = scene('six_hosts' if case == 'stage' else 'four_beasts')
+    frame.attack_button = case != 'no-attack'
+    frame.impact_flash = case == 'flash'
+    frame.feet = own
+    if own:
+        cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    if case != 'claw':
+        mark = markers()['isobu_claw']
+        h, w = mark.shape
+        frame.mask[y-h//2:y-h//2+h, x-w//2:x-w//2+w] = mark
+    if case != 'arm':
+        frame.hsv[y-173:y-37, x-86:x+19] = (108, 24, 168)
+    if case != 'shell':
+        frame.hsv[y-292:y-190, x-378:x-244] = (170, 80, 157)
+    return frame
+
+
+@pytest.mark.parametrize('x,own', [(686, (492, 695)), (725, (552, 677)), (670, (461, 702))])
+def test_isobu_lands_left_of_the_player_before_the_boss_bar_appears(x, own):
+    fight = TailBattle()
+    assert fight.step(isobu_landing(875, 581), 6.84, (433, 0)) is None
+    dx, dy, ms = fight.step(isobu_landing(x, 594, own=own), 8.03, (433, 0))
+    assert dx < 200 and 575 < dy < 826 and 380 <= ms <= 745
+    assert fight.step(isobu_landing(x, 594, own=own), 9.4, (433, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['one', 'stage', 'no-attack', 'flash', 'claw', 'arm', 'shell',
+                                  'earlier-arm', 'earlier-claw', 'earlier-shell', 'late', 'expired', 'above',
+                                  'not-moving', 'away', 'missing', 'hit', 'already-left', 'no-ring', 'moved'])
+def test_isobu_landing_does_not_override_normal_rejoin_from_uncertain_frames(case):
+    fight = TailBattle()
+    t = 19 if case == 'late' else 8
+    if case != 'one':
+        prev = isobu_landing({'not-moving': 688, 'away': 610}.get(case, 875), 581,
+                             case=case.removeprefix('earlier-') if case.startswith('earlier-') else None)
+        assert fight.step(prev, t - (2.9 if case == 'expired' else 1.2), (433, 0)) is None
+    if case == 'moved':
+        fight.last_move = t - .8
+    own = {'already-left': (166, 695), 'no-ring': None}.get(case, (492, 695))
+    frame = isobu_landing(686, 535 if case == 'above' else 594, own=own, case=case)
+    move = fight.step(frame, t, {'missing': None, 'hit': (433, 43)}.get(case, (433, 0)))
+    assert move is None or move[0] > 328
+
+
 def isobu_view(x, *, bright=False, y=610, claw=True, stage=True, shell=False, other=False, glow=False):
     labels = (['four_beasts'] if stage else []) + (['isobu_claw'] if claw else [])
     f = scene(*labels)

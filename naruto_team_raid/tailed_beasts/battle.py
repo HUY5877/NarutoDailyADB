@@ -551,6 +551,7 @@ class TailBattle(HostBattle):
         super().__init__()
         self.direction = None
         self.knockback = None
+        self.landing_claw = None
 
     def _opening(self, frame, elapsed):
         if self.direction is None:
@@ -562,12 +563,17 @@ class TailBattle(HostBattle):
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         previous, self.knockback = self.knockback, None
+        prior_claw, self.landing_claw = self.landing_claw, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
         if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
             return
         if not second_stage(frame):
             return
         feet = _tail_feet(frame, allow_lower=damage is not None)
+        if missed and 4 <= elapsed <= 14 and frame.attack_button and not frame.impact_flash:
+            move = self._isobu_landing(frame, elapsed, feet, prior_claw)
+            if move:
+                return move
         if stalled and damage is not None and damage[1] >= 180 and frame.attack_button and not frame.impact_flash:
             move = self._isobu_push(frame, elapsed, feet, previous)
             if move:
@@ -580,6 +586,26 @@ class TailBattle(HostBattle):
         # 本号橙条缩至一像素以下仍能复核贴墙位置。不能直接采信可能属于队友的暗圈。
         if abs(x - 720) > 570:
             return (604 if x < 720 else 52), 843, 965
+
+    def _isobu_landing(self, frame, elapsed, feet, previous):
+        # 三尾落地时镜头向左推，贴底角色按场中回位会从首领右侧走远。
+        # 震屏让爪子出现重影，两帧都要在爪子的左上方看到粉色内壳和灰色前臂。
+        score, (x, y) = frame.locate('isobu_claw', (480, 492, 1090, 668))
+        if score < .52 or not (610 <= x <= 972 and 555 <= y <= 622):
+            return
+        shell = frame.hsv[y-292:y-190, x-378:x-244]
+        arm = frame.hsv[y-173:y-37, x-86:x+19]
+        if (cv2.countNonZero(cv2.inRange(shell, (156, 55, 85), (179, 188, 235))) < 4900
+                or cv2.countNonZero(cv2.inRange(arm, (81, 3, 126), (132, 57, 231))) < 5100):
+            return
+        if score >= .60:
+            self.landing_claw = elapsed, x, y
+        if not previous or not feet or not (354 <= feet[0] < 660 and 650 <= feet[1] <= 740):
+            return
+        seen, last_x, last_y = previous
+        if (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - x <= 310
+                and abs(last_y - y) <= 38 and feet[0] - (x - 468) >= 165):
+            return approach(feet, (x - 468, y + 14))
 
     def _isobu_push(self, frame, elapsed, feet, previous):
         # 三尾破壳结束后恢复橙色血条。占比接近满条时，用首领血条排除仍在命中的情况。
