@@ -45,6 +45,14 @@ def return_from_camp(frame, member, *, attempt=0):
         # 连续没能离开时交回常规过门流程，不能在同一位置反复按名牌推杆。
         if attempt < 2 and y < 510:
             return _steer(92, 568 - y, 620)
+        # 复活后的前几步可能被拉回左上出生点。此时常规第四步朝上，会再贴一次上墙。
+        if attempt == 3 and 310 <= x <= 455 and 455 <= y <= 490:
+            return 628, 858, 1730
+        # 走出出生点后若下门就在脚下，沿中间一排横穿，不再按次序往下走。
+        if attempt == 4 and 390 <= x <= 460 and 520 <= y <= 565:
+            score, gx, gy = portal(frame, 'down')
+            if score >= .82 and abs(gx - x) <= 80 and 730 <= gy <= 780:
+                return _steer(1920 - x, 548 - y, 3100)
         if attempt < 4 and 510 <= y <= 600:
             return _steer(min(1560, 1920 - x), 548 - y, 3100)
         # 复活后名牌仍在，脚圈却可能一路消失。过门重试时若已看清右上方的门，

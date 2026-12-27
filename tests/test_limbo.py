@@ -316,6 +316,48 @@ def test_return_from_upper_camp_leaves_the_up_door_lane_before_crossing(x, y):
     assert return_from_camp(f, player, attempt=2) is None
 
 
+@pytest.mark.parametrize('x,y', [(337, 472), (424, 472)])
+def test_camp_retry_from_left_spawn_avoids_second_push_into_upper_wall(x, y):
+    f, player = respawn_scene(x, y)
+    assert return_from_camp(f, player, attempt=3) == (628, 858, 1730)
+    assert not return_from_camp(f, player, attempt=4)
+    assert not return_from_camp(f, player, attempt=8)
+
+
+@pytest.mark.parametrize('case', ['near', 'far', 'dim', 'high', 'unknown', 'wrong-side', 'ring', 'blocked',
+                                  'combat', 'expired'])
+def test_camp_crosses_above_lower_gate_only_at_confirmed_own_position(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(690 if case == 'wrong-side' else 424, 538)
+    gate = {'far': (.93, 948, 757), 'dim': (.69, 407, 757), 'high': (.95, 407, 676)}.get(case, (.90, 407, 757))
+    monkeypatch.setattr(navigation, 'portal', lambda _, side: gate if side == 'down' else (0, 0, 0))
+    if case == 'unknown':
+        player = None
+    if case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (337, 470))
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'combat'
+    move = return_from_camp(f, player, attempt=5 if case == 'expired' else 4)
+    assert move == ((584, 826, 2408) if case == 'near' else None)
+
+
+@pytest.mark.parametrize('case', ['far', 'above', 'below', 'unknown', 'ring', 'blocked', 'combat'])
+def test_camp_retry_does_not_treat_other_positions_as_left_spawn(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(896 if case == 'far' else 337, {'above': 430, 'below': 505}.get(case, 472))
+    if case == 'unknown':
+        player = None
+    if case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (337, 470))
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'combat'
+    assert not return_from_camp(f, player, attempt=3)
+
+
 @pytest.mark.parametrize('x,y', [(424, 540), (424, 564), (966, 589)])
 def test_camp_name_in_door_lane_stays_out_of_upper_row(x, y):
     f, player = respawn_scene(x, y)
