@@ -77,12 +77,13 @@ _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360
 _MASK_RING = cv2.ellipse(np.zeros((49, 107), np.uint8), (53, 24), (38, 14), 0, 0, 360, 255, -1)
 
 
-def _near_ground_fire(frame, feet):
+def _nearby_fires(frame, feet):
     """四尾地火贴底时只看血条下方的黄焰和红边，排除技能按钮和全屏火光。"""
     x, y = feet
     if not (95 <= x <= 1135 and y >= 750):
-        return False
+        return []
     floor = frame.hsv[767:, :1140]
+    centers = []
     yellow = cv2.inRange(floor, (13, 115, 230), (36, 255, 255))
     flames = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
     for left, top, w, h, area in cv2.connectedComponentsWithStats(flames)[2][1:]:
@@ -92,8 +93,8 @@ def _near_ground_fire(frame, feet):
             continue
         rim = cv2.inRange(floor[:, left:left+w], (3, 131, 180), (12, 255, 255))
         if cv2.countNonZero(rim) >= 500:
-            return True
-    return False
+            centers.append(left + w // 2)
+    return centers
 
 
 def _grounded_host(frame, feet):
@@ -122,10 +123,10 @@ def _burning_host(frame):
         return feet
 
 
-def _clear_burn(frame, ground_fire, *, recent_burn=False):
+def _clear_burn(frame, ground_fire, *, recent_burn=False, missed_tail=False):
     """老紫的个人灼烧和四尾的全队地火提示分开判断。"""
     burning = frame.has('roshi_burn', .84)
-    hazard = False
+    fires = []
     delayed = recent_burn and not burning
     if (burning or delayed) and first_stage(frame):
         if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
@@ -137,8 +138,8 @@ def _clear_burn(frame, ground_fire, *, recent_burn=False):
         feet = verified_squad_feet(frame)
         if not feet and not frame.feet:
             feet = _tail_lower_feet(frame)
-        hazard = feet and _near_ground_fire(frame, feet)
-        if not burning and not hazard:
+        fires = feet and _nearby_fires(frame, feet)
+        if not burning and not fires:
             return
     else:
         return
@@ -153,12 +154,23 @@ def _clear_burn(frame, ground_fire, *, recent_burn=False):
         if abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52:
             return
         return approach(feet, (x, y))
-    if hazard:
+    if fires:
         # 水元素未入镜时不猜左右。在上方地面没有火光的情况下短移出贴底的火圈。
         x, y = feet
         above = frame.hsv[y-210:y-76, x-60:x+60]
-        if cv2.countNonZero(cv2.inRange(above, (7, 146, 220), (36, 255, 255))) < 120:
+        flames = cv2.inRange(above, (7, 146, 220), (36, 255, 255))
+        if cv2.countNonZero(flames) < 120:
             return approach(feet, (x, y - 145))
+        # 一侧火焰挡住正上方时，已读到零伤且脚下只有这一处地火才考虑斜退。
+        if (missed_tail and frame.attack_button and not frame.impact_flash and len(fires) == 1
+                and 270 <= x <= 953 and 60 <= abs(fires[0] - x) <= 125):
+            away = -1 if fires[0] > x else 1
+            hot = flames[:, -40:] if away < 0 else flames[:, :40]
+            start, end = sorted((x + away * 20, x + away * 155))
+            exit_lane = frame.hsv[y-210:y-76, start:end]
+            if (cv2.countNonZero(hot) >= 460 and cv2.countNonZero(flames) - cv2.countNonZero(hot) <= 180
+                    and cv2.countNonZero(cv2.inRange(exit_lane, (7, 146, 220), (36, 255, 255))) < 55):
+                return approach(feet, (x + away * 110, y - 145))
 
 
 def _host_ring_colors(frame, x, y, minimum):
@@ -432,7 +444,8 @@ class HostBattle:
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
-            recovery = _clear_burn(frame, ground_fire, recent_burn=self.last_burn is not None)
+            recovery = _clear_burn(frame, ground_fire, recent_burn=self.last_burn is not None,
+                                   missed_tail=missed_tail)
             if recovery:
                 self.can_search = False
                 self.last_burn = None

@@ -551,6 +551,49 @@ def test_fire_notice_never_guesses_water_or_steers_on_teammate_or_skill_effects(
     assert TailBattle().step(f, 17, (386, 189)) is None
 
 
+def fire_at_one_side(side=1, case=None):
+    f = ground_fire_scene(fire=349+side*113, water=case == 'water', warning=case != 'no-notice')
+    f.attack_button = case != 'busy'
+    f.impact_flash = case == 'flash'
+    edge = 349 + side * 40
+    if case != 'no-flame':
+        f.bgr[629:656, edge-12:edge+12] = (25, 190, 249)
+    else:
+        f.bgr[629:656, 343:355] = (25, 190, 249)
+    if case == 'blocked':
+        f.bgr[620:660, 215:249] = (25, 190, 249)
+    if case == 'both':
+        f.bgr[770:, 179:293] = (32, 95, 248)
+        f.bgr[777:797, 193:279] = (25, 190, 249)
+    return f
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_four_tails_still_at_zero_can_step_diagonally_off_one_sided_ground_fire(side):
+    fight = TailBattle()
+    frame = fire_at_one_side(side)
+    x, y, ms = fight.step(frame, 26, (480, 0))
+    assert (x - 328) * side < 0 and y < 620 and 430 < ms < 760
+    assert fight.step(frame, 31, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['blocked', 'both', 'busy', 'flash', 'no-flame', 'no-notice',
+                                  'hit', 'missing', 'water', 'after-hit'])
+def test_four_tails_never_force_a_diagonal_without_a_clear_corridor_and_missed_hits(case):
+    fight = TailBattle()
+    if case == 'after-hit':
+        fight.step(scene('four_beasts'), 20, (433, 57))
+    frame = fire_at_one_side(case=case)
+    damage = {'hit': (433, 10), 'missing': None}.get(case, (480, 0))
+    move = fight.step(frame, 26, damage)
+    if case == 'water':
+        assert move and move[0] > 400
+    elif case == 'no-notice':
+        assert move is None or move[0] > 328
+    else:
+        assert move is None
+
+
 def test_four_tails_waits_for_a_current_ring_after_the_ground_fire_warning():
     fight = TailBattle()
     assert fight.step(scene('four_beasts'), 6, (386, 189)) is None
