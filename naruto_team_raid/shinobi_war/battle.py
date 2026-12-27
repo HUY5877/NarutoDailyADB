@@ -266,6 +266,32 @@ def _support_target(frame):
     return found
 
 
+def asuma_portrait_step(frame, feet, *, checked=False):
+    """阿斯玛落在下排时，队友和血条头像可能挡住红圈两端。只用上下红边都露出的橙心补纵向步。"""
+    if not feet or not (390 <= feet[0] <= 1150 and 440 <= feet[1] <= 568):
+        return
+    if not checked and _support_target(frame):
+        return
+    area = frame.hsv[590:730, 240:840]
+    core = cv2.inRange(area, (8, 92, 222), (32, 255, 255))
+    red = cv2.inRange(area, (0, 85, 142), (9, 255, 255))
+    target = None
+    for u, v, w, h, n in cv2.connectedComponentsWithStats(core)[2][1:].tolist():
+        if not (56 <= w <= 111 and 31 <= h <= 49 and w > 1.4 * h and 1200 <= n <= 4200
+                and n >= .55 * w * h and v >= 26 and v + h <= 118):
+            continue
+        above = red[v-26:v, u:u+w]
+        below = red[v+h:v+h+22, u:u+w]
+        if (cv2.countNonZero(above) < 580 or cv2.countNonZero(below) < 225
+                or above.any(axis=0).sum() < .70 * w or below.any(axis=0).sum() < .5 * w):
+            continue
+        if target:
+            return
+        target = 240 + u + w//2, 590 + v + h//2
+    if target and 724 <= target[0] <= 803 and 95 <= target[1] - feet[1] <= 182:
+        return approach(feet, target)
+
+
 def _joystick_target(frame):
     """阿斯玛的红圈被摇杆挡住左半边时，核对剩余橙心、上下红边和右侧外沿。"""
     area = frame.hsv[552:733, 135:520]
@@ -422,6 +448,9 @@ def asuma_recovery(frame, previous, *, low=False):
             return None, approach(feet, target)
         return None, None
     if feet:
+        step = asuma_portrait_step(frame, feet, checked=True)
+        if step:
+            return None, step
         if not low and (abs(feet[0] - 720) > 380 or feet[1] >= 640):
             return None, approach(feet, (724, 525))
         return None, None

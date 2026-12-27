@@ -611,6 +611,68 @@ def test_asuma_first_place_needs_a_stalled_health_bar_and_an_uncovered_target(ca
             assert action is None
 
 
+def portrait_lane(x=1036, y=522, case=None):
+    f = Frame(screen())
+    f.feet = None
+    if case != 'missing':
+        hue = 111 if case == 'ally' else 92
+        cv2.ellipse(f.hsv, (x, y), (81, 26), 0, 0, 360, (hue, 145, 238), 11)
+    for cx in ([775, 458] if case == 'two' else [775]):
+        if case != 'upper':
+            f.hsv[627:642, cx-38:cx+38] = (3, 165, 193)
+        if case != 'lower':
+            f.hsv[686:695, cx-24:cx+24] = (3, 165, 193)
+        if case != 'core':
+            f.hsv[642:686, cx-38:cx+38] = (17, 148, 239)
+    if case == 'fire':
+        f.hsv[626:697, 680:819] = (4, 168, 203)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('width', [0, 12, 189])
+def test_asuma_portrait_lane_is_checked_after_stalling_but_not_while_leading(width):
+    fight = SquadBattle(130, phase=3)
+    f = portrait_lane()
+    row = 386 if width == 189 else 480
+    for t in (5, 6.2):
+        assert fight.step(f, t, (row, width)) is None
+    step = fight.step(f, 13.5, (row, width))
+    if width == 189:
+        assert step is None
+    else:
+        assert step and step[0] < 328 and step[1] > 990
+
+
+@pytest.mark.parametrize('x', [1036, 976, 568])
+def test_asuma_corrects_lane_on_first_clear_frame_after_zero_damage_return(x):
+    fight = SquadBattle(130, phase=3)
+    for t in (36, 37.2):
+        assert fight.step(Frame(screen()), t, (480, 0)) is None
+    step = fight.step(portrait_lane(1310, 526, 'core'), 39.65, (480, 0))
+    assert step and step[0] < 120 and abs(step[1] - 826) < 15
+    dx, dy, ms = fight.step(portrait_lane(x), 41.32, (480, 0))
+    assert (dx - 328) * (775 - x) > 0 and dy > 990 and 480 <= ms <= 765
+    assert fight.step(portrait_lane(x), 43.2, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['core', 'upper', 'lower', 'fire', 'two', 'missing', 'ally', 'flash',
+                                  'same_lane', 'hit', 'unknown', 'too_soon', 'arrow', 'gap'])
+def test_asuma_early_lane_correction_needs_visible_rings_and_unbroken_zero(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    for t in (36, 37.2, 39.65):
+        fight.step(portrait_lane(1310, 526, 'core'), t, (480, 0))
+    assert fight.last_move == 39.65
+    if case == 'gap':
+        assert fight.step(Frame(screen()), 40.7, None) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    frame = portrait_lane(y=635 if case == 'same_lane' else 522, case=case)
+    damage = {'hit': (480, 7), 'unknown': None}.get(case, (480, 0))
+    assert fight.step(frame, 40.6 if case == 'too_soon' else 41.32, damage) is None
+
+
 def support_buttons(x=1312, y=526, target=(1214, 642), case=None):
     f = Frame(screen())
     f.feet = None

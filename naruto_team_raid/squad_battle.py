@@ -4,8 +4,8 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_short_return, asuma_wall_return,
-    brothers, brothers_banner, brothers_recovery,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
+    asuma_wall_return, brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_recovery, swords_score,
     transformed, upper_wall_ring, war_feet, war_opening,
 )
@@ -46,6 +46,7 @@ class SquadBattle:
         self.low_ring = None
         self.wall_ring = None
         self.support_pair = None
+        self.support_return = False
         self.short_support = None
 
     def _identify(self, frame):
@@ -150,6 +151,7 @@ class SquadBattle:
             return action
         previous_wall, self.wall_ring = self.wall_ring, None
         previous_pair, self.support_pair = self.support_pair, None
+        returned, self.support_return = self.support_return, False
         previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
@@ -258,7 +260,11 @@ class SquadBattle:
             move = 602, 806, 860
         elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
-            return
+            # 零伤贴边回场的下一帧可能短暂看见阿斯玛落在下排。只补一次有明确落点的纵向步。
+            if not (support and returned and self.zeroes == 1 and not self.chase.side
+                    and elapsed - self.last_move >= 1.5):
+                return
+            move = asuma_portrait_step(frame, war_feet(frame))
         elif recovery and (recent_fire or self.zeroes >= 2 or stalled):
             move = recovery
             self.last_ground_fire = -10
@@ -283,6 +289,8 @@ class SquadBattle:
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction
+                        self.support_return = bool(self.zeroes >= 3 and move and abs(move[1] - 826) < 20
+                                                   and move[2] >= 700)
                     # 第一名的条一直全满。只有首领也停伤、左右两端分别看清目标与本号才回身。
                     full = stuck and damage[0] == 386 and damage[1] >= 180 and elapsed - self.last_progress > 7.5
                     if not move and ((low and stalled) or full):
