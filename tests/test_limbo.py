@@ -820,6 +820,43 @@ def test_madara_ignores_ambiguous_or_expired_dark_arrows(case):
     assert b.move(arrow_frame('left', dim), 14) is None
 
 
+def madara_arrow(side=None, green=164):
+    f = arrow_frame(side) if side else scene()
+    f.bgr[749:757, 269:810] = (21, green, 241)
+    return f
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+@pytest.mark.parametrize('gaps', [1, 2])
+def test_madara_rechecks_blinking_arrow_only_on_the_next_clear_sighting(side, x, gaps):
+    b = MadaraBattle()
+    assert b.move(madara_arrow(side), 12) is None
+    for i in range(gaps):
+        assert b.move(madara_arrow(), 13.1 + 1.08 * i) is None
+    assert b.move(madara_arrow(side), 13.1 + 1.08 * gaps) == (x, 849, 920)
+    assert b.move(madara_arrow(side), 17) is None
+
+
+@pytest.mark.parametrize('case', ['damage', 'blank', 'flash', 'opposite', 'dim', 'expired', 'double'])
+def test_madara_blink_needs_same_side_and_continuous_unchanged_health(case):
+    b = MadaraBattle()
+    first = madara_arrow('left')
+    middle = madara_arrow(green=131 if case == 'damage' else 164)
+    if case == 'flash':
+        middle.impact_flash = True
+    if case == 'blank':
+        middle.bgr[749:757] = 0
+    if case == 'double':
+        arrow_frame('right', frame=middle)
+        arrow_frame('left', frame=middle)
+    last = madara_arrow('right' if case == 'opposite' else 'left')
+    if case == 'dim':
+        last.bgr[355:466] = last.bgr[355:466] * .38
+    assert b.move(first, 12) is None
+    assert b.move(middle, 13.1) is None
+    assert b.move(last, 16 if case == 'expired' else 14.2) is None
+
+
 def test_dark_arrow_confirmation_does_not_apply_to_other_raids():
     from naruto_team_raid.pursuit import Pursuit
     b = Pursuit()

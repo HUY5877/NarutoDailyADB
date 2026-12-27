@@ -11,7 +11,8 @@ class MadaraBattle:
     """斑瞬移到屏内另一侧时没有箭头。脚圈持续贴墙才向场中走。"""
 
     def __init__(self):
-        self.chase = Pursuit(confirm_dim=True)
+        # 斑瞬移时箭头会间歇消失。血条不变且同侧清晰箭头在原处重现才追击。
+        self.chase = Pursuit(confirm_dim=True, confirm_blink=True)
         self.edge = None
         self.since = self.last = self.next_move = 0
 
