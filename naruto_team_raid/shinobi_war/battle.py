@@ -489,10 +489,44 @@ def _support_dim_wall(frame):
     return (x, y), cv2.countNonZero(glow) >= 180
 
 
+def _support_outer_arc(frame):
+    """普攻键外只剩一截本号脚圈。上弧用于记位置，下弧只能复核上一帧。"""
+    if frame.impact_flash:
+        return None
+    red = cv2.inRange(frame.hsv[530:730, 1010:1200], (0, 86, 145), (9, 255, 255))
+    if cv2.countNonZero(red) >= 250:
+        return None
+    blue = player_glow(frame.hsv[298:759])
+    arc = blue[277:382, 1354:]
+    if (not 380 <= cv2.countNonZero(arc) <= 1050 or cv2.countNonZero(arc[:, 53:]) > 55
+            or cv2.countNonZero(blue[299:335, 1344:1362]) > 85):
+        return None
+    upper, lower = cv2.countNonZero(arc[:45]), cv2.countNonZero(arc[50:])
+    if min(upper, lower) > 155 or max(upper, lower) < 330:
+        return None
+    score, x, y = field_circle(blue[220:420, 1120:], PLAYER_RING)
+    x, y = x + 1120, y + 220
+    if score < .24 or not (1290 <= x <= 1330 and 605 <= y <= 638):
+        return None
+    blue[256:402, 1190:] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .38:
+        return None
+    return (x, y), upper > lower
+
+
 def asuma_recovery(frame, previous, *, low=False, falling=False):
     """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
     feet = war_feet(frame)
     target = _support_target(frame)
+    if low and not feet and not target:
+        arc = _support_outer_arc(frame)
+        if arc:
+            wall, upper = arc
+            if upper:
+                return (wall, None), None
+            if (previous and previous[1] is None and abs(previous[0][0] - wall[0]) <= 15
+                    and abs(previous[0][1] - wall[1]) <= 12):
+                return None, approach(wall, (724, 525))
     if falling and not feet and not target:
         edge = _support_dim_wall(frame)
         if edge:
