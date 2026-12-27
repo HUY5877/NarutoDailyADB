@@ -1580,6 +1580,46 @@ def test_split_door_rechecks_the_smaller_ring_when_normal_detectors_miss(point, 
     assert command == steer(tx - x, ty - y if abs(ty - y) >= 23 else 0)
 
 
+@pytest.mark.parametrize('case', ['edge', 'no-red', 'no-blue', 'other-room', 'mismatch', 'dim', 'flash',
+                                  'one-arc', 'white', 'second', 'empty'])
+def test_split_right_edge_requires_own_arcs_and_both_doors(monkeypatch, case):
+    pos = (1, 2) if case == 'other-room' else (1, 1)
+    image = combat(2, pos).bgr
+    if case != 'no-red':
+        cv2.ellipse(image, (835, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    if case != 'no-blue':
+        cv2.ellipse(image, (1354, 557), (44, 112), 0, 0, 360, (212, 149, 62), -1)
+    if case in ('no-red', 'other-room', 'mismatch'):
+        x = 640 if case == 'mismatch' else 835
+        image[319:349, x-11:x+11] = (30, 240, 30)
+    if case != 'empty':
+        _split_circle(image, (1403, 673))
+        image[674:701, 1328:1398] = 0
+        image[644:672, 1409:] = 0
+    if case == 'dim':
+        image[642:710, 1328:] //= 2
+    if case == 'one-arc':
+        image[674:704, 1328:] = 0
+    if case == 'white':
+        image[662:685, 1381:1426] = 255
+    if case == 'second':
+        _split_circle(image, (602, 584))
+    f = Frame(image)
+    f.feet = None
+    f.impact_flash = case == 'flash'
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: None)
+    if case == 'second':
+        assert navigation._split_ring(f, right_exit=True) is None
+        assert travel(f, 2, pos, None, 'up', 2)[0] > 328
+    elif case == 'edge':
+        assert navigation._split_ring(f) is None
+        x, y = navigation._split_ring(f, right_exit=True)
+        assert abs(x - 1403) <= 4 and abs(y - 673) <= 3
+        assert travel(f, 2, pos, None, 'up', 2) == steer(835 - x, 568 - y)
+    else:
+        assert travel(f, 2, pos, None, 'up', 2) == (558, 895, 425)
+
+
 @pytest.mark.parametrize('right,point,active', [(1238, (1323, 706), True), (None, (1323, 706), False),
                                                 (940, (1323, 706), False), (1238, (705, 675), False)])
 def test_split_hidden_red_door_returns_only_from_confirmed_right_exit(right, point, active):

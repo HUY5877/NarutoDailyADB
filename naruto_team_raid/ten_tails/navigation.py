@@ -302,17 +302,22 @@ def _bottom_ring(frame, *, right_gate=False):
         return x, y
 
 
-def _split_ring(frame):
+def _split_ring(frame, *, right_exit=False):
     """二阶段上门附近，小圈有时只露出技能键旁的半边。用原图核对亮弧和蓝色外圈。"""
     if frame.impact_flash:
         return
     field = frame.hsv[480:775]
+    if right_exit:
+        # 被击退到右门时小圈右半边会出屏。只在两扇门均已确认后补边复核。
+        field = cv2.copyMakeBorder(field, 0, 0, 0, 72, cv2.BORDER_CONSTANT)
     glow = player_glow(field)
     # 蓝色技能图标自身带有一条亮弧，不能算作本号脚圈。
     cv2.circle(glow, (1294, 6), 64, 0, -1)
     scores = cv2.matchTemplate(glow, _SPLIT_RING, cv2.TM_CCOEFF_NORMED)
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
-    if score < .30:
+    if score < (.28 if right_exit else .30):
+        return
+    if right_exit and not (1370 <= x + 72 <= 1420 and 620 <= y + 509 <= 735):
         return
     scores[max(0, y-32):y+33, max(0, x-90):x+91] = 0
     if scores.max() > score - .04:
@@ -325,7 +330,11 @@ def _split_ring(frame):
     pieces = [cv2.countNonZero(arc[v:v+29, u:u+72]) for v in (0, 29) for u in (0, 72)]
     if sum(n >= 66 for n in pieces) < (2 if x + 72 >= 1090 else 3):
         return
+    # 技能键和右门也有亮弧，要求对角两段同时露出，且亮度集中在椭圆上。
     patch = field[y:y+58, x:x+144]
+    if right_exit and (min(pieces[0], pieces[3]) < 105 or patch[19:40, 52:92, 2].mean() >= 220
+                       or cv2.countNonZero(arc) < .70 * cv2.countNonZero(part)):
+        return
     halo = cv2.inRange(patch, (92, 55, 62), (120, 255, 201))
     if cv2.countNonZero(halo) >= 1100 and cv2.mean(patch, mask=arc)[1] >= 110:
         return x + 72, y + 509
@@ -477,6 +486,10 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
                     feet = ring
         if pos == (1, 1) and not feet and (target or 'right' in doors):
             ring = _split_ring(frame)
+            if not ring and target and frame.near_blue_door(1380, 650):
+                red = frame.split_boss_gate()
+                if red and abs(red[0] - target[0]) <= 40:
+                    ring = _split_ring(frame, right_exit=True)
             # 红门被分裂体挡住时，仅在本号确实挤到右门附近才往上门中线回拉。
             if ring and (target or abs(doors['right'][0] - ring[0]) < 170 and ring[0] > 1130):
                 feet = ring
