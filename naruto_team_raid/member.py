@@ -267,7 +267,7 @@ class RaidMember:
 
 
 class LowDamageWatch:
-    """按同帧三条橙条的总长估算本号占比。持续偏低只触发复查，不能据此认定打空。"""
+    """按同帧排行橙条的总长估算本号占比。持续偏低只触发复查，不能据此认定打空。"""
 
     def __init__(self):
         self.share = None
@@ -300,6 +300,15 @@ class LowDamageWatch:
         for row in _DAMAGE_ROWS:
             bar = damage if damage[0] == row else RaidMember._bar_at(frame, row, teammate=True)
             if not bar:
+                # 队员离开后排行可能只有两行。末行数字和橙条都不可见时，前两条给出占比上界。
+                # 上界也低于两成才计入低伤观察，第一行或本号缺失仍然中断。
+                if (row == _DAMAGE_ROWS[2] and damage[0] == _DAMAGE_ROWS[1]
+                        and widths[0] >= 180 and 4 * damage[1] < widths[0]
+                        and frame.attack_button and not frame.impact_flash
+                        and cv2.countNonZero(frame.mask[row:row+21, 174:217]) < 40):
+                    tail = frame.bgr[row+25:row+35, 32:221].astype(np.int16)
+                    if not (_orange_heights(tail) >= 4).any():
+                        return damage[1] / sum(widths)
                 return
             widths.append(bar[1])
         # 加载占位、排名切换和特效遮挡时不估算。

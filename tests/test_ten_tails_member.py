@@ -43,6 +43,33 @@ def test_missing_or_invalid_rankings_and_normal_share_reset_low_watch(damage, wi
     assert watch.observe(frame, 15, (480, 38))
 
 
+def test_two_member_ranking_still_checks_sustained_low_damage_and_resets_after_recovery():
+    watch = LowDamageWatch()
+    for t, width in ((24.89, 42), (26.17, 36), (27.69, 35), (28.89, 33), (30.06, 77)):
+        f = team_bars(189, width)
+        f.attack_button = True
+        assert watch.observe(f, t, (433, width)) == (t == 28.89)
+        if width < 47:
+            assert watch.share == pytest.approx(width / (189 + width))
+
+
+@pytest.mark.parametrize('case', ['weak_first', 'normal', 'zero', 'missing_middle', 'text', 'partial',
+                                  'settled', 'flash', 'missing_self'])
+def test_two_member_low_share_needs_clear_first_and_second_rows_and_empty_last_slot(case):
+    width = {'normal': 48, 'zero': 0}.get(case, 33)
+    f = team_bars(166 if case == 'weak_first' else 189, width)
+    f.attack_button = case != 'settled'
+    f.impact_flash = case == 'flash'
+    if case == 'text':
+        f.mask[484:498, 178:209] = 1
+    if case == 'partial':
+        f.bgr[507:514, 77:118] = (18, 83, 224)
+    if case == 'missing_middle':
+        f.bgr[458:468, 32:221] = 0
+    damage = None if case == 'missing_self' else (480 if case == 'missing_middle' else 433, width)
+    assert LowDamageWatch._share(f, damage) is None
+
+
 def with_name_decoration(frame, row, *, shift=0):
     frame.attack_button = True
     bar = frame.bgr[row+25:row+35, 32:221]
