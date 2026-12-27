@@ -17,11 +17,12 @@ import time
 from typing import Callable, TextIO
 from uuid import UUID
 
-from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded
+from naruto_daily.common.execution import DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
+from naruto_team_raid import RaidGameExited, RaidLoginChoiceRequired
 
 from .log_events import forward_task_logs
-from .user_options import parse_user_options
+from .user_options import parse_user_options, task_timeout_seconds
 from .login_types import DEFAULT_LOGIN_TYPE, LOGIN_LABELS, parse_login_type
 
 
@@ -182,7 +183,7 @@ def _is_execution_timeout(error: BaseException, deadline: float, clock: Callable
     return isinstance(error, DailyDeadlineExceeded) or clock() >= deadline
 
 
-def _daily_options(message: dict[str, object]) -> tuple[Path, float] | None:
+def _daily_options(message: dict[str, object], main_task: str | None) -> tuple[Path, float] | None:
     has_path = "dailyConfigPath" in message
     has_timeout = "dailyTimeoutSeconds" in message
     if not has_path and not has_timeout:
@@ -195,7 +196,7 @@ def _daily_options(message: dict[str, object]) -> tuple[Path, float] | None:
     if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
             or not math.isfinite(timeout) or not 1 <= timeout <= 86_400):
         raise ValueError
-    return Path(path), min(float(timeout), DAILY_TIMEOUT_SECONDS)
+    return Path(path), min(float(timeout), task_timeout_seconds(main_task))
 
 
 def main(
@@ -221,8 +222,8 @@ def main(
             task_id, deadline, console_path, template, state_dir, package,
             command_timeout, pool_indices,
         ) = _validate(message, clock())
-        daily_options = _daily_options(message)
         user_options = parse_user_options(message.get("userOptions", {}))
+        daily_options = _daily_options(message, user_options.get("mainTask"))
         login_type = parse_login_type(message.get("loginType", DEFAULT_LOGIN_TYPE))
         if watchdog is not None:
             watchdog.cancel()
@@ -239,6 +240,7 @@ def main(
     log_context = ExitStack()
     refresh_requests = None
     capture_session = None
+    local_auth = None
     try:
         # Capture ordinary prints across imports, navigation and daily execution;
         # structured logs retain the original protocol stream captured above.
@@ -281,6 +283,7 @@ def main(
                     config_path=daily_options[0], adb_path=manager.adb_path,
                     serial=serial, command_timeout=command_timeout,
                     user_options=user_options,
+                    **({'game_package': package} if user_options.get('mainTask') == 'team_raid' else {}),
                 )
 
         if (daily_session is not None and login_type in ('android_qq', 'ios_qq')
@@ -296,7 +299,13 @@ def main(
             )
             phase = 'qr'
             _send(output_stream, {'type': 'stage', 'status': 'preparing_qr'})
-            png = capture_session.prepare()
+            if message.get('localRaidLogin') is True:
+                from .raid_test_login import read_authorization
+                local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())
+            if local_auth is None:
+                png = capture_session.prepare()
+            else:
+                logging.getLogger('naruto_daily').info('使用本机测试授权登录安卓 QQ，团本仅做无奖励练习')
         else:
             phase = "game"
             _send(output_stream, {"type": "stage", "status": "opening_game"})
@@ -308,14 +317,16 @@ def main(
             # Every new game launch must select this task's channel. A restored
             # OAuth page cannot prove which Android/iOS channel created it.
             png = fetch_login_qr(device, require_channel_selection=True)
-        if (not isinstance(png, bytes) or not png.startswith(_PNG_SIGNATURE)
-                or len(png) > _MAX_PNG_BYTES):
-            raise ValueError
-        _send(output_stream, {"type": "qr", "png": base64.b64encode(png).decode("ascii")})
+        local_raid = local_auth is not None
+        if not local_raid:
+            if (not isinstance(png, bytes) or not png.startswith(_PNG_SIGNATURE)
+                    or len(png) > _MAX_PNG_BYTES):
+                raise ValueError
+            _send(output_stream, {"type": "qr", "png": base64.b64encode(png).decode("ascii")})
         if daily_session is not None:
             phase = "login"
             on_wait = None
-            if message.get('refreshQueueKey') and os.environ.get('REDIS_URL'):
+            if local_auth is None and message.get('refreshQueueKey') and os.environ.get('REDIS_URL'):
                 from .refresh import RefreshRequests
                 from .qr_navigation import refresh_login_qr
                 refresh_requests = RefreshRequests(os.environ['REDIS_URL'], message['refreshQueueKey'], task_id)
@@ -334,17 +345,23 @@ def main(
                                               'png': base64.b64encode(replacement).decode('ascii')})
 
             if capture_session is not None:
-                authorization = capture_session.wait(
-                    refresh_requests=refresh_requests, publish=lambda event: _send(output_stream, event),
-                )
-                _send(output_stream, {'type': 'scan_captured'})
+                if local_auth is None:
+                    authorization = capture_session.wait(
+                        refresh_requests=refresh_requests, publish=lambda event: _send(output_stream, event),
+                    )
+                    _send(output_stream, {'type': 'scan_captured'})
                 # Receiving a database row is not game authorization. The same
                 # instance must return to the game through the selected channel.
                 capture_session.prepare_login()
                 phase = "game"
                 manager.launch_game(instance, package, deadline)
                 phase = "login"
-                capture_session.inject(authorization)
+                if local_auth is None:
+                    capture_session.inject(authorization)
+                else:
+                    daily_session.local_raid_login = True
+                    capture_session.inject(local_auth, local_raid=True)
+                    local_auth = None
             with redirect_stdout(sys.stderr):
                 if on_wait is None or capture_session is not None:
                     daily_session.wait_for_authorization(deadline)
@@ -358,7 +375,7 @@ def main(
             with redirect_stdout(sys.stderr):
                 daily_session.finish_login(deadline)
             if clock() >= deadline:
-                raise DailyDeadlineExceeded("日常任务已超过截止时间")
+                raise DailyDeadlineExceeded("任务已超过截止时间")
             _send(output_stream, {"type": "logged_in"})
 
             phase = "daily"
@@ -369,10 +386,32 @@ def main(
                         deadline = battle_deadline
                         _send(output_stream, {'type': 'arena_started', 'executionDeadline': deadline})
                     action_count = daily_session.run_daily(deadline, on_arena_started=arena_started)
+                elif local_raid:
+                    try:
+                        action_count = daily_session.run_daily(deadline)
+                    except RaidGameExited as error:
+                        # 仅本机无奖励练习重登一次，不换实例、不续期、不重复上报登录结果。
+                        cutoff = daily_session.reserve_raid_retry(deadline, battle_retries=error.battle_retries)
+                        if cutoff is None:
+                            raise
+                        local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())
+                        if local_auth is None:
+                            raise
+                    # 先释放异常堆栈中的战斗画面，再重开游戏。
+                    if local_auth is not None:
+                        logging.getLogger('naruto_daily').warning('团本游戏进程已退出，使用本机授权重新登录一次')
+                        device.deadline = cutoff
+                        capture_session.prepare_login()
+                        manager.launch_game(instance, package, cutoff)
+                        capture_session.inject(local_auth, local_raid=True)
+                        local_auth = None
+                        daily_session.wait_for_authorization(cutoff)
+                        daily_session.finish_login(cutoff)
+                        action_count = daily_session.run_daily(deadline)
                 else:
                     action_count = daily_session.run_daily(deadline)
             if clock() >= deadline and user_options.get('mainTask') != 'arena_weekly':
-                raise DailyDeadlineExceeded("日常任务已超过截止时间")
+                raise DailyDeadlineExceeded("任务已超过截止时间")
             if type(action_count) is not int or action_count < 0:
                 raise ValueError
             _send(output_stream, {"type": "daily_completed", "actionCount": action_count})
@@ -385,6 +424,9 @@ def main(
             code = "configuration_error"
         elif phase == "login":
             code = "login_timeout" if _is_timeout(error, deadline, clock) else "login_failed"
+        elif isinstance(error, RaidLoginChoiceRequired):
+            # 练习闪退重登时已进入 daily 阶段，同一遮挡仍需给出具体原因。
+            code = "raid_login_choice"
         elif phase == "login_finish":
             code = "login_finish_timeout" if _is_execution_timeout(error, deadline, clock) else "login_finish_failed"
         elif phase == "daily":

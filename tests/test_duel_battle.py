@@ -7,7 +7,8 @@ from threading import Barrier, Lock
 
 import pytest
 
-from naruto_daily.battle import BattleSummary, run_duel_battle
+from naruto_daily.battle import BattleSummary
+from naruto_weekly.battle import run_duel_battle
 from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.visual import VisualError
 from test_battle import Clock, Client, battle_config

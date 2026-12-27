@@ -6,31 +6,27 @@ import asyncio
 import base64
 import logging
 import math
-from dataclasses import dataclass
-from typing import Any, Callable, Literal
+from typing import Any, Callable
 
 from claude_agent_sdk import (
-    AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
     ResultMessage,
     ResultError,
-    TextBlock,
-    ToolUseBlock,
     create_sdk_mcp_server,
     tool,
 )
-from pydantic import BaseModel, ConfigDict, Field
 
-from naruto_daily.common.visual import VisualError
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_sleep
 from naruto_daily.llm.diagnostics import (
     is_model_api_failure, mark_model_api_failure, model_request_context, safe_exception_details,
 )
 from naruto_daily.llm.transport import MAX_REQUEST_RETRIES, request_budget
 from .completion_watch import CompletionDetected, CompletionWatch
+from .runner import AgentError, AgentResult, AgentStep, GoalEvidence, Joystick, NavigationEvidence
 
-Observation = str
+# 兼容直接引用旧后端摇杆的调用方。
+_Joystick = Joystick
 COMPLETION_RETRIES = 3
 LOGGER = logging.getLogger('naruto_daily')
 
@@ -47,55 +43,6 @@ def _stop_owned_cli(sdk) -> None:
             process.kill()
         except ProcessLookupError:
             pass
-
-
-class AgentError(VisualError):
-    """导航无法可靠完成。"""
-
-
-@dataclass(frozen=True)
-class AgentStep:
-    observation: str
-    action: str
-
-
-@dataclass(frozen=True)
-class AgentResult:
-    reached: bool
-    steps: int
-    status: str
-    observation: str
-    history: tuple[AgentStep, ...]
-
-
-class NavigationEvidence(BaseModel):
-    model_config = ConfigDict(strict=True, extra='forbid')
-    observation: str = Field(min_length=1, max_length=2000, pattern=r'\S')
-
-    def state(self) -> Literal['pending', 'reached', 'finished', 'blocked']:
-        raise NotImplementedError
-
-
-class GoalEvidence(NavigationEvidence):
-    status: Literal['pending', 'reached', 'blocked']
-
-    def state(self):
-        return self.status
-
-
-@dataclass(frozen=True)
-class _Joystick:
-    x: int
-    y: int
-    radius: int
-    duration_ms: int = 300
-
-    def move(self, client: Any, direction: str) -> None:
-        if direction not in ('w', 'a', 's', 'd'):
-            raise AgentError('移动动作只能是单个 w/a/s/d')
-        dx, dy = {'w': (0, -1), 'a': (-1, 0), 's': (0, 1), 'd': (1, 0)}[direction]
-        client.swipe(self.x, self.y, self.x + dx * self.radius,
-                     self.y + dy * self.radius, self.duration_ms)
 
 
 def run_agent(client, model, goal: str, *, joystick, max_steps: int = 50,

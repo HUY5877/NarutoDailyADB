@@ -32,12 +32,13 @@ def test_multimodal_request_sends_image_and_prompt_and_parses_json(tmp_path):
         payload = json.loads(request.data)
         assert request.full_url == CHANNELS[0].base_url + '/chat/completions'
         assert request.get_header('Authorization') == 'Bearer test-secret'
-        assert timeout == pytest.approx(7, abs=.01)
+        assert timeout == 7
         content = payload['messages'][0]['content']
         assert content[0]['text'] == 'read this picture'
         assert base64.b64decode(content[1]['image_url']['url'].split(',')[1]) == b'png'
         return response('{"nickname":"离落花开花败"}')
-    client = mm.MultimodalClient(config(tmp_path), asset_root=tmp_path, open_request=open_request)
+    # 只核对传入的请求预算，避免真实时钟跳过一个计时周期就改变断言。
+    client = mm.MultimodalClient(config(tmp_path), asset_root=tmp_path, open_request=open_request, clock=lambda: 100.)
     assert client.complete_json(b'png', 'read this picture', timeout_seconds=7) == {'nickname': '离落花开花败'}
 
 

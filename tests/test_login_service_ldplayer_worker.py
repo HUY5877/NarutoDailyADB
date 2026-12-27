@@ -9,6 +9,7 @@ import pytest
 
 from naruto_daily.login_service import ldplayer_worker
 from naruto_daily.common.execution import DailyDeadlineExceeded
+from naruto_team_raid import RaidLoginChoiceRequired
 
 
 TASK_ID = "11111111-1111-4111-8111-111111111111"
@@ -422,6 +423,10 @@ def test_secret_completion_stops_real_runner_and_preserves_worker_success_protoc
     ({'equipmentStamina': False, 'secretRealmMode': 'once'}, False, 'once'),
     ({'equipmentStamina': True, 'secretRealmMode': 'all'}, True, 'all'),
     ({'equipmentStamina': False, 'secretRealmMode': 'skip'}, False, 'skip'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True, 'skip'),
+    ({'mainTask': 'team_raid'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidRulesVersion': 2}, True, 'all'),
 ])
 def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_login_finish(
     monkeypatch, tmp_path, options, enabled, mode,
@@ -440,10 +445,15 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
     class DailySession:
         def __init__(self, **kwargs):
             calls.append("configure")
+            expected = {"equipmentStamina": enabled, 'secretRealmMode': mode}
+            if options and options.get('mainTask') == 'team_raid':
+                expected.update(mainTask='team_raid', teamRaidMode='ten_tails')
+                expected.update(options)
             assert kwargs == {
                 "config_path": config_path, "adb_path": Path("C:/LDPlayer/adb.exe"),
                 "serial": "emulator-5570", "command_timeout": 23,
-                "user_options": {"equipmentStamina": enabled, 'secretRealmMode': mode},
+                "user_options": expected,
+                **({'game_package': 'com.tencent.naruto'} if expected.get('mainTask') == 'team_raid' else {}),
             }
             self.logged_in = False
 
@@ -498,6 +508,9 @@ def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_l
     {'secretRealmOnce': 1}, {'secretRealmOnce': []}, {'secretRealmOnce': {}},
     {'secretRealmMode': None}, {'secretRealmMode': True}, {'secretRealmMode': []},
     {'secretRealmMode': 'unknown'}, {'secretRealmMode': 'once', 'secretRealmOnce': False},
+    {'teamRaidMode': 'practice'},
+    {'mainTask': 'team_raid', 'teamRaidMode': 'other'},
+    {'mainTask': 'daily', 'teamRaidMode': 'ten_tails'},
 ])
 def test_invalid_user_options_fail_before_driver_initialization(monkeypatch, options):
     loaded = []
@@ -522,6 +535,8 @@ def test_invalid_user_options_fail_before_driver_initialization(monkeypatch, opt
     ("login_finish", RuntimeError("private finish detail"), "login_finish_failed"),
     ("login_finish", TimeoutError("private finish detail"), "login_finish_failed"),
     ("login_finish", DailyDeadlineExceeded("private finish detail"), "login_finish_timeout"),
+    ("login_finish", RaidLoginChoiceRequired("等待选择圣诞袜"), "raid_login_choice"),
+    ("daily", RaidLoginChoiceRequired("重登后等待选择圣诞袜"), "raid_login_choice"),
     ("daily", RuntimeError("private daily detail"), "daily_failed"),
     ("daily", TimeoutError("private daily detail"), "daily_failed"),
     ("daily", DailyDeadlineExceeded("private daily detail"), "daily_timeout"),
@@ -698,6 +713,42 @@ def test_daily_timeout_accepts_bounds_and_fractional_seconds(monkeypatch, tmp_pa
     ), daily_dependencies([]))
     assert code == 0
     assert events[-1] == {"type": "daily_completed", "actionCount": 0}
+
+
+@pytest.mark.parametrize("elapsed,success", [(3001, True), (3599, True), (3600, False)])
+def test_raid_one_hour_includes_login_finish(monkeypatch, tmp_path, elapsed, success):
+    now = 1_800_000_000
+    clock = [now]
+
+    class Session:
+        def __init__(self, **kwargs):
+            pass
+
+        def wait_for_authorization(self, deadline):
+            assert deadline == now + 300
+            clock[0] += 90
+
+        def finish_login(self, deadline):
+            assert deadline == now + 90 + 3600
+            clock[0] += 30
+
+        def run_daily(self, deadline):
+            assert deadline == now + 90 + 3600
+            clock[0] = now + 90 + elapsed
+            return 1
+
+    monkeypatch.setattr(ldplayer_worker, "_load_dependencies", lambda: daily_dependencies([]))
+    monkeypatch.setattr(ldplayer_worker, "_load_daily_session", lambda: Session)
+    message = request(now, dailyConfigPath=str(tmp_path / "daily.json"), dailyTimeoutSeconds=7200,
+                      userOptions={"mainTask": "team_raid", "teamRaidMode": "tailed_beasts", "teamRaidRulesVersion": 2})
+    output = StringIO()
+    code = ldplayer_worker.main(input_stream=StringIO(json.dumps(message) + "\n"), output_stream=output,
+                                clock=lambda: clock[0], use_watchdog=False)
+    events = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert {"type": "authorized", "executionDeadline": now + 90 + 3600} in events
+    assert code == (0 if success else 1)
+    assert events[-1] == ({"type": "daily_completed", "actionCount": 1} if success
+                          else {"type": "error", "code": "daily_timeout"})
 
 
 @pytest.mark.parametrize("action_count", [None, True, -1, 1.5, "1"])

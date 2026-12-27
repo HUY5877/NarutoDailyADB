@@ -1,0 +1,195 @@
+"""轮墓边狱。仅识别阶段、小地图位置、机会用尽和通关，不在这里操作模拟器。"""
+import cv2
+import numpy as np
+
+from ..six_player import active_hud
+from ..vision import Frame, markers
+
+CELLS = tuple((x, y) for x in range(1, 4) for y in range(3))
+CAMP = (3, 1)
+BOSS_ROOM = (4, 1)
+
+
+def watching_offline(frame):
+    """阵亡后有时先切到离线队友，血条会回满。核对暗头像中并排的两个红字。"""
+    hsv = frame.hsv
+    if hsv[27:38, 55:81, 2].max() > 75 or hsv[65:74, 59:78, 2].max() > 75:
+        return False
+    patch = hsv[35:68, 46:92]
+    red = cv2.inRange(patch, (0, 90, 113), (9, 255, 255))
+    red |= cv2.inRange(patch, (171, 90, 113), (179, 255, 255))
+    glyphs = sorted((x, y, w, h) for x, y, w, h, n in cv2.connectedComponentsWithStats(red)[2][1:]
+                    if 12 <= w <= 20 and 15 <= h <= 22 and 115 <= n <= 255 and n < .87 * w * h)
+    if len(glyphs) != 2:
+        return False
+    (x, y, w, h), (xx, yy, _, hh) = glyphs
+    return (1 <= x <= 9 and 20 <= xx <= 29 and 1 <= xx - x - w <= 7
+            and abs(y - yy) < 4 and abs(h - hh) < 4 and active_hud(frame))
+
+
+class LimboFrame(Frame):
+    selected_page = 'limbo'
+    question_label = 'limbo_question'
+    mission_label = 'limbo_mission'
+    lobby_label = 'limbo_title'
+    selected_label = 'limbo_selected'
+    story_label = 'limbo_story'
+
+    @property
+    def stage(self):
+        return stage(self)
+
+    def tile(self, phase):
+        return current_tile(self, phase)
+
+    @property
+    def victory(self):
+        return victory(self)
+
+
+def stage(frame):
+    # 轮墓的复活次数比通用位置低 6 像素，正好压在默认搜索框底部。再留 4 像素给缩放偏移。
+    if not frame.find('map', (945, 100, 1070, 162), .65) or not frame.find('revive', (639, 112, 781, 155), .63):
+        return None
+    labels = ('limbo_one', 'limbo_two', 'limbo_three')
+    hits = sorted((frame.locate(name)[0], i) for i, name in enumerate(labels, 1))
+    score, index = hits[-1]
+    if score > .68 and score - hits[-2][0] > .11:
+        return index
+
+
+def center(tile):
+    x, y = tile
+    return round(894 + 60.6 * x), round(260.5 + 60.6 * (y - 1))
+
+
+def current_tile(frame, phase):
+    """第一阶段有两格。二、三阶段的出生点和最右侧首领房不同。"""
+    if phase == 1:
+        cells = [((0, 0), (1012, 195)), ((0, 1), (1012, 256))]
+    elif phase in (2, 3):
+        extra = (0, 1) if phase == 2 else BOSS_ROOM
+        cells = [(tile, center(tile)) for tile in (*CELLS, extra)]
+    else:
+        return None
+    gold = cv2.inRange(frame.hsv[152:365, 850:1190], (21, 65, 166), (39, 255, 255))
+    scores = []
+    for pos, (x, y) in cells:
+        x -= 850
+        y -= 152
+        cell = gold[y-29:y+29, x-29:x+29]
+        border = cv2.countNonZero(cell) - cv2.countNonZero(cell[9:-9, 9:-9])
+        scores.append((border, pos))
+    scores.sort()
+    best, position = scores[-1]
+    if best >= 125 and best > 1.2 * scores[-2][0]:
+        return position
+
+
+def _ghost_behind_badges(frame, x, y):
+    """队号盖住头像时，按本帧露出的灰白头发复核，不沿用已消失的目标。"""
+    cell = np.s_[y-21:y+21, x-21:x+21]
+    hsv = frame.hsv[cell]
+    # 避开当前房间外圈的金色高亮，只看格内队标。
+    badges = cv2.inRange(hsv[4:-3], (15, 105, 110), (39, 255, 255))
+    if cv2.countNonZero(badges) < 100:
+        return False
+    # 队号数字偏白，轮墓头发偏蓝灰。先去掉零碎笔画，再确认剩余轮廓与图标重合。
+    bgr = frame.bgr[cell]
+    hair = cv2.inRange(hsv, (0, 0, 125), (179, 60, 222))
+    hair[cv2.subtract(bgr[:, :, 2], bgr[:, :, 0]) > 1] = 0
+    hair = cv2.morphologyEx(hair, cv2.MORPH_OPEN, None)
+    count = cv2.countNonZero(hair)
+    if count < 90 or cv2.countNonZero(hair[5:32]) < 70:
+        return False
+    # 缩放后格心会偏移几像素。只计算可见部分落在头像内的比例。
+    shape = np.pad(markers()['limbo_ghost'], 3)
+    overlap = cv2.matchTemplate(shape, np.uint8(hair != 0), cv2.TM_CCORR)
+    return overlap.max() >= .70 * count
+
+
+def targets(frame, phase):
+    if phase not in (2, 3):
+        return []
+    name = 'limbo_ghost' if phase == 2 else 'limbo_zetsu'
+    result = []
+    for cell in CELLS:
+        x, y = center(cell)
+        if (frame.find(name, (x - 25, y - 25, x + 25, y + 25), .58)
+                or phase == 2 and _ghost_behind_badges(frame, x, y)):
+            result.append(cell)
+    return result
+
+
+def cannot_leave_camp(frame):
+    # 复活数为 10 时右侧也有一个 0，位置比单独的 0 右移 4 像素。
+    return (frame.has('limbo_blocked', .89)
+            or frame.find('limbo_empty', (794, 126, 815, 149), .93) is not None)
+
+
+def victory(frame):
+    return frame.has('back') and frame.has('clear_time') and frame.has('limbo_result', .83)
+
+
+def respawn_feet(frame, member):
+    """复活后蓝圈可能消失。在一阶段下方房间或三阶段营地，用本号名字估计脚下位置。"""
+    return member.six_feet(frame, 241) if member else None
+
+
+# 入口箭头的亮度会随背景和光效变化。模板只保留红蓝差值的低分辨率轮廓。
+_GATE_WINDOWS = {
+    # 下方只看场地，右下角的「统计」图标也有近似的黄色尖角。
+    'up': (0, 330, 1440, 570), 'down': (0, 638, 1274, 810),
+    'left': (0, 302, 598, 660), 'right': (850, 302, 1440, 660),
+}
+_GATE_SIZE = {'left': (101, 100), 'right': (87, 141), 'up': (144, 93), 'down': (127, 94)}
+
+
+def portal(frame, way):
+    """返回相似度和箭头中心。人物脚底通常落在水平箭头下方约 60 像素。"""
+    x, y, right, bottom = _GATE_WINDOWS[way]
+    area = frame.bgr[y:bottom, x:right]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    full = cv2.resize(markers()['limbo_gate_' + way] * 8, _GATE_SIZE[way])
+    candidates = []
+    for scale in (1, .8):
+        label = cv2.resize(full, None, fx=scale, fy=scale)
+        scores = cv2.matchTemplate(light, label, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+        candidates.append((round(score, 2), x + dx + label.shape[1] // 2, y + dy + label.shape[0] // 2))
+    return max(candidates)
+
+
+def left_exit_arc(frame):
+    """清房后贴左门时，本号可能只露出青圈右弧。仅在没有完整脚圈的寻门重试中调用。"""
+    blue = cv2.inRange(frame.hsv[551:, :195], (86, 62, 169), (105, 255, 255))
+    feet = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if not (54 <= w < 68 and 34 <= h <= 62 and 800 <= n < .6 * w * h):
+            continue
+        arc = blue[y:y+h, x:x+w]
+        if (cv2.countNonZero(arc[:, w//2:]) < n * .60
+                or cv2.countNonZero(arc[h//4:3*h//4, :w//3]) > 55):
+            continue
+        if feet:
+            return None
+        feet = int(x + w // 2), int(551 + y + h // 2)
+    return feet
+
+
+def player_ring(frame):
+    """优先找脚下较大的亮蓝色圈。技能区只在贴最右边时保留一条窄边。"""
+    blue = cv2.inRange(frame.hsv[410:], (86, 60, 163), (114, 255, 255))
+    if frame.attack_button:
+        rows = np.nonzero(blue[:, 1362:1410])[0]
+        if rows.size > 147 and rows.max() - rows.min() < 122:
+            return 1391, 410 + int((rows.max() + rows.min()) // 2)
+        blue[:175, 1195:] = 0
+        blue[135:, 970:] = 0
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (43, 19))
+    blue = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, kernel)
+    rings = []
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if 68 <= w <= 284 and 15 <= h <= 125 and area >= 540:
+            rings.append((area, (int(x + w // 2), int(410 + y + h // 2))))
+    return max(rings)[1] if rings else frame.feet

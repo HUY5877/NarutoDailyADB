@@ -3,4 +3,5 @@
 from setuptools import find_packages, setup
 
 
-setup(packages=[*find_packages(include=["naruto_daily*"]), "naruto_daily.assets"])
+packages = find_packages(include=["naruto_daily*", "naruto_weekly*", "naruto_team_raid*"])
+setup(packages=[*packages, "naruto_daily.assets"])

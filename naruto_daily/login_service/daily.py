@@ -16,12 +16,12 @@ from naruto_daily.common.execution import DailyDeadlineExceeded, current_phase_e
 from naruto_daily.common.module_reporting import module_scope
 from naruto_daily.common.recognition import ImageRecognition
 from naruto_daily.common.visual import VisualError, _decode_png, find_template_in_png
-from naruto_daily.battle import run_duel_battle
 from naruto_daily.config import ConfigError, load_settings
 from naruto_daily.login import popups
 from naruto_daily.runner import ActionRunner
 from naruto_daily.tasks import build_all
-from .user_options import ARENA_WEEKLY_SECONDS, UserOptions, parse_user_options
+from naruto_weekly.battle import run_weekly
+from .user_options import UserOptions, parse_user_options
 
 
 LOGGER = logging.getLogger("naruto_daily")
@@ -48,24 +48,22 @@ def _templates(value):
 
 
 class _StartGameClient:
-    """仅在开始游戏点击前检查截图，其余设备操作沿用原客户端。"""
+    """点击开始游戏前检查公告，点击后按任务检查登录遮挡。"""
 
-    def __init__(self, client, screenshot: Callable[[], bytes]):
+    def __init__(self, client, screenshot: Callable[[], bytes], after_start: Callable[[], bytes]):
         self._client = client
         self._screenshot = screenshot
-        self._waiting_for_start = True
+        self._after_start = after_start
 
     def __getattr__(self, name):
         return getattr(self._client, name)
 
     def screenshot(self):
-        if self._waiting_for_start:
-            return self._screenshot()
-        return self._client.screenshot()
+        return self._screenshot()
 
     def tap(self, *args, **kwargs):
         result = self._client.tap(*args, **kwargs)
-        self._waiting_for_start = False
+        self._screenshot = self._after_start
         return result
 
 
@@ -77,6 +75,7 @@ class DailySession:
         run_subprocess: Callable = subprocess.run,
         template_matcher: Callable = find_template_in_png,
         user_options: UserOptions | None = None,
+        game_package: str | None = None,
     ):
         if not isinstance(serial, str) or not serial.strip():
             raise ValueError("日常任务必须指定已绑定的 ADB serial")
@@ -95,25 +94,25 @@ class DailySession:
             for target in action['targets']
             if Path(target['template']).name == 'announcement_close.png'
         ), None)
-        selected_settings = self.settings
-        skipped_tasks = {}
-        weekly = self.user_options.get('mainTask') == 'arena_weekly'
-        if not weekly and not self.user_options["equipmentStamina"]:
-            skipped_tasks['equipment_upgrade'] = []
-            LOGGER.info("已按用户设置跳过装备栏体力刷取（扫荡、合成、装备和进阶）")
-        if not weekly and self.user_options['secretRealmMode'] == 'skip':
-            skipped_tasks['secret_realm'] = []
-            LOGGER.info('已按用户设置跳过整个秘境探险线路，继续其余日常')
-        if skipped_tasks:
-            selected_settings = replace(self.settings, tasks={**self.settings.tasks, **skipped_tasks})
-        if weekly:
-            entry = self.settings.tasks.get('arena_weekly')
-            if not entry:
-                raise ConfigError('缺少决斗场周胜 tasks.arena_weekly 入口动作，请更新配置文件')
-            actions = [*self._login_actions, *deepcopy(entry)]
+        main_task = self.user_options.get('mainTask', 'daily')
+        if main_task == 'daily':
+            tasks = self.settings.tasks.copy()
+            if not self.user_options['equipmentStamina']:
+                tasks['equipment_upgrade'] = []
+                LOGGER.info("已按用户设置跳过装备栏体力刷取（扫荡、合成、装备和进阶）")
+            if self.user_options['secretRealmMode'] == 'skip':
+                tasks['secret_realm'] = []
+                LOGGER.info('已按用户设置跳过整个秘境探险线路，继续其余日常')
+            actions = build_all(replace(self.settings, tasks=tasks))
+            self._daily_actions = actions[len(self._login_actions):]
         else:
-            actions = build_all(selected_settings)
-        self._daily_actions = actions[len(self._login_actions):]
+            # 周胜、团本只共用登录收尾，各自独立执行。配置缺失时不能回退到日常。
+            task, title = (('ten_tails', '团队副本') if main_task == 'team_raid'
+                           else ('arena_weekly', '决斗场周胜'))
+            entry = self.settings.tasks.get(task)
+            if not entry:
+                raise ConfigError(f'缺少{title} tasks.{task} 入口动作，请更新配置文件')
+            self._daily_actions = deepcopy(entry)
         main_actions = [action for action in self._login_actions if action["type"] == "return_to_main"]
         if not main_actions:
             raise ConfigError("扫码登录收尾必须包含 return_to_main 以确认进入主界面")
@@ -128,8 +127,9 @@ class DailySession:
         self._command_timeout = float(command_timeout)
         self._deadline: float | None = None
         self._authorized = False
+        self.local_raid_login = False
         self._logged_in = False
-        self.client = AdbClient(Path(adb_path), serial=serial,
+        self.client = AdbClient(Path(adb_path), serial=serial, game_package=game_package,
                                 run_command=self._run_text, run_binary=self._run_binary)
 
     def _set_deadline(self, deadline: float) -> None:
@@ -144,7 +144,7 @@ class DailySession:
             raise RuntimeError("日常任务尚未设置截止时间")
         remaining = self._deadline - self._clock()
         if remaining <= 0:
-            raise DailyDeadlineExceeded("日常任务已超过截止时间")
+            raise DailyDeadlineExceeded("任务已超过截止时间")
         return remaining
 
     def _run(self, command: Sequence[str], *, text: bool):
@@ -167,7 +167,7 @@ class DailySession:
                 if budget_remaining <= timeout:
                     budget.raise_deadline_exceeded("执行时限已到，已终止 ADB 命令")
             if daily_remaining <= timeout:
-                raise DailyDeadlineExceeded("日常任务已超过截止时间") from exc
+                raise DailyDeadlineExceeded("任务已超过截止时间") from exc
             raise
         self._remaining()
         return result
@@ -227,7 +227,8 @@ class DailySession:
             self._set_deadline(deadline)
             target = self._login_actions[0]
             images = ImageRecognition(self.client, self._match, self.asset_root, self._sleep)
-            LOGGER.info("等待手机扫码确认；识别到开始游戏按钮才结束二维码等待")
+            LOGGER.info("已提交本机测试授权，等待游戏显示开始游戏按钮" if self.local_raid_login else
+                        "等待手机扫码确认；识别到开始游戏按钮才结束二维码等待")
             def observed():
                 self._remaining()
                 png = self.client.screenshot()
@@ -240,7 +241,8 @@ class DailySession:
                 if center is not None:
                     self._remaining()
                     self._authorized = True
-                    LOGGER.info("已确认扫码授权，识别到开始游戏按钮，立即结束二维码等待")
+                    LOGGER.info("游戏已接受本机测试授权，识别到开始游戏按钮" if self.local_raid_login else
+                                "已确认扫码授权，识别到开始游戏按钮，立即结束二维码等待")
                     return True
                 if frame is not None:
                     self._dismiss_login_announcement(png)
@@ -257,6 +259,18 @@ class DailySession:
                 # network errors must not be mistaken for successful authorization.
                 self._sleep(min(0.5, self._remaining()))
 
+    def _raid_login_screenshot(self) -> bytes:
+        from naruto_team_raid import RaidLoginChoiceRequired
+        from naruto_team_raid.vision import stocking_choice
+
+        png = self.client.screenshot()
+        if stocking_choice(_login_frame(png)):
+            self._sleep(1)
+            png = self.client.screenshot()
+            if stocking_choice(_login_frame(png)):
+                raise RaidLoginChoiceRequired("登录后等待玩家选择圣诞袜，未代选")
+        return png
+
     def finish_login(self, deadline: float) -> None:
         """授权后沿用日常总截止时间等待加载、清弹窗并确认主界面。"""
         with execution_scope(deadline, clock=self._clock, sleep=self._sleep_impl):
@@ -267,12 +281,15 @@ class DailySession:
             actions = deepcopy(self._login_actions)
             # 开始游戏与后续清理共用扫码后的日常总截止时间。
             actions[0]['timeout_seconds'] = self._remaining()
-            LOGGER.info("开始扫码登录收尾，执行登录收尾动作；外围剩余时间 %.2f 秒", max(0.0, deadline - self._clock()))
+            LOGGER.info("开始%s登录收尾，执行登录收尾动作；外围剩余时间 %.2f 秒",
+                        "本机授权" if self.local_raid_login else "扫码", max(0.0, deadline - self._clock()))
             runner = self._runner()
-            runner.client = _StartGameClient(self.client, self._login_screenshot)
+            after_start = (self._raid_login_screenshot if self.user_options.get('mainTask') == 'team_raid'
+                           else self.client.screenshot)
+            runner.client = _StartGameClient(self.client, self._login_screenshot, after_start)
             runner.run(actions)
             LOGGER.info("登录收尾动作已完成，额外复核主界面；外围剩余时间 %.2f 秒", max(0.0, deadline - self._clock()))
-            images = ImageRecognition(self.client, self._match, self.asset_root, self._sleep)
+            images = ImageRecognition(runner.client, self._match, self.asset_root, self._sleep)
             with module_scope('return_to_main'):
                 images.wait_for(self._main_marker, timeout_seconds=self._remaining(), poll_seconds=1)
             self._remaining()
@@ -283,32 +300,50 @@ class DailySession:
         self.wait_for_authorization(deadline)
         self.finish_login(deadline)
 
+    def reserve_raid_retry(self, deadline: float, *, battle_retries: int | None = None) -> float | None:
+        """本机练习只重登一次。没有时间开新局时，只尝试回到刚才的战场。"""
+        if not self.local_raid_login or self.user_options.get('mainTask') != 'team_raid':
+            return None
+        from naruto_team_raid.raid import MIN_BATTLE_SECONDS
+        action, = self._daily_actions
+        retries = action.get('max_retries', 2)
+        now = self._clock()
+        cutoff = min(now + 180, deadline - MIN_BATTLE_SECONDS - action['match_wait_seconds'])
+        if battle_retries is not None:
+            retries = min(retries, battle_retries)
+        if retries <= 0:
+            return None
+        retry = dict(action, max_retries=retries - 1)
+        if battle_retries is not None and cutoff < now + 180 and now + 180 < deadline:
+            # 已经在战场里，不需要再预留排队和整场战斗的时间。总截止时间不变。
+            LOGGER.info('团本剩余 %.0f 秒，重登后只尝试续战，不匹配新队伍', deadline - now)
+            retry['rejoin_only'] = True
+            cutoff = now + 180
+        if cutoff <= now:
+            return None
+        self._daily_actions = [retry]
+        return cutoff
+
     def run_daily(self, deadline: float, *, on_arena_started=None) -> int:
         """执行所选线路的登录后动作，默认完整日常，始终使用同一设备。"""
         with execution_scope(deadline, clock=self._clock, sleep=self._sleep_impl):
             if not self._logged_in:
                 raise RuntimeError("必须先完成扫码登录并确认主界面")
             self._set_deadline(deadline)
-            summary = self._runner().run(self._daily_actions)
+            actions = self._daily_actions
+            if self.local_raid_login:
+                if self.user_options.get('mainTask') != 'team_raid':
+                    raise ValueError('测试练习只适用于团队副本')
+                actions = [dict(action, practice=True) for action in actions]
+            summary = self._runner().run(actions)
             self._remaining()
-        if self.user_options.get('mainTask') != 'arena_weekly':
-            return summary.action_count
-        # 登录和决斗场入口不占用周胜的 40 分钟；离开旧预算后再开始战斗预算。
-        battle_deadline = self._clock() + ARENA_WEEKLY_SECONDS
-        self._set_deadline(battle_deadline)
-        if on_arena_started is not None:
-            on_arena_started(battle_deadline)
-        LOGGER.info('开始决斗场周胜战斗，从本次模块调用起计时 40 分钟，到时结束执行进程')
-        battle = dict(timeout_seconds=ARENA_WEEKLY_SECONDS, tap_interval_seconds=0, end_targets=[])
-        try:
-            with module_scope('arena_weekly'), execution_scope(
-                battle_deadline, clock=self._clock, sleep=self._sleep_impl,
-            ):
-                while True:
-                    run_duel_battle(self.client, battle, template_matcher=self._match,
-                                    asset_root=self.asset_root, sleep=self._sleep, clock=self._clock)
-        except (TimeoutError, subprocess.TimeoutExpired):
-            if self._clock() < battle_deadline:
-                raise
-        LOGGER.info('决斗场周胜已执行满 40 分钟，结束本次任务')
+        if self.user_options.get('mainTask') == 'arena_weekly':
+            def arena_started(battle_deadline):
+                self._set_deadline(battle_deadline)
+                if on_arena_started is not None:
+                    on_arena_started(battle_deadline)
+
+            run_weekly(self.client, on_started=arena_started, clock=self._clock,
+                       sleep=self._sleep_impl, battle_sleep=self._sleep,
+                       template_matcher=self._match, asset_root=self.asset_root)
         return summary.action_count

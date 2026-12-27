@@ -1,12 +1,13 @@
 """优先最低进阶装备，从左到右处理六格材料，再检查进阶。"""
 import logging
 import time
+from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
 from naruto_daily.common.execution import current_execution
 from naruto_daily.common.model_workflow import ModelWorkflow, ObservationLimitExceeded, require_page
-from naruto_daily.common.visual import VisualError, find_template_in_png
+from naruto_daily.common.visual import NonRetryableVisualError, VisualError, find_template_in_png
 from naruto_daily.llm import prompts, scene_choices
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -68,9 +69,9 @@ def _sweep_setup(data):
     return stamina, auto_stop
 
 
-def _stamina(data):
+def _stamina(data, minimum):
     stamina, auto_stop = _sweep_setup(data)
-    if stamina > 5 and not auto_stop:
+    if stamina >= minimum and not auto_stop:
         raise VisualError('未确认材料足够后自动停止已勾选')
     return stamina
 
@@ -184,7 +185,7 @@ def _dismiss_sweep_result(flow, stamina_before):
         page = flow.read('扫荡结果关闭检查', scene_choices.EQUIPMENT_PAGE, _sweep_close_page if scoped else _page,
                          timeout=deadline - flow.elapsed())
         if page == 'material':
-            return
+            return stamina_after
         if page != 'sweep_result':
             raise VisualError('扫荡结果关闭后未回到材料详情，已停止')
         LOGGER.info('扫荡结果弹层仍在，等待动画后再次点击空白')
@@ -194,28 +195,44 @@ def _dismiss_sweep_result(flow, stamina_before):
     raise VisualError('等待扫荡结果关闭超时，未继续操作装备')
 
 
-def _sweep_material(flow):
-    """当前材料扫荡至可合成/装备；体力不足时关闭弹层并返回False。"""
+@dataclass
+class _SweepBudget:
+    # 每次装备任务独立计数。扫荡后读图失败跳格也不能返还已用的批次。
+    batches_used: int = 0
+
+
+def _sweep_material(flow, budget: _SweepBudget) -> bool:
+    """达到体力或批数限制时收起弹层并返回 False。"""
+    minimum = flow.action.get('min_sweep_stamina', 6)
+    limit = flow.action.get('max_sweep_batches')
     while True:
+        if limit is not None and budget.batches_used >= limit:
+            LOGGER.info('本次已开启 %d 批扫荡，达到装备任务设置的上限', budget.batches_used)
+            _close_layers(flow, 'material')
+            return False
         # 调用前已由模型确认最前方材料详情的“扫荡”或“一键扫荡”按钮。
         flow.tap(MATERIAL_BUTTON)
         stamina, auto_stop = flow.read('开始扫荡前体力检查', prompts.EQUIPMENT_STAMINA, _sweep_setup)
-        if stamina > 5 and not auto_stop:
+        if stamina >= minimum and not auto_stop:
             LOGGER.info('材料足够后自动停止未勾选，点击复选框后重新截图确认')
             flow.tap(AUTO_STOP)
             # 只点一次；点击后仅重新识别，避免把勾取消。
-            stamina = flow.read('材料足够后自动停止勾选复查', prompts.EQUIPMENT_STAMINA, _stamina)
-        if stamina <= 5:
-            LOGGER.info('体力为%d，不大于5，结束装备任务并返回主界面', stamina)
+            stamina = flow.read('材料足够后自动停止勾选复查', prompts.EQUIPMENT_STAMINA,
+                                lambda data: _stamina(data, minimum))
+        if stamina < minimum:
+            LOGGER.info('体力为 %d，低于开扫门槛 %d，结束装备任务', stamina, minimum)
             _close_layers(flow, 'sweep_setup')
             return False
         flow.tap(START_SWEEP)
-        _dismiss_sweep_result(flow, stamina)
+        budget.batches_used += 1
+        stamina_after = _dismiss_sweep_result(flow, stamina)
         button = flow.read('扫荡后合成检查', scene_choices.EQUIPMENT_MATERIAL, _material,
                            max_attempts=MATERIAL_ATTEMPTS)
         if button != 'sweep':
             _finish_material(flow, button)
             return True
+        if stamina_after >= stamina:
+            raise NonRetryableVisualError('扫荡后仍缺材料且体力未减少，未重复开扫')
         LOGGER.info('当前材料仍需扫荡，重新打开扫荡设置并检查体力')
 
 
@@ -224,6 +241,9 @@ def handle_equipment_upgrade(client, action, *, model=None, template_matcher=fin
     flow = ModelWorkflow(client, action, model=model, template_matcher=template_matcher,
                          asset_root=asset_root, sleep=sleep)
     rounds = count(1) if current_execution() is not None else range(1, action['max_rounds'] + 1)
+    budget = _SweepBudget()
+    last_advance = None
+    advance_attempts = 0
     for round_number in rounds:
         overview = flow.read('最低进阶装备识别', prompts.EQUIPMENT, _overview)
         slot = lowest_equipment(overview)
@@ -243,7 +263,7 @@ def handle_equipment_upgrade(client, action, *, model=None, template_matcher=fin
                     continue
                 LOGGER.info('第%d格材料操作：%s', index, button)
                 if button == 'sweep':
-                    if not _sweep_material(flow):
+                    if not _sweep_material(flow, budget):
                         return
                 else:
                     _finish_material(flow, button)
@@ -256,6 +276,11 @@ def handle_equipment_upgrade(client, action, *, model=None, template_matcher=fin
         can_advance = flow.read('六格遍历后进阶检查', scene_choices.EQUIPMENT_ADVANCE,
                                 lambda data: _can_advance(data, slot))
         if can_advance:
+            target = (slot, levels[slot - 1])
+            advance_attempts = advance_attempts + 1 if target == last_advance else 1
+            last_advance = target
+            if advance_attempts > 2:
+                raise NonRetryableVisualError(f'第{slot}件装备两次进阶后仍为+{levels[slot - 1]}，未重复进阶')
             LOGGER.info('六格材料遍历完成，模型确认进阶按钮可用，执行进阶')
             flow.tap(ADVANCE)
             LOGGER.info('已点击进阶，下一轮重新选择最低进阶装备并遍历六格材料')

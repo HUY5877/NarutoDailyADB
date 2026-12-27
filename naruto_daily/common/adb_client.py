@@ -22,6 +22,10 @@ class AdbError(RuntimeError):
     """ADB 命令失败或返回内容无法使用。"""
 
 
+class AdbScreenshotInterrupted(AdbError):
+    """screencap 以 -1 退出，且没有给出设备错误信息。"""
+
+
 class AdbServerConnectionError(AdbError):
     """战斗命令未连接到主机 ADB 服务，可以在本批输入结束后检查服务。"""
 
@@ -93,9 +97,12 @@ class AdbClient:
         serial: str | None = None,
         run_command: CommandRunner = _run_subprocess,
         run_binary: BinaryRunner = _run_subprocess_binary,
+        *,
+        game_package: str | None = None,
     ):
         self.adb_path = Path(adb_path)
         self.serial = serial
+        self.game_package = game_package
         self._run_command = run_command
         self._run_binary = run_binary
         self._screen_size: tuple[int, int] | None = None
@@ -151,6 +158,21 @@ class AdbClient:
 
     def tap(self, x: int, y: int) -> None:
         self._command("shell", "input", "tap", str(x), str(y))
+
+    def game_running(self) -> bool | None:
+        """只认绑定设备上的游戏主进程。读不到完整进程表时保持未知。"""
+        if not self.serial or not self.game_package:
+            return None
+        try:
+            with execution_phase_scope(2):
+                text = self._command('shell', 'ps', '-A', '-o', 'NAME').stdout
+        except (PhaseDeadlineExceeded, subprocess.TimeoutExpired, AdbError):
+            check_execution()
+            return None
+        names = text.split()
+        if not names or names[0] != 'NAME' or 'system_server' not in names:
+            return None
+        return self.game_package in names
 
     def android_memory_mib(self) -> tuple[int, int] | None:
         """安卓总内存和可用内存，包含可回收缓存。旧内核可能没有 MemAvailable。"""
@@ -354,7 +376,11 @@ class AdbClient:
             returncode, stdout, stderr = self._run_binary(command)
             _check_command_deadline(returncode)
             if returncode != 0:
-                detail = stderr.decode("utf-8", errors="replace").strip() or f"退出码 {returncode}"
+                detail = stderr.decode("utf-8", errors="replace").strip()
+                # Windows 可能把 -1 报成无符号退出码。明确的设备错误仍原样上报。
+                if returncode in (-1, 0xFFFFFFFF) and not detail:
+                    raise AdbScreenshotInterrupted(f"ADB 截图失败：退出码 {returncode}")
+                detail = detail or f"退出码 {returncode}"
                 raise AdbError(f"ADB 截图失败：{detail}")
             if stdout:
                 return stdout

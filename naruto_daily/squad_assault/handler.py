@@ -177,7 +177,7 @@ def handle_squad_assault(
             return None
         return state
 
-    def wait_after_match(previous_count):
+    def wait_after_match(previous_count, retry):
         """先问新图是否在战斗；离开战斗后，交回可重新核验的准备页截图。"""
         nonlocal continues
         first_observation = True
@@ -203,8 +203,9 @@ def handle_squad_assault(
                 if images.elapsed >= transition_until:
                     return png, None
             elif count is not None:
-                # 扫荡若未生效，同一个次数隔一轮仍稳定才允许重试。
-                if count < previous_count or count == repeated_count:
+                # 第一次操作后隔一轮复核。已经重试过时给服务器留出完整的刷新时间。
+                if count < previous_count or (count == repeated_count and
+                                               (not retry or images.elapsed >= transition_until)):
                     return png, count
                 repeated_count = count
             else:
@@ -237,6 +238,8 @@ def handle_squad_assault(
     count = reward_count(png)
     misses = 0
     disabled = unchecked_requested = False
+    last_count = None
+    attempts = 0
     while True:
         if count == 0:
             LOGGER.info('小队突袭今日可收益次数已为 0/2，结束小队突袭')
@@ -259,12 +262,18 @@ def handle_squad_assault(
                     unchecked_requested = False
                     match_center = match(png, 'match_button')
                     if match_center is not None:
+                        if last_count is not None and count > last_count:
+                            raise NonRetryableVisualError('小队突袭可收益次数增加，未再次匹配或扫荡')
+                        attempts = attempts + 1 if last_count == count else 1
+                        if attempts > 2:
+                            raise NonRetryableVisualError(f'小队突袭两次操作后收益次数仍为 {count}/2，未再次匹配或扫荡')
+                        last_count = count
                         LOGGER.info('小队突袭第%d次匹配或扫荡，今日可收益次数 %d/2', matches + 1, count)
                         tap(match_center)
                         matches += 1
                         misses = 0
                         wait(post_wait)
-                        png, count = wait_after_match(count)
+                        png, count = wait_after_match(count, retry=attempts == 2)
                         continue
         misses += 1
         if misses >= 2:

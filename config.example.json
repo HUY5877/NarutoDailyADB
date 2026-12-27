@@ -316,6 +316,7 @@
       {
         "type": "handle_equipment_upgrade",
         "timeout_seconds": 3600,
+        "min_sweep_stamina": 6,
         "max_rounds": 100,
         "poll_seconds": 1,
         "post_click_wait_seconds": 1,
@@ -1349,6 +1350,13 @@
           "bottom": 300,
           "threshold": 0.9
         }
+      }
+    ],
+    "ten_tails": [
+      {
+        "type": "handle_ten_tails",
+        "match_wait_seconds": 360,
+        "max_retries": 2
       }
     ],
     "arena_weekly": [

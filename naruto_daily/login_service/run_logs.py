@@ -13,6 +13,7 @@ from typing import Callable
 
 from .models import TaskRecord
 from .queue import SAFE_DRIVER_ERRORS, SAFE_REJECTION_ERRORS
+from .user_options import task_message, task_timeout_seconds
 
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,7 @@ SAFE_RUN_ERRORS = {
     "login_failed": "未能确认游戏登录成功，请重新申请。",
     "login_finish_timeout": SAFE_DRIVER_ERRORS["login_finish_timeout"],
     "login_finish_failed": SAFE_DRIVER_ERRORS["login_finish_failed"],
+    "raid_login_choice": SAFE_DRIVER_ERRORS["raid_login_choice"],
     "daily_timeout": SAFE_DRIVER_ERRORS["daily_timeout"],
     "daily_failed": "日常任务执行失败，本次任务已停止。",
     "protocol_error": "执行进程返回的数据异常，任务已停止，请联系管理员。",
@@ -87,7 +89,7 @@ if update.status == 'completed' and not terminal[old.status] then statusAllowed 
 if statusAllowed and not terminal[old.status] and not terminal[update.status]
     and (rank[old.status] or 0) > (rank[update.status] or 0) then statusAllowed = false end
 local fields = {'username', 'startedAt', 'authorizedAt', 'scanCapturedAt',
-    'secretRealmCompletedAt', 'actionIndex', 'actionTotal',
+    'secretRealmCompletedAt', 'raidAlreadyRunning', 'actionIndex', 'actionTotal',
     'logSource', 'logCursor', 'updatedAt', 'sequence'}
 for _, key in ipairs(fields) do
     if update[key] ~= nil and update[key] ~= cjson.null then old[key] = update[key] end
@@ -125,6 +127,7 @@ def iso_time(value: float | None = None) -> str:
 @dataclass
 class _Update:
     snapshot: dict
+    main_task: str | None
 
 
 class RedisRunReporter:
@@ -134,7 +137,7 @@ class RedisRunReporter:
     Events enter the SLS publisher immediately, independently of Redis. Run
     summaries always last at least seven days, even with a shorter legacy setting,
     so the website's recent-history view retains scan and completion times.
-    Active runs also reserve their full daily execution budget.
+    Active runs also reserve the execution budget of the selected task.
     """
 
     def __init__(self, config, queue, *, retention_seconds: int = 604_800,
@@ -209,6 +212,9 @@ class RedisRunReporter:
             state["errorCode"] = error_code
         if action_index is not None and action_total is not None:
             state.update(actionIndex=action_index, actionTotal=action_total)
+        if state['status'] == 'completed' and record.raid_already_running:
+            # 没开日志服务或日志尚未到达时，网站也能说明为什么跳过。
+            state['raidAlreadyRunning'] = True
         self._sequence += 1
         state.update(updatedAt=now, workerId=self.queue.owner, sequence=self._sequence)
         if record.attempt_id is not None:
@@ -219,6 +225,13 @@ class RedisRunReporter:
             SAFE_RUN_ERRORS.get(error_code, STAGE_MESSAGES[state["status"]])
             if state["status"] in {"failed", "interrupted"} else STAGE_MESSAGES[state["status"]]
         )
+        if record.local_raid_login:
+            default_message = {
+                'preparing_qr': '正在使用本机团本测试授权登录',
+                'finishing_login': '游戏已接受本机测试授权，正在进入游戏',
+            }.get(state['status'], default_message)
+        default_message = task_message(record.user_options,
+                                       error_code or state['status'], default_message)
         event = {
             "time": timestamp or now, "level": level,
             "message": sanitize_log_message(message or default_message),
@@ -238,7 +251,7 @@ class RedisRunReporter:
         self._states[record.id] = state
         pending = self._pending.setdefault(record.id, deque())
         pending.clear()
-        pending.append(_Update(state))
+        pending.append(_Update(state, record.user_options.get("mainTask")))
         self._wake.set()
 
     def refresh(self, record: TaskRecord) -> None:
@@ -253,7 +266,7 @@ class RedisRunReporter:
         self._states[record.id] = state
         pending = self._pending.setdefault(record.id, deque())
         pending.clear()
-        pending.append(_Update(state))
+        pending.append(_Update(state, record.user_options.get("mainTask")))
         self._wake.set()
 
     def finish(self, task_id: str) -> None:
@@ -286,7 +299,7 @@ class RedisRunReporter:
         prefix = self.config.redis_queue_key
         run_ttl = max(self.retention_seconds, 604_800)
         if update.snapshot["status"] not in TERMINAL:
-            run_ttl += self.config.daily_timeout_seconds
+            run_ttl += task_timeout_seconds(update.main_task, self.config.daily_timeout_seconds)
         result = await self.queue._call(
             "eval", _PUBLISH, 2, f"{prefix}:runs:{task_id}",
             f"{prefix}:refresh:{task_id}", self.queue.owner, str(update.snapshot["sequence"]),

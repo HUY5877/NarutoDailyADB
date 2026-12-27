@@ -7,7 +7,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from naruto_daily.common.visual import VisualError
-from naruto_daily.common.execution import check_execution
+from naruto_daily.common.execution import check_execution, current_execution
 
 
 class AgentError(VisualError):
@@ -83,11 +83,19 @@ def run_agent(client, model, goal: str, *, joystick: Joystick, max_steps: int = 
                          or base_url.startswith(('http://127.0.0.1:', 'http://localhost:'))
                          or '/' in str(connection.get('model', '')))
     if openai_compatible:
+        from naruto_daily.llm.diagnostics import is_model_api_failure, mark_model_api_failure
+        from naruto_daily.llm.transport import MultimodalRequestError
         from .compat_runner import run_agent as run_compat_agent
-        return run_compat_agent(client, model, goal, joystick=joystick, max_steps=max_steps,
-                                settle_seconds=settle_seconds, sleep=sleep,
-                                evidence_type=evidence_type, instructions=instructions,
-                                completion_probe=completion_probe)
+        try:
+            return run_compat_agent(client, model, goal, joystick=joystick, max_steps=max_steps,
+                                    settle_seconds=settle_seconds, sleep=sleep,
+                                    evidence_type=evidence_type, instructions=instructions,
+                                    completion_probe=completion_probe)
+        except MultimodalRequestError as exc:
+            # 任务内保留请求异常供上层按剩余时间处理。独立导航停止后不重放已执行的动作。
+            if current_execution() is not None or not is_model_api_failure(exc):
+                raise
+            raise mark_model_api_failure(AgentError('导航模型请求失败，已停止')) from None
     from .claude_runner import run_agent as run_claude_agent
     return run_claude_agent(client, model, goal, joystick=joystick, max_steps=max_steps,
                             settle_seconds=settle_seconds, sleep=sleep,

@@ -261,6 +261,49 @@ def test_sweep_with_partial_materials_rechecks_stamina_on_same_slot_then_finishe
     assert model.prompts.count(prompts.EQUIPMENT_STAMINA) == 2
 
 
+def test_budget_applies_to_all_materials_and_survives_advancing():
+    client, _ = run(
+        overview(), material('sweep'), setup(60), sweep_result(50, runs=2), dict(page='material'),
+        material('equip'), dict(page='equipment'), *filled_slots(5), advance(True),
+        overview([85, 45, 23, 85, 50, 78]), material('sweep'), dict(page='equipment'),
+        config=dict(action(), max_sweep_batches=1, min_sweep_stamina=60))
+    assert client.taps.count(START_SWEEP) == 1
+    assert client.taps[-2:] == [MATERIAL_POINTS[0], BLANK]
+
+
+def test_zero_batches_only_visits_material_without_opening_sweep():
+    client, _ = run(overview(), material('sweep'), dict(page='equipment'),
+                    config=dict(action(), max_sweep_batches=0))
+    assert client.taps == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0], BLANK]
+
+
+@pytest.mark.parametrize('before', [[], [setup(60, False)]])
+def test_custom_minimum_applies_before_and_after_auto_stop_check(before):
+    client, _ = run(overview(), material('sweep'), *before, setup(59, False),
+                    dict(page='material'), dict(page='equipment'),
+                    config=dict(action(), min_sweep_stamina=60))
+    assert client.taps.count(AUTO_STOP) == len(before)
+    assert START_SWEEP not in client.taps
+
+
+@pytest.mark.parametrize('after', [50, 51])
+def test_stale_sweep_result_does_not_start_another_sweep(after):
+    client = Client()
+    model = Model(overview(), material('sweep'), setup(50), sweep_result(after),
+                  dict(page='material'), material('sweep'))
+    with pytest.raises(VisualError, match='体力未减少'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps.count(START_SWEEP) == 1
+
+
+def test_two_unconfirmed_advances_do_not_trigger_a_third_one():
+    client = Client()
+    model = Model(*([overview(), *filled_slots(), advance(True)]*3))
+    with pytest.raises(VisualError, match='两次进阶'):
+        handle_equipment_upgrade(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps.count(ADVANCE) == 2
+
+
 def test_partial_sweep_low_stamina_exits_without_skipping_to_next_slot_or_advancing():
     client, model = run(
         overview(), material('sweep'), setup(33), sweep_result(5, runs=6), dict(page='material'),
@@ -615,36 +658,108 @@ def test_uncertain_stamina_or_wrong_layer_never_starts_sweep(bad):
     assert AUTO_STOP not in client.taps
 
 
+class TakeoutClient(Client):
+    def screenshot(self):
+        return (Path(__file__).parent / 'fixtures/takeout_live.png').read_bytes()
+
+
 @pytest.mark.parametrize('can_claim', [False, True])
-def test_takeout_clicks_all_six_positions_and_repeats_while_claimable(can_claim):
-    client = Client()
+def test_takeout_clicks_only_a_verified_free_box(can_claim):
+    client = TakeoutClient()
     answers = [dict(page='takeout', can_claim=can_claim)]
     if can_claim:
         answers.append(dict(page='takeout', can_claim=False))
     model = Model(*answers)
     handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
-    points = [(450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520)]
-    assert client.taps == points * (2 if can_claim else 1)
+    assert client.taps == ([(889, 520)] if can_claim else [])
     assert all(prompt is scene_choices.TAKEOUT_PROMPT
                and isinstance(prompt, scene_choices.ChoicePrompt) for prompt in model.prompts)
 
 
-def test_takeout_unrecognized_page_does_not_start_another_round():
+def test_takeout_unrecognized_page_does_not_touch_the_screen():
     client = Client()
     with pytest.raises(VisualError):
         handle_ichiraku_takeout(client, action(), model=Model(
             dict(page='unknown', can_claim=None), dict(page='unknown', can_claim=None)),
             sleep=lambda _: None)
-    assert client.taps == [(450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520)]
+    assert not client.taps
 
 
 @pytest.mark.parametrize('can_claim', [None, 0, 1, 'true', 'false', [], {}])
-def test_takeout_non_boolean_claimability_does_not_start_another_round(can_claim):
+def test_takeout_non_boolean_claimability_does_not_touch_the_screen(can_claim):
     client = Client()
     answer = dict(page='takeout', can_claim=can_claim)
     with pytest.raises(VisualError):
         handle_ichiraku_takeout(client, action(), model=Model(answer, answer), sleep=lambda _: None)
-    assert client.taps == [(450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520)]
+    assert not client.taps
+
+
+@pytest.mark.parametrize('change', ['dim', 'tab', 'tip', 'box'])
+def test_takeout_checks_the_new_frame_for_a_dimmed_or_changed_page(change):
+    import cv2
+    import numpy as np
+    client = TakeoutClient()
+    source = client.screenshot()
+    im = cv2.imdecode(np.frombuffer(source, np.uint8), cv2.IMREAD_COLOR)
+    if change == 'dim':
+        im //= 2
+    elif change == 'tab':
+        im[140:300, :300] = 0
+    elif change == 'tip':
+        im[177:318, 320:] = 0
+    else:
+        im[340:701, 320:] = 0
+    frames = iter([source, cv2.imencode('.png', im)[1].tobytes(), source])
+    client.screenshot = lambda: next(frames)
+    handle_ichiraku_takeout(client, action(), model=Model(
+        dict(page='takeout', can_claim=True), dict(page='takeout', can_claim=False)),
+        sleep=lambda _: None)
+    assert not client.taps
+
+
+def test_takeout_recognizes_the_three_centers_without_recovery_column():
+    import cv2
+    import numpy as np
+    client = TakeoutClient()
+    full = cv2.imdecode(np.frombuffer(client.screenshot(), np.uint8), cv2.IMREAD_COLOR)
+    # 只移动同一份实拍盒子和提示，模拟没有体力追回栏的第三个位置。
+    crop = full[165:715, 740:1040].copy()
+    full[165:715, 310:] = 0
+    for x in (550, 1100, 1650):
+        full[165:715, x-150:x+150] = crop
+    frame = cv2.imencode('.png', full)[1].tobytes()
+    client.screenshot = lambda: frame
+    model = Model(*[dict(page='takeout', can_claim=True)] * 3, dict(page='takeout', can_claim=False))
+    handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [(549, 520), (1099, 520), (1649, 520)]
+
+
+@pytest.mark.parametrize('first, shifted', [(500, 500), (450, 550), (880, 1100), (1310, 1650)])
+def test_takeout_rechecks_cannot_duplicate_one_meal_across_layouts(first, shifted):
+    import cv2
+    import numpy as np
+    client = TakeoutClient()
+    screen = cv2.imdecode(np.frombuffer(client.screenshot(), np.uint8), cv2.IMREAD_COLOR)
+    crop = screen[165:715, 740:1040].copy()
+
+    def frame(x):
+        screen[165:715, 310:] = 0
+        screen[165:715, x-150:x+150] = crop
+        return cv2.imencode('.png', screen)[1].tobytes()
+
+    original, later = frame(first), frame(shifted)
+    client.screenshot = lambda: later if client.taps else original
+    model = Model(*[dict(page='takeout', can_claim=True)]*2, dict(page='takeout', can_claim=False))
+    handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [(first-1, 520)]
+
+
+def test_takeout_never_reclicks_the_same_boxes_after_stale_model_replies():
+    client = TakeoutClient()
+    model = Model(*[dict(page='takeout', can_claim=True)]*5)
+    with pytest.raises(VisualError, match='未能复核'):
+        handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [(889, 520), (1320, 520)]
 
 
 def test_late_model_response_cannot_trigger_click(monkeypatch):
@@ -661,23 +776,20 @@ def test_late_model_response_cannot_trigger_click(monkeypatch):
     assert not client.taps
 
 
-def test_takeout_reward_overlay_dismissed_after_six_clicks():
+def test_takeout_reward_overlay_only_dismisses_the_reward():
     client = Client()
     handle_ichiraku_takeout(client, action(), model=Model(
         dict(page='reward', can_claim=None),
         dict(page='takeout', can_claim=False)), sleep=lambda _: None)
-    assert client.taps == [
-        (450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520), (1550, 740)
-    ]
+    assert client.taps == [(1550, 740)]
 
 
-def test_takeout_repeats_six_clicks_after_reward_closes_while_claimable():
-    client = Client()
+def test_takeout_rechecks_after_the_reward_closes():
+    client = TakeoutClient()
     handle_ichiraku_takeout(client, action(), model=Model(
         dict(page='reward', can_claim=None), dict(page='takeout', can_claim=True),
         dict(page='takeout', can_claim=False)), sleep=lambda _: None)
-    points = [(450, 520), (550, 520), (880, 520), (1100, 520), (1310, 520), (1650, 520)]
-    assert client.taps == points + [(1550, 740)] + points
+    assert client.taps == [(1550, 740), (889, 520)]
 
 
 @pytest.mark.parametrize('task_name', ['login', 'all'])
@@ -719,6 +831,8 @@ def test_templates_match_original_adb_resolution(template, frame):
 
 
 @pytest.mark.parametrize('field,value', [('max_rounds', True), ('max_rounds', 0),
+                                      ('max_sweep_batches', True), ('max_sweep_batches', -1),
+                                      ('min_sweep_stamina', 5), ('min_sweep_stamina', 10.1),
                                       ('sweep_timeout_seconds', -1), ('timeout_seconds', 0)])
 def test_equipment_rejects_invalid_limits(tmp_path, field, value):
     import json

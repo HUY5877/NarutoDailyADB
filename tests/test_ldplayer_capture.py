@@ -1,5 +1,5 @@
 from contextlib import closing, contextmanager, nullcontext
-from io import BytesIO
+from io import BufferedReader, BytesIO
 from pathlib import Path
 import subprocess
 import sys
@@ -92,11 +92,11 @@ def test_duplicate_does_not_extend_the_capture_deadline(monkeypatch):
         return b'A' if len(budgets) == 1 else b'B'
 
     monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0]))
-    process = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO())
+    process = SimpleNamespace(stdin=BytesIO(), stdout=BufferedReader(BytesIO()))
     reader = ld.FrameReader(process)
     reader.reader.join(timeout=1)
     reader.frames = SimpleNamespace(get=read)
-    reader.previous = b'A'
+    reader.previous = hash(b'A')
     assert reader.capture(.5) is None
     assert budgets == pytest.approx([.5, .2])
     assert reader.previous is None
@@ -123,11 +123,11 @@ def test_fast_duplicate_waits_for_refresh_within_the_original_budget(monkeypatch
         return b'B' if now[0] >= refresh else b'A'
 
     monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
-    process = SimpleNamespace(stdin=BytesIO(), stdout=BytesIO())
+    process = SimpleNamespace(stdin=BytesIO(), stdout=BufferedReader(BytesIO()))
     reader = ld.FrameReader(process)
     reader.reader.join(timeout=1)
     reader.frames = SimpleNamespace(get=read)
-    reader.previous = b'A'
+    reader.previous = hash(b'A')
     assert reader.capture(timeout) == expected
     assert budgets == pytest.approx(deadlines)
     assert process.stdin.getvalue() == b'C' * len(deadlines)
@@ -153,13 +153,14 @@ def test_black_transition_may_refresh_once_within_the_existing_deadline(
         now[0] += seconds
 
     monkeypatch.setattr(ld, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
-    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BytesIO()))
+    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BufferedReader(BytesIO())))
     reader.reader.join(timeout=1)
     reader.frames = SimpleNamespace(get=read)
-    reader.previous = previous
+    reader.previous = hash(previous)
+    reader.was_black = not any(previous)
     assert reader.capture(timeout) == expected
     assert reads == pytest.approx(attempts)
-    assert reader.previous == expected
+    assert reader.previous == (hash(expected) if expected is not None else None)
     assert reader.failed == (expected is None)
 
 
@@ -176,7 +177,7 @@ def test_late_helper_exit_does_not_block_on_stdout_or_hide_the_original_error():
     calls = []
 
     class Pipe(BytesIO):
-        def read(self, size):
+        def peek(self, size):
             reading.set()
             release.wait(5)
             return b''
@@ -204,7 +205,7 @@ def test_late_helper_exit_during_recheck_preserves_adb_frame(monkeypatch):
     def wait(timeout):
         raise subprocess.TimeoutExpired('capture', timeout)
 
-    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BytesIO(), wait=wait, kill=lambda: None))
+    reader = ld.FrameReader(SimpleNamespace(stdin=BytesIO(), stdout=BufferedReader(BytesIO()), wait=wait, kill=lambda: None))
     monkeypatch.setattr(ld, 'open_frames', lambda *args: closing(reader))
     client = AdbClient(Path('adb.exe'), 'emulator-5556')
     monkeypatch.setattr(client, '_adb_battle_screenshot', lambda: b'new-adb-frame')

@@ -9,6 +9,7 @@ from pathlib import Path
 import logging
 import os
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -18,6 +19,7 @@ import numpy as np
 
 from .login_types import DEFAULT_LOGIN_TYPE, parse_login_type
 from naruto_daily.common.input_logging import log_adb_input
+from naruto_daily.common.visual import bundled_template
 
 
 class QRNavigationError(RuntimeError):
@@ -39,10 +41,15 @@ class LoginDevice:
         if remaining <= 0:
             raise QRNavigationError("Login task deadline expired")
         try:
+            options = {}
+            if arguments[:3] == ('shell', 'content', 'call') and 'inject' in arguments:
+                # QQ 回调包含授权信息，不放入宿主机进程参数或输入日志。
+                options['input'] = (shlex.join(arguments[1:]) + '\n').encode()
+                arguments = ('shell', 'sh')
             with log_adb_input(self.serial, arguments):
                 result = subprocess.run(
                     [str(self.adb_path), "-s", self.serial, *arguments],
-                    capture_output=True, check=True, shell=False,
+                    capture_output=True, check=True, shell=False, **options,
                     timeout=min(remaining, self.command_timeout),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                 )
@@ -123,12 +130,7 @@ def _template(name: str) -> np.ndarray:
         "start_game": "start_game_button.png",
     }
     filename = shared.get(name, f"login_{name}.png")
-    # All source images live in assets/; wheels install them as naruto_daily.assets.
-    package_root = Path(__file__).resolve().parents[1]
-    path = package_root / "assets" / filename
-    if not path.is_file():
-        path = package_root.parent / "assets" / filename
-    data = path.read_bytes()
+    data = bundled_template(filename).read_bytes()
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
 
 

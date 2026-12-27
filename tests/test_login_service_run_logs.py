@@ -100,6 +100,69 @@ def published(reporter, task_id):
             if event["message"] != "登录申请已提交，等待执行服务器领取任务。"]
 
 
+def test_existing_raid_reason_is_atomic_with_terminal_status():
+    async def scenario():
+        client, cfg = fake_client(), config()
+        queue = RedisTaskQueue(cfg, client=client)
+        try:
+            record = await claim(client, queue)
+            record.user_options['mainTask'] = 'team_raid'
+            record.raid_already_running = True
+            assert await queue.set_execution_status(record, 'completed')
+            run_key, _, _ = keys(cfg, record)
+            final = json.loads(await client.get(run_key))
+            assert final['status'] == 'completed' and final['raidAlreadyRunning'] is True
+            assert 'errorCode' not in final
+        finally:
+            await client.aclose()
+    asyncio.run(scenario())
+
+
+def test_existing_raid_reason_is_available_even_without_public_logs():
+    from types import SimpleNamespace
+    from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
+
+    options = {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'}
+    record = parse_queue_task(body() | {'userOptions': options}, 'login')
+    record.daily_status = 'running_daily'
+    reporter = RedisRunReporter(config(), SimpleNamespace(owner='worker'))
+    runtime = SimpleNamespace(_run_reporter=reporter)
+    reporter.emit(record, status='running_daily')
+    event = dict(level='INFO', time=iso_time(), message=EXISTING_RAID_MESSAGE,
+                 actionIndex=0, actionTotal=5, raidAlreadyRunning=True)
+    for invalid in (dict(actionIndex=1), dict(raidAlreadyRunning='true')):
+        with pytest.raises(ValueError):
+            LoginRuntime._accept_log(runtime, record, event | invalid)
+    assert not record.raid_already_running
+    LoginRuntime._accept_log(runtime, record, event)
+    reporter.emit(record, status='completed')
+    run = reporter._states[record.id]
+    assert run['status'] == 'completed' and run['actionIndex'] == 0
+    assert run['raidAlreadyRunning'] is True and run['logSource'] == 'disabled'
+
+
+@pytest.mark.parametrize('outcome', ['completed', 'daily_failed', 'daily_timeout'])
+@pytest.mark.parametrize('extra,name', [
+    ({}, '十尾人柱力'), ({'teamRaidMode': 'limbo'}, '轮墓边狱'),
+    ({'teamRaidMode': 'shinobi_war', 'teamRaidRulesVersion': 2}, '忍界大战'),
+    ({'teamRaidMode': 'tailed_beasts', 'teamRaidRulesVersion': 2}, '尾兽战场'),
+])
+def test_team_raid_uses_its_own_log_messages(outcome, extra, name):
+    from types import SimpleNamespace
+
+    record = parse_queue_task(body() | {'userOptions': {'mainTask': 'team_raid', **extra}}, 'login')
+    reporter = make_reporter(config(), SimpleNamespace(owner='worker'))
+    reporter.emit(record, status='running_daily')
+    if outcome == 'completed':
+        reporter.emit(record, status='completed')
+    else:
+        reporter.emit(record, status='failed', error_code=outcome)
+    events = published(reporter, record.id)
+    assert len(events) == 2
+    for _, event in events:
+        assert name in event['message'] and '日常' not in event['message']
+
+
 def test_direct_publication_does_not_wait_for_redis_and_coalesces_summaries():
     async def scenario():
         client, cfg = fake_client(), config()
@@ -393,11 +456,13 @@ def test_publisher_backpressure_keeps_last_accepted_cursor_in_summary():
     asyncio.run(scenario())
 
 
-def test_progress_outlives_qr_session_and_terminal_retention_resets_independently():
+@pytest.mark.parametrize("task,seconds", [("daily", 600), ("team_raid", 3600)])
+def test_progress_outlives_qr_session_and_terminal_retention_resets_independently(task, seconds):
     async def scenario():
         client, cfg = fake_client(), config(daily_timeout_seconds=600)
         queue = RedisTaskQueue(cfg, client=client)
         record = await claim(client, queue, session_ttl=5_000)
+        record.user_options["mainTask"] = task
         reporter = make_reporter(cfg, queue, retention_seconds=120)
         reporter.start()
         try:
@@ -415,7 +480,7 @@ def test_progress_outlives_qr_session_and_terminal_retention_resets_independentl
             reporter.emit(record, status="running_daily")
             await drain(reporter)
             assert await client.ttl(session_key) >= 604799
-            assert 605398 <= await client.ttl(run_key) <= 605400
+            assert 604798 + seconds <= await client.ttl(run_key) <= 604800 + seconds
             assert await client.exists(stream_key) == 0
             record.expires_at_ms = 1  # Login lease expires, retained run remains.
             reporter.emit(record, message="daily after QR expiration")

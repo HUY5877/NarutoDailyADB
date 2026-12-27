@@ -92,6 +92,137 @@ def session_for(tmp_path, *, change=None, matcher=None, subprocess_runner=None, 
     return session, clock, calls
 
 
+@pytest.mark.parametrize('options, expected', [
+    ({}, False), ({'mainTask': 'daily'}, False), ({'mainTask': 'arena_weekly'}, False),
+    ({'mainTask': 'team_raid'}, True),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails',
+      'secretRealmMode': 'skip', 'equipmentStamina': False}, True),
+])
+def test_session_selects_exactly_one_main_task(tmp_path, options, expected):
+    def configure(payload):
+        example = json.loads((PROJECT_ROOT / 'config.example.json').read_text(encoding='utf-8'))
+        for name in ('squad_assault', 'ten_tails', 'secret_realm', 'arena_weekly'):
+            payload['tasks'][name] = example['tasks'][name]
+
+    session, _, calls = session_for(tmp_path, change=configure, user_options=options)
+    actions = [a['type'] for a in session._daily_actions]
+    if expected:
+        assert actions == ['handle_ten_tails']
+    elif options.get('mainTask') == 'arena_weekly':
+        assert session._daily_actions == session.settings.tasks['arena_weekly']
+    else:
+        assert 'handle_ten_tails' not in actions and 'enter_arena' not in actions
+        assert 'handle_squad_assault' in actions and 'enter_secret_realm' in actions
+    assert not calls
+
+
+def test_raid_requires_its_own_config_instead_of_running_daily(tmp_path):
+    with pytest.raises(ConfigError, match='tasks.ten_tails'):
+        session_for(tmp_path, user_options={'mainTask': 'team_raid'})
+
+
+def _stockings(count=5):
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    positions = [(320, 425), (960, 430), (1585, 430), (604, 710), (1284, 710)]
+    for x, y in positions[:count]:
+        frame[y-120:y-85, x-45:x+45] = 235
+        frame[y-52:y+48, x-35:x+30] = (25, 40, 210)
+        frame[y+15:y+55, x+30:x+70] = 235
+    return cv2.imencode('.png', frame)[1].tobytes()
+
+
+@pytest.mark.parametrize('repeat', [True, False])
+def test_raid_login_rechecks_five_stockings_without_choosing_or_waiting_for_timeout(tmp_path, repeat):
+    from naruto_team_raid import RaidLoginChoiceRequired
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [{'type': 'handle_ten_tails', 'match_wait_seconds': 360}]
+
+    session, clock, _ = session_for(tmp_path, change=configure, user_options={'mainTask': 'team_raid'})
+    session._authorized = True
+    taps = []
+    session.client.tap = lambda x, y: taps.append((x, y))
+    panel = _stockings()
+    sequence = iter([panel, panel if repeat else b'home'])
+    session.client.screenshot = lambda: next(sequence, b'home') if taps else b'start'
+    start = clock()
+    if repeat:
+        with pytest.raises(RaidLoginChoiceRequired, match='圣诞袜'):
+            session.finish_login(start + 3600)
+        assert not session._logged_in
+    else:
+        session.finish_login(start + 3600)
+        assert session._logged_in
+    assert taps == [(900, 900)]
+    assert clock() - start < 180
+
+
+def test_raid_login_does_not_block_on_partial_animation_or_plain_red_icons():
+    from naruto_daily.common.visual import _decode_png
+    from naruto_team_raid.vision import stocking_choice
+
+    assert not stocking_choice(_decode_png(_stockings(4)))
+    image = _decode_png(_stockings()).copy()
+    image[image[:, :, 1] > 200] = 0
+    assert not stocking_choice(image)
+    assert not stocking_choice(image.transpose(1, 0, 2))
+
+
+def test_team_raid_runs_only_ten_tails_after_login(tmp_path, monkeypatch):
+    from naruto_daily import runner
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [{'type': 'handle_ten_tails', 'match_wait_seconds': 360}]
+
+    session, clock, commands = session_for(tmp_path, change=configure, user_options={'mainTask': 'team_raid'})
+    deadline = clock() + 3000
+    observed = []
+    def raid(client, action, **kwargs):
+        assert client is session.client and current_execution().deadline == deadline
+        observed.append(action)
+    monkeypatch.setattr(runner, 'handle_ten_tails', raid)
+    with pytest.raises(RuntimeError, match='登录'):
+        session.run_daily(deadline)
+    session._logged_in = True
+    assert session.run_daily(deadline, on_arena_started=lambda _: pytest.fail('意外进入周胜')) == 1
+    assert observed == [{'type': 'handle_ten_tails', 'match_wait_seconds': 360}]
+    assert not commands
+
+
+@pytest.mark.parametrize('mode,name,selected', [
+    ('shinobi_war', '忍界大战', '修罗'),
+    ('tailed_beasts', '尾兽战场', '修罗'),
+    ('ten_tails', '十尾人柱力', None),
+    ('limbo', '轮墓边狱', None),
+])
+def test_selected_raid_uses_the_same_single_task_and_budget(
+        tmp_path, monkeypatch, mode, name, selected):
+    from naruto_team_raid.raid import TeamRaid
+
+    def configure(payload):
+        payload['tasks']['ten_tails'] = [
+            {'type': 'handle_ten_tails', 'match_wait_seconds': 260, 'max_retries': 1},
+        ]
+
+    options = {'mainTask': 'team_raid', 'teamRaidMode': mode}
+    if selected:
+        options['teamRaidRulesVersion'] = 2
+    session, clock, commands = session_for(tmp_path, change=configure, user_options=options)
+    deadline = clock() + 1800
+    calls = []
+
+    def run(self, seconds, *, practice, max_retries):
+        assert self.client is session.client and current_execution().deadline == deadline
+        calls.append((self.name, self.difficulty, seconds, practice, max_retries))
+        return 'cleared'
+
+    monkeypatch.setattr(TeamRaid, 'run', run)
+    session._logged_in = True
+    assert session.run_daily(deadline, on_arena_started=lambda _: pytest.fail('意外进入周胜')) == 1
+    assert calls == [(name, selected, 260, False, 1)]
+    assert not commands
+
+
 def test_scan_settings_need_no_saved_account_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("LOGIN_ACCOUNT_NAME", raising=False)
     path = config_file(tmp_path)

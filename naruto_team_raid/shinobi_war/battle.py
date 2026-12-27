@@ -1,0 +1,1058 @@
+"""忍界大战。只返回当前小战的走位建议，由调用者确认仍在战斗后执行。"""
+import cv2
+import numpy as np
+
+from ..member import RaidMember
+from ..pursuit import (
+    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, small_player_feet,
+    squad_feet, verified_squad_feet,
+)
+from ..vision import markers
+
+
+def _zetsu_wave_feet(frame):
+    # 「第 1 波来袭」会同时压暗角色和脚圈。只在横幅的红字横跨场中时复核暗下来的青圈。
+    red = cv2.inRange(frame.hsv[272:400, 520:960], (0, 140, 130), (10, 255, 255))
+    if not 5000 <= cv2.countNonZero(red) <= 23000 or any(
+            cv2.countNonZero(part) < 650 for part in np.hsplit(red, 4)):
+        return
+    cyan = cv2.inRange(frame.hsv[298:759], (85, 37, 150), (99, 255, 255))
+    score, x, y = field_circle(cyan, PLAYER_RING)
+    if score >= .50 and frame.hsv[y-10:y+11, x-39:x+40, 2].mean() < 185:
+        return x, y
+
+
+def swords_score(frame):
+    # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
+    return frame.locate('war_swords', (481, 0, 570, 64))[0]
+
+
+def _swords_summon(frame):
+    """忍刀开场的竖直蓝光包住棺木。用下沿估计落地高度，排除技能键和横向特效。"""
+    blue = cv2.inRange(frame.hsv[182:732, 430:1220], (92, 30, 190), (126, 218, 255))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        if not (210 <= w <= 415 and 265 <= h <= 410 and 25000 <= n <= 86000):
+            continue
+        cx, bottom = int(430 + x + w // 2), int(182 + y + h)
+        if not (585 <= cx <= 1120 and 600 <= bottom <= 705):
+            continue
+        light = frame.hsv[bottom-284:bottom-40, cx-75:cx+75]
+        if (cv2.countNonZero(cv2.inRange(light, (0, 0, 202), (179, 90, 255))) < 9500
+                or cv2.countNonZero(blue[y:y+h//3, x:x+w]) < 6000):
+            continue
+        if found:
+            return
+        found = cx, min(650, bottom - 16)
+    return found
+
+
+def swords_entry(frame, elapsed, last_move):
+    """只在全队尚未出伤、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
+    if (not 1.12 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
+            or frame.has('war_charge', .78)):
+        return
+    first = RaidMember._bar_at(frame, 386)
+    if first != (386, 0):
+        # 开场排行逐行滑入。首行未到位时只在第一次走位前复读，三行都要看清 0.00%。
+        if (first is not None or last_move is not None or elapsed >= 1.8
+                or any(RaidMember._bar_at(frame, y) != (y, 0) for y in (396, 433, 480))):
+            return
+    target = _swords_summon(frame)
+    if not target:
+        return
+    feet = verified_squad_feet(frame)
+    if feet and 350 <= feet[0] <= 580 and 445 <= feet[1] <= 625 and target[0] - feet[0] > 145:
+        # 先前按默认出生点走过，但仍明显在上排时，趁首领还在出场只补一次纵向偏差。
+        if last_move is None or (elapsed - last_move > 1.2 and target[1] - feet[1] > 95):
+            return approach(feet, target)
+    if last_move is not None or elapsed >= 1.8:
+        return 'wait'
+
+
+def _upper_swords_feet(frame):
+    """远景压缩会冲淡小圈。上排只补认中间暗、上下弧与两侧亮边都在的脚圈。"""
+    feet = small_player_feet(frame, .36)
+    if not feet or not (235 <= feet[0] <= 1170 and 475 <= feet[1] <= 550):
+        return
+    x, y = feet
+    ring = player_glow(frame.hsv[y-30:y+31, x-70:x+71])
+    if (cv2.countNonZero(ring[21:-21, 42:-42]) < 65
+            and cv2.countNonZero(ring[:19, 28:-28]) >= 24
+            and cv2.countNonZero(ring[-19:, 28:-28]) >= 80
+            and min(cv2.countNonZero(ring[:, :38]), cv2.countNonZero(ring[:, -38:])) >= 95):
+        return feet
+
+
+def war_opening(frame, elapsed, *, zetsu=False):
+    # 小战第三排从左下角出生，开场横幅还在时不能走。先靠近右上方的敌人，再放技能。
+    # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
+    if zetsu:
+        feet = verified_squad_feet(frame) or _zetsu_wave_feet(frame)
+    else:
+        score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        feet = (x, y) if score > .42 and 640 <= y <= 700 else None
+    if feet and 350 <= feet[0] <= (630 if zetsu else 580) and 425 <= feet[1] <= 700:
+        return 'wait' if elapsed < .75 else approach(feet, (916, 538))
+    if zetsu:
+        return
+
+    # 开场黑带只露出半个头像时先等一帧，能确认后才从左侧往场中靠近。
+    swords = swords_score(frame)
+    if elapsed < 1.12:
+        return 'wait' if swords >= .52 else None
+    if swords >= .80:
+        feet = squad_feet(frame)
+        if not feet:
+            # 远景上排出生时已经靠近上沿，不能再按左下出生位向右上走。
+            small = _upper_swords_feet(frame)
+            if small and 350 <= small[0] <= 580:
+                return approach(small, (916, 550))
+            return 575, 727, 690
+        if feet[0] < 760:
+            return approach(feet, (916, 538))
+
+
+_SWORD_RING = cv2.ellipse(np.zeros((41, 101), np.uint8), (50, 20), (40, 12), 0, 0, 360, 255, -1)
+
+
+def _swords_target(frame):
+    """忍刀首领会在下沿贴近血条。只认两侧红边和中间黄光齐全的椭圆。"""
+    field = cv2.inRange(frame.hsv[298:780], (0, 75, 125), (25, 255, 255))
+    field[732-298:, 200:930] = 0
+    field[372-298:530-298, :226] = 0
+    field[600-298:, 940:] = 0
+    field[427-298:, 1150:] = 0
+    score, x, y = field_circle(field, _SWORD_RING)
+    if score < .65 or not 429 <= y <= 720:
+        return
+    area = frame.hsv[y-27:y+28, x-83:x+84]
+    rim = cv2.inRange(area, (0, 116, 105), (9, 255, 255))
+    core = cv2.inRange(area[12:43, 44:-44], (9, 95, 204), (29, 255, 255))
+    if (min(cv2.countNonZero(rim[:, :44]), cv2.countNonZero(rim[:, -44:])) >= 400
+            and cv2.countNonZero(core) >= 850):
+        return x, y
+
+
+def swords_recovery(frame, *, zero=False, edge_only=False, chased=False):
+    """忍刀战只按本帧可信的本号脚圈纠偏。冲撞预警中不能主动走进红带。"""
+    # 较弱的预警只阻止回场，不据此主动躲避或暂停攻击。
+    if frame.has('war_charge', .78) or frame.impact_flash:
+        return
+    feet = verified_squad_feet(frame)
+    if not feet and zero:
+        feet = _upper_swords_feet(frame)
+    if not feet:
+        return
+    x, y = feet
+    if edge_only and abs(x - 720) <= 570:
+        return
+    target = _swords_target(frame)
+    if target:
+        if abs(target[0] - x) > 165 or abs(target[1] - y) > 60:
+            return approach(feet, target)
+        return
+    if chased:
+        # 刚追到屏外的首领，虚弱时红圈会变暗。不能因为箭头消失就折返。
+        return
+    if not zero:
+        # 已打出过伤害，低占比本身不足以换排。保留原来的贴边回场距离。
+        return approach(feet, (724, 525)) if abs(x - 720) > 380 else None
+    # 上下排与首领错开时，单纯左右横移始终打不到。靠近中线就只调整纵向。
+    if abs(x - 720) > 380 or y <= 530 or y >= 650:
+        return approach(feet, (x if abs(x - 720) < 170 else 720, 600))
+
+
+class ZetsuRecovery:
+    """白绝小战连续零伤、没有追击箭头时，校正站位和朝向。"""
+
+    def __init__(self):
+        self.previous = None
+        self.last_chase = None
+        self.turn = 1
+
+    def chased(self, move, elapsed):
+        # 已沿箭头追过。箭头消失后若仍连续零伤且看不清脚圈，先短推回身，避免再次同向冲过头。
+        self.previous = None
+        self.last_chase = elapsed, move[0]
+
+    def step(self, feet, elapsed):
+        previous, self.previous = self.previous, None
+        chase, self.last_chase = self.last_chase, None
+        if feet:
+            x, y = feet
+            # 回场后仍在原地，短推反方向试一次。靠墙时不能向场外转身。
+            unchanged = (previous and elapsed - previous[0] <= 6.5 and 420 <= x <= 1020
+                         and abs(x - previous[1]) < 60 and abs(y - previous[2]) < 30)
+            if not unchanged:
+                move = approach(feet, (724, 538))
+                if move:
+                    self.previous = elapsed, x, y
+                    self.turn = 1 if move[0] < 328 else -1
+                    return move
+        # 已经接近场中或技能遮挡脚圈时，不按固定时长横穿战场。
+        if chase and 0 < elapsed - chase[0] <= 8:
+            self.turn = -1 if chase[1] > 328 else 1
+        side, self.turn = self.turn, -self.turn
+        return 328 + side * 260, 826, 300
+
+
+class FugukiCharge:
+    """西瓜山先预警，约三秒后才锁定横向红带。等锁定再纵向躲一次。"""
+
+    def __init__(self):
+        self.warned = None
+        self.dodged = None
+
+    def step(self, frame, elapsed):
+        if not frame.has('war_charge', .87):
+            self.warned = None
+            return
+        if self.dodged is not None and elapsed - self.dodged < 6:
+            # 提示可能连续显示近半分钟，撞完即可还手，不等整条提示消失。
+            return 'wait' if elapsed - self.dodged < 2 else None
+        if self.warned is None:
+            self.warned = elapsed
+        blue, green, red = cv2.split(frame.bgr[350:751, ::4].astype(np.int16))
+        bright = (red > 77) & (red - green > 41) & (red - blue > 35)
+        rows = np.flatnonzero(bright.sum(axis=1) >= 170) + 350
+        # 上下两条长边相距约 120 像素。单条血条、技能红光都不能触发走位。
+        if (len(rows) < 8 or not 98 <= rows[-1] - rows[0] <= 145
+                or rows[3] - rows[0] > 15 or rows[-1] - rows[-4] > 15):
+            return 'wait' if elapsed - self.warned < 4.2 else None
+        feet = squad_feet(frame)
+        if feet and not rows[0] - 15 <= feet[1] <= rows[-1] + 15:
+            return 'wait'
+        self.dodged = elapsed
+        return 328, 555 if (rows[0] + rows[-1]) / 2 >= 550 else 1057, 840
+
+
+def war_feet(frame):
+    """强光掠过排行时也会留下蓝色半圈。中心暗可能只是排行文字的遮罩。"""
+    feet = verified_squad_feet(frame)
+    if feet:
+        x, y = feet
+        area = frame.hsv[y-38:y+39, max(0, x-90):x+91]
+        if cv2.countNonZero(cv2.inRange(area, (0, 0, 233), (179, 36, 255))) > area.shape[0] * area.shape[1] // 4:
+            arc = player_glow(frame.hsv[y-38:y+39, max(0, x-51):x+52])
+            if min(cv2.countNonZero(arc[:23]), cv2.countNonZero(arc[-23:])) < 55:
+                return
+    return feet
+
+
+def _support_target(frame):
+    """阿斯玛的地面红圈比忍刀的宽。只认同时露出橙黄中心和大片红边的单一落点。"""
+    ground = frame.hsv[414:710, :1190]
+    yellow = cv2.inRange(ground, (8, 92, 226), (31, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(yellow)
+    found = None
+    for x, y, w, h, n in stats[1:]:
+        if not (55 <= w <= 158 and 18 <= h <= 56 and n >= 1250 and w > 2 * h):
+            continue
+        cx, cy = int(x + w//2), int(y + h//2 + 414)
+        if (cx < 240 and cy < 560) or (cx > 910 and cy > 585):
+            continue
+        area = frame.hsv[cy-44:cy+44, max(0, cx-100):cx+100]
+        red = cv2.inRange(area, (0, 122, 145), (7, 255, 255))
+        mid = red.shape[1] // 2
+        if (cv2.countNonZero(red) >= 2700
+                and min(cv2.countNonZero(red[:, :mid]), cv2.countNonZero(red[:, mid:])) >= 650):
+            if found:
+                return
+            found = cx, cy
+    return found
+
+
+def _joystick_target(frame):
+    """阿斯玛的红圈被摇杆挡住左半边时，核对剩余橙心、上下红边和右侧外沿。"""
+    area = frame.hsv[552:733, 135:520]
+    rim = cv2.inRange(area, (0, 122, 145), (7, 255, 255))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(rim)[2][1:]:
+        if not (134 <= w <= 230 and 48 <= h <= 98 and w >= 2 * h and 2000 <= n <= 9100):
+            continue
+        cx, cy = int(x + w // 2), int(y + h // 2)
+        if not (105 <= cx <= 220 and 62 <= cy <= 141):
+            continue
+        red = rim[y:y+h, x:x+w]
+        core = cv2.inRange(area[cy-24:cy+26, cx-27:cx+67], (8, 92, 221), (32, 255, 255))
+        if (cv2.countNonZero(core) < 780 or cv2.countNonZero(red[:h // 3]) < 450
+                or cv2.countNonZero(red[-(h // 3):]) < 680 or cv2.countNonZero(red[:, 2 * w // 3:]) < 820):
+            continue
+        if found:
+            return
+        found = cx + 135, cy + 552
+    return found
+
+
+def asuma_short_return(frame):
+    """末名极短条消失后只认本帧的贴墙脚圈。目标已经靠近时不离开。"""
+    feet = war_feet(frame)
+    if not feet or abs(feet[0] - 720) <= 550 or not 430 <= feet[1] <= 650:
+        return
+    target = _support_target(frame)
+    if target and abs(target[0] - feet[0]) < 210:
+        return
+    return approach(feet, target or (724, 525))
+
+
+def _support_below_buttons(frame, feet):
+    """本号在奥义键后、阿斯玛在普攻键后时，分开核对上排青圈两侧和下排露出的半个红圈。"""
+    if frame.impact_flash:
+        return
+    # 普攻键挡住了右半圈。左侧红边要包住橙心，避免把按钮边缘或横向火焰当成目标。
+    area = frame.hsv[573:714, 1040:1200]
+    red = cv2.inRange(area, (0, 86, 145), (9, 255, 255))
+    parts = [box for box in cv2.connectedComponentsWithStats(red)[2][1:] if box[4] >= 650]
+    if len(parts) != 1:
+        return
+    u, v, w, h, n = map(int, parts[0])
+    if not (1400 <= n <= 3900 and 60 <= w <= 110 and 46 <= h <= 85
+            and u + w >= 154 and v >= 4 and v + h < 138):
+        return
+    rim = red[v:v+h, u:u+w]
+    core = cv2.inRange(area[v:v+h, u:u+w], (10, 92, 215), (31, 255, 255))
+    if (min(cv2.countNonZero(rim[:h//3]), cv2.countNonZero(rim[-(h//3):])) < 260
+            or cv2.countNonZero(rim[:, :w//3]) < 370
+            or cv2.countNonZero(core[:, w//2:]) < 460 or cv2.countNonZero(core[:, :w//2]) > 70):
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .36 or not (1275 <= x <= 1335 and 490 <= y <= 550):
+        return
+    if feet and (abs(feet[0] - x) > 46 or abs(feet[1] - y) > 24):
+        return
+    row = y - 298
+    arc = blue[row-36:row+35, x-100:x+100]
+    if (min(cv2.countNonZero(arc[:, :52]), cv2.countNonZero(arc[:, -52:])) < 330
+            or cv2.countNonZero(arc[26:47, 124:147]) > 70):
+        return
+    blue[row-55:row+55, x-120:x+120] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    # 从红圈左缘按地面圈半径估计中心，只纠正明显的上下错位。
+    target = (1040 + u + 95, 573 + v + h//2)
+    if 76 <= target[1] - y <= 145:
+        return approach((x, y), target)
+
+
+def asuma_wall_return(frame, *, low):
+    """只在右侧技能键外沿看清本号脚圈、左下方也有独立敌方红圈时回身。"""
+    if frame.impact_flash or war_feet(frame):
+        return
+    target = _support_target(frame)
+    if target is None and low:
+        target = _joystick_target(frame)
+    if not target or target[0] > 432 or target[1] < 565:
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .27 or not (1270 <= x <= 1330 and 573 <= y <= 654 and abs(y - target[1]) <= 88):
+        return
+    # 技能键右侧需要同时看到上弧和外弧。角色倒地后露出的下半圈不足以确认站位。
+    row = y - 298
+    arc = blue[row-38:row+39, x:x+109]
+    if (cv2.countNonZero(arc[:22]) < 135 or cv2.countNonZero(arc[23:52, 49:]) < 280
+            or cv2.countNonZero(arc[27:49, :42]) > 60 or cv2.countNonZero(arc) > 1830):
+        return
+    blue[row-50:row+50, x-114:x+119] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    return approach((x, y), target)
+
+
+def _support_pair(frame, previous):
+    """岩石遮住下排红圈时，复核上排的淡青圈及朝向它的红圈外沿。"""
+    dim = cv2.inRange(frame.hsv[298:759], (86, 30, 142), (106, 255, 255))
+    score, x, y = field_circle(dim, PLAYER_RING)
+    if score < .40:
+        if not previous:
+            return
+        score, x, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+        if score < .25:
+            return
+    if not 435 <= y <= 555:
+        return
+    row = y - 298
+    area = dim[row-41:row+42, x-50:x+51]
+    if (cv2.countNonZero(area[32:51]) > 95
+            or min(cv2.countNonZero(area[:24]), cv2.countNonZero(area[-24:])) < 205
+            or cv2.countNonZero(player_glow(frame.hsv[y-40:y+41, x-100:x+101])) < 125):
+        return
+    lane = frame.hsv[y+54:y+167, 240:1130]
+    rim = cv2.inRange(lane, (0, 85, 135), (12, 255, 255)) | cv2.inRange(lane, (172, 85, 135), (179, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(rim)
+    target = None
+    for u, v, w, h, n in stats[1:]:
+        if not (39 <= w <= 95 and 28 <= h <= 70 and w >= h and 730 <= n <= .84 * w * h):
+            continue
+        edge = int(u + 240 + w//2)
+        if abs(edge - x) < 200:
+            continue
+        if target:
+            return
+        target = edge + (-70 if x > edge else 70), int(y + 54 + v + h//2)
+    if target:
+        return (x, y), target
+
+
+def asuma_recovery(frame, previous, *, low=False):
+    """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
+    feet = war_feet(frame)
+    target = _support_target(frame)
+    if low and not target and (not feet or feet[0] >= 1230):
+        step = _support_below_buttons(frame, feet)
+        if step and not _joystick_target(frame):
+            return None, step
+    if low and feet and abs(feet[0] - 720) > 380:
+        return None, approach(feet, (724, 525))
+    if target:
+        if not feet and frame.feet and abs(frame.feet[0] - 720) > 555:
+            # 强光遮住靠墙的脚圈时，独立核对同处的上下亮弧。远端必须有完整的敌方红圈。
+            x, y = frame.feet
+            arc = player_glow(frame.hsv[y-68:y+28, max(0, x-95):x+96])
+            if (435 <= y <= 628 and abs(target[0] - x) > 650
+                    and min(cv2.countNonZero(arc[:32]), cv2.countNonZero(arc[-32:])) > 350
+                    and cv2.countNonZero(arc[39:55]) < 190):
+                feet = frame.feet
+        if feet and (abs(target[0] - feet[0]) > 165 or abs(target[1] - feet[1]) > 60):
+            return None, approach(feet, target)
+        return None, None
+    if feet:
+        if not low and (abs(feet[0] - 720) > 380 or feet[1] >= 640):
+            return None, approach(feet, (724, 525))
+        return None, None
+    pair = _support_pair(frame, previous)
+    if pair and previous and all(abs(x - u) <= 180 and abs(y - v) < 36
+                                 for (x, y), (u, v) in zip(previous, pair)):
+        return None, approach(*pair)
+    return pair, None
+
+
+def shadow_wall_ring(frame):
+    """烟雾压暗部分脚圈。两侧和上下亮弧都要在，中心不能被技能填满。"""
+    if frame.impact_flash:
+        return
+    blue = cv2.inRange(frame.hsv[298:722], (86, 30, 142), (106, 255, 255))
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .37 or not 112 <= x < 1328 or abs(x - 720) <= 380 or not 430 <= y <= 636:
+        return
+    area = frame.hsv[y-43:y+44, x-112:x+113]
+    bright = player_glow(area)
+    if (cv2.countNonZero(bright[34:52, 68:-68]) < 40 and area[34:52, 68:-68, 2].mean() < 195
+            and min(cv2.countNonZero(bright[:25, 54:-54]), cv2.countNonZero(bright[-25:, 54:-54])) >= 75
+            and min(cv2.countNonZero(bright[22:-22, 12:61]), cv2.countNonZero(bright[22:-22, -61:-12])) >= 255):
+        return x, y
+
+
+def upper_wall_ring(frame):
+    """金银角战里角色会被顶到场地上边，站得比普通脚圈更高。只认靠墙的亮青色下弧。"""
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue[:192], PLAYER_RING)
+    if score < .33 or not 370 <= y < 425 or abs(x - 720) <= 300:
+        return
+    row = y - 298
+    if (cv2.countNonZero(blue[row+15:row+39, x-48:x+49]) >= 240
+            and cv2.countNonZero(blue[row-7:row+7, x-40:x+41]) < 100):
+        # 上沿的强光圈可能抢走全屏匹配最高分。遮掉它后若还有完整青圈，无法确认本号。
+        blue[row-44:row+45, x-110:x+111] = 0
+        if field_circle(blue, PLAYER_RING)[0] < .40:
+            return x, y
+
+
+def gourd_dodge(frame):
+    """银角的红葫芦沿横向吸人。看清下半场的亮蓝脚圈时向下避开，其余向上。"""
+    score, _, y = field_circle(player_glow(frame.hsv[298:759]), PLAYER_RING)
+    return 328, 1057 if score > .42 and 560 <= y <= 704 else 555, 840
+
+
+def solo_damage(frame, damage):
+    """第一名的橙条总是满格，还要核对完整的百分比和队友栏。"""
+    if damage != (386, 189):
+        return False
+    # 即便队友是 0.00% 也不能当作单人。只看数字中部和高饱和度的条头，避开边缘火光。
+    for y in (433, 480):
+        bar = cv2.inRange(frame.hsv[y+25:y+35, 32:44], (1, 195, 190), (21, 255, 255))
+        if cv2.countNonZero(bar) >= 12 or cv2.countNonZero(frame.mask[y-4:y+26, 175:207]) > 40:
+            return False
+    zero = markers()['zero_damage']
+    digits = frame.mask[382:412, 161:229]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(digits, zero, cv2.TM_CCOEFF_NORMED))
+    if score < .74 or not 6 <= x <= 10:
+        return False
+    # 100.00% 右端与 0.00% 重合，左侧还应紧跟一个 1 和一个 0。
+    x, y = x + 161, y + 382
+    prefix = frame.mask[y:y+zero.shape[0], x-12:x+3]
+    return (cv2.countNonZero(prefix[3:15, :3]) >= 30
+            and cv2.minMaxLoc(cv2.matchTemplate(prefix, zero[:, 1:13], cv2.TM_CCOEFF_NORMED))[1] >= .68)
+
+
+_FIRE_RING = cv2.ellipse(np.zeros((75, 227), np.uint8), (113, 37), (107, 31), 0, 0, 360, 255, 2)
+
+
+def _edge_fire_ring_dodge(frame):
+    """火圈变宽后细线模板会失配。仅在两侧边缘以本号亮圈为中心复核红环和朝场内的退路。"""
+    feet = verified_squad_feet(frame)
+    if not feet:
+        return
+    x, y = feet
+    if not 240 <= abs(x - 720) <= 480 or not 425 <= y <= 630:
+        return
+    glow = player_glow(frame.hsv[y-42:y+43, x-98:x+99])
+    if (min(cv2.countNonZero(glow[:26]), cv2.countNonZero(glow[-26:])) < 155
+            or cv2.countNonZero(glow[25:-25, 47:-47]) > 180):
+        return
+
+    # 宽红环中心略低于脚圈。四个象限都要有弧，中心和外围不能是一片火光。
+    red = cv2.inRange(frame.hsv[y-74:y+91, x-232:x+233], (0, 125, 145), (10, 255, 255))
+    outer = cv2.ellipse(np.zeros_like(red), (232, 82), (207, 61), 0, 0, 360, 255, -1)
+    inner = cv2.ellipse(np.zeros_like(red), (232, 82), (168, 49), 0, 0, 360, 255, -1)
+    ring = cv2.subtract(outer, inner)
+    if (cv2.mean(red, mask=ring)[0] < 145 or cv2.mean(red, mask=inner)[0] > 55
+            or cv2.mean(red, mask=cv2.bitwise_not(outer))[0] > 55):
+        return
+    for rows in (slice(0, 82), slice(82, None)):
+        for cols in (slice(0, 232), slice(232, None)):
+            if cv2.mean(red[rows, cols], mask=ring[rows, cols])[0] < 105:
+                return
+    # 两个亮青圈同时可见时，不能用警告范围反推哪个是本号。
+    other = player_glow(frame.hsv[298:759])
+    other[y-298-46:y-298+47, x-112:x+113] = 0
+    if field_circle(other, PLAYER_RING)[0] >= .40:
+        return
+
+    # 只看往场内横移需要经过的区域，排除火焰、白屏和全黑遮挡。
+    lane = frame.hsv[y-80:y+81, x-525:x-225] if x > 720 else frame.hsv[y-80:y+81, x+225:x+525]
+    ground = cv2.inRange(lane, (0, 138, 121), (32, 255, 255))
+    ground |= cv2.inRange(lane, (170, 138, 121), (179, 255, 255))
+    flames = cv2.inRange(lane, (9, 170, 186), (32, 255, 255))
+    if (not 55 <= lane[:, :, 2].mean() <= 196 or lane[:, :, 2].std() < 12
+            or cv2.countNonZero(ground) > .06 * ground.size or cv2.countNonZero(flames) >= 200):
+        return
+    return (68 if x > 720 else 588), 826, 820
+
+
+def _fire_ring_dodge(frame):
+    """火字被特效遮住时，复核预警圈是否落在本号脚下，并检查退路。"""
+    if (not frame.attack_button or frame.impact_flash
+            or not frame.find('kinkaku', (631, 0, 737, 73))):
+        return
+    # 避开底部首领血条。地火和横扫技能也有红边，必须能围成唯一的大椭圆。
+    red = cv2.inRange(frame.hsv[316:728], (0, 125, 145), (10, 255, 255))
+    small = cv2.resize(red, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = cv2.matchTemplate(small, _FIRE_RING, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < .26:
+        return _edge_fire_ring_dodge(frame)
+    scores[max(0, y-30):y+31, max(0, x-60):x+61] = 0
+    if scores.max() >= .24:
+        return
+    h, w = _FIRE_RING.shape
+    area = small[y:y+h, x:x+w]
+    for rows in (slice(0, h//2), slice(h//2, h)):
+        for cols in (slice(0, w//2), slice(w//2, w)):
+            if cv2.mean(area[rows, cols], mask=_FIRE_RING[rows, cols])[0] < 70:
+                return
+    x, y = 2*x + w - 1, 316 + 2*y + h - 1
+    feet = verified_squad_feet(frame)
+    if feet and (abs(feet[0] - x) > 70 or abs(feet[1] - y) > 40):
+        return
+    glow = player_glow(frame.hsv[y-41:y+39, x-115:x+115])
+    if (not 180 <= cv2.countNonZero(glow) <= 4000 or cv2.countNonZero(glow[:, 85:145]) > 90
+            or min(cv2.countNonZero(glow[:, :85]), cv2.countNonZero(glow[:, 145:])) < 45):
+        return
+
+    def lane(left, right):
+        # 去掉摇杆和技能区。两边都着火、都没火或看不清退路时不猜方向。
+        side = frame.hsv[y-87:y+80, max(228, left):min(1140, right)]
+        if side.shape[1] < 120:
+            return
+        ground = cv2.inRange(side, (0, 146, 125), (32, 255, 255))
+        flames = cv2.countNonZero(cv2.inRange(side, (9, 170, 186), (32, 255, 255)))
+        if cv2.countNonZero(ground) > ground.size * .30 and flames >= 200:
+            return 'fire'
+        if cv2.countNonZero(ground) < ground.size * .12 and flames < 200:
+            return 'clear'
+
+    sides = lane(x-440, x-182), lane(x+182, x+440)
+    if sides == ('fire', 'clear'):
+        return 588, 826, 820
+    if sides == ('clear', 'fire'):
+        return 68, 826, 820
+
+
+def fireball_dodge(frame, *, solo=False):
+    """金角追踪火球只标记一人。确认火字或地面预警圈属于本号后再跑开。"""
+    if not frame.has('war_fireball', .90):
+        return
+    sign = markers()['war_fire_sign']
+    orange = cv2.inRange(frame.hsv[15:458], (10, 122, 175), (31, 255, 255))
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(orange, sign, cv2.TM_CCOEFF_NORMED))
+    if score < .68:
+        return _fire_ring_dodge(frame)
+    if score < .74:
+        if not solo:
+            return
+        # 火球的光晕也会染成橙色。只复核同一位置的高饱和度笔画，不在全屏换第二个目标。
+        region = frame.hsv[15+y:15+y+sign.shape[0], x:x+sign.shape[1]]
+        strokes = cv2.inRange(region, (12, 198, 210), (23, 255, 255))
+        if cv2.matchTemplate(strokes, sign, cv2.TM_CCOEFF_NORMED)[0, 0] < .84:
+            return
+    x += sign.shape[1] // 2
+    y += 15 + sign.shape[0] // 2
+    feet = squad_feet(frame)
+    if feet:
+        if abs(feet[0] - x) > 72 or not 304 <= feet[1] - y <= 398:
+            return
+    elif not solo:
+        # 红色预警圈会盖住蓝圈中间。未确认单人时仍要求两侧都能看见弧光。
+        blue = player_glow(frame.hsv[y+303:y+398])
+        left = cv2.countNonZero(blue[:, max(0, x-93):x-27])
+        right = cv2.countNonZero(blue[:, x+28:x+94])
+        if min(left, right) < 70:
+            return
+    rightward = x < 720
+    if solo and abs(x - 720) < 160:
+        # 站在场中时，优先避开紧挨一侧的大片火焰。全屏火光不提供方向。
+        fire = cv2.inRange(frame.hsv[380:692, x-360:x+360], (7, 155, 190), (34, 255, 255))
+        left, right = cv2.countNonZero(fire[:, :300]), cv2.countNonZero(fire[:, -300:])
+        if max(left, right) > 10000 and min(left, right) < 2500:
+            rightward = left > right
+    return 554 if rightward else 102, 977 if y < 185 else 675, 1350
+
+
+def transformed(frame):
+    # 选关页的头像比战斗页向右偏约 17 像素。血量和场景光效都可能变化。
+    return frame.find('kinkaku_beast', (683, 0, 778, 55)) is not None
+
+
+def brothers(frame):
+    """金角或银角倒下后头像变灰。剩下的一人仍能用来定位封印。"""
+    gold = frame.find('kinkaku', (631, 0, 737, 73))
+    silver = frame.find('ginkaku', (724, 0, 838, 73))
+    if gold or silver:
+        x = gold[0] - 179 if gold else silver[0] - 276
+        # 一颗菱形是两格，剩下半颗时下半格仍会发亮。封印超过六格才会弹出难度提醒。
+        halves = []
+        for i in range(x, x + 85, 17):
+            for top in (40, 48):
+                halves.append(np.count_nonzero(frame.hsv[top:top + 7, i - 4:i + 4, 2] > 186) >= 24)
+        # 正常从右向左逐格点亮。伤害数字挡住封印时，仍可辨认在场的首领。
+        seal = 10 * halves.count(True) if halves == sorted(halves) else None
+        return gold is not None, silver is not None, seal
+
+
+def brothers_banner(frame):
+    # 开始战斗横幅尚未退场时摇杆可能无效。橙字和大面积白边要同时出现。
+    area = frame.hsv[288:513, 290:1110]
+    orange = cv2.inRange(area, (1, 110, 177), (31, 255, 255))
+    return (all(cv2.countNonZero(part) > 4000 for part in np.hsplit(orange, 5))
+            and cv2.countNonZero(cv2.inRange(area, (0, 0, 200), (179, 90, 255))) > 12000)
+
+
+def _lit_fan(area, red):
+    """白光下只取最大的连续扇缘。火墙、血条或多行伤害数字不能拼成一把扇子。"""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(red)
+    if len(stats) == 1:
+        return
+    index = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+    _, _, w, h, pixels = stats[index]
+    if not (28 <= w <= 154 and 24 <= h <= 128 and pixels >= 550):
+        return
+    fan = labels == index
+    if np.count_nonzero(area[:, :, 1][fan] >= 100) >= 100:
+        return fan.astype(np.uint8) * 255
+
+
+def _gold_candidates(hsv, *, glare=False):
+    # 上排换边时头发会被顶部提示压住，复核时多留一段高度，避免把发顶截掉。
+    top = 146 if glare else 176
+    hair = cv2.inRange(hsv[top:505, 80:1360], (17, 40 if glare else 65, 206), (34, 183, 255))
+    hair = cv2.morphologyEx(hair, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    targets = []
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(hair)[2][1:]:
+        if not (28 <= w <= 132 and 22 <= h <= 98 and 480 <= size <= 7800):
+            continue
+        x, y = int(x + 80 + w // 2), int(y + top + h // 2)
+        if glare:
+            # 奥义白光能冲淡黄发和扇缘。只在头部旁有大片白光且原色仍可见时复核。
+            head = hsv[y-h//2:y+(h+1)//2, x-w//2:x+(w+1)//2]
+            light = hsv[y-55:y+80, max(0, x-120):x+121]
+            if (cv2.countNonZero(cv2.inRange(head, (17, 60, 206), (34, 183, 255))) < 100
+                    or cv2.countNonZero(cv2.inRange(light, (0, 0, 232), (179, 30, 255))) < 3500):
+                continue
+        left = max(0, x - 204)
+        robe = cv2.inRange(hsv[y+26:y+186, left:x+205], (128, 32, 87), (148, 194, 245))
+        moments = cv2.moments(robe, binaryImage=True)
+        if not 1600 <= moments['m00'] <= 19000:
+            continue
+        cx = left + int(moments['m10'] / moments['m00'])
+        cy = y + 26 + int(moments['m01'] / moments['m00'])
+        if glare:
+            if abs(cx - x) > 90 or not 60 <= cy - y <= 165:
+                continue
+            # 紫色技能圈可能横跨半屏，衣袍应当在头发下方连成一片。
+            if not any(40 <= rw <= 220 and rh >= 32 and pixels >= 1600
+                       for _, _, rw, rh, pixels in cv2.connectedComponentsWithStats(robe)[2][1:]):
+                continue
+        x0, y0 = max(0, cx - 184), cy - 118
+        area = hsv[y0:cy+98, x0:cx+185]
+        saturation = 60 if glare else 105
+        red = cv2.inRange(area, (163, saturation, 90), (179, 255, 255))
+        red |= cv2.inRange(area, (0, saturation, 90), (4, 255, 255))
+        # 技能键的红边和白图案不能充当芭蕉扇。
+        red[max(0, 422-y0):, max(0, 1210-x0):] = 0
+        red[max(0, 510-y0):, max(0, 1075-x0):] = 0
+        if glare:
+            red = _lit_fan(area, red)
+            if red is None:
+                continue
+        white = cv2.inRange(area, (0, 0, 188), (179, 51, 255))
+        if (cv2.countNonZero(red) > 550
+                and cv2.countNonZero(white & cv2.dilate(red, np.ones((19, 19), np.uint8))) > 420):
+            targets.append((cx, cy + 100))
+    return targets
+
+
+def _upper_gold(hsv):
+    """金角在上排举扇时扇面会出屏，只认黄发、白衣、紫腰带和分开站稳的双腿。"""
+    belt = cv2.inRange(hsv[154:292, 100:1340], (126, 32, 75), (148, 181, 238))
+    belt = cv2.morphologyEx(belt, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(belt)[2][1:]:
+        if not (110 <= w <= 205 and 36 <= h <= 90 and 2150 <= n <= 8500):
+            continue
+        cx, top = int(x + 100 + w // 2), int(y + 154)
+        # 从头像栏下方开始取色。两腿之间应当露出地面，飞行、侧身和倒地时不追。
+        hair = cv2.inRange(hsv[76:top-24, cx-95:cx+96], (17, 56, 186), (34, 183, 255))
+        vest = cv2.inRange(hsv[top-75:top+20, cx-62:cx+63], (0, 0, 185), (179, 60, 255))
+        if cv2.countNonZero(hair) < 850 or cv2.countNonZero(vest) < 1900:
+            continue
+        legs = cv2.inRange(hsv[top+93:top+152, cx-134:cx+135], (109, 32, 57), (128, 145, 178))
+        if (min(cv2.countNonZero(legs[:, :100]), cv2.countNonZero(legs[:, 169:])) < 650
+                or cv2.countNonZero(legs[:, 100:169]) > 225):
+            continue
+        if found:
+            return
+        found = cx, top + 140
+    return found
+
+
+def _gold_position(frame, *, after_fire=False, edge_x=None):
+    """优先核对金角的黄发、紫衣和红白扇。贴边且停伤时才复核上排站姿。"""
+    targets = _gold_candidates(frame.hsv)
+    if after_fire and not targets:
+        targets = _gold_candidates(frame.hsv, glare=True)
+    if len(targets) == 1:
+        return targets[0]
+    if edge_x is not None and not targets:
+        high = _upper_gold(frame.hsv)
+        if high and abs(high[0] - edge_x) > 165 and (edge_x - 720) * (edge_x - high[0]) > 0:
+            return high
+
+
+def _burning_lane(frame):
+    # 只看地面的橙焰、黄芯和焦黑区域，避开技能键，排除全屏爆炸。
+    ground = frame.hsv[470:685, 240:1050]
+    fire = cv2.inRange(frame.hsv[350:730, 240:1050], (7, 175, 188), (34, 255, 255))
+    if (2500 <= cv2.countNonZero(fire[120:335]) <= 24000
+            and cv2.countNonZero(cv2.inRange(ground, (17, 163, 213), (34, 255, 255))) > 1000
+            and np.count_nonzero(ground[:, :, 2] < 84) > 12000):
+        return fire
+
+
+def _silver_position(frame):
+    """银角被连击时，复核白发、紫色上衣、肩膀、浅色腰带和附近成串的伤害数字。"""
+    colors = frame.hsv
+    vest = cv2.inRange(colors[173:467], (122, 40, 65), (136, 140, 174))
+    # 倒计时横过肩部时上下两段会断开，只沿纵向接合，并核对原图的紫色面积。
+    joined = cv2.morphologyEx(vest, cv2.MORPH_CLOSE, np.ones((17, 1), np.uint8))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(joined)
+    found = None
+    for x, y, w, h, n in stats[1:]:
+        if (not (35 <= w <= 87 and 38 <= h <= 92 and 800 <= n <= 5400)
+                or cv2.countNonZero(vest[y:y+h, x:x+w]) < 785):
+            continue
+        cx = int(x + w // 2)
+        top = int(y + 173)
+        if not (130 <= cx < 1250 and 212 <= top < 433):
+            continue
+        head = colors[top-54:top-14, cx-22:cx+50]
+        shoulder = colors[top-10:top+24, cx-47:cx+64]
+        waist = colors[top+h:top+h+36, cx-33:cx+46]
+        white = cv2.countNonZero(cv2.inRange(head, (0, 0, 150), (179, 38, 241)))
+        tan = cv2.countNonZero(cv2.inRange(shoulder, (0, 25, 130), (20, 117, 255)))
+        gray = cv2.countNonZero(cv2.inRange(waist, (0, 0, 145), (179, 52, 251)))
+        if white < 925 or tan < 230 or gray < 850:
+            continue
+        attack = colors[max(115, top-144):top+24, max(0, cx-95):min(1420, cx+275)]
+        bright = cv2.inRange(attack, (0, 0, 190), (179, 58, 255))
+        outline = cv2.morphologyEx(bright, cv2.MORPH_GRADIENT, np.ones((5, 5), np.uint8))
+        contrast = cv2.countNonZero(outline & cv2.inRange(attack, (0, 0, 0), (179, 255, 112)))
+        if contrast >= 1200:
+            if found:
+                return
+            found = cx, top + 210
+    return found
+
+
+def brothers_recovery(frame, *, after_fire=False, low_share=False, stalled_boss=False):
+    """被击退时不沿地火反复横推。脚圈重现后按首领当前方向和高度追击。"""
+    fire = _burning_lane(frame)
+    feet = war_feet(frame)
+    if not feet:
+        return 'blocked' if fire is not None else None
+    # 另一个角色和本号重叠时，常规模板可能落在脚圈上方。用同处的两道亮弧复核高度。
+    ring = _opening_edge(frame, score_limit=.32, edge=250, pixels=110)
+    if ring and abs(feet[0] - ring[0]) < 80 and abs(feet[1] - ring[1]) < 60:
+        feet = ring
+    x, y = feet
+    if fire is not None:
+        strip = fire[:, max(0, x-240-145):max(0, x-240+145)]
+        if np.count_nonzero(strip[max(0, y-350-55):y-350+55]) > 300:
+            for lane in (y-118, y+118):
+                if (405 <= lane <= 680
+                        and np.count_nonzero(strip[lane-350-45:lane-350+45]) < 100):
+                    return approach(feet, (x, lane))
+            return 'blocked'
+    pair = brothers(frame)
+    if not pair or enemy_side(frame):
+        return
+    if not pair[0]:
+        if low_share and pair[1] and fire is None and not after_fire and not frame.impact_flash:
+            target = _silver_position(frame)
+            # 连击会使银角浮空。只在双方相隔很远且落点接近同排时短推，不追空中的纵坐标。
+            if target and abs(target[0] - x) > 460 and abs(target[1] - y) < 80:
+                dx = target[0] - x
+                return approach(feet, (x + max(-550, min(550, dx)), y))
+        return
+    upper = (low_share and stalled_boss and fire is None and not after_fire and not frame.impact_flash
+             and abs(x - 720) > 300 and y > 445)
+    target = _gold_position(frame, after_fire=after_fire, edge_x=x if upper else None)
+    if not target:
+        return
+    dx = target[0] - x
+    if abs(dx) < 190 and abs(target[1] - y) < 65:
+        return 'attack'
+    # 留出近身攻击的距离。地火后首领已换边且不在同一排时，纵移也要朝向首领。
+    gap = min(115, abs(dx) // 2) if after_fire and abs(dx) >= 60 else 115
+    goal = x + (1 if dx > 0 else -1) * max(0, abs(dx) - gap)
+    return approach(feet, (goal, target[1]))
+
+
+def _spawn(frame):
+    # 进场时技能区可能挡住右下方的脚底光圈，只在出生区域检查亮蓝色。
+    blue = player_glow(frame.hsv[677:762])
+    # 出生在右下时，灰色技能键把本号脚圈截成两小段，单独一段不足以判断方向。
+    if (cv2.countNonZero(blue[9:73, 848:923]) > 200 and cv2.countNonZero(blue[5:73, 1007:1072]) > 200
+            and frame.hsv[700:747, 933:988, 1].mean() < 30):
+        return 960, 713
+    # 最右出生位的脚圈跨过另一枚技能键。左缘和右侧两道弧要同时在，避开技能亮光。
+    if (cv2.countNonZero(blue[11:50, 1056:1096]) >= 24
+            and cv2.countNonZero(blue[2:24, 1160:1200]) >= 36
+            and cv2.countNonZero(blue[45:76, 1160:1238]) >= 120
+            and cv2.countNonZero(blue[24:45, 1165:1238]) < 20
+            and frame.hsv[700:744, 1110:1158, 1].mean() < 30):
+        return 1152, 713
+    rings = []
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
+        center = int(x + w // 2), int(677 + y + h // 2)
+        if w > 37 and size > 110 and 115 < center[0] < 1120 and center[1] > 680:
+            rings.append((size, center))
+    if rings:
+        return max(rings)[1]
+
+
+def _opening_edge(frame, *, score_limit=.36, edge=300, pixels=200):
+    # 镜头移到首领所在横排后，本号可能已在技能键后面。要求上下两道亮弧都在。
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < score_limit or abs(x - 720) < edge or not 420 <= y < 645:
+        return
+    center = y - 298
+    strip = blue[:, x - 76:x + 76]
+    top = cv2.countNonZero(strip[center - 36:center - 21])
+    bottom = cv2.countNonZero(strip[center + 21:center + 36])
+    if min(top, bottom) > pixels and cv2.countNonZero(strip[center - 7:center + 8]) < min(top, bottom):
+        return x, y
+
+
+def _behind_skills(frame):
+    """尾兽化金角把本号打到最右侧时，技能键会遮住脚圈上半部和左边。"""
+    ring = markers()['glow']
+    # 右下弧从圆心上方 4 像素开始，保留外侧拐点。
+    arc = ring[ring.shape[0] // 2 - 4:, ring.shape[1] // 2:]
+    blue = player_glow(frame.hsv[478:686, 1274:])
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
+    if score >= .68:
+        return x + 1274, y + 478 + 4
+
+
+def _beast_wall_ring(frame):
+    """尾兽化金角把本号推到技能键后。只接受右上、右下两道青弧与左侧的橙黑色目标同时出现。"""
+    if frame.impact_flash or not frame.attack_button or not transformed(frame):
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .21 or not (1270 <= x <= 1332 and 502 <= y <= 630):
+        return
+    # 技能键后面有亮弧时，白绝、队友或场地也可能被普通脚圈模板命中。
+    row = y - 298
+    arc = blue[row-45:row+46, x-2:x+80]
+    top = cv2.countNonZero(arc[4:31])
+    bottom = cv2.countNonZero(arc[59:85])
+    if top < 140 or bottom < 75 or cv2.countNonZero(arc[33:58, 7:-10]) > 65:
+        return
+    blue[row-45:row+46, x-112:x+113] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .40:
+        return
+    # 全屏白光与喷发的火柱也会染红场地。核对亮橙色轮廓紧邻的暗红色部分。
+    area = frame.hsv[215:520, 245:960]
+    hot = cv2.inRange(area, (2, 155, 130), (20, 255, 248))
+    if not 8000 <= cv2.countNonZero(hot) <= .20 * hot.size:
+        return
+    dark = cv2.inRange(area, (166, 105, 26), (179, 255, 136))
+    dark |= cv2.inRange(area, (0, 100, 31), (10, 255, 123))
+    if (cv2.countNonZero(dark) <= .23 * dark.size
+            and cv2.countNonZero(cv2.dilate(hot, np.ones((11, 11), np.uint8)) & dark) >= 2600):
+        return x, y
+
+
+def _behind_joystick(frame):
+    """被金角击退到左墙后，火焰和摇杆可能只留下脚圈左下弧。"""
+    ring = markers()['glow']
+    arc = ring[ring.shape[0] // 2 + 6:, :ring.shape[1] // 2]
+    area = frame.hsv[495:700, :218]
+    # 半透明特效压暗了弧线两端。先匹配完整轮廓，再核实弧线上有本号的亮青色。
+    blue = cv2.inRange(area, (87, 49, 177), (99, 255, 255))
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
+    if score >= .69:
+        h, w = arc.shape
+        glow = player_glow(area[y:y+h, x:x+w])
+        if np.count_nonzero(glow[arc > 0]) >= 100:
+            return x + w, y + 495 - 6
+
+
+def _ready(frame):
+    return (np.count_nonzero(frame.hsv[539:588, 1127:1176, 1] > 110) > 580 or
+            np.count_nonzero(frame.hsv[696:745, 1101:1150, 1] > 110) > 580)
+
+
+def _lit_arc(frame, x, y):
+    # 核对上下弧，保留中心被奥义照白的本号，排除暗蓝队友和整片蓝光。
+    glow = player_glow(frame.hsv[y-35:y+36, max(0, x-90):x+91])
+    upper, lower = cv2.countNonZero(glow[:19]), cv2.countNonZero(glow[-19:])
+    return upper + lower >= 150 and max(upper, lower) > cv2.countNonZero(glow[25:46])
+
+
+def _opposite_ring(frame, x):
+    # 奥义伤害数字下面的亮边也可能胜过脚圈。对侧还有近似脚圈时不据此转身。
+    left = 0 if x > 1025 else 935
+    area = frame.foot_ring_mask(430, 805)[:, left:left+505]
+    for name in ('ring', 'glow'):
+        ring = markers()[name]
+        _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(area, ring, cv2.TM_CCOEFF_NORMED))
+        if score >= .37 and _lit_arc(frame, left + dx + ring.shape[1] // 2, 430 + dy + ring.shape[0] // 2):
+            return True
+    return False
+
+
+def _beast_return_feet(frame, *, low_share):
+    """尾兽化金角停伤后先核对本号位置，避免同模队友的暗圈把方向带反。"""
+    if frame.impact_flash:
+        return
+    if low_share:
+        feet = verified_squad_feet(frame)
+        if feet:
+            return feet
+    elif frame.feet:
+        x, y = frame.feet
+        if (x < 405 or x > 1025) and _lit_arc(frame, x, y) and not _opposite_ring(frame, x):
+            return x, y
+        return
+    # 右墙技能键后的双弧还需核对左侧金角。已有普通定位时，不用单侧残弧覆盖它。
+    edge = _beast_wall_ring(frame)
+    if edge or frame.feet:
+        return edge
+    return _behind_skills(frame) or _behind_joystick(frame)
+
+
+class KinkakuBattle:
+    """每次进入尾兽化金角的小战都新建一个实例，不继承上一次的命中。"""
+
+    def __init__(self):
+        self.spawn = None
+        self.opened = False
+        self.corrected = False
+        self.hit = False
+        self.zeroes = 0
+        self.direction = -1
+        self.last_hit = None
+        self.last_width = 0
+        self.next_move = 0
+        self.pursuit = Pursuit()
+
+    def _opening(self, frame, elapsed):
+        # 开场后角色、特效开始移动，不用后来的光效覆盖出生位置。
+        self.spawn = self.spawn or _spawn(frame)
+        if elapsed < .68 or (elapsed < 2.25 and not _ready(frame)):
+            return 'wait'
+        self.opened = True
+        feet = self.spawn or frame.feet
+        if feet is None or feet[1] < 620 or 435 <= feet[0] <= 785:
+            return 318, 557, 614
+        return approach(feet, (653, 510))
+
+    def _retry(self, feet):
+        if feet and abs(feet[0] - 714) > 145:
+            self.direction = 1 if feet[0] < 714 else -1
+        side = self.direction
+        self.direction = -side
+        if not feet:
+            return 328 + side * 245, 700, 710
+        return approach(feet, (714, 525)) or (328 + side * 232, 780, 435)
+
+    def step(self, frame, elapsed, damage, *, low_share=False):
+        """传入这轮开战后的秒数和本号伤害条。返回摇杆参数、'wait' 或 None（正常出招）。"""
+        if damage is None:
+            self.zeroes = 0
+        elif damage[1] > 0:
+            if not self.hit or damage[1] >= self.last_width + 2:
+                self.last_hit = elapsed
+            self.last_width = damage[1]
+            self.hit = True
+            self.zeroes = 0
+        elif not self.hit:
+            self.zeroes += 1
+
+        # 残血重进有时不到六秒就结束。确认本轮仍为零时，按当前脚圈纠正一次开场方向。
+        if self.zeroes and not self.corrected and 2.25 <= elapsed < 4:
+            edge = _opening_edge(frame)
+            if edge:
+                self.opened = self.corrected = True
+                self.next_move = elapsed + 3.85
+                self.zeroes = 0
+                return approach(edge, (653, 510))
+        if elapsed < self.next_move:
+            self.pursuit.observe(frame, elapsed)
+            return
+        if not self.hit and not self.opened and elapsed < 4:
+            move = self._opening(frame, elapsed)
+            if move == 'wait':
+                return move
+        else:
+            move = self.pursuit.follow(frame, elapsed)
+            if self.pursuit.side:
+                return
+            if not move and self.zeroes >= 3 and elapsed > 3.3:
+                move = self._retry(frame.feet)
+            elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
+                feet = _beast_return_feet(frame, low_share=low_share)
+                if feet and (feet[0] < 405 or feet[0] > 1025):
+                    move = approach(feet, (695, 505))
+        if move:
+            self.next_move = elapsed + 3.85
+            self.zeroes = 0
+            if self.hit:
+                self.last_hit = elapsed
+        return move

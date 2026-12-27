@@ -119,6 +119,7 @@ class Bindings:
 @pytest.mark.parametrize('main_task,expected', [
     ('daily', '日常任务全部搞定啦！辛苦啦～'),
     ('arena_weekly', '决斗场周胜任务结束啦！辛苦啦～'),
+    ('team_raid', '团队副本「十尾人柱力」任务已结束，请查看任务记录。'),
 ])
 def test_runtime_rereads_binding_after_login_deadline_and_honors_unbind(monkeypatch, final_member, main_task, expected):
     async def scenario():

@@ -8,8 +8,10 @@ import time
 import pytest
 
 from naruto_daily.login_service import runtime as runtime_module
+from naruto_daily.login_service.log_events import ProtocolLogHandler
 from naruto_daily.login_service.queue import RedisQueueError, RedisTaskQueue
 from naruto_daily.login_service.run_logs import RedisRunReporter
+from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
 from test_login_service_daily_runtime import (
     AUTHORIZED, COMPLETED, LOGGED_IN, QR, emit, eventually, gate, make_runtime,
     record_with_ttl, run_report, start_processing,
@@ -51,7 +53,7 @@ class Notifications:
         self.qr_messages.append((task_id, user_name, refreshed))
 
     async def notify_task_finished(self, task_id, user_name, *, status, error_code=None,
-                                   secret_realm_completed=False, main_task='daily'):
+                                   secret_realm_completed=False, main_task='daily', team_raid_mode='ten_tails'):
         message = (task_id, user_name, status, error_code)
         self.attempts.append(message)
         if self.wait is not None:
@@ -85,12 +87,18 @@ async def drain_notifications(runtime):
     (None, '日常任务全部搞定啦！辛苦啦～'),
     ('daily', '日常任务全部搞定啦！辛苦啦～'),
     ('arena_weekly', '决斗场周胜任务结束啦！辛苦啦～'),
+    ('team_raid', '团队副本「十尾人柱力」任务已结束，请查看任务记录。'),
+    ('limbo', '团队副本「轮墓边狱」任务已结束，请查看任务记录。'),
+    ('shinobi_war', '团队副本「忍界大战」任务已结束，请查看任务记录。'),
+    ('tailed_beasts', '团队副本「尾兽战场」任务已结束，请查看任务记录。'),
 ])
 def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path, main_task, expected):
     # Catches dropping mainTask between the finished task and the QQ payload.
     async def scenario():
         record = record_with_ttl()
-        if main_task is not None:
+        if main_task in ('limbo', 'shinobi_war', 'tailed_beasts'):
+            record.user_options.update(mainTask='team_raid', teamRaidMode=main_task)
+        elif main_task is not None:
             record.user_options['mainTask'] = main_task
         plan = [emit(QR), emit(LOGGED_IN)]
         if main_task == 'arena_weekly':
@@ -110,6 +118,53 @@ def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path,
             assert messages[-1] == f'雪花，{expected}'
         finally:
             await runtime.stop()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('mode,steps', [('ten_tails', 5), ('shinobi_war', 6)])
+def test_existing_raid_only_sends_one_group_result_after_cleanup(monkeypatch, tmp_path, mode, steps):
+    async def scenario():
+        record = record_with_ttl()
+        record.user_options.update(mainTask='team_raid', teamRaidMode=mode)
+        if mode == 'shinobi_war':
+            record.user_options['teamRaidRulesVersion'] = 2
+        events = []
+        handler = ProtocolLogHandler(events.append)
+        handler.emit(logging.makeLogRecord(dict(
+            name='naruto_daily', levelno=logging.INFO, msg=EXISTING_RAID_MESSAGE,
+            action_index=0, action_total=steps, raid_already_running=True,
+        )))
+        event, = events
+        plan = [emit(QR), emit(LOGGED_IN), emit(event), emit(COMPLETED)]
+        runtime, _, queue, pool = make_runtime(tmp_path, monkeypatch, record, plan)
+        enable_notifications(runtime, queue)
+        transport = QQTransport(token_response(), {'id': 'qr-message'}, {'id': 'result-message'})
+        _, runtime._qq_notifier = make_notifier(monkeypatch, transport)
+        try:
+            await asyncio.wait_for(runtime._process_record(record), 3)
+            await drain_notifications(runtime)
+            assert record.daily_status == 'completed' and record.raid_already_running
+            assert record._terminal_notification_scheduled and pool.closed == [record.id]
+            runtime._notify_task_finished(record, 'completed')
+            await drain_notifications(runtime)
+            assert len(transport.requests) == 3
+            message = request_json(transport.requests[-1][0])['content']
+            assert message == f'雪花，{EXISTING_RAID_MESSAGE}'
+        finally:
+            await runtime.stop()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('code', ['daily_failed', 'daily_timeout'])
+def test_raid_failure_message_never_reports_daily_or_secret_realm(monkeypatch, code):
+    async def scenario():
+        transport = QQTransport(token_response(), {'id': 'result-message'})
+        _, notifier = make_notifier(monkeypatch, transport)
+        await notifier.notify_task_finished('task', '测试', status='failed', main_task='team_raid',
+                                            secret_realm_completed=True, error_code=code)
+        message = request_json(transport.requests[-1][0])['content']
+        assert '十尾人柱力' in message and '日常' not in message and '秘境' not in message
+        await notifier.close()
     asyncio.run(scenario())
 
 
@@ -448,6 +503,26 @@ def test_notification_dependencies_cannot_fail_the_task_or_leak_secrets(monkeypa
     assert 'QQ' in caplog.text and 'RuntimeError' in caplog.text
     assert 'private-qq-secret' not in caplog.text
     assert 'private-db-password' not in caplog.text and 'private-db-host' not in caplog.text
+
+
+@pytest.mark.parametrize('status', ['completed', 'failed', 'expired'])
+def test_local_raid_practice_skips_qq_group_result(monkeypatch, tmp_path, status):
+    async def scenario():
+        record = record_with_ttl()
+        record.user_options = {'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'}
+        record.username = '雪花'
+        record.local_raid_login = True
+        record.daily_started_at = time.time()
+        runtime, _, queue, _ = make_runtime(tmp_path, monkeypatch, record, [])
+        _, notifications = enable_notifications(runtime, queue)
+        try:
+            runtime._notify_task_finished(record, status)
+            await drain_notifications(runtime)
+            assert notifications.attempts == []
+            assert not record._terminal_notification_scheduled
+        finally:
+            await runtime.stop()
+    asyncio.run(scenario())
 
 
 def test_pending_failure_session_retry_and_repeated_finish_do_not_repeat_message(monkeypatch, tmp_path):

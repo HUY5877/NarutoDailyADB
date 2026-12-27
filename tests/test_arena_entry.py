@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from naruto_daily.arena.entry import enter_arena
+from naruto_weekly.entry import enter_arena
 from naruto_daily.common import model_workflow
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError

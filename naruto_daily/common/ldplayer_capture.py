@@ -1,4 +1,4 @@
-"""秘境战斗期间使用雷电自带的截图接口。厂商库只在短期子进程内加载。"""
+"""雷电自带的截图接口。厂商库只在短期子进程内加载。"""
 from __future__ import annotations
 
 import ctypes
@@ -78,7 +78,7 @@ def _serve(folder: Path, serial: str):
             pixels = api.cap(screen)
             if not pixels:
                 break
-            sys.stdout.buffer.write(ctypes.string_at(pixels, FRAME_SIZE))
+            sys.stdout.buffer.write((ctypes.c_ubyte * FRAME_SIZE).from_address(pixels))
             sys.stdout.buffer.flush()
     finally:
         api.release(screen)
@@ -91,6 +91,7 @@ class FrameReader:
         self.process = process
         self.frames = Queue()
         self.previous = None
+        self.was_black = False
         self.failed = False
         self.reader = Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -99,11 +100,13 @@ class FrameReader:
         # 由读取线程关管道，避免主线程在退出超时后又卡在缓冲区的读取锁上。
         try:
             with self.process.stdout as pipe:
-                while True:
+                # 先等子进程开始写。直接 read(FRAME_SIZE) 会在空闲时也预留一整帧。
+                while pipe.peek(1):
                     data = pipe.read(FRAME_SIZE)
-                    if len(data) != FRAME_SIZE:
+                    if self.failed or len(data) != FRAME_SIZE:
                         break
                     self.frames.put(data)
+                    del data
         except (OSError, ValueError):
             pass
         finally:
@@ -111,9 +114,8 @@ class FrameReader:
 
     def _capture_offsets(self):
         yield from CAPTURE_OFFSETS
-        # 秘境回房时会短暂全黑。仅在常规复查仍重复后才检查像素，
         # 给黑屏转场多一次刷新机会，绝不把重复帧交给点击逻辑。
-        if self.previous and self.previous.count(0) == len(self.previous):
+        if self.was_black:
             yield .75
 
     def capture(self, timeout):
@@ -139,11 +141,15 @@ class FrameReader:
                 break
             if not data or time.monotonic() >= deadline:
                 break
-            if data != self.previous:
+            # 判重只保留一个整数。即使碰撞也只会多复查，不会复用旧图。
+            key = hash(data)
+            if key != self.previous:
                 if offset >= CAPTURE_OFFSETS[-1]:
                     LOGGER.info('雷电截图短暂停帧后已刷新，继续使用新画面')
-                self.previous = data
+                self.previous = key
+                self.was_black = data[0] == 0 and data.count(0) == len(data)
                 return data
+            del data
         else:
             LOGGER.info('雷电连续返回同一帧，关闭当前截图通道')
         self.failed = True

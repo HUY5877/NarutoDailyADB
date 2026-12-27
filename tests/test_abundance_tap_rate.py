@@ -4,7 +4,8 @@ from copy import deepcopy
 
 import pytest
 
-from naruto_daily.battle import run_battle, run_battle_without_first_skill, run_duel_battle
+from naruto_daily.battle import run_battle, run_battle_without_first_skill
+from naruto_weekly.battle import run_duel_battle
 from test_battle import Clock, Client, battle_config
 
 

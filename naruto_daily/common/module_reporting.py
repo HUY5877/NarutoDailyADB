@@ -6,7 +6,7 @@ from functools import wraps
 from typing import Callable, Iterator
 
 
-EXEMPT_MODULES = frozenset({'enter_secret_realm', 'handle_secret_realm'})
+EXEMPT_MODULES = frozenset({'enter_secret_realm', 'handle_secret_realm', 'handle_ten_tails'})
 _reporter: ContextVar[Callable[[dict], None] | None] = ContextVar('module_reporter', default=None)
 _modules: ContextVar[tuple[str, ...]] = ContextVar('active_modules', default=())
 

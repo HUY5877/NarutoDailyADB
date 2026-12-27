@@ -78,6 +78,46 @@ class _ListedInstance:
     name: str
     running: bool
     fully_stopped: bool
+    hwnd: int = 0
+    player_pid: int = 0
+
+
+def _shrink_window(state_dir: Path, player: _ListedInstance) -> None:
+    """只缩小本次启动的雷电外框，保持位置、焦点和 Android 分辨率。"""
+    if not player.hwnd or not player.player_pid:
+        return
+    config = state_dir / f"window-{player.index}.json"
+    try:
+        size = json.loads(config.read_text(encoding="utf-8"))
+        width, height = size["width"], size["height"]
+        if not all(type(n) is int and n > 0 for n in (width, height)):
+            raise ValueError
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, TypeError, KeyError):
+        _logger.warning("无法读取雷电 %d 号窗口尺寸，沿用原尺寸", player.index)
+        return
+
+    try:
+        import win32con
+        import win32gui
+        import win32process
+
+        hwnd = player.hwnd
+        if (win32process.GetWindowThreadProcessId(hwnd)[1] != player.player_pid
+                or win32gui.GetClassName(hwnd) != "LDPlayerMainFrame"
+                or win32gui.GetWindowPlacement(hwnd)[1] != win32con.SW_SHOWNORMAL):
+            return
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        if width > right - left or height > bottom - top or (width, height) == (right - left, bottom - top):
+            return
+        flags = (win32con.SWP_NOMOVE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
+                 | win32con.SWP_NOOWNERZORDER | win32con.SWP_ASYNCWINDOWPOS)
+        win32gui.SetWindowPos(hwnd, 0, 0, 0, width, height, flags)
+        _logger.info("已请求将雷电 %d 号桌面窗口缩至 %d×%d", player.index, width, height)
+    except Exception:
+        # 窗口可能在查询后被重建，桌面显示偏好不应中断登录。
+        _logger.warning("雷电 %d 号窗口暂时无法调整，继续启动", player.index)
 
 
 def configured_pool(values) -> LDPlayerManager | None:
@@ -324,7 +364,8 @@ class LDPlayerManager:
                     raise ValueError
                 # Android can still be at state 0 while the player or VM is starting.
                 stopped = state == "0" and all(pid.strip() in {"0", "-1"} for pid in fields[5:7])
-                rows.append(_ListedInstance(index, name, state != "0", stopped))
+                hwnd, pid = (int(s) if s.strip().isdecimal() else 0 for s in (fields[2], fields[5]))
+                rows.append(_ListedInstance(index, name, state != "0", stopped, hwnd, pid))
         except (ValueError, csv.Error):
             raise LDPlayerError("LDPlayer returned invalid instance information; update or restart LDPlayer.") from None
         return rows
@@ -718,6 +759,17 @@ class LDPlayerManager:
                 _logger.warning("雷电实例 %d 仍未启动，重试一次 launch", instance.index)
 
     def start(self, instance: LDPlayerInstance, deadline: float) -> str:
+        started = time.time()
+        next_report = started + 30
+
+        def report_wait(step: str) -> None:
+            nonlocal next_report
+            now = time.time()
+            if now >= next_report:
+                _logger.info("雷电 %d 号启动已等 %.0f 秒，正在等待%s，还可等 %.0f 秒",
+                             instance.index, now - started, step, max(0, deadline - now))
+                next_report = now + 30
+
         with self._exclusive(deadline):
             binding_key, bindings, current, mode = self._tracked(instance, deadline)
             if not current.running:
@@ -736,7 +788,9 @@ class LDPlayerManager:
                         if mode == "clone":
                             bindings[binding_key]["index"] = current.index
                         if current.running:
+                            _shrink_window(self.state_dir, current)
                             break
+                    report_wait("模拟器进入运行状态")
                     time.sleep(min(0.2, self._remaining(deadline)))
 
             while True:
@@ -753,6 +807,7 @@ class LDPlayerManager:
                         break
                 except LDPlayerError:
                     pass
+                report_wait("ADB 连接")
                 try:
                     time.sleep(min(0.2, self._remaining(deadline)))
                 except LDPlayerError:
@@ -783,6 +838,7 @@ class LDPlayerManager:
                     # itself reaches the deadline on the next iteration.
                     if last_problem != "resolution":
                         last_problem = "boot"
+                report_wait("屏幕分辨率达到 1920×1080" if last_problem == "resolution" else "安卓启动完成")
                 try:
                     time.sleep(min(0.2, self._remaining(deadline)))
                 except LDPlayerError:
@@ -797,6 +853,7 @@ class LDPlayerManager:
             instance.serial = serial
             bindings[binding_key]["serial"] = serial
             self._save_state(bindings, pool=mode == "pool")
+            _logger.info("雷电 %d 号已就绪，分辨率 1920×1080，用时 %.1f 秒", instance.index, time.time() - started)
             return serial
 
     def capture_apps_installed(self, instance: LDPlayerInstance, deadline: float) -> bool:
@@ -1110,6 +1167,8 @@ class LDPlayerManager:
                 binding["state"] = "idle"
                 binding["taskId"] = None
                 self._save_state(bindings, pool=True)
+                if current.running:
+                    _logger.info("任务 %s 收尾，已正常关闭雷电 %d 号并释放实例", task_id, index)
                 return
             bindings = self._load_state()
             binding = bindings.get(task_id)

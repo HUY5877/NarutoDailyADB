@@ -1,6 +1,10 @@
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+
+from naruto_daily.common.visual import VisualError
 from naruto_daily.fortune import handle_coin_fortune
 
 
@@ -104,3 +108,46 @@ def test_coin_fortune_returns_after_three_consecutive_missing_checks(caplog):
     assert summary.clicks == 0
     assert "连续 3 次未发现免费一次" in caplog.text
     assert "结束招财并交给后续动作返回主界面" in caplog.text
+
+
+@pytest.mark.parametrize("first_claimed", [False, True])
+def test_coin_fortune_stops_after_three_failed_confirmations(first_claimed):
+    client = FortuneClient()
+    free, missing = ((1260, 850), .92), (None, .21)
+    # 每轮都先看到免费。等待后两张截图都没有，不再取下一轮的坐标。
+    results = iter(([free, free] if first_claimed else []) + [free, missing, missing] * 3)
+    summary = handle_coin_fortune(client, fortune_action(), template_matcher=lambda *_: next(results),
+                                  sleep=lambda _: None)
+    assert client.taps == [(1260, 850)] * int(first_claimed)
+    assert summary.clicks == int(first_claimed)
+
+
+def test_coin_fortune_stops_when_the_next_button_is_paid():
+    client = FortuneClient()
+    summary = handle_coin_fortune(
+        client, fortune_action(), sleep=lambda _: None,
+        template_matcher=lambda *_: ((1261, 850), .92) if client.screenshot_count <= 2 else (None, .12),
+    )
+    assert summary.clicks == 1
+    assert client.taps == [(1261, 850)]
+
+
+@pytest.mark.parametrize("timeout,delay,screens", [(1, 0, 1), (4, 2, 2)])
+def test_coin_fortune_does_not_tap_after_timeout(monkeypatch, timeout, delay, screens):
+    client = FortuneClient()
+    action = dict(fortune_action(), timeout_seconds=timeout)
+    clock = [0.]
+    monkeypatch.setattr("naruto_daily.common.recognition.time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def match(*_):
+        if client.screenshot_count == 2:
+            clock[0] += delay
+        return (1261, 850), .92
+
+    def wait(seconds):
+        clock[0] += seconds
+
+    with pytest.raises(VisualError, match="超时"):
+        handle_coin_fortune(client, action, template_matcher=match, sleep=wait)
+    assert client.screenshot_count == screens
+    assert not client.taps

@@ -41,6 +41,19 @@ def test_secret_modules_are_exempt_but_nested_return_is_reported(monkeypatch):
     ]
 
 
+def test_long_team_raid_does_not_start_screenshot_diagnostics_or_end_daily(monkeypatch):
+    events, calls = [], []
+    monkeypatch.setattr(runner, 'handle_ten_tails', lambda *a, **kw: calls.append('raid'))
+    monkeypatch.setattr(runner, 'enter_secret_realm', lambda *a, **kw: calls.append('secret') or True)
+    with reporting.module_reporting(events.append):
+        result = ActionRunner(RecordingClient()).run([
+            {'type': 'handle_ten_tails', 'match_wait_seconds': 360},
+            {'type': 'enter_secret_realm'},
+        ])
+    assert calls == ['raid', 'secret'] and result.action_count == 2
+    assert not events
+
+
 def test_module_end_is_reported_on_failure_and_reporting_is_task_scoped():
     events = []
     with reporting.module_reporting(events.append):

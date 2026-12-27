@@ -14,7 +14,8 @@ from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import check_execution, current_execution, DailyDeadlineExceeded
 from naruto_daily.config import ConfigError
 from naruto_daily.runner import ActionRunner
-from naruto_daily.login_service import daily, ldplayer_worker, runtime as runtime_module
+from naruto_weekly import battle as weekly_battle
+from naruto_daily.login_service import ldplayer_worker, runtime as runtime_module
 from naruto_daily.login_service.models import parse_queue_task
 from naruto_daily.login_service.user_options import parse_user_options
 from test_login_service_daily import daily_action, session_for
@@ -55,7 +56,7 @@ def test_weekly_runs_only_its_entry_then_repeats_duel_for_forty_minutes(tmp_path
         calls.append(clock())
         clock.sleep(600)
         check_execution()
-    monkeypatch.setattr(daily, 'run_duel_battle', battle, raising=False)
+    monkeypatch.setattr(weekly_battle, 'run_duel_battle', battle)
     before = clock()
     assert session.run_daily(before + 60, on_arena_started=starts.append) == 2
     assert starts == [before + 45 + 2400]
@@ -77,7 +78,7 @@ def test_weekly_battle_is_one_monitored_module_for_the_whole_forty_minutes(tmp_p
         clock.sleep(600)
         check_execution()
 
-    monkeypatch.setattr(daily, 'run_duel_battle', battle)
+    monkeypatch.setattr(weekly_battle, 'run_duel_battle', battle)
     with module_reporting(events.append):
         session.run_daily(clock() + 60)
     weekly = [event for event in events if event['name'] == 'arena_weekly']
@@ -91,7 +92,7 @@ def test_weekly_does_not_hide_errors_before_its_deadline(tmp_path, monkeypatch, 
     session._logged_in = True
     def battle(*args, **kwargs):
         raise error
-    monkeypatch.setattr(daily, 'run_duel_battle', battle, raising=False)
+    monkeypatch.setattr(weekly_battle, 'run_duel_battle', battle)
     with pytest.raises(type(error)):
         session.run_daily(clock() + 60)
 
@@ -102,7 +103,7 @@ def test_adb_timeout_at_the_battle_deadline_is_a_normal_timed_finish(tmp_path, m
     def battle(*args, **kwargs):
         clock.sleep(2400)
         raise subprocess.TimeoutExpired('adb', 2400)
-    monkeypatch.setattr(daily, 'run_duel_battle', battle)
+    monkeypatch.setattr(weekly_battle, 'run_duel_battle', battle)
     assert session.run_daily(clock() + 60) == 2
 
 
@@ -233,14 +234,15 @@ def test_weekly_deadline_closes_instance_without_failure_hold_and_keeps_worker_r
     from test_login_service_daily_runtime import make_runtime as lifecycle_runtime, record_with_ttl
     from test_login_service_qq_notify import QQTransport, make_notifier, request_json, token_response
     from test_login_service_task_notifications import drain_notifications, enable_notifications
-    monkeypatch.setattr(runtime_module, 'ARENA_WEEKLY_SECONDS', .2)
+    # 子进程连发登录和开战消息，父进程先写登录状态。给慢机器留出写入时间。
+    monkeypatch.setattr(runtime_module, 'ARENA_WEEKLY_SECONDS', 1)
     monkeypatch.setattr(runtime_module, 'FAILED_INSTANCE_HOLD_SECONDS', 60)
     program = '''
 import json,sys,time
 message=json.loads(sys.stdin.readline())
 for event in message['events']:
     print(json.dumps(event),flush=True)
-print(json.dumps({'type':'arena_started','executionDeadline':time.time()+.2}),flush=True)
+print(json.dumps({'type':'arena_started','executionDeadline':time.time()+message['seconds']}),flush=True)
 time.sleep(60)
 '''
     async def scenario():
@@ -252,7 +254,8 @@ time.sleep(60)
         _, runtime._qq_notifier = make_notifier(monkeypatch, transport)
         async def child(current):
             return await runtime._run_child(current, [sys.executable, '-u', '-c', program],
-                                             {'events': SUCCESS_PROTOCOL[:3]}, daily=True)
+                                             {'events': SUCCESS_PROTOCOL[:3],
+                                              'seconds': runtime_module.ARENA_WEEKLY_SECONDS}, daily=True)
         monkeypatch.setattr(runtime, '_run_ldplayer', child)
         try:
             await asyncio.wait_for(runtime._process_record(record), 5)

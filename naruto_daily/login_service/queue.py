@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 
 from . import models
 from .models import HttpError, ISO_PATTERN, STATUSES, TaskRecord, UUID_PATTERN, parse_queue_task
+from .user_options import task_message
 
 if TYPE_CHECKING:
     from .config import ServiceConfig
@@ -36,6 +37,7 @@ SAFE_DRIVER_ERRORS = {
     "login_failed": "Could not confirm the game login.",
     "login_finish_timeout": "登录收尾期间已达到日常总时限（最多50分钟），任务已停止。",
     "login_finish_failed": "扫码授权已完成，但进入游戏失败，请重新申请。",
+    "raid_login_choice": "游戏要求选择圣诞袜，脚本已停止，未代选。请先在游戏内完成选择，再重新申请团本。",
     "daily_timeout": "已达到日常总时限（最多50分钟），任务已停止。",
     "daily_failed": "Could not complete the daily tasks.",
     "worker_stopped": "执行服务器已停止，任务执行中断，请重新申请。",
@@ -295,6 +297,8 @@ if ARGV[8] ~= '' then session.error = ARGV[8] end
 if ARGV[10] ~= '' then session.startedAt = ARGV[10] end
 if ARGV[11] ~= '' then session.authorizedAt = ARGV[11] end
 if ARGV[12] ~= '' then session.executionDeadline = tonumber(ARGV[12]) end
+-- 客户端收到完成状态就会停止轮询，跳过原因必须和终态一起写入。
+if target == 'completed' and ARGV[13] == '1' then session.raidAlreadyRunning = true end
 if terminal[target] then
     if session.finishedAt == nil or session.finishedAt == cjson.null then session.finishedAt = ARGV[9] end
     session.refreshRequestId = nil
@@ -614,14 +618,15 @@ return session.userId
         code = record.daily_error_code or ''
         if code not in SAFE_DRIVER_ERRORS and code not in {'protocol_error', 'instance_cleanup_failed'}:
             code = ''
-        error = SAFE_DRIVER_ERRORS.get(code, '')
+        error = task_message(record.user_options, code, SAFE_DRIVER_ERRORS.get(code, ''))
         changed = await self._call(
             'eval', _EXECUTION_SCRIPT, 3, self._run_key(record),
             f'{self.config.redis_queue_key}:refresh:{record.id}', self.config.redis_queue_key,
             *self._run_args(record), status, code, error,
             self._iso(models.time.time()), self._iso(record.daily_started_at),
             self._iso(record.authorized_at),
-            '' if record.execution_deadline is None else str(record.execution_deadline), record.attempt_id or '',
+            '' if record.execution_deadline is None else str(record.execution_deadline),
+            '1' if record.raid_already_running else '', record.attempt_id or '',
         )
         return bool(changed)
 
@@ -629,7 +634,8 @@ return session.userId
         changed = await self.set_execution_status(record, 'interrupted' if record.interruption_code else 'failed')
         if changed:
             record.status = 'failed'
-            record.error = SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR)
+            record.error = task_message(record.user_options, record.daily_error_code,
+                                        SAFE_DRIVER_ERRORS.get(record.daily_error_code, SAFE_TASK_ERROR))
             record._queue_payload = None
         return changed
 
@@ -642,7 +648,7 @@ return session.userId
             safe_error = error if error in allowed_errors else SAFE_TASK_ERROR
         code = record.daily_error_code if record.daily_error_code in SAFE_DRIVER_ERRORS else ''
         if status == "failed" and code:
-            safe_error = SAFE_DRIVER_ERRORS[code]
+            safe_error = task_message(record.user_options, code, SAFE_DRIVER_ERRORS[code])
         changed = await self._call(
             "eval", _STATUS_SCRIPT, 1, self._run_key(record),
             *self._run_args(record), 'waiting_scan' if status == 'qr_ready' else status, safe_error,
