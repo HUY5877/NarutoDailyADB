@@ -77,6 +77,29 @@ def _edge_feet(frame, *, full_ring=False):
         return x, y
 
 
+def _scroll_feet(frame, scroll):
+    """偶忍遮住中排脚圈时，仅在完整卷轴旁核对亮青弧与较暗的外圈。"""
+    field = frame.hsv[298:759]
+    bright = player_glow(field)
+    peak, x, y = field_circle(bright, PLAYER_RING)
+    if (peak < .23 or not (298 <= x <= 993 and 416 <= y <= 568)
+            or abs(scroll[0] - x) > 485 or not 30 <= scroll[1] - y <= 185):
+        return
+    dim = cv2.inRange(field, (85, 36, 158), (103, 255, 255))
+    score, u, v = field_circle(dim, PLAYER_RING)
+    if score < .37 or abs(x-u) > 18 or abs(y-v) > 12:
+        return
+    row = y - 298
+    arc = bright[row-40:row+41, x-100:x+101]
+    if (min(cv2.countNonZero(arc[:26, 25:-25]), cv2.countNonZero(arc[-26:, 25:-25])) < 180
+            or min(cv2.countNonZero(arc[:, :50]), cv2.countNonZero(arc[:, -50:])) < 275
+            or cv2.countNonZero(arc[28:-28, 45:-45]) > 65):
+        return
+    dim[row-54:row+55, x-120:x+121] = 0
+    if field_circle(dim, PLAYER_RING)[0] < .34:
+        return x, y
+
+
 def _covered_scroll(frame, previous=None):
     """右下技能键会挡住纸面。找外露的卷轴左端，并复核青边与下方金色光圈。"""
     scores = cv2.matchTemplate(frame.mask[474:635, 947:1140], markers()['war_scroll_edge'],
@@ -268,6 +291,8 @@ class PuppetGuard:
             scroll = self._recheck_scroll(frame, elapsed)
         if scroll:
             feet = verified_squad_feet(frame) or _edge_feet(frame)
+            if not feet and kind and not covered:
+                feet = _scroll_feet(frame, scroll)
             if not feet or (covered and (abs(scroll[0] - feet[0]) > 185 or not 25 < scroll[1] - feet[1] <= 230)):
                 return
             self.attempted = True
