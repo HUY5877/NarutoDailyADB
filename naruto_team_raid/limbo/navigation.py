@@ -4,7 +4,7 @@ from math import hypot
 from ..combat import HealthWatch
 from ..six_player import fallen_before_return
 from .vision import (
-    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, ghost_edge, left_exit_arc, player_ring, portal, respawn_feet,
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, current_tile, ghost_edge, left_exit_arc, player_ring, portal, respawn_feet,
     watching_offline,
 )
 
@@ -251,4 +251,12 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
         if not feet and .80 <= score < .88 and 180 < x < 930 and y > 735:
             return _vertical(way, attempt, feet, gate, False)
     steer = _horizontal if way in ('left', 'right') else _vertical
-    return steer(way, attempt, feet, gate, frame.attack_button)
+    move = steer(way, attempt, feet, gate, frame.attack_button)
+    # 二阶段中排空房的右门偏高。人物盖住箭头时，向下或平推会让本号继续抵着门下沿。
+    # 仅替换这几次尝试，保留已在上移的动作和下一轮寻门。
+    if (way == 'right' and not spawn and not camp and attempt in (2, 4, 5) and move[1] >= 810
+            and not frame.attack_button and feet and feet[0] >= 1240 and 515 <= feet[1] <= 590
+            and .65 <= gate[0] < .80 and gate[1] >= 1030 and 445 <= gate[2] <= 480
+            and frame.stage == 2 and current_tile(frame, 2) in ((1, 1), (2, 1))):
+        return (626, 548, 573) if feet[1] > 560 else (626, 670, 640)
+    return move

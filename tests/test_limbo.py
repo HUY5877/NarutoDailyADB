@@ -802,6 +802,50 @@ def test_cleared_ghost_rechecks_covered_left_gate_instead_of_repeating_down():
     assert plan.attempt == 0
 
 
+@pytest.mark.parametrize('attempt, tile, feet, gate, expected', [
+    (2, (2, 1), (1262, 573), (.73, 1247, 463), (626, 548, 573)),
+    (4, (2, 1), (1290, 549), (.71, 1057, 464), (626, 670, 640)),
+    (5, (1, 1), (1312, 558), (.77, 1056, 466), (626, 670, 640)),
+    (5, (1, 1), (1265, 566), (.75, 1247, 462), (440, 596, 284)),
+])
+def test_limbo_middle_row_leaves_the_covered_right_door_upwards(monkeypatch, attempt, tile, feet, gate, expected):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    ring(frame, *center(tile))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_two')
+    frame.attack_button = False
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    assert travel(frame, 'right', attempt) == expected
+
+
+@pytest.mark.parametrize('case', ['top', 'bottom', 'spawn', 'obscured', 'phase', 'active', 'far', 'high',
+                                  'low', 'clear', 'weak', 'other-height', 'other-side', 'later', 'left'])
+def test_limbo_right_door_correction_requires_an_empty_middle_room(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    f = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    if case != 'obscured':
+        tile = {'top': (1, 0), 'bottom': (2, 2), 'spawn': (0, 1)}.get(case, (2, 1))
+        ring(f, *center(tile))
+    stamp(f, 'map', (970, 120))
+    stamp(f, 'revive')
+    stamp(f, 'limbo_three' if case == 'phase' else 'limbo_two')
+    f.attack_button = case == 'active'
+    feet = {'far': (780, 550), 'high': (1260, 490), 'low': (1260, 660)}.get(case, (1260, 550))
+    gate = {'clear': (.91, 1250, 456), 'weak': (.49, 1240, 465), 'other-side': (.72, 860, 463),
+            'other-height': (.72, 1050, 536)}.get(case, (.72, 1240, 463))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    way, attempt = ('left' if case == 'left' else 'right'), (7 if case == 'later' else 2)
+    assert travel(f, way, attempt) == navigation._horizontal(way, attempt, feet, gate, f.attack_button)
+
+
 def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(monkeypatch):
     from naruto_team_raid.limbo import navigation
 
