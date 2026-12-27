@@ -1022,9 +1022,14 @@ def _gold_button_return(frame):
     if score < .42 or not (1100 <= x <= 1160 and 505 <= y <= 555):
         return
     arc = player_glow(frame.hsv[y-40:y+41, x-104:x+105])
-    if (cv2.countNonZero(arc[:24, 46:-46]) < 260 or cv2.countNonZero(arc[20:61, :55]) < 220
-            or cv2.countNonZero(arc[33:48, 63:146]) > 45):
+    if cv2.countNonZero(arc[20:61, :55]) < 220 or cv2.countNonZero(arc[33:48, 63:146]) > 45:
         return
+    top = cv2.countNonZero(arc[:24, 46:-46])
+    if top < 260:
+        # 角色脚下有扬尘时上弧只剩一小段，左侧转角必须在圆心上下都有连续亮色。
+        if (score < .46 or top < 190 or cv2.countNonZero(arc[10:40, 7:54]) < 260
+                or cv2.countNonZero(arc[40:75, 7:54]) < 260):
+            return
     dim[y-298-52:y-298+53, x-118:x+119] = 0
     if field_circle(dim, PLAYER_RING)[0] >= .35 or _gold_position(frame):
         return

@@ -1127,7 +1127,7 @@ def test_brothers_low_share_rechecks_gold_even_after_early_hit():
     assert fight.step(frame, 11, (480, 40)) is None
 
 
-def gold_by_skill_button(case=None):
+def gold_by_skill_button(case=None, *, short_upper=False):
     f = gold_scene(target=(1060, 536) if case == 'near' else None,
                    missing='gold' if case == 'silver' else None, fire=case == 'fire')
     f.attack_button = case != 'no_button'
@@ -1138,8 +1138,15 @@ def gold_by_skill_button(case=None):
     ring[546:, x-49:x+50] = 0
     f.hsv[ring > 0] = (102, 110, 172)
     if case != 'ally':
-        for part in (np.s_[497:521, x-18:x+18], np.s_[528:552, x-98:x-57]):
+        # 上弧被脚挡住时，左侧转角仍可见上下两段。
+        parts = ((np.s_[497:521, x-9:x+9], np.s_[509:568, x-98:x-57]) if short_upper else
+                 (np.s_[497:521, x-18:x+18], np.s_[528:552, x-98:x-57]))
+        for part in parts:
             f.hsv[part][ring[part] > 0] = (92, 136, 242)
+    if case == 'weak_left':
+        f.hsv[539:570, x-98:x-57] = (102, 110, 172)
+    if case == 'no_top':
+        f.hsv[497:521, x-17:x+18] = (102, 110, 172)
     if case == 'filled':
         f.hsv[531:545, x-37:x+38] = (92, 136, 242)
     if case == 'another':
@@ -1155,9 +1162,10 @@ def gold_by_skill_button(case=None):
     return f
 
 
-def test_gold_returns_from_button_when_damage_stalls_and_hits_are_across_field():
+@pytest.mark.parametrize('short_upper', [False, True])
+def test_gold_returns_from_button_when_damage_stalls_and_hits_are_across_field(short_upper):
     fight = SquadBattle(130, phase=3)
-    f = gold_by_skill_button()
+    f = gold_by_skill_button(short_upper=short_upper)
     for now in (5, 7, 8.2):
         assert fight.step(f, now, (480, 38)) is None
     dx, dy, ms = fight.step(f, 10.5, (480, 38))
@@ -1168,14 +1176,20 @@ def test_gold_returns_from_button_when_damage_stalls_and_hits_are_across_field()
 @pytest.mark.parametrize('case', ['near', 'silver', 'fire', 'no_button', 'flash', 'middle', 'ally',
                                   'filled', 'another', 'other_feet', 'both', 'no_hits', 'few', 'arrow',
                                   'puppets', 'not_low', 'after_fire'])
-def test_gold_button_does_not_override_uncertain_or_conflicting_evidence(case, monkeypatch):
-    f = gold_by_skill_button(case)
+@pytest.mark.parametrize('short_upper', [False, True])
+def test_gold_button_does_not_override_uncertain_or_conflicting_evidence(case, monkeypatch, short_upper):
+    f = gold_by_skill_button(case, short_upper=short_upper)
     if case == 'arrow':
         monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
     elif case == 'puppets':
         monkeypatch.setattr(f, 'has', lambda name, *_: name == 'war_puppet_hint')
     move = brothers_recovery(f, low_share=case != 'not_low', after_fire=case == 'after_fire')
     assert move in (None, 'blocked', 'attack')
+
+
+@pytest.mark.parametrize('case', ['weak_left', 'no_top'])
+def test_gold_short_upper_arc_needs_the_full_left_bend(case):
+    assert brothers_recovery(gold_by_skill_button(case, short_upper=True), low_share=True) is None
 
 
 @pytest.mark.parametrize('gold,hit', [(True, False), (True, True), (False, False), (False, True)])
