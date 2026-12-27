@@ -266,6 +266,28 @@ def _support_target(frame):
     return found
 
 
+def _asuma_dust_step(frame, feet):
+    """本号被推到左边时，落地扬尘会盖住下排红圈的上半截。"""
+    x, y = feet
+    if not (215 <= x <= 340 and 520 <= y <= 595) or frame.impact_flash:
+        return
+    area = frame.hsv[570:733, 270:950]
+    orange = cv2.inRange(area, (8, 85, 205), (32, 255, 255))
+    targets = []
+    for u, v, w, h, n in cv2.connectedComponentsWithStats(orange)[2][1:].tolist():
+        if not (108 <= w <= 158 and 14 <= h <= 27 and n >= .44*w*h
+                and 55 <= v <= 112 and 52 <= u and u+w+52 <= area.shape[1]):
+            continue
+        # 扁橙心上方紧贴横向浅色尘带，左右红边都要露出，排除火光和单边残影。
+        dust = cv2.inRange(area[v-20:v, u:u+w], (0, 0, 173), (179, 68, 255))
+        rim = cv2.inRange(area[v:v+34, u-52:u+w+52], (0, 105, 136), (9, 255, 255))
+        if (cv2.countNonZero(dust) >= .75 * dust.size
+                and min(cv2.countNonZero(rim[:, :52]), cv2.countNonZero(rim[:, -52:])) >= 320):
+            targets.append((270 + u + w//2, 570 + v))
+    if len(targets) == 1 and 130 <= targets[0][0] - x <= 470 and 63 <= targets[0][1] - y <= 158:
+        return approach(feet, targets[0])
+
+
 def asuma_portrait_step(frame, feet, *, checked=False):
     """阿斯玛落在下排时，队友和血条头像可能挡住红圈两端。只用上下红边都露出的橙心补纵向步。"""
     if not feet or not (390 <= feet[0] <= 1150 and 440 <= feet[1] <= 568):
@@ -500,7 +522,7 @@ def asuma_recovery(frame, previous, *, low=False, falling=False):
             return None, approach(feet, target)
         return None, None
     if feet:
-        step = asuma_portrait_step(frame, feet, checked=True)
+        step = asuma_portrait_step(frame, feet, checked=True) or _asuma_dust_step(frame, feet)
         if step:
             return None, step
         if not low and (abs(feet[0] - 720) > 380 or feet[1] >= 640):

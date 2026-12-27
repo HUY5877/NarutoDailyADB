@@ -757,6 +757,42 @@ def test_asuma_cannot_use_a_stale_or_ambiguous_ring_under_the_ultimate(case, mon
                       {'missing': None, 'progress': (480, 23)}.get(case, damage)) is None
 
 
+def asuma_dust_frame(case=None):
+    f = Frame(screen())
+    cv2.ellipse(f.hsv, (304, 568), (84, 28), 0, 0, 360, (92, 128, 234), 12)
+    for x in ([528, 784] if case == 'two' else [528]):
+        if case != 'dust':
+            f.hsv[625:650, x-105:x+105] = (17, 23, 226)
+        if case != 'left':
+            f.hsv[650:679, x-103:x-72] = (4, 148, 196)
+        if case != 'right':
+            f.hsv[650:679, x+72:x+103] = (4, 148, 196)
+        if case != 'core':
+            f.hsv[650:670, x-72:x+72] = (19, 118, 235)
+    if case == 'fire':
+        f.hsv[626:685, 411:651] = (16, 188, 242)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+def test_asuma_after_knockback_aims_below_dust_instead_of_up_towards_center():
+    fight = SquadBattle(130, phase=3)
+    fight.last_move = 1.4
+    for t in (2.5, 4):
+        assert fight.step(Frame(screen()), t, (386, 0)) is None
+    dx, dy, ms = fight.step(asuma_dust_frame(), 5.6, (386, 0))
+    assert 480 <= dx <= 550 and dy >= 958 and 415 < ms < 636
+    assert fight.step(asuma_dust_frame(), 6.8, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'core', 'dust', 'fire', 'two', 'flash', 'far', 'same_row'])
+def test_asuma_dust_requires_unique_half_ring_below_own_feet(case):
+    from naruto_team_raid.shinobi_war.battle import _asuma_dust_step
+    feet = {'far': (912, 565), 'same_row': (299, 644)}.get(case, (304, 568))
+    assert _asuma_dust_step(asuma_dust_frame(case), feet) is None
+
+
 def dim_button_frame(x=1312, *, bright=False, case=None):
     f = Frame(screen())
     f.feet = None
