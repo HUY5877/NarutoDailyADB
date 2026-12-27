@@ -56,12 +56,25 @@ def swords_entry(frame, elapsed, last_move):
     if first != (386, 0):
         # 开场排行逐行滑入。首行未到位时只在第一次走位前复读，三行都要看清 0.00%。
         if (first is not None or last_move is not None or elapsed >= 1.8
-                or any(RaidMember._bar_at(frame, y) != (y, 0) for y in (396, 433, 480))):
+                or any(RaidMember._bar_at(frame, y) != (y, 0) for y in (396, 480))):
+            return
+        # 前两名换位时第二行会上浮。正常位置有伤害时不能拿上方的零覆盖它。
+        second = RaidMember._bar_at(frame, 433)
+        if second != (433, 0) and (second is not None or RaidMember._bar_at(frame, 418) != (418, 0)):
             return
     target = _swords_summon(frame)
     if not target:
         return
     feet = verified_squad_feet(frame)
+    if (feet and feet[0] > 580 and last_move is None and elapsed < 1.8
+            and target[0] > 900 and target[1] >= 600):
+        # 棺木蓝光擦到前排队友的暗圈时，复核后方出生位上更清晰的本号小圈。
+        x, y = feet
+        light = player_glow(frame.hsv[y-29:y+30, x-76:x+77])
+        small = small_player_feet(frame, .48)
+        if (cv2.countNonZero(light) < 250 and small and 350 <= small[0] <= 480
+                and 590 <= small[1] <= 625 and x - small[0] > 150):
+            feet = small
     if feet and 350 <= feet[0] <= 580 and 445 <= feet[1] <= 625 and target[0] - feet[0] > 145:
         # 先前按默认出生点走过，但仍明显在上排时，趁首领还在出场只补一次纵向偏差。
         if last_move is None or (elapsed - last_move > 1.2 and target[1] - feet[1] > 95):

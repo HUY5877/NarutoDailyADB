@@ -1810,6 +1810,31 @@ def test_swords_shifted_first_row_does_not_assume_unknown_or_nonzero_is_zero(cas
     assert swords_entry(f, 1.8 if case == 'late' else 1.36, 1.16 if case == 'previous' else None) is None
 
 
+@pytest.mark.parametrize('case', [
+    None, 'first_missing', 'second_missing', 'last_missing', 'hit', 'other_hit', 'strong', 'late', 'repeat',
+])
+def test_swords_crossing_names_and_a_dim_teammate_near_the_summon(case, monkeypatch):
+    from naruto_team_raid.shinobi_war import battle
+    f = summons_at(1020, bottom=633, feet=(406, 620))
+    f.mask[360:515, 161:229] = 0
+    for name, row in zip(('first', 'second', 'last'), (400, 418, 480)):
+        if case != name + '_missing':
+            f.mask[row:row+19, 166:217] = markers()['zero_damage']
+    if case in ('hit', 'other_hit'):
+        row = 418 if case == 'hit' else 433
+        f.bgr[row+25:row+35, 32:221] = (17, 91, 223)
+    # 蓝色冲击波擦过队友脚圈，常规定位落在队友身上。本号小圈仍然清晰。
+    f.hsv[621:631, 701:718] = (92, 170, 243)
+    if case == 'strong':
+        cv2.ellipse(f.hsv, (663, 639), (62, 20), 0, 0, 360, (92, 170, 243), 9)
+    monkeypatch.setattr(battle, 'verified_squad_feet', lambda _: (663, 639))
+    move = battle.swords_entry(f, 1.9 if case == 'late' else 1.59, 1.2 if case == 'repeat' else None)
+    if case is None:
+        assert move and move[0] > 570 and abs(move[1]-826) < 15 and move[2] > 900
+    else:
+        assert move is None
+
+
 def test_swords_entry_approaches_current_summon_before_casting():
     from naruto_team_raid.shinobi_war.battle import _swords_summon
 
