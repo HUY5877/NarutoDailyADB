@@ -353,7 +353,9 @@ def main(
                 # Receiving a database row is not game authorization. The same
                 # instance must return to the game through the selected channel.
                 capture_session.prepare_login()
+                phase = "game"
                 manager.launch_game(instance, package, deadline)
+                phase = "login"
                 if local_auth is None:
                     capture_session.inject(authorization)
                 else:

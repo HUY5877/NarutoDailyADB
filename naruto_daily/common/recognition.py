@@ -119,14 +119,14 @@ class ImageRecognition:
         return best
 
     def check(self, probe: Callable[[bytes], T], found: Callable[[T], bool], name: str,
-              *, deadline: float = float("inf")) -> T:
+              *, deadline: float = float("inf"), screenshot: Callable[[], bytes] | None = None) -> T:
         def observe():
             execution = current_execution()
             if execution is not None:
                 execution.remaining()
             self._checking += 1
             try:
-                result = probe(self.client.screenshot())
+                result = probe(self.client.screenshot() if screenshot is None else screenshot())
             finally:
                 self._checking -= 1
             if execution is not None:

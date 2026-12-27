@@ -574,7 +574,9 @@ def test_child_receives_only_selected_capture_configuration(monkeypatch, channel
 
 
 @pytest.mark.parametrize('channel', ['android_qq', 'ios_qq'])
-def test_worker_captures_before_opening_game_and_requires_game_authorization(monkeypatch, tmp_path, channel):
+@pytest.mark.parametrize('failure', [None, 'launch', 'inject'])
+def test_worker_captures_before_opening_game_and_requires_game_authorization(
+        monkeypatch, tmp_path, channel, failure):
     from naruto_daily.login_service import ldplayer_worker
     from test_login_service_ldplayer_worker import daily_dependencies, invoke, request, PNG
     calls = []
@@ -584,6 +586,10 @@ def test_worker_captures_before_opening_game_and_requires_game_authorization(mon
             assert instance == 'bound-instance'
             calls.append('probe')
             return True
+        def launch_game(self, instance, package, deadline):
+            super().launch_game(instance, package, deadline)
+            if failure == 'launch':
+                raise dependencies[1]('游戏启动失败')
     dependencies[0] = Manager
     class Capture:
         def __init__(self, device, **kwargs):
@@ -600,6 +606,8 @@ def test_worker_captures_before_opening_game_and_requires_game_authorization(mon
         def inject(self, authorization):
             assert authorization == 'authorization'
             calls.append('inject')
+            if failure == 'inject':
+                raise RuntimeError('authorization failed')
     class Daily:
         def __init__(self, **kwargs):
             calls.append('daily_config')
@@ -614,6 +622,12 @@ def test_worker_captures_before_opening_game_and_requires_game_authorization(mon
     monkeypatch.setattr(ldplayer_worker, '_load_daily_session', lambda: Daily)
     code, events = invoke(monkeypatch, request(loginType=channel, captureUserId=USER, captureAttemptId=ATTEMPT,
         dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=600), tuple(dependencies))
+    if failure:
+        assert code == 1 and calls[-1] == failure
+        expected = 'game_launch_failed' if failure == 'launch' else 'login_failed'
+        assert [event for event in events if event['type'] != 'log'][-2:] == [
+            {'type': 'scan_captured'}, {'type': 'error', 'code': expected}]
+        return
     assert code == 0
     assert calls == ['allocate', 'start', 'daily_config', 'probe', 'capture_config', 'capture_qr',
                      'database_capture', 'reset_login', 'launch', 'inject', 'game_authorization',

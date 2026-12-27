@@ -20,7 +20,8 @@ from .hud import (can_close_victory, dialog_visible, gray_frame, has_dialog, loc
 from .pre_battle import BattlePreparation, prepare_secret_battle
 from .deployment import wait_after_deploy
 from .result_detection import reward_under_lightning, secret_failure_visible
-from .result_fallback import LOCAL_PRIORITY, SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback
+from .result_fallback import (LOCAL_PRIORITY, SECRET_RESULT_FALLBACK_INTERVAL, observe_result_fallback,
+                              result_screenshot)
 from .ninja_selection import find_ninja_selection_return
 from .memory import check_memory, wait_for_windows_memory
 
@@ -140,7 +141,8 @@ def finish_secret_result(client, images, action, *, exited_battle=False, result_
 
     def check():
         return images.check(probe, lambda state: state is not None,
-                            '秘境结算返回或房间', deadline=deadline)
+                            '秘境结算返回或房间', deadline=deadline,
+                            screenshot=lambda: result_screenshot(client, images, deadline))
 
     round_number = 0
     while images.elapsed < deadline:

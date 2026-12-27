@@ -121,6 +121,92 @@ def finish(device, model, clock, **kwargs):
     return images
 
 
+@pytest.mark.parametrize('first, reads', [
+    ('reward', 0),       # 第一次取图
+    ('unknown', 1),      # 一秒后的本地补查
+    ('result', 1),       # 点击返回前的复查
+    ('ninja_selection', 1),
+])
+def test_result_pressure_stops_before_the_next_picture(monkeypatch, caplog, first, reads):
+    from naruto_daily.secret_realm import memory
+    clock, device = Clock(), Device(first)
+    cleared = []
+    monkeypatch.setattr(memory, 'clear_frame_cache', lambda: cleared.append(True))
+    monkeypatch.setattr(memory, '_windows_memory_mib',
+                        lambda: (8192, 255 if len(device.frames) >= reads else 4096))
+    with pytest.raises(handler.NonRetryableVisualError, match='Windows 内存不足'):
+        finish(device, Model(caplog), clock)
+    assert len(device.frames) == reads and not device.taps
+    assert cleared == [True]
+
+
+def test_room_replaces_result_during_memory_wait(monkeypatch, caplog):
+    from naruto_daily.secret_realm import memory
+    clock, device = Clock(), Device('result')
+    samples = iter([(4096, 2048), (4096, 227), (4096, 1200)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+
+    def wait(seconds):
+        clock.sleep(seconds)
+        if seconds == 1:
+            device.page = 'room'
+
+    images = ImageRecognition(device, matcher, sleep=wait)
+    handler.finish_secret_result(device, images, config(), model=Model(caplog), clock=clock)
+    assert device.frames == [b'result:1', b'room:2']
+    assert images.elapsed == pytest.approx(1.1)
+    assert not device.taps
+
+
+def test_memory_wait_that_uses_up_result_time_never_reads_or_clicks(monkeypatch, caplog):
+    from naruto_daily.secret_realm import memory
+    clock, device = Clock(), Device('failure')
+    samples = iter([(4096, 300), (4096, 3000)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+    images = ImageRecognition(device, matcher, sleep=clock.sleep)
+    with pytest.raises(VisualError, match='结算.*超时'):
+        handler.finish_secret_result(device, images, config(timeout_seconds=.5), model=Model(caplog))
+    assert not device.taps and not device.frames
+
+
+@pytest.mark.parametrize('before', [0, 1, 2])
+def test_fallback_checks_memory_before_request_refresh_and_recheck(monkeypatch, caplog, before):
+    from naruto_daily.secret_realm import memory
+    clock, device = Clock(), Device()
+    monkeypatch.setattr(memory, '_windows_memory_mib',
+                        lambda: (4096, 180 if len(device.frames) >= before else 2000))
+
+    def request(frame, kwargs):
+        kwargs['refresh_image']()
+        return {'page': 'reward'}
+
+    model = Model(caplog, request)
+    images = ImageRecognition(device, matcher, sleep=clock.sleep)
+    with pytest.raises(handler.NonRetryableVisualError, match='Windows 内存不足'):
+        observe_result_fallback(device, images, model, probe=local_probe, deadline=10, clock=clock)
+    assert len(device.frames) == before and not device.taps
+    assert len(model.calls) == int(before > 0)
+
+
+def test_fallback_memory_wait_during_refresh_counts_once(monkeypatch, caplog):
+    from naruto_daily.secret_realm import memory
+    clock, device = Clock(), Device()
+    samples = iter([(4096, 2048), (4096, 300), (4096, 1200), (4096, 1200)])
+    monkeypatch.setattr(memory, '_windows_memory_mib', lambda: next(samples))
+
+    def request(frame, kwargs):
+        clock.sleep(.25)
+        assert kwargs['refresh_image']() == b'unknown:2'
+        device.page = 'room'
+        return {'page': 'reward'}
+
+    images = ImageRecognition(device, matcher, sleep=clock.sleep)
+    answer = observe_result_fallback(device, images, Model(caplog, request),
+                                     probe=local_probe, deadline=10, clock=clock)
+    assert answer == ('room', None) and not device.taps
+    assert images.elapsed == clock.now == 1.25
+
+
 def test_first_fallback_is_round_ten_and_local_rechecks_do_not_count(caplog):
     clock, device = Clock(), Device()
     model = Model(caplog, lambda *_: {'page': 'room'})

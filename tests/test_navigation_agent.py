@@ -306,10 +306,31 @@ def test_http_retries_refresh_frame_without_replaying_moves(retry_waits):
 
 
 def test_agent_sdk_does_not_add_retries_after_shared_limit(retry_waits):
+    from naruto_daily.llm.diagnostics import is_model_api_failure
+
     device = Device()
     model = Model([{'http_status': 429}] * 4)
-    with pytest.raises(AgentError):
+    with pytest.raises(AgentError) as stopped:
         run(device, model)
+    assert is_model_api_failure(stopped.value)
     assert len(model.requests) == 4
     assert retry_waits == [10, 10, 10]
     assert device.events == ['screenshot'] * 4
+
+
+def test_scoped_navigation_preserves_request_error_for_task_retry(monkeypatch):
+    from naruto_daily.common.execution import execution_scope
+    from naruto_daily.llm.agent import compat_runner
+    from naruto_daily.llm.transport import MultimodalRequestError
+
+    failure = MultimodalRequestError('请求失败', status_code=429, retryable=True)
+
+    def fail(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(compat_runner, 'run_agent', fail)
+    device = Device()
+    with execution_scope(60, clock=lambda: 0), pytest.raises(MultimodalRequestError) as caught:
+        run(device, Model([]))
+    assert caught.value is failure
+    assert device.events == []

@@ -181,6 +181,105 @@ def test_lightning_effect_is_not_the_player_and_does_not_mask_the_real_ring():
     assert abs(x-270) < 6 and abs(y-438) < 6
 
 
+def _search_after_flash():
+    plan = Strategy('雷霆秘境')
+    plan.opening = 1
+    plan.progress_at = plan.last_enemy = 1
+    plan.last_move = 7.5
+    return plan
+
+
+@pytest.mark.parametrize('x, y, cue', [
+    (262, 452, dict(bolt_y=463)),
+    (725, 476, dict(bolt_y=452)),
+    (78, 300, dict(danger=447)),
+    (852, 310, dict(danger=448)),
+])
+def test_thunder_checks_a_single_edge_flash_before_a_long_walk(x, y, cue):
+    plan = _search_after_flash()
+    plan.decide(Scene(bolt_y=cue.get('bolt_y')), 10)
+    spot = Scene(player=(x, y), danger=cue.get('danger'))
+    assert not plan.decide(spot, 10.9).move
+    assert not plan.decide(Scene(), 11.05).move
+    direction = 1 if x < 480 else -1
+    assert plan.decide(spot, 11.2).move == (direction, 0, 1580)
+
+
+@pytest.mark.parametrize('age, y, expected', [
+    (1.1, 476, None),
+    (1.1, 477, (1, 0, 1580)),
+    (1.3, 452, (1, 0, 1580)),
+    (1.1, 391, (1, 0, 1580)),
+])
+def test_thunder_bolt_only_delays_a_nearby_edge_sighting(age, y, expected):
+    plan = _search_after_flash()
+    plan.decide(Scene(bolt_y=452), 10)
+    assert plan.decide(Scene(player=(174, y)), 10+age).move == expected
+
+
+@pytest.mark.parametrize('point, age', [((129, 337), .12), ((250, 300), .15), ((84, 300), .5)])
+def test_thunder_does_not_confirm_a_different_or_stale_edge_flash(point, age):
+    plan = _search_after_flash()
+    plan.decide(Scene(player=(78, 300), danger=447), 10.7)
+    assert not plan.decide(Scene(player=point, danger=448), 10.7+age).move
+
+
+def test_thunder_does_not_reuse_the_flash_when_it_disappears():
+    plan = _search_after_flash()
+    plan.decide(Scene(player=(78, 300), danger=447), 11)
+    assert not plan.decide(Scene(), 12.7).move
+    assert plan.decide(Scene(), 13.1).move == (-1, 0, 760)
+
+
+def test_thunder_recovers_the_real_side_after_a_false_left_arc():
+    plan = _search_after_flash()
+    plan.decide(Scene(player=(78, 300), danger=447), 10.75)
+    assert plan.decide(Scene(player=(875, 461)), 11).move == (-1, 0, 1580)
+
+
+def test_thunder_does_not_ignore_a_warning_on_the_suspect_ring():
+    plan = _search_after_flash()
+    plan.decide(Scene(bolt_y=460), 10)
+    assert plan.decide(Scene(player=(262, 452), danger=450), 10.9).move == (0, -1, 565)
+
+
+def test_thunder_can_still_escape_on_a_suspect_ring():
+    plan = _search_after_flash()
+    plan.last_hp = 62
+    plan.decide(Scene(bolt_y=460), 10)
+    assert plan.decide(Scene(player=(262, 452), hp=54, substitute=True), 10.9).keys == ('替身',)
+
+
+@pytest.mark.parametrize('x, previous, move', [
+    (262, 1, (-1, 0, 760)), (816, -1, (1, 0, 760)),
+    (262, -1, None), (816, 1, None),
+])
+def test_thunder_reverses_a_recent_failed_step_only_under_attack(x, previous, move):
+    plan = _search_after_flash()
+    plan.last_move_horizontal = True
+    plan.facing = previous
+    plan.health.extend([55, 55, 55])
+    plan.last_hp = 55
+    assert plan.decide(Scene(hp=49, substitute=True), 9.65).keys == ('替身',)
+    plan.decide(Scene(bolt_y=463, hp=49), 10)
+    assert plan.decide(Scene(player=(x, 452)), 10.9).move == move
+
+
+@pytest.mark.parametrize('change', ['still', 'old', 'vertical', 'safe', 'warning'])
+def test_thunder_does_not_turn_from_an_old_move_or_warning(change):
+    plan = _search_after_flash()
+    plan.last_move_horizontal = change != 'vertical'
+    plan.facing = 1
+    plan.last_dodge = 9.65
+    plan.under_attack_until = 10 if change == 'safe' else 12
+    plan.decide(Scene(bolt_y=463), 10)
+    if change == 'old':
+        plan.last_move = 5
+    spot = (262, 452) if change != 'still' else None
+    danger = 344 if change == 'warning' else None
+    assert not plan.decide(Scene(player=spot, danger=danger), 10.9).move
+
+
 @pytest.mark.parametrize('x, direction', [(130, 1), (854, -1)])
 def test_thunder_search_uses_recent_feet_instead_of_randomly_retreating(x, direction):
     plan = Strategy('雷霆秘境')

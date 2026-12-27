@@ -15,6 +15,10 @@ from naruto_daily.llm.diagnostics import is_model_api_failure, model_request_con
 LOGGER = logging.getLogger('naruto_daily')
 
 
+class ObservationLimitExceeded(VisualError):
+    """当前观察已用完显式指定的识别次数，调用方可以执行恢复操作。"""
+
+
 class ModelWorkflow:
     def __init__(self, client, action, *, model=None, template_matcher=find_template_in_png,
                  asset_root=Path('.'), sleep=time.sleep):
@@ -35,7 +39,7 @@ class ModelWorkflow:
             raise VisualError('日常页面处理超时，已停止点击')
         return remaining
 
-    def read(self, name, prompt, validate, *, timeout=None):
+    def read(self, name, prompt, validate, *, timeout=None, max_attempts=None):
         deadline = (None if timeout is None or current_execution() is not None
                     else self.elapsed() + min(timeout, self.remaining()))
 
@@ -47,9 +51,10 @@ class ModelWorkflow:
                     raise VisualError(f'{name}识别超时，已停止')
             return remaining
 
-        # An uncertain frame is recoverable within the shared daily deadline.
-        # Keep the local call cap for standalone observations without that budget.
-        max_calls = None if current_execution() is not None else self.action['multimodal']['max_calls']
+        # 有明确恢复路径的观察可单独限制次数，其他日常观察仍共用总时限。
+        max_calls = max_attempts
+        if max_calls is None and current_execution() is None:
+            max_calls = self.action['multimodal']['max_calls']
         for attempt in count(1):
             remaining_budget()
             attempt_started = time.monotonic()
@@ -89,7 +94,11 @@ class ModelWorkflow:
                             '已达重试上限，停止识别' if exhausted else
                             '总时限内继续确认，1秒后重新截图' if max_calls is None else '将重新截图重试')
                 if exhausted:
-                    raise VisualError(f'{name}多次识别未确认，已停止：{exc}') from exc
+                    message = f'{name}多次识别未确认，已停止：{exc}'
+                    if max_attempts is not None:
+                        remaining_budget()  # 已超时的观察不能触发恢复操作。
+                        raise ObservationLimitExceeded(message) from exc
+                    raise VisualError(message) from exc
                 self.images.sleep(min(1, remaining_budget()))
 
     def tap(self, point):

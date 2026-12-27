@@ -128,6 +128,13 @@ def break_barrier(plan, s, t):
     return strike('先压制结界偶忍', '大招', '二技能', '一技能', '普攻')
 
 
+def stay_near_wall(plan, s, t, chase):
+    # 墙不完整，只拦住背离近墙的追击。原地出招、对行和仍能打到的敌人都不干预。
+    if chase.move and chase.move[0] < 0 and (not s.enemy or t-plan.progress_at > 4):
+        return walk('向右贴近冰墙', 1, 0, 150)
+    return chase
+
+
 def search(plan, s, t, side):
     # 还在攻击距离内时，最多向近墙挪一步，别按丢失目标的方向长走。
     if s.player and s.barrier and not (s.enemy or s.arrow):

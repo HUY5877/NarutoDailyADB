@@ -119,6 +119,77 @@ def test_once_replays_room_to_reward_and_back_without_a_second_deploy(monkeypatc
     assert replay.taps == [(1787, 921), (209, 1010), (960, 900)]
 
 
+@pytest.mark.parametrize('realm, signals, response', [
+    ('烈炎秘境', {}, ('swipe', 192, 690, 1020)),
+    ('罡体秘境', {}, ('swipe', 192, 960, 1070)),
+    ('阴阳秘境', {}, ('swipe', 327, 960, 1400)),
+    ('毒风秘境', {}, ('swipe', 327, 690, 730)),
+    ('落岩秘境', {}, ('swipe', 327, 960, 240)),
+    ('雷霆秘境', {'cue': 'needle'}, ('swipe', 327, 960, 485)),
+    ('水牢秘境', {'trapped': True, 'substitute': True}, ('tap', 1302, 965)),
+])
+def test_solo_task_uses_confirmed_map_before_input_and_returns_after_reward(
+        monkeypatch, realm, signals, response):
+    """真实执行任务、读图名和结算。只给战斗提供固定站位与机制，核对设备最终收到的指令。"""
+    from functools import partial
+
+    from naruto_daily.runner import ActionRunner
+    from naruto_daily.secret_realm import combat
+    from naruto_daily.secret_realm.vision import Scene
+    from test_secret_combat import battle_frame
+
+    room, cards, reward = [
+        (FIX / f'secret_{name}.png').read_bytes()
+        for name in ('reward_room', 'result', 'reward_overlay')
+    ]
+    fight = battle_frame(realm)
+    events = []
+
+    class Replay:
+        page = room
+        elapsed = 0
+        frames = 0
+
+        def screenshot(self):
+            return self.page
+
+        def battle_screenshot(self):
+            self.frames += 1
+            assert self.frames < 10
+            self.elapsed += .55
+            return self.page
+
+        def tap(self, x, y):
+            events.append(('tap', x, y))
+            if self.page == fight:
+                self.page = cards
+            else:
+                self.page = {room: fight, cards: reward, reward: room}[self.page]
+
+        def swipe(self, start_x, start_y, x, y, ms):
+            assert self.page == fight and (start_x, start_y) == (327, 825)
+            events.append(('swipe', x, y, ms))
+            self.page = cards
+
+        def complete_json(self, frame, *args, **kwargs):
+            assert frame == room
+            return {'page': 'room', 'tickets': 5}
+
+    def observe(screen, gray, name):
+        assert name == realm and device.frames >= 2
+        return Scene(player=(270, 338), hp=100, **signals)
+
+    device = Replay()
+    monkeypatch.setattr(handler, 'MultimodalClient', lambda *a, **kw: device)
+    monkeypatch.setattr(handler, 'run_battle', partial(combat.run_battle, clock=lambda: device.elapsed))
+    monkeypatch.setattr(combat, 'observe', observe)
+    runner = ActionRunner(device, asset_root=ROOT, sleep=lambda _: None,
+                          user_options={'secretRealmMode': 'once'}, resume_secret_room=True)
+    runner.run([action()])
+    assert events == [('tap', 1787, 921), response, ('tap', 209, 1010), ('tap', 960, 900)]
+    assert device.page == room
+
+
 def test_native_result_capture_verifies_the_outcome_and_does_not_authorize_unknown_pages():
     checked = []
 

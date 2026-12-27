@@ -272,6 +272,99 @@ def test_fire_prefers_nearest_side_only_if_vertical_space_is_tight(x, y, center,
     assert not plan.decide(seen, 82.6).move
 
 
+def covered_circle_scene(x, y=278, *, blue=True, bar=True, stripe=False, row=0):
+    screen = np.full((540, 960, 3), (30, 40, 86), np.uint8)
+    cv2.ellipse(screen, (480, y), (183, 53), 0, 0, 360, (12, 29, 93), 22)
+    # 暗红下弧和背景熔岩有重合，形成断续的横向预警。真正的长直边不能按圆圈处理。
+    center = row or y+43
+    for left in (284, 398, 512):
+        screen[center-8:center+8, left:left+92] = (35, 44, 106)
+    if stripe:
+        screen[center-22:center+22, 62:796] = (10, 46, 149)
+    if blue:
+        screen[y+10:y+16, x-12:x+12] = (227, 177, 46)
+    if bar:
+        screen[494:506, 185:537] = (9, 30, 186)
+    return observe(screen, blank(), '烈炎秘境')
+
+
+@pytest.mark.parametrize('x, direction', [(280, -1), (680, 1)])
+def test_fire_landing_seen_through_skill_uses_recent_side(x, direction):
+    seen = covered_circle_scene(x)
+    assert seen.boss_bar and seen.player is None and seen.danger
+    assert seen.fire_center_x == pytest.approx(480, abs=6)
+    plan = middle_lane()
+    plan.last_position = x, 278
+    assert plan.decide(seen, 12).move == (direction, 0, 310)
+    assert plan.last_position == (x, 278)
+    assert not plan.decide(seen, 12.2).move
+
+
+@pytest.mark.parametrize('change', [dict(stripe=True), dict(blue=False), dict(bar=False), dict(row=370)])
+def test_fire_landing_requires_visible_rim_and_no_straight_lane(change):
+    seen = covered_circle_scene(280, **change)
+    assert seen.danger and seen.player is None
+    assert seen.fire_center_x is None
+
+
+@pytest.mark.parametrize('x, y, delay', [
+    (270, 277, .21), (685, 282, .125), (686, 413, .22), (315, 281, .39), (245, 282, .32),
+])
+def test_fire_rim_only_changes_one_dodge(x, y, delay):
+    at = 14
+    plan = middle_lane(at)
+    plan.last_position = x, y
+    plan.position_at = at-delay
+    seen = Scene(hp=41, danger=y+18, fire_center_x=480, boss_bar=True)
+    expected = (-1 if x < 480 else 1, 0, 310)
+    assert plan.decide(seen, at).move == expected
+    assert plan.last_fire == (at, y+18)
+    assert plan.facing == expected[0]
+    assert plan.position_at == at-delay
+    assert plan.decide(seen, at+1.31).move is None
+
+
+@pytest.mark.parametrize('x, y, delay, escape, at', [
+    (270, 277, .41, 0, 14), (270, 277, .15, 13.75, 14), (270, 277, .15, 0, 8.8),
+    (316, 277, .15, 0, 14), (244, 277, .15, 0, 14), (270, 365, .15, 0, 14),
+])
+def test_fire_uncertain_side_keeps_vertical_dodge(x, y, delay, escape, at):
+    plan = middle_lane(at)
+    plan.last_position, plan.position_at = (x, y), at-delay
+    plan.last_escape = escape
+    seen = Scene(boss_bar=True, danger=y+24, fire_center_x=480)
+    # 靠近上边界时仍向下，位于中排时向上。
+    assert plan.decide(seen, at).move == (0, 1 if y < 285 else -1, 610)
+
+
+def test_fire_rim_does_not_override_an_intervening_move_or_add_a_warning():
+    for moved, danger in [(True, 320), (False, None), (False, 413)]:
+        plan = middle_lane()
+        plan.last_position = (270, 277)
+        if moved:
+            plan.last_move = 11.92
+        assert plan.decide(Scene(danger=danger, fire_center_x=480), 12).move is None
+
+
+def test_fire_rim_never_displaces_cleanse_or_substitution():
+    for params, key in [(dict(scroll=True, cursed=True), '特殊秘卷'), (dict(substitute=True), '替身')]:
+        plan = middle_lane()
+        plan.last_position, plan.last_hp = (270, 277), 42
+        scene = Scene(hp=32, danger=320, fire_center_x=480, **params)
+        assert plan.decide(scene, 12).keys == (key,)
+
+
+def test_fire_turns_back_toward_the_boss_after_leaving_the_circle():
+    plan = middle_lane()
+    plan.last_position, plan.progress_at = (685, 282), 11.5
+    rim = Scene(danger=320, fire_center_x=482, boss_bar=True)
+    assert plan.decide(rim, 12).move == (1, 0, 310)
+    target = Scene(player=(696, 276), enemy=(446, 262), hp=60)
+    turn = plan.decide(target, 14.3)
+    assert turn.move == (-1, 0, 138)
+    assert '普攻' in plan.decide(target, 14.5).keys
+
+
 def test_fire_targets_the_feet_and_ignores_flame_columns_and_hotkeys():
     screen = np.zeros((540, 960, 3), np.uint8)
     for pos in [(420, 305), (854, 442)]:

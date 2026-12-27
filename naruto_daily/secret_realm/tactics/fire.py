@@ -109,6 +109,21 @@ def react(plan, s, t):
             return walk('拿到赤炎散，先下移再出招', 0, 1, 560)
 
 
+def leave_circle(plan, s, player, t):
+    # 上下沿不好纵移。横躲需要确定圆心，还得保证向外走有空间。
+    x, y = player
+    if s.fire_center_x is None or 320 <= y <= 400 or not 140 < x < 820:
+        return None
+    dx = x-s.fire_center_x
+    if not s.player:
+        # 技能遮住脚环时，只认刚才还在圈沿的站位。替身或开场期间不猜落点。
+        if (t < 9 or t-plan.position_at > .4 or t-plan.last_escape <= .4
+                or not 165 <= abs(dx) <= 235):
+            return None
+    if abs(dx) > 105:
+        return walk('从侧面离开地火圈', _direction(dx), 0, max(310, 4*(218-abs(dx))))
+
+
 def align(plan, s, t, dx, dy):
     if abs(dy) > 49:
         if (plan.last_hp is not None and plan.last_hp <= 35

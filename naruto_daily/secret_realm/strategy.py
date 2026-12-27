@@ -70,6 +70,7 @@ class Strategy:
         self.defeated = set()
         self.dueling_boss = False
         self.poison_edge = None
+        self.below_poison_lane = False
         self.wall_trial = None
         self.wall_gains = self.charge_rounds = 0
         self.charge_at = self.aim_at = None
@@ -103,6 +104,8 @@ class Strategy:
         self.last_lightning_lane = (-100., 0)
         self.last_lane_correction = -100.
         self.lightning_feet = (-100., None)
+        self.last_bolt = (-100., 0)
+        self.edge_flash = False
         self.edge_boss = (-100., 0, 0)
         self.checking_fire_escape = False
         self.cleanse_until = -100.
@@ -130,6 +133,8 @@ class Strategy:
             scene = fire.observe(self, scene, now)
         elif self.realm == '水牢秘境':
             scene = water.observe(self, scene, now)
+        elif self.realm == '毒风秘境':
+            self.below_poison_lane = poison.below_lane(self, scene, now)
         if scene.enemy:
             self.last_enemy = now
         if scene.player:
@@ -242,15 +247,15 @@ class Strategy:
             self.last_dodge = t
             if self.realm == '烈炎秘境':
                 self.last_fire = t, s.danger
-                # 靠近场地上下沿时纵移可能只挪几步。只有看清圆心且靠近侧边才横出，横贯全场的火带仍纵移。
-                if s.fire_center_x is not None and (player[1] < 320 or player[1] > 400):
-                    dx = player[0]-s.fire_center_x
-                    if abs(dx) > 105 and 140 < player[0] < 820:
-                        return walk('从侧面离开地火圈', _direction(dx), 0, max(310, 4*(218-abs(dx))))
+                side = fire.leave_circle(self, s, player, t)
+                if side:
+                    return side
             reason = '离开地火' if self.realm == '烈炎秘境' else '避开毒风红带'
             direction = 1 if s.danger < 345 else -1
             if 285 < player[1] < 408 and abs(player[1]-s.danger) > 12:
                 direction = _direction(player[1]-s.danger)
+            elif self.below_poison_lane:
+                direction = 1
             return walk(reason, 0, direction, 610)
 
     def _engage(self, s, t):
@@ -275,7 +280,10 @@ class Strategy:
             return self._dodge(s, t, '连续受伤，先脱离攻击线')
         if s.barrier and t - self.progress_at > 4:
             return ice.break_barrier(self, s, t)
-        return self._duel(s, t)
+        chase = self._duel(s, t)
+        if self.realm == '罡体秘境' and s.near_right_wall:
+            return ice.stay_near_wall(self, s, t, chase)
+        return chase
 
     def _pick_up_scroll(self, s, t):
         dx, dy = s.pickup[0] - s.player[0], s.pickup[1] - s.player[1]

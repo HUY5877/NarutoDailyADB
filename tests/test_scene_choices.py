@@ -79,6 +79,27 @@ def test_equipment_choices_preserve_actions_page_guards_and_selected_slot():
         _can_advance({'page': 'unknown'}, 1)
 
 
+@pytest.mark.parametrize(('prompt', 'parse'), [
+    (scene_choices.EQUIPMENT_MATERIAL_ENTRY, _material_entry),
+    (scene_choices.EQUIPMENT_MATERIAL, _material),
+])
+def test_material_sweep_accepts_both_button_texts_and_rejects_uncertain_actions(prompt, parse):
+    for button in ('扫荡', '一键扫荡'):
+        assert parse(prompt.choices[f'前景是材料详情，底部{button}按钮明确可用']) == 'sweep'
+    for result in prompt.choices.values():
+        if result.get('action') == 'unknown' or result['page'] in ('sweep_result', 'unknown'):
+            with pytest.raises(VisualError):
+                parse(result)
+
+
+def test_material_without_synthesis_tree_is_distinct_from_read_only_card():
+    prompt = scene_choices.EQUIPMENT_PAGE
+    material = next(label for label, result in prompt.choices.items() if result['page'] == 'material')
+    assert '底部操作按钮' in material and '获取途径' in material
+    for scene in (prompt, scene_choices.EQUIPMENT_MATERIAL, scene_choices.EQUIPMENT_MATERIAL_ENTRY):
+        assert '没有合成树' in scene
+
+
 def test_takeout_choices_only_decide_whether_to_continue_or_confirm_the_foreground():
     assert set(TAKEOUT_PROMPT.choices) == {'仍可领取', '已无可领取', '奖励弹层', '无法确认'}
     takeout = [result for result in TAKEOUT_PROMPT.choices.values() if result['page'] == 'takeout']

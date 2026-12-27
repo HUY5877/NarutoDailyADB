@@ -10,7 +10,8 @@ import numpy as np
 from .hud import (
     armor_drop, armor_edge_glow, barrier_targets, battle_cue, caster_drop, cool_scroll_visible, fire_scroll,
     gaara_visible, ground_scroll, help_button_visible, left_barrier_visible, locate_boss_bar, pain_tendo_visible,
-    poison_scroll_edge, poison_scroll_glow, right_barrier_visible, rock_mask_target, statue_targets, stone_label_visible,
+    poison_scroll_edge, poison_scroll_glow, right_barrier_visible, right_wall_in_reach, rock_mask_target,
+    statue_targets, stone_label_visible,
 )
 
 Point = tuple[int, int]
@@ -66,6 +67,7 @@ class Scene:
     yin_white_feet: bool = False  # 要进黑圈，脚下却仍有白炎
     boss_cross: bool = False  # 最后一管已空且首领头像出现红叉，只用于暂停操作
     boss_cross_pending: bool = False  # 首领头像已打叉，最后一管还没确认清空
+    near_right_wall: bool = False  # 只纠正近墙旁向左的追击，不参与替身或秘卷判断
 
 
 def yin_yang(hsv):
@@ -326,6 +328,16 @@ def _puppet_wrap(feet, *, allow_tilt=False):
                 if min(above.mean(), below.mean()) >= 102:
                     return True
     return False
+
+
+def _poison_skill_glow(hsv, player, enemy, danger):
+    # 红带和跨排追击都会触发纵移。头顶的深蓝技能光像上排脚环，但缺少亮青色外沿。
+    x, y = player
+    if y > 330 or (danger is None and (not enemy or enemy[1]-y <= 60)):
+        return False
+    rim = hsv[y-17:y+23, max(0, x-66):x+66]
+    return (cv2.countNonZero(cv2.inRange(rim, (112, 112, 155), (129, 255, 255))) >= 180
+            and cv2.countNonZero(cv2.inRange(rim, (85, 112, 201), (99, 255, 255))) < 50)
 
 
 def _poison_foot_at_skills(hsv, enemy=None):
@@ -1497,16 +1509,38 @@ def _fire_left_exit(screen, player):
     return bool((np.count_nonzero(side[:, 15:] - side[:, :-15] >= 10, axis=0) >= 70).any())
 
 
-def _fire_circle(hsv, player):
-    """砸地之前的暗红椭圆只威胁圈内角色，贴着外沿输出时不打断技能。"""
+def _fire_landing(hsv):
+    """返回砸地前暗红椭圆的中心。"""
     red = cv2.inRange(hsv[87:], (0, 185, 66), (9, 255, 190))
     field = cv2.copyMakeBorder(red, 0, 26, 100, 100, cv2.BORDER_CONSTANT)
     rim = _fire_rim()
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(field, rim, cv2.TM_CCOEFF_NORMED))
     x, y = 2*(x+rim.shape[1]//2-100), 2*(y+rim.shape[0]//2+87)
-    if score >= .40 and np.hypot((player[0]-x) / 180, (player[1]-y) / 68) < 1:
+    if score >= .40:
         return x, y
-    return None
+
+
+def _fire_circle(hsv, player):
+    circle = _fire_landing(hsv)
+    if circle:
+        x, y = circle
+        if np.hypot((player[0]-x) / 180, (player[1]-y) / 68) < 1:
+            return circle
+
+
+def _covered_fire_center(hsv, row):
+    # 暗红圈的下弧也会被认成火带。先排除真正的直边，再核对圈沿附近露出的一小段蓝弧。
+    circle = _fire_landing(hsv)
+    if not circle or abs(circle[1]-row) > 60 or _straight_fire_edge(hsv):
+        return None
+    cx, cy = circle
+    y = cy//2
+    for x in (cx//2-100, cx//2+100):
+        if 70 < x < 410:
+            patch = hsv[y+2:y+13, x-13:x+14]
+            arc = cv2.inRange(patch, (85, 57, 157), (114, 255, 255))
+            if cv2.countNonZero(arc & _playfield()[y+2:y+13, x-13:x+14]) >= 12:
+                return cx
 
 
 def _fire_lane_visible(hsv, player):
@@ -1516,6 +1550,10 @@ def _fire_lane_visible(hsv, player):
     red = cv2.inRange(near, (0, 172, 74), (11, 255, 255))
     if np.mean((red > 0) | (near[:, :, 2] >= 205)) >= .18:
         return True
+    return _straight_fire_edge(hsv)
+
+
+def _straight_fire_edge(hsv):
     # 火带可能被角色挡住一部分。上下两条直边只要看清一条就保留预警。
     b, g, r = cv2.split(cv2.cvtColor(hsv[98:245, :410], cv2.COLOR_HSV2BGR))
     tint = cv2.subtract(r, cv2.max(b, g)).astype(np.int16)
@@ -2206,7 +2244,9 @@ def observe(screen, gray, realm):
     fire_exit_left = False
     if fire:
         danger = _fire_lane(mini, player)
-        if player and danger is None:
+        if not player and danger is not None and boss_bar:
+            fire_center_x = _covered_fire_center(mini, danger)
+        elif player and danger is None:
             circle = _fire_circle(mini, player)
             if circle:
                 fire_center_x, danger = circle
@@ -2250,6 +2290,12 @@ def observe(screen, gray, realm):
                 enemy = edge
     if poison_bar and not enemy and wall is None and danger is None and bars and bars <= 7:
         enemy = _poison_edge_core(hsv, player_visible=player is not None)
+    if (poison_bar and bars and bars <= 7 and wall is None and player
+            and _poison_skill_glow(hsv, player, enemy, danger)):
+        player = _cyan_ring(hsv, None)
+        if danger is not None:
+            # 复查红带时不跟着分身的场外箭头长走。
+            arrow = None
     if (poison_bar and player and not (enemy or cue or danger or arrow)
             and bars and bars <= 8):
         enemy = _poison_caster_at_buttons(hsv)
@@ -2307,6 +2353,8 @@ def observe(screen, gray, realm):
         arrow=arrow, barrier=barrier,
         other_barrier=barriers[1] if len(barriers) == 2 and not player else None,
         right_barrier=right_barrier,
+        near_right_wall=(realm == '罡体秘境' and not (barrier or arrow) and player is not None
+                         and right_wall_in_reach(screen, player)),
         left_barrier=check_edges and not right_barrier and left_barrier_visible(screen),
         bubbles_x=lower,
         water_edge_x=_water_edge_x(hsv, lower) if lower is not None and not player else None,

@@ -7,6 +7,23 @@ from .actions import Command, _approach, _direction, strike, walk
 STONE_FLASH_SECONDS = 1.5
 
 
+def _skill_glow_above(plan, s, t):
+    # 召唤和攻击石像时，蓝色光效都可能被当成上一排的脚环。
+    old = plan.last_position
+    if (s.cue != 'statues' or not old or not s.player or t-plan.position_at >= .4
+            or plan.position_at <= max(plan.last_move, plan.last_escape, plan.last_impact)):
+        return False
+    x, y = s.player
+    if s.statues:
+        # 刚在石像旁出招，脚环却突然升高。受击和预警时保留新位置。
+        if (old[1]-y <= 95 or s.danger is not None or s.hit_from is not None
+                or t < plan.under_attack_until):
+            return False
+        return any(abs(sx-old[0]) <= 180 and abs(sy-old[1]) <= 45 for sx, sy in s.statues)
+    return (s.enemy is not None and abs(s.enemy[1]-old[1]) <= 45
+            and s.enemy[1]-y > 95 and abs(x-s.enemy[0]) < 180)
+
+
 def observe(plan, scene, now):
     if scene.arrow:
         # 陨石遮住箭头时会漏读一帧。记住同方向最近两次出现的时间，换向就重新计。
@@ -27,12 +44,7 @@ def observe(plan, scene, now):
     if (scene.enemy and scene.enemy[1] < 390 and not scene.statues
             and now-plan.stone_seen < .65 and plan.last_attack >= plan.rock_at):
         scene = replace(scene, enemy=None)
-    # 召唤时人物身上的蓝线会被识别成脚环。上一帧还在首领同排，没走动却突然高出一排，先沿用原站位。
-    if (scene.cue == 'statues' and scene.enemy and scene.player and not scene.statues
-            and plan.last_position and now-plan.position_at < .4
-            and plan.position_at > max(plan.last_move, plan.last_escape, plan.last_impact)
-            and abs(scene.enemy[1]-plan.last_position[1]) <= 45 and scene.enemy[1]-scene.player[1] > 95
-            and abs(scene.player[0]-scene.enemy[0]) < 180):
+    if _skill_glow_above(plan, scene, now):
         scene = replace(scene, player=None)
     if scene.enemy and not scene.statues:
         plan.summoner_still = (

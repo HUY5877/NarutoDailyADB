@@ -11,6 +11,7 @@ from naruto_daily.common.visual import VisualError
 from naruto_daily.llm.diagnostics import model_request_context
 from naruto_daily.llm.scene_choices import SECRET_RESULT_FALLBACK
 from .hud import gray_frame
+from .memory import wait_for_windows_memory
 
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -32,6 +33,13 @@ def _same_foreground(before, after):
     return True
 
 
+def result_screenshot(client, images, deadline):
+    # 复查、补查和模型重试都要取新图。等内存恢复的时间也计入结算时限。
+    if wait_for_windows_memory(images.sleep, fighting=True) and images.elapsed >= deadline:
+        raise VisualError('秘境结算等待内存恢复后已超时，未继续点击')
+    return client.screenshot()
+
+
 def observe_result_fallback(client, images, model, *, probe, deadline, clock=time.monotonic,
                             on_reward=None):
     """每次网络重试整组重拍；一次正常的 unknown 结果交回外层轮询。"""
@@ -41,25 +49,29 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
             raise VisualError('秘境结算兜底识别超时，未继续点击')
         return budget
 
+    def capture():
+        return result_screenshot(client, images, deadline)
+
     def observe():
         remaining()
-        png = client.screenshot()
+        png = capture()
         state = probe(png)
         remaining()
         if state is not None and state[0] in LOCAL_PRIORITY:
             LOGGER.info('[秘境结算兜底] 新截图已由本地识别为 %s，跳过模型', state[0])
             return state
 
-        started = clock()
+        started, elapsed = clock(), images.elapsed
         try:
             with model_request_context('秘境结算兜底'):
                 # worker 由场景层重做截图与本地检查；独立执行也不能重发旧截图。
-                kwargs = {} if current_execution() is not None else {'refresh_image': client.screenshot}
+                kwargs = {} if current_execution() is not None else {'refresh_image': capture}
                 result = model.complete_json(png, SECRET_RESULT_FALLBACK,
                                              timeout_seconds=remaining(), **kwargs)
         finally:
             if current_execution() is None:
-                images.elapsed += max(0, clock() - started)
+                # 刷新图片时可能已通过 images.sleep 计入等待。
+                images.elapsed = max(images.elapsed, elapsed + (clock() - started))
         remaining()
         page = result.get('page') if isinstance(result, dict) else None
         if not isinstance(page, str) or page not in {'room', 'reward', 'failure', 'unknown'}:
@@ -70,7 +82,7 @@ def observe_result_fallback(client, images, model, *, probe, deadline, clock=tim
             on_reward()
 
         # 请求可能耗时数秒；响应后重新检查，防止已回房或进入忍者页仍点旧奖励。
-        latest_png = client.screenshot()
+        latest_png = capture()
         latest = probe(latest_png)
         remaining()
         if latest is not None:
