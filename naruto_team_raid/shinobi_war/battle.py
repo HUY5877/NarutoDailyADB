@@ -501,13 +501,17 @@ def _support_outer_arc(frame):
     if (not 380 <= cv2.countNonZero(arc) <= 1050 or cv2.countNonZero(arc[:, 53:]) > 55
             or cv2.countNonZero(blue[299:335, 1344:1362]) > 85):
         return None
-    upper, lower = cv2.countNonZero(arc[:45]), cv2.countNonZero(arc[50:])
-    if min(upper, lower) > 155 or max(upper, lower) < 330:
-        return None
     score, x, y = field_circle(blue[220:420, 1120:], PLAYER_RING)
     x, y = x + 1120, y + 220
     if score < .24 or not (1290 <= x <= 1330 and 605 <= y <= 638):
         return None
+    upper, lower = cv2.countNonZero(arc[:45]), cv2.countNonZero(arc[50:])
+    if min(upper, lower) > 155 or max(upper, lower) < 330:
+        # 脚圈上移时，固定分界会把下弧也切进上半边。按圆心重分，只用于复核上帧的上弧。
+        mid = y - 575
+        upper, lower = cv2.countNonZero(arc[:mid-4]), cv2.countNonZero(arc[mid+4:])
+        if score < .30 or upper > 155 or lower < max(270, 2 * upper):
+            return None
     blue[256:402, 1190:] = 0
     if field_circle(blue, PLAYER_RING)[0] >= .38:
         return None

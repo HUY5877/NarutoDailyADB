@@ -576,7 +576,7 @@ def test_asuma_overexposed_edge_requires_two_arcs_and_one_complete_enemy(x, targ
         assert (move[0] - 328) * (target - x) > 0 and move[1] > 826 and move[2] <= 1050
 
 
-def attack_button_arc(lower=False, *, case=None):
+def attack_button_arc(lower=False, *, case=None, raised=False):
     f = Frame(screen())
     f.feet = None
     f.bgr[749:757, 269:810] = (21, 111, 242)
@@ -584,8 +584,13 @@ def attack_button_arc(lower=False, *, case=None):
         f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
     hue = 109 if case == 'ally' else 92
     angles = (8, 60) if lower else (-55, 6)
-    center = (1310, 642 if case == 'shift' else 622)
-    cv2.ellipse(f.hsv, center, (84, 28), 0, *angles, (hue, 125, 242), 9)
+    center = (1310, 642 if case == 'shift' else 622 - 10 * raised)
+    if raised and lower:
+        # 脚挡住了右弧中段，上面仍露出一小段亮边。
+        for start, end in [(-47, -38), (0, 55)]:
+            cv2.ellipse(f.hsv, center, (84, 28), 0, start, end, (hue, 125, 242), 8)
+    else:
+        cv2.ellipse(f.hsv, center, (84, 28), 0, *angles, (hue, 125, 242), 9)
     if case == 'filled':
         f.hsv[602:638, 1340:1388] = (92, 110, 229)
     if case == 'second':
@@ -599,12 +604,13 @@ def attack_button_arc(lower=False, *, case=None):
 
 @pytest.mark.parametrize('case', [None, 'gap', 'upper_only', 'lower_only', 'shift', 'second', 'filled',
                                   'near', 'flash', 'ally', 'progress', 'unknown'])
-def test_asuma_rechecks_the_other_half_of_the_arc_behind_attack_button(case):
+@pytest.mark.parametrize('raised', [False, True])
+def test_asuma_rechecks_the_other_half_of_the_arc_behind_attack_button(case, raised):
     battle = SquadBattle(130, phase=3)
-    upper = attack_button_arc(case == 'lower_only')
+    upper = attack_button_arc(case == 'lower_only', raised=raised)
     for t in (4, 5.3, 6.9, 7.2):
         assert battle.step(upper, t, (433, 16)) is None
-    lower = attack_button_arc(case != 'upper_only', case=case)
+    lower = attack_button_arc(case != 'upper_only', case=case, raised=raised)
     damage = {'progress': (433, 51), 'unknown': None}.get(case, (433, 16))
     move = battle.step(lower, 10.5 if case == 'gap' else 8.4, damage)
     if case is None:
