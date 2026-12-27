@@ -400,6 +400,14 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
             return (636 if way == 'right' else 30), 824, 2450
         if way == 'down':
             if pos == (0, 0):
+                # 变身进第三阶段时偶尔已站在下门右侧。先核对本号名牌、绿箭头和蓝门，
+                # 避免按固定路线冲到右门，之后还得横穿房间回来。
+                if stage == 3 and previous is None and member and not frame.attack_button and not frame.feet:
+                    gate = frame.doors(stage).get('down')
+                    if gate and frame.near_blue_door(*gate):
+                        feet = member.six_feet(frame, 344)
+                        if feet and 535 <= feet[1] <= 725 and 65 <= feet[0] - gate[0] <= 720:
+                            return steer(gate[0] - feet[0], gate[1] - feet[1])
                 return 602, 950, 1860
             if pos == (3, 3) and previous != (3, 4):
                 return 603, 945, 2402

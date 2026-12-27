@@ -1692,6 +1692,56 @@ def test_camp_lower_portal_visible_to_left_without_ring(gate):
     assert x == 328 and y > 826
 
 
+def third_start_door(case='', *, x=494, gate=341):
+    member = RaidMember(np.random.default_rng(83).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(3, (0, 0)).bgr if case == 'combat' else combat(3, (0, 0), 'guide', fist=False).bgr
+    y = 435 if case == 'low' else 284
+    if case != 'name':
+        image[y:y+32, x-45:x+112] = member.map_name[:, :, None]
+    if case == 'twin':
+        image[327:359, 852:1009] = member.map_name[:, :, None]
+    if case != 'arrow':
+        image[525:550, gate-11:gate+11] = (30, 240, 30)
+    if case != 'door':
+        gx = gate + 350 if case == 'displaced' else gate
+        cv2.ellipse(image, (gx, 698), (55, 87), 0, 0, 360, (250, 146, 50), 16)
+    f = Frame(image)
+    if case == 'ring':
+        f.feet = (820, 674)
+    assert f.attack_button == (case == 'combat')
+    return f, member
+
+
+@pytest.mark.parametrize('x,gate', [(494, 341), (633, 242), (585, 470)])
+def test_third_stage_start_checks_visible_lower_door_before_long_right_swipe(x, gate):
+    f, member = third_start_door(x=x, gate=gate)
+    assert f.feet is None
+    assert member.six_feet(f, 344) == (x, 628)
+    goal = f.doors(3)['down']
+    assert f.near_blue_door(*goal)
+    actual = travel(f, 3, (0, 0), None, 'down', 0, member)
+    assert actual == steer(goal[0] - x, 784 - 628)
+    assert actual[0] < 328 and actual[1] > 826 and actual[2] < 900
+
+
+@pytest.mark.parametrize('case', ['name', 'twin', 'missing_member', 'arrow', 'door', 'displaced',
+                                  'combat', 'ring', 'low', 'right', 'previous'])
+def test_third_stage_start_keeps_default_if_lower_door_or_identity_is_unclear(case):
+    f, member = third_start_door(case, gate=752 if case == 'right' else 341)
+    previous = (0, 1) if case == 'previous' else None
+    if case == 'missing_member':
+        member = None
+    assert travel(f, 3, (0, 0), previous, 'down', 0, member) == (602, 950, 1860)
+
+
+def test_third_stage_start_does_not_replace_other_spawns_or_later_steps():
+    f, member = third_start_door()
+    assert travel(f, 3, (0, 1), None, 'down', 0, member) == (427, 1062, 765)
+    assert travel(f, 3, (3, 3), None, 'down', 0, member) == (603, 945, 2402)
+    f.feet = (315, 668)
+    assert travel(f, 3, (0, 0), None, 'down', 1, member) == steer(0, 116)
+
+
 @pytest.mark.parametrize('x,gate,side', [(370, 591, 1), (973, 391, -1)])
 def test_ten_tails_lower_door_uses_current_name_when_feet_hidden(x, gate, side):
     player = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
