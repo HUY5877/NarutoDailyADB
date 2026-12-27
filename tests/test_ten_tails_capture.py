@@ -402,7 +402,7 @@ def test_raid_reuses_reader_for_menu_match_battle_and_settlement(monkeypatch):
             events.append('close')
 
     def scene(page=None, *, victory=False, stage=None):
-        return SimpleNamespace(page=page, stage=stage, victory=victory, has=lambda *a: False)
+        return SimpleNamespace(page=page, stage=stage, victory=victory, zero_clear_time=False, has=lambda *a: False)
 
     lobby = scene('teams')
     lobby.queued = False

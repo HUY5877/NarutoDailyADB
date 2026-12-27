@@ -612,8 +612,18 @@ class TeamRaid:
         # 通告淡出时金线已消失，下面的标题还被挡住。只在结算页等新画面。
         end = self.clock() + 6
         frame = self.frame()
-        while not frame.victory:
+        zero_seen = False
+        while True:
+            if frame.victory:
+                # 服务器超时也会留下带有完整通关标题、返回键和 00:00:00 的空白页。
+                # 一旦看见全零，必须等到明确的非零时间，不能趁数字被遮住时领赏。
+                timer = frame.zero_clear_time
+                if timer is False or (timer is None and not zero_seen):
+                    break
+                zero_seen = True
             if self.clock() >= end or not frame.has('clear_time') or not frame.has('back'):
+                if zero_seen:
+                    raise VisualError(f'{self.name}通关时间为零，未能确认通关，不领奖或重新匹配')
                 raise VisualError(f'未能再次确认{self.name}通关结算')
             self.pause(.5)
             frame = self.frame()

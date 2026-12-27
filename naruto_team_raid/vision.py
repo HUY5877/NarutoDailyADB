@@ -599,6 +599,26 @@ class Frame:
     def final_claim(self):
         return self.find('claim', (782, 545, 916, 625), .88)
 
+    @cached_property
+    def zero_clear_time(self):
+        """超时后仍可能出现通关标题。六位数字不全时返回 None，不能用于解除零时长状态。"""
+        label = self.find('clear_time', (520, 85, 960, 270), .86)
+        if not label:
+            return None
+        x, y = label
+        ink = cv2.inRange(self.hsv[y-20:y+20, x+67:x+225], (14, 90, 165), (39, 255, 255))
+        digits = [(a, b, w, h) for a, b, w, h, n in cv2.connectedComponentsWithStats(ink)[2][1:]
+                  if 6 <= w <= 20 and 19 <= h <= 27 and 65 <= n <= 340]
+        if len(digits) != 6:
+            return None
+        for a, b, w, h in digits:
+            # 零的中孔贯穿字高中段。六、八、九都有闭环，但孔只占一半。
+            holes = cv2.connectedComponentsWithStats(cv2.bitwise_not(ink[b:b+h, a:a+w]))[2][1:]
+            if not any(0 < u and u + width < w and 0 < v and v + height < h
+                       and height >= .58 * h and width >= 5 for u, v, width, height, _ in holes):
+                return False
+        return True
+
     @property
     def victory(self):
         if not self.has('clear_time') or not self.has('back'):

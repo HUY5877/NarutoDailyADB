@@ -3274,6 +3274,50 @@ def test_ninja_partial_label_needs_a_verified_home():
         assert bool(Frame(image).ninja) is expected
 
 
+def timed_result(*, nonzero=None, missing=None):
+    frame = picture('victory', 'clear_time', 'back')
+    yellow = (0, 211, 245)
+    for index, x in enumerate((759, 778, 806, 825, 853, 872)):
+        if index == missing:
+            continue
+        cv2.ellipse(frame.bgr, (x, 152), (6, 10), 0, 0, 360, yellow, 3)
+        if index == nonzero:
+            cv2.line(frame.bgr, (x - 5, 152), (x + 5, 152), yellow, 3)
+    for x in (791, 838):
+        for y in (151, 161):
+            cv2.circle(frame.bgr, (x, y), 2, yellow, -1)
+    return frame
+
+
+@pytest.mark.parametrize('practice', [True, False])
+def test_server_timeout_with_zero_clear_time_never_confirms_or_collects(practice):
+    zero = timed_result()
+    device = Device(*([zero] * 15))
+    with pytest.raises(VisualError, match='通关时间为零'):
+        device.raid().finish(practice=practice)
+    assert not device.taps and not device.moves
+    assert 8 <= device.time < 10
+
+
+@pytest.mark.parametrize('position', range(6))
+def test_zero_result_must_refresh_before_success_even_when_the_title_is_visible(position):
+    result = timed_result(nonzero=position)
+    incomplete = timed_result(missing=position)
+    assert incomplete.zero_clear_time is None
+    assert result.zero_clear_time is False
+    device = Device(timed_result(), incomplete, result, hall(), picture('ninja'))
+    assert device.raid().finish(practice=True) == 'cleared'
+    assert device.taps == [(173, 1021), (1857, 51)]
+
+
+def test_zero_time_cannot_be_cleared_by_hidden_digits():
+    incomplete = timed_result(missing=3)
+    device = Device(timed_result(), *([incomplete] * 14))
+    with pytest.raises(VisualError, match='通关时间为零'):
+        device.raid().finish(practice=True)
+    assert not device.taps
+
+
 def test_wait_for_the_fading_announcement_to_reveal_the_final_title():
     covered = picture('clear_time', 'back')
     title = picture('victory', 'clear_time', 'back')
