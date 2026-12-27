@@ -204,6 +204,7 @@ class SquadBattle:
                     self.zeroes = 0
                 return action
         feet = None
+        previous_width = self.last_width
         if damage is None:
             self.zeroes = 0
             self.low_ring = None
@@ -233,7 +234,10 @@ class SquadBattle:
         if support and damage is not None and elapsed > 3.3 and (self.zeroes >= 2 or stalled):
             # 摇杆冷却时也观察脚圈，但仍由下面的冷却和箭头判断决定是否走位。
             recent = previous_pair and not self.chase.side and 0 < elapsed - previous_pair[0] <= 2.5
-            pair, correction = asuma_recovery(frame, previous_pair[1] if recent else None, low=low)
+            # 第二名尚未触发低占比时，连续缩短的本号橙条也能提示贴墙空打。
+            falling = stalled and damage[0] == 433 and 0 < damage[1] <= previous_width - 2
+            pair, correction = asuma_recovery(frame, previous_pair[1] if recent else None,
+                                              low=low, falling=falling)
             if pair:
                 self.support_pair = elapsed, pair
         if (self.target == '金银角' and elapsed > 3.3 and damage is not None

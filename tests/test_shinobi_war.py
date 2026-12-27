@@ -757,6 +757,47 @@ def test_asuma_cannot_use_a_stale_or_ambiguous_ring_under_the_ultimate(case, mon
                       {'missing': None, 'progress': (480, 23)}.get(case, damage)) is None
 
 
+def dim_button_frame(x=1312, *, bright=False, case=None):
+    f = Frame(screen())
+    f.feet = None
+    hue = 112 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (x, 562), (84, 28), 0, 0, 360, (hue, 128, 173), 11)
+    f.hsv[525:590, x-43:x+39] = 0
+    if bright:
+        f.hsv[571:604, x-95:x-48, 2] = 231
+    if case == 'near':
+        f.hsv[543:576, 1108:1169] = (4, 141, 230)
+    if case == 'other':
+        cv2.ellipse(f.hsv, (608, 514), (84, 28), 0, 0, 360, (92, 128, 173), 11)
+    if case == 'filled':
+        f.hsv[538:587, x+19:x+65] = (92, 128, 173)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', [None, 'flat', 'rebound', 'missing', 'first', 'ally', 'near', 'other',
+                                  'filled', 'flash', 'late', 'dark', 'shifted', 'once', 'arrow'])
+def test_asuma_uses_falling_second_row_only_with_two_stable_arcs(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(Frame(screen()), 6, (433, 145)) is None
+    first = Frame(screen()) if case == 'once' else dim_button_frame()
+    assert fight.step(first, 14, (433, 106)) is None
+    last = dim_button_frame(1282 if case == 'shifted' else 1310, bright=case != 'dark', case=case)
+    damage = {'flat': (433, 106), 'rebound': (433, 120), 'missing': None,
+              'first': (386, 101)}.get(case, (433, 101))
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    move = fight.step(last, 17.5 if case == 'late' else 15.2, damage)
+    assert not fight.damage_watch.active
+    if case is None:
+        dx, dy, ms = move
+        assert dx < 100 and 765 <= dy <= 805 and 800 < ms < 1000
+        assert fight.step(last, 16.3, (433, 93)) is None
+    else:
+        assert move is None
+
+
 def test_asuma_near_skill_buttons_does_not_chase_from_occlusion_without_low_damage():
     from naruto_team_raid.shinobi_war.battle import asuma_recovery
     f = support_buttons()

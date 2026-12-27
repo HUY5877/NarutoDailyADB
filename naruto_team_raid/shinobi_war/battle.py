@@ -433,10 +433,43 @@ def _support_pair(frame, previous):
         return (x, y), target
 
 
-def asuma_recovery(frame, previous, *, low=False):
+def _support_dim_wall(frame):
+    """奥义键下沿会遮住青圈。先核对较暗的两翼，回场前还要看清本号的亮弧。"""
+    if frame.impact_flash:
+        return
+    if cv2.countNonZero(cv2.inRange(frame.hsv[480:675, 1020:1230], (0, 86, 145), (9, 255, 255))) >= 250:
+        return
+    dim = cv2.inRange(frame.hsv[298:759], (85, 38, 158), (102, 255, 255))
+    score, x, y = field_circle(dim[158:340, 1160:], PLAYER_RING)
+    x, y = x + 1160, y + 158
+    if score < .38 or not (1280 <= x <= 1330 and 554 <= y <= 587):
+        return
+    row = y - 298
+    arc = dim[row-36:row+35, x-100:x+100]
+    if (min(cv2.countNonZero(arc[:, :52]), cv2.countNonZero(arc[:, -52:])) < 500
+            or cv2.countNonZero(arc[26:47, 124:147]) > 70):
+        return
+    dim[row-55:row+55, x-120:x+120] = 0
+    if field_circle(dim, PLAYER_RING)[0] >= .38:
+        return
+    glow = player_glow(frame.hsv[y-36:y+35, x-100:x+100])
+    return (x, y), cv2.countNonZero(glow) >= 180
+
+
+def asuma_recovery(frame, previous, *, low=False, falling=False):
     """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
     feet = war_feet(frame)
     target = _support_target(frame)
+    if falling and not feet and not target:
+        edge = _support_dim_wall(frame)
+        if edge:
+            wall, bright = edge
+            if (bright and previous and previous[1] is None and previous[0][1] >= 554
+                    and abs(previous[0][0] - wall[0]) <= 18 and abs(previous[0][1] - wall[1]) <= 12):
+                return None, approach(wall, (724, 525))
+            return (wall, None), None
+    if previous and previous[1] is None and previous[0][1] >= 554:
+        previous = None
     if low and not target and (not feet or feet[0] >= 1230):
         step = _support_below_buttons(frame, feet)
         if step and not _joystick_target(frame):
