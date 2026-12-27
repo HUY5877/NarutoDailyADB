@@ -637,6 +637,26 @@ def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog
     assert caplog.text.count('本号伤害条已出现') == 1
 
 
+def test_war_low_share_gourd_dodge_is_not_logged_as_a_direction_correction(caplog, monkeypatch):
+    from naruto_team_raid.member import LowDamageWatch
+
+    raid = setup_raid(WarPractice)
+    raid.member.damage_bar = lambda f: (480, 19)
+    fight = SquadFight(raid)
+    fight.phase = 3
+    monkeypatch.setattr(LowDamageWatch, '_share', lambda self, frame, damage: .055)
+    first = scene(WarPractice, 'squad_pause', 'squad_clock', 'ginkaku')
+    danger = scene(WarPractice, 'squad_pause', 'squad_clock', 'ginkaku', 'war_gourd')
+    first.attack_button = danger.attack_button = True
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for t, frame in [(0, first), (3.2, danger), (4, danger)]:
+            raid.client.time = t
+            fight.fight(frame, tap)
+    assert raid.client.moves == [(328, 826, 328, 555, 840)]
+    assert '本号伤害占比估计 5.5%，躲避红葫芦，摇杆终点 (328, 555)，持续 840 毫秒' in caplog.text
+    assert '复查后走位' not in caplog.text
+
+
 def test_war_zetsu_direct_entry_logs_only_moves_before_first_hit(caplog):
     raid = setup_raid(WarPractice, mode='修罗')
     fight = SquadFight(raid)

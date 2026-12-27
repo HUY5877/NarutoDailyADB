@@ -31,6 +31,7 @@ class SquadBattle:
         self.health = HealthWatch() if level == 130 else None
         self.chase = Pursuit()
         self.damage_watch = LowDamageWatch()
+        self.mechanic_move = None
         self.opened = False
         self.hit = False
         self.zeroes = 0
@@ -141,6 +142,8 @@ class SquadBattle:
 
     def step(self, frame, elapsed, damage):
         """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
+        # 占比偏低时也可能触发机制。只记录本帧实际采用的走位，避免复盘时误判成追击。
+        self.mechanic_move = None
         low = self.damage_watch.observe(frame, elapsed, damage)
         if self.strategy is None:
             self._identify(frame)
@@ -160,6 +163,7 @@ class SquadBattle:
             if fresh:
                 self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
+                self.mechanic_move = '躲避红葫芦'
                 return gourd_dodge(frame)
             return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
@@ -172,6 +176,7 @@ class SquadBattle:
             if dodge:
                 self.last_fireball = self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
+                self.mechanic_move = '躲避追踪火球'
                 return dodge
         if (self.target == '金银角' and elapsed - self.last_fireball >= 2
                 and (self.last_move is None or elapsed - self.last_move > 1.3)):
@@ -181,6 +186,7 @@ class SquadBattle:
                 self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
                 self.chase.side = self.wall_ring = None
+                self.mechanic_move = '应对五行偶忍'
                 return action
         stuck = False
         if self.target == '金银角':
@@ -192,6 +198,8 @@ class SquadBattle:
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
+            if action and action != 'wait':
+                self.mechanic_move = '躲避西瓜山冲撞'
             if (not action and self.war_swords and self.target == '小战' and not self.hit
                     and self.health.value is None and not frame.impact_flash and (damage is None or not damage[1])):
                 action = swords_entry(frame, elapsed, self.last_move)

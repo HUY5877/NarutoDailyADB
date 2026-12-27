@@ -77,10 +77,12 @@ def test_scroll_overrides_good_damage_and_is_approached_only_once(kind, x):
     fight.hit = fight.opened = True
     fight.last_width = 189
     dx, dy, ms = fight.step(f, 21, (386, 189))
+    assert fight.mechanic_move == '应对五行偶忍'
     assert (dx - 328) * (728 - x) > 0 and dy > 826 and 360 <= ms <= 1050
     assert fight.puppets.attempted
     for t in (22.5, 24, 26, 27):
         assert fight.step(f, t, (386, 189)) is None
+        assert fight.mechanic_move is None
 
 
 @pytest.mark.parametrize('case', ['tube', 'paper', 'halo', 'hint', 'element', 'missing', 'ally', 'covered',

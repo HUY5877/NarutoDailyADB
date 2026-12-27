@@ -49,9 +49,11 @@ def test_tracked_fireball_overrides_attack_and_moves_inward(x, y, sign):
     f = fire_scene(x, y, feet=(x + 5, y + 345))
     fight = SquadBattle(130)
     move = fight.step(f, 16, (433, 78))
+    assert fight.mechanic_move == '躲避追踪火球'
     assert (move[0] - 328) * sign > 0
     assert (move[1] > 826) == (y < 185)
     assert fight.step(f, 17, (433, 78)) is None
+    assert fight.mechanic_move is None
     assert fight.step(f, 18.5, (433, 78)) == move
 
 
@@ -341,7 +343,9 @@ def test_silver_gourd_overrides_horizontal_pursuit_and_dodges_once(y, goal):
     fight = SquadBattle(130)
     fight.last_move = 38
     assert fight.step(frame, 39, (386, 189)) == (328, goal, 840)
+    assert fight.mechanic_move == '躲避红葫芦'
     assert fight.step(frame, 40, (386, 189)) == 'wait'
+    assert fight.mechanic_move is None
     for t in (41, 43, 45, 47, 49, 51):
         assert fight.step(frame, t, (433, 40)) is None
     assert fight.step(frame, 75, (433, 40)) == (328, goal, 840)
@@ -2081,7 +2085,9 @@ def test_charge_waits_for_two_red_edges_then_dodges_once(start, goal):
     assert fight.step(charge(start), 13, (386, 140)) == 'wait'
     band = charge(start, start + 116)
     assert fight.step(band, 15, (386, 140)) == (328, goal, 840)
+    assert fight.mechanic_move == '躲避西瓜山冲撞'
     assert fight.step(band, 16, (386, 140)) == 'wait'
+    assert fight.mechanic_move is None
     assert fight.step(charge(warning=False), 17, (386, 140)) is None
     assert fight.step(band, 17.5, (386, 140)) is None
     assert fight.step(band, 38, (386, 140)) == (328, goal, 840)
