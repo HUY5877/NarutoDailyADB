@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 
+from ..pursuit import player_glow
 from ..six_player import active_hud
 from ..vision import Frame, markers
 
@@ -193,3 +194,18 @@ def player_ring(frame):
         if 68 <= w <= 284 and 15 <= h <= 125 and area >= 540:
             rings.append((area, (int(x + w // 2), int(410 + y + h // 2))))
     return max(rings)[1] if rings else frame.feet
+
+
+def ghost_edge(frame):
+    """第二阶段只认贴墙的亮青脚圈，右侧排除技能按钮覆盖的部分。"""
+    feet = player_ring(frame)
+    if not feet:
+        return
+    x, y = feet
+    if 115 <= x <= 1330 or not 460 <= y <= 723:
+        return
+    left = x < 115
+    start = max(0, x - 78) if left else 1362
+    glow = player_glow(frame.hsv[y-44:y+45, start:x+79])
+    if (300 if left else 150) <= cv2.countNonZero(glow) < glow.size * .55:
+        return left, y

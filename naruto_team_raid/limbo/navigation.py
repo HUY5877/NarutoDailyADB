@@ -1,7 +1,12 @@
 """轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
 from math import hypot
 
-from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, left_exit_arc, player_ring, portal, respawn_feet
+from ..combat import HealthWatch
+from ..six_player import fallen_before_return
+from .vision import (
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, ghost_edge, left_exit_arc, player_ring, portal, respawn_feet,
+    watching_offline,
+)
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
 SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
@@ -55,10 +60,39 @@ class GhostRoom:
     def __init__(self):
         self.position = None
         self.since = self.last = 0
+        self.reset_recovery()
+
+    def reset_recovery(self):
+        self.health = HealthWatch()
+        self.edge = None
+        self.adjusted = False
+
+    @staticmethod
+    def has_health(frame):
+        return frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)
+
+    def recenter(self, frame, now):
+        """轮墓隐身时没有方向箭头。血条停滞后连续两帧贴同侧墙才回场一次。"""
+        previous, self.edge = self.edge, None
+        if not self.health.stalled(frame, now):
+            self.adjusted = False
+            return
+        if (self.adjusted or frame.impact_flash or not self.has_health(frame)
+                or fallen_before_return(frame) or watching_offline(frame)):
+            return
+        edge = ghost_edge(frame)
+        if not edge:
+            return
+        left, y = edge
+        self.edge = left, y, now
+        if (previous and previous[0] == left and abs(previous[1] - y) <= 52
+                and 0 < now - previous[2] <= 2.7):
+            self.adjusted = True
+            return (608 if left else 48), 825, 680
 
     def finished(self, frame, position, targets, now):
         if (position not in CELLS or not targets or position in targets
-                or frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)):
+                or self.has_health(frame)):
             self.position = None
             return False
         if position != self.position or now - self.last > 2.8:

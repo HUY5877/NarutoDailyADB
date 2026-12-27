@@ -342,6 +342,104 @@ def test_lower_room_right_spawn_ignores_missing_or_unrelated_arrows(gate):
     assert return_from_lower_room(2, (0, 1), (1018, 662), 906) is None
 
 
+def ghost_combat(x=None, y=614, *, label=True, color=(250, 218, 61), green=152):
+    f = scene('limbo_ghost_health') if label else scene()
+    f.attack_button = True
+    f.bgr[749:757, 269:810] = 15, green, 233
+    if x is not None:
+        cv2.ellipse(f.bgr, (x, y), (64, 23), 0, 0, 360, color, 5)
+    return f
+
+
+def stalled_ghost():
+    p = BattlePlan()
+    for now in range(10):
+        result = p.step(ghost_combat(), 2, (1, 1), [(1, 1)], now)
+        assert result == ('fight' if now else 'waiting', None)
+    return p
+
+
+@pytest.mark.parametrize('x,y,expected', [(68, 611, 608), (1390, 510, 48)])
+def test_ghost_returns_once_after_stall_and_two_confirmed_edge_rings(x, y, expected):
+    p = stalled_ghost()
+
+    def act(now, green=152):
+        return p.step(ghost_combat(x, y, green=green), 2, (1, 1), [(1, 1)], now)
+
+    assert act(10) == ('fight', None)
+    assert act(11) == ('adjust', (expected, 825, 680))
+    assert all(act(t) == ('fight', None) for t in range(12, 19))
+    assert all(act(t, 106) == ('fight', None) for t in range(19, 28))
+    assert act(28, 106) == ('adjust', (expected, 825, 680))
+
+
+@pytest.mark.parametrize('case', ['other_edge', 'center', 'dark', 'missing', 'skill', 'flash',
+                                  'new_hp', 'no_hp', 'no_label', 'gap', 'new_room', 'high', 'vertical'])
+def test_ghost_edge_confirmation_excludes_uncertain_frames(case):
+    p = stalled_ghost()
+    assert p.step(ghost_combat(68), 2, (1, 1), [(1, 1)], 10) == ('fight', None)
+    f = ghost_combat(68)
+    cell, now = (1, 1), 11
+    if case == 'other_edge':
+        f = ghost_combat(1390)
+    elif case == 'center':
+        f = ghost_combat(568)
+    elif case == 'dark':
+        f = ghost_combat(68, color=(185, 110, 28))
+    elif case == 'missing':
+        f = ghost_combat()
+    elif case == 'skill':
+        f = ghost_combat(68, color=(185, 110, 28))
+        cv2.rectangle(f.bgr, (1212, 460), (1355, 580), (250, 218, 61), -1)
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'new_hp':
+        f = ghost_combat(68, green=119)
+    elif case == 'no_hp':
+        f.bgr[749:757, 269:810] = 0
+    elif case == 'no_label':
+        f = ghost_combat(68, label=False)
+    elif case == 'gap':
+        now = 14
+    elif case == 'new_room':
+        cell = (2, 1)
+    elif case == 'high':
+        f = ghost_combat(68, 438)
+    elif case == 'vertical':
+        f = ghost_combat(68, 512)
+    assert p.step(f, 2, cell, [cell], now)[1] is None
+    if case != 'new_room':
+        assert p.step(ghost_combat(68), 2, cell, [cell], now + 1)[1] is None
+
+
+@pytest.mark.parametrize('case', ['map', 'button', 'fallen', 'offline', 'effect'])
+def test_interrupted_ghost_fight_forgets_pending_edge(case):
+    p = stalled_ghost()
+    cell = (1, 1)
+    assert p.step(ghost_combat(68), 2, cell, [cell], 10)[1] is None
+    f = ghost_combat(68)
+    if case == 'map':
+        cell = None
+    elif case == 'button':
+        f.attack_button = False
+    elif case == 'effect':
+        f.bgr[540:665, :148] = (250, 218, 61)
+    else:
+        portrait = limbo_portrait(offline=case == 'offline', empty=case == 'fallen')
+        f.bgr[:108] = portrait.bgr[:108]
+    assert p.step(f, 2, cell, [(1, 1)], 11)[1] is None
+    assert p.step(ghost_combat(68), 2, (1, 1), [(1, 1)], 12)[1] is None
+
+
+@pytest.mark.parametrize('phase,cell', [(2, (1, 1)), (2, (0, 1)), (3, (1, 1))])
+def test_ghost_keeps_attacking_with_progress_or_in_other_rooms(phase, cell):
+    p = BattlePlan()
+    for t in range(16):
+        value = 185 - t * 4 if cell == (1, 1) and phase == 2 else 152
+        frame = ghost_combat(68 if t >= 3 else None, green=value)
+        assert p.step(frame, phase, cell, [cell], t)[1] is None
+
+
 def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
     room = GhostRoom()
     cell, other = (1, 2), (3, 2)

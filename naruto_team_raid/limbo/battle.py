@@ -2,7 +2,7 @@
 from ..pursuit import Pursuit
 from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
-from .vision import BOSS_ROOM, CAMP, cannot_leave_camp, player_ring, portal, respawn_feet, watching_offline
+from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, player_ring, portal, respawn_feet, watching_offline
 
 WAIT = ('waiting', None)
 
@@ -85,6 +85,8 @@ class BattlePlan:
             feet = player_ring(frame)
             if feet and (feet[0] < 392 or feet[0] > 997):
                 move = (629 if feet[0] < 392 else 26), 833, 893
+        elif self.phase == 2 and self.pos in CELLS:
+            move = self.ghost.recenter(frame, now)
         self.way = 'fight'
         return ('adjust', move) if move else ('fight', None)
 
@@ -99,6 +101,8 @@ class BattlePlan:
         return ('return', step) if step else WAIT
 
     def step(self, frame, phase, pos, targets, now):
+        if self.phase == 2 and (phase != 2 or pos is None or not frame.attack_button):
+            self.ghost.reset_recovery()
         if phase not in (1, 2, 3) or pos is None or (self.phase and phase < self.phase):
             return WAIT
         if frame.defeated():
