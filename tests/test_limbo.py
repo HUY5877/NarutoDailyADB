@@ -6,8 +6,8 @@ import pytest
 from naruto_team_raid.limbo.battle import BattlePlan, MadaraBattle
 from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, respawn_feet, player_ring, portal, stage, targets,
-    victory,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, gathered_teammates, respawn_feet, player_ring,
+    portal, stage, targets, victory,
 )
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.vision import ORIGINS, Frame, markers
@@ -125,6 +125,64 @@ def test_recognize_partly_visible_ghost_under_team_numbers(badges, offset):
     assert direction(2, (2, 2), targets(frame, 2)) == 'left'
     assert targets(frame, 3) == []
     assert targets(badged_room(False, offset, badges), 2) == []
+
+
+def search_frame(badges=(1, 2, 5, 6)):
+    frame = badged_room(False, badges=badges)
+    stamp(frame, 'guide')
+    return frame
+
+
+@pytest.mark.parametrize('badges', [(1, 2, 5, 6), (1, 2, 4, 5, 6), (2, 3, 4, 5)])
+def test_search_prefers_an_adjacent_gathering_without_inventing_a_ghost(badges):
+    frame = search_frame(badges)
+    assert gathered_teammates(frame, (1, 0))
+    assert not targets(frame, 2)
+    plan = BattlePlan()
+    assert plan.step(frame, 2, (1, 1), [], 0) == ('waiting', None)
+    assert plan.step(frame, 2, (1, 1), [], 1.4)[0] == 'up'
+    assert plan.step(frame, 2, (1, 1), [], 6.4)[0] == 'up'
+    assert not plan.cleared
+    assert plan.step(search_frame(()), 2, (1, 1), [], 7)[0] == 'right'
+
+
+@pytest.mark.parametrize('case', ['few', 'no_digits', 'one_frame', 'missing_pos', 'stale', 'visited',
+                                  'diagonal', 'target', 'seen_before', 'fought', 'cleared', 'third'])
+def test_first_ghost_search_needs_two_current_unambiguous_observations(case):
+    plan = BattlePlan()
+    phase = 3 if case == 'third' else 2
+    pos = (2, 1) if case == 'diagonal' else (1, 1)
+    frame = search_frame((1, 2, 5)) if case == 'few' else search_frame()
+    if case == 'no_digits':
+        frame.bgr[frame.bgr[:, :, 0] == 255] = 0
+    if case == 'visited':
+        plan.step(frame, 2, (1, 0), [], -2)
+    if case == 'cleared':
+        plan.cleared.add((3, 2))
+    first = search_frame(()) if case == 'one_frame' else frame
+    if case == 'fought':
+        first = ghost_combat()
+    plan.step(first, phase, pos, [(3, 1)] if case == 'seen_before' else [], 0)
+    if case == 'missing_pos':
+        plan.step(frame, 2, None, [], 1)
+    if case == 'fought':
+        plan.step(frame, 2, pos, [], 1)
+    known = [(3, 1)] if case == 'target' else []
+    assert plan.step(frame, phase, pos, known, 7 if case == 'stale' else 2)[0] == 'right'
+
+
+def test_search_ignores_conflicting_badges_and_does_not_carry_them_across_rooms():
+    frame = search_frame()
+    x, y = center((1, 0))
+    xx, yy = center((1, 2))
+    frame.bgr[yy-18:yy+18, xx-26:xx+26] = frame.bgr[y-18:y+18, x-26:x+26]
+    assert gathered_teammates(frame, (1, 2))
+    plan = BattlePlan()
+    plan.step(frame, 2, (1, 1), [], 0)
+    assert plan.step(frame, 2, (1, 1), [], 2)[0] == 'right'
+    plan.step(search_frame(), 2, (2, 0), [], 3)
+    plan.step(search_frame(), 2, (1, 1), [], 4)
+    assert plan.step(search_frame(), 2, (1, 1), [], 6)[0] == 'up'
 
 
 def test_ghost_needs_matching_outline_beside_badges():

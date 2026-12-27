@@ -87,6 +87,25 @@ def current_tile(frame, phase):
         return position
 
 
+def gathered_teammates(frame, tile):
+    """六个固定队号位中至少四个同时有金边和浅色数字。队号只供选路。"""
+    x, y = center(tile)
+    cell = frame.hsv[y-17:y+18, x-25:x+26]
+    gold = cv2.inRange(cell, (14, 96, 110), (39, 255, 255))
+    if cv2.countNonZero(gold) < 4 * 65:
+        return False
+    white = cv2.inRange(cell, (0, 0, 155), (179, 100, 255))
+    count = 0
+    for row in (0, 17):
+        for col in (0, 17, 34):
+            badge = gold[row:row+17, col:col+17]
+            rim = cv2.countNonZero(badge) - cv2.countNonZero(badge[4:-4, 4:-4])
+            digits = cv2.countNonZero(white[row+3:row+14, col+3:col+14])
+            if rim >= 65 and 5 <= digits <= 48:
+                count += 1
+    return count >= 4
+
+
 def _ghost_behind_badges(frame, x, y):
     """队号盖住头像时，按本帧露出的灰白头发复核，不沿用已消失的目标。"""
     cell = np.s_[y-21:y+21, x-21:x+21]

@@ -2,7 +2,10 @@
 from ..pursuit import Pursuit
 from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
-from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, player_ring, portal, respawn_feet, watching_offline
+from .vision import (
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, gathered_teammates, player_ring, portal, respawn_feet,
+    watching_offline,
+)
 
 WAIT = ('waiting', None)
 
@@ -48,6 +51,26 @@ class BattlePlan:
         self.visited = set()
         self.cleared = set()
         self.hold = False
+        self.searching_first = True
+        self.gathering = None
+
+    def _first_room(self, frame, phase, pos, targets, now):
+        """第一只轮墓没有图标。仅在相邻未查房连续看到多人集合时调整搜索顺序。"""
+        previous, self.gathering = self.gathering, None
+        if phase != 2 or not self.searching_first:
+            return None
+        if targets or self.cleared or (pos in CELLS and frame.attack_button):
+            self.searching_first = False
+            return None
+        if pos not in CELLS:
+            return None
+        x, y = pos
+        rooms = [cell for cell in CELLS if cell not in self.visited
+                 and abs(cell[0] - x) + abs(cell[1] - y) == 1 and gathered_teammates(frame, cell)]
+        if len(rooms) == 1:
+            self.gathering = pos, rooms[0], now
+            if previous and previous[:2] == (pos, rooms[0]) and 0 < now - previous[2] <= 6:
+                return rooms[0]
 
     def _enter(self, phase, pos, now):
         if self.phase != phase:
@@ -101,6 +124,7 @@ class BattlePlan:
         return ('return', step) if step else WAIT
 
     def step(self, frame, phase, pos, targets, now):
+        first_room = self._first_room(frame, phase, pos, targets, now)
         if self.phase == 2 and (phase != 2 or pos is None or not frame.attack_button):
             self.ghost.reset_recovery()
         if phase not in (1, 2, 3) or pos is None or (self.phase and phase < self.phase):
@@ -134,7 +158,7 @@ class BattlePlan:
                 return WAIT
         elif elapsed < 1.22 or not (frame.has('guide', .65) or frame.has('members', .65)):
             return WAIT
-        way = direction(phase, pos, targets, visited=self.visited, cleared=self.cleared,
+        way = direction(phase, pos, [first_room] if first_room else targets, visited=self.visited, cleared=self.cleared,
                         head_to_boss=phase == 3)
         if not way:
             return WAIT
