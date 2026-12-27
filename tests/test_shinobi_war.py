@@ -2270,6 +2270,50 @@ def select_map(phase, *labels):
     return screen('phase_time', 'phase_' + str(phase), *labels)
 
 
+def swords_map(*rows, west=True, east=True, earlier=False, west_plate=True):
+    labels = ['war_swords', 'war_mangetsu']
+    if west_plate:
+        labels.append('war_fuguki')
+    image = select_map(2, *labels)
+    if earlier:
+        image[5:56, 729:765] = 178
+    if west:
+        image[5:56, 860:896] = 172
+    if east:
+        image[5:56, 921:957] = 198
+    f = Frame(image)
+    for team, length, seed in rows:
+        y, x = 57 + 44*(team-1), 152 + team % 3
+        ink = np.random.default_rng(seed).random((23, 25*length)) > .50
+        f.hsv[y:y+23, x:x+25*length][ink] = (20, 200, 220)
+    return f
+
+
+@pytest.mark.parametrize('size, target', [(6, '西瓜山'), (5, '鬼灯')])
+def test_swordsmen_skip_only_a_full_target(size, target):
+    f = swords_map((1, size, 7), (4, size, 7))
+    assert {select(f, 3, i)[0] for i in range(6)} == {target}
+
+
+def test_swordsmen_wait_for_last_full_target_and_resume_immediately():
+    full = (1, 6, 7), (2, 6, 7)
+    assert select(swords_map(*full, west=False), 3, 0) is None
+    assert select(swords_map(*full[:1], west=False), 3, 0)[0] == '鬼灯'
+    assert select(swords_map(*full, west_plate=False), 3, 0) == ('找西瓜山', (44, 826, 1150))
+    assert select(swords_map((1, 5, 3), (4, 5, 3), east=False), 3, 0) is None
+
+
+@pytest.mark.parametrize('other', [(2, 6, 9), (2, 5, 7), (3, 6, 7), (4, 4, 7)])
+def test_swordsmen_do_not_count_different_partial_or_own_rows(other):
+    f = swords_map((1, 6, 7), other, west=False)
+    assert select(f, 3, 0)[0] == '鬼灯'
+
+
+def test_swordsmen_long_names_are_ambiguous_while_earlier_boss_is_alive():
+    f = swords_map((1, 6, 7), (2, 6, 7), earlier=True, west=False)
+    assert select(f, 3, 0)[0] == '鬼灯'
+
+
 def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     image = select_map(2, 'war_swords', 'war_mangetsu', 'war_zabuza')
     image[5:56, 921:957] = 198
