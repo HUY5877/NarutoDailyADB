@@ -399,6 +399,52 @@ def test_war_phase_four_survives_obscured_map_before_final_settlement(caplog):
     assert [(r.action_index, r.action_total) for r in caplog.records if hasattr(r, 'action_index')] == [(5, 6)]
 
 
+@pytest.mark.parametrize('label, phase, target', [
+    ('six_hosts', 1, '人柱力'), ('four_beasts', 2, '尾兽'), ('masked_man', 3, '魔像'),
+])
+def test_beast_direct_entry_reads_the_battle_objective_once(label, phase, target, caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    f = scene(BeastPractice, 'squad_pause', 'squad_clock', label)
+    f.attack_button = True
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        fight.fight(f, tap)
+        previous = fight.battle
+        fight.fight(f, tap)
+        fight.fight(action(BeastPractice), tap)
+    assert fight.phase == phase and fight.battle is previous and previous.target == target
+    assert [r.action_index for r in caplog.records if hasattr(r, 'action_index')] == [phase+1]
+
+
+def test_beast_advances_without_a_map_and_discards_the_previous_strategy(caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for label, target in [('six_hosts', '人柱力'), ('four_beasts', '尾兽'), ('masked_man', '魔像')]:
+            f = scene(BeastPractice, 'squad_pause', 'squad_clock', label)
+            f.attack_button = True
+            raid.client.time += 10
+            fight.fight(f, tap)
+            assert fight.battle.target == target
+        fight.map_step(scene(BeastPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_2'))
+    assert fight.phase == 3
+    assert [r.action_index for r in caplog.records if hasattr(r, 'action_index')] == [2, 3, 4]
+
+
+def test_beast_death_uses_the_current_objective_when_the_map_was_skipped(caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    fight.phase = 1
+    down = scene(BeastPractice, 'squad_pause', 'squad_clock', 'four_beasts')
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    down.bgr[26:82, 37:93][cross > 0] = (0, 70, 237)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        fight.fight(down, tap)
+        fight.fight(down, tap)
+    assert caplog.text.count('第 2 阶段，本号已阵亡') == 1
+    assert not raid.client.skills and not raid.client.moves
+
+
 def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
     r = setup_raid(PainPractice)
     fight = SquadFight(r)
