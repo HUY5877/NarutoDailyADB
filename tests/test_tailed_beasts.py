@@ -2032,6 +2032,48 @@ def test_host_retry_cycles_visible_names_without_counting_search(squad):
     assert select(frame, squad, 1)[0] == '汉'
 
 
+def red_armour_scene(*, missing=None, more=False):
+    f = (target_map(1, 'beast_han', 'beast_yagura', alive=(761, 810))
+         if more else target_map(1, 'beast_han', alive=(761,)))
+    x, y = 436, 237
+    red = (169, 175, 148)
+    if missing != 'hat':
+        f.hsv[y-88:y-70, x+65:x+117] = red
+    if missing != 'arms':
+        f.hsv[y-12:y+15, x+62:x+117] = red
+    if missing != 'belt':
+        f.hsv[y+54:y+85, x+60:x+116] = (118, 27, 89)
+    if missing == 'title':
+        f.hsv[y-50:y-30, x+57:x+119] = (15, 177, 239)
+    return f
+
+
+def test_han_target_retry_uses_visible_armour_after_a_full_pass():
+    f = red_armour_scene()
+    label, body = ('汉', (436, 237)), ('汉', (526, 237))
+    assert [select(f, 4, t) for t in range(4)] == [label, body, label, body]
+    f = red_armour_scene(more=True)
+    assert select(f, 4, 0) == label
+    assert select(f, 4, 1)[0] == '矢仓'
+    assert select(f, 4, 2)[0] == '找人柱力'
+    assert select(f, 4, 3) == body
+    assert select(f, 4, 4)[0] == '矢仓'
+    assert select(f, 4, 6) == label
+
+
+def test_han_repeated_visible_host_skips_search_swipes_when_counting_taps():
+    f = red_armour_scene()
+    f.hsv[18:58, 994:1022] = (22, 163, 156)
+    assert select(f, 4, 10) == ('汉', (526, 237))
+    f.hsv[18:58, 746:776] = 0
+    assert select(f, 4, 10)[0] != '汉'
+
+
+@pytest.mark.parametrize('problem', ['hat', 'arms', 'belt', 'title'])
+def test_han_retry_avoids_covered_or_unclear_armour(problem):
+    assert select(red_armour_scene(missing=problem), 4, 1) == ('汉', (436, 237))
+
+
 def test_last_utakata_retry_alternates_only_with_visible_robe_and_belt():
     frame = target_map(1, 'beast_utakata', alive=(1008,))
     label = ('羽高', (509, 176))

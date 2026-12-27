@@ -36,6 +36,23 @@ def _utakata_target(frame, point):
     return point
 
 
+def _han_target(frame, point):
+    """名牌未点进时，核对右侧斗笠、抱臂的红甲和深色腰带，称号挡住时仍点名牌。"""
+    x, y = point
+    if not 280 <= x <= 1160:
+        return point
+    hsv = frame.hsv
+    hat = hsv[y-89:y-69, x+61:x+122]
+    arms = hsv[y-35:y+24, x+59:x+120]
+    belt = hsv[y+53:y+86, x+60:x+116]
+    if (cv2.countNonZero(cv2.inRange(hat, (154, 83, 70), (179, 255, 210))) > 840
+            and cv2.countNonZero(cv2.inRange(arms, (154, 83, 70), (179, 255, 210))) > 1100
+            and cv2.countNonZero(cv2.inRange(belt, (0, 0, 16), (179, 72, 116))) > 1430
+            and cv2.countNonZero(cv2.inRange(hsv[y-59:y+35, x+36:x+148, 2], 190, 255)) < 710):
+        return x + 90, y
+    return point
+
+
 def _hosts(frame, squad, attempt):
     alive = _alive(frame, HOSTS, 28)
     if not alive:
@@ -54,6 +71,8 @@ def _hosts(frame, squad, attempt):
             name, point = visible[taps % len(visible)]
             if name == '羽高' and len(alive) == 1 and attempt % 2:
                 point = _utakata_target(frame, point)
+            if name == '汉' and (attempt if len(alive) == 1 else taps // len(visible)) % 2:
+                point = _han_target(frame, point)
             return name, point
     left = '二位由木人' in alive and ('汉' not in alive or attempt % 2)
     if attempt % 4 == 3:
