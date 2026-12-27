@@ -233,7 +233,7 @@ def _left_hand_exit(frame, attempt):
         bottom = _below_left_gate(frame)
         if bottom:
             return steer(0, arrow_y - bottom)
-    if attempt > 1 or ends < 550:
+    if attempt > 4 or ends < 550:
         return
     glow = player_glow(frame.hsv[504:770, 127:1200])
     scores = cv2.matchTemplate(glow, _HAND_RING, cv2.TM_CCOEFF_NORMED)
@@ -242,11 +242,19 @@ def _left_hand_exit(frame, attempt):
         scores[max(0, v-27):v+28, max(0, u-104):u+105] = 0
         ring = glow[v:v+48, u:u+122]
         sides = cv2.countNonZero(ring[:, :37]), cv2.countNonZero(ring[:, -37:])
-        if scores.max() > score - .10 or min(sides) < 140:
-            return
         x, y = 127 + u + 61, 504 + v + 24
-        if (x >= 365 and y < arrow_y - 18 and frame.hsv[y-9:y+10, x-26:x+26, 2].mean() < 210
-                and (not frame.feet or abs(frame.feet[0] - x) < 100)):
+        if (scores.max() > score - .10 or frame.hsv[y-9:y+10, x-26:x+26, 2].mean() >= 210
+                or (frame.feet and abs(frame.feet[0] - x) >= 100)):
+            return
+        if attempt > 1:
+            # 死亡动画可能吃掉第一段移动，横穿一半才看到门。仍在远处且与门同排时
+            # 直接对准箭头，避免按贴门时的上下短推反复偏离。靠墙后交回原来的微调。
+            if (score >= .50 and min(sides) >= 120 and x >= 500 and abs(y - arrow_y) <= 45
+                    and not frame.impact_flash and (not frame.feet or abs(frame.feet[1] - y) < 40)):
+                dx, dy, duration = steer(40 - x, arrow_y - y)
+                return dx, dy, min(2450, 2 * duration)
+            return
+        if min(sides) >= 140 and x >= 365 and y < arrow_y - 18:
             # 首次横穿保留原时长。已经走过一段时按剩余距离缩短，避免斜穿到门下。
             dx, dy, duration = steer(40 - x, min(100, arrow_y + 60 - y))
             return dx, dy, min(2450, 2 * duration) if attempt else 2450

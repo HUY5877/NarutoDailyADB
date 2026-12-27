@@ -1114,6 +1114,40 @@ def test_left_hand_exit_only_nudges_at_the_lit_door_after_the_first_crossing():
     assert travel(edge, 1, pos, None, 'left', 1) == (30, 817, 2200)
 
 
+@pytest.mark.parametrize('attempt,x,y', [(2, 984, 587), (3, 717, 613), (4, 605, 654)])
+def test_left_hand_retries_cross_the_field_when_the_gate_appears_late(attempt, x, y):
+    image = left_hand_exit()
+    cv2.ellipse(image, (x, y), (45, 14), 0, 0, 360, (246, 223, 85), 7)
+    dx, dy, ms = travel(Frame(image), 1, (2, 1), None, 'left', attempt)
+    assert dx < 115 and abs(dy-826) < 45 and (dy > 826) == (y < 624)
+    assert 1500 <= ms <= 2450
+
+
+@pytest.mark.parametrize('case', ['close', 'low', 'high', 'flash', 'ambiguous', 'dark', 'covered', 'missing',
+                                  'no-door', 'alive', 'wrong-row', 'wrong-side', 'late'])
+def test_left_hand_midfield_return_requires_a_clear_ring_and_exit_in_the_same_lane(case):
+    image = left_hand_exit(dead=case != 'alive')
+    x = 389 if case == 'close' else 721
+    y = {'low': 695, 'high': 555}.get(case, 611)
+    color = (158, 87, 33) if case == 'dark' else (246, 223, 85)
+    cv2.ellipse(image, (x, y), (45, 14), 0, 0, 360, color, 7)
+    if case == 'ambiguous':
+        cv2.ellipse(image, (502, 624), (45, 14), 0, 0, 360, color, 7)
+    if case == 'covered':
+        image[601:622, 694:748] = 255
+    if case == 'missing':
+        image[600:655, 83:155] = 0
+    if case == 'no-door':
+        image[530:728, :92] = 0
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    if case in ('wrong-row', 'wrong-side'):
+        f.feet = (721, 714) if case == 'wrong-row' else (325, 611)
+    move = travel(f, 1, (2, 1), None, 'left', 5 if case == 'late' else 2)
+    assert move == (106, 894, 710)
+
+
 def test_left_hand_exit_reduces_the_second_diagonal_when_already_close():
     image = left_hand_exit()
     cv2.ellipse(image, (507, 586), (45, 14), 0, 0, 360, (246, 223, 85), 7)
