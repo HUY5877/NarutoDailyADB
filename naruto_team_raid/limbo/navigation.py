@@ -47,6 +47,12 @@ def return_from_camp(frame, member, *, attempt=0):
             return _steer(92, 568 - y, 620)
         if attempt < 4 and 510 <= y <= 600:
             return _steer(min(1560, 1920 - x), 548 - y, 3100)
+        # 复活后名牌仍在，脚圈却可能一路消失。过门重试时若已看清右上方的门，
+        # 直接向入口靠拢，避免按次数轮换到向下推杆，或在门下平推过久。
+        if 4 <= attempt < 7 and x >= 500 and 510 <= y <= 610:
+            score, gx, gy = portal(frame, 'right')
+            if score >= .76 and gx >= 1190 and 450 <= gy <= 500 and y - gy > 34:
+                return _steer(max(180, gx + 105 - x), gy - y, 1700)
         return None
     # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。
     if y > 500:

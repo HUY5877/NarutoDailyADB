@@ -283,6 +283,48 @@ def test_hidden_camp_ring_requires_unique_own_name_and_permission(problem):
     assert return_from_camp(f, player) is None
 
 
+@pytest.mark.parametrize('attempt,x,y,gate', [(4, 540, 538, (.97, 1254, 462)),
+                                               (6, 1135, 556, (.97, 1248, 462)),
+                                               (6, 1177, 557, (.79, 1253, 460))])
+def test_camp_retry_aims_at_visible_right_gate_by_own_name(monkeypatch, attempt, x, y, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(x, y)
+    monkeypatch.setattr(navigation, 'portal', lambda _, side: gate if side == 'right' else (0, 0, 0))
+    move = return_from_camp(f, player, attempt=attempt)
+    assert move is not None
+    dx, dy, ms = move
+    assert dx > 470 and dy < 800
+    assert (1100 < ms <= 1700) if x < 1000 else (360 <= ms < 900)
+
+
+@pytest.mark.parametrize('gate', [(.70, 1254, 462), (.94, 1070, 452), (.93, 1250, 396),
+                                  (.93, 1250, 592), (.93, 1250, 542)])
+def test_camp_retry_requires_a_clear_high_gate_beyond_the_player(monkeypatch, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(1135, 556)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    assert return_from_camp(f, player, attempt=5) is None
+
+
+@pytest.mark.parametrize('case', ['no_name', 'ring', 'attack', 'empty', 'upper', 'spent', 'blocked'])
+def test_camp_visible_gate_keeps_existing_safeguards(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.96, 1250, 462))
+    f, player = respawn_scene(1135, 460 if case == 'upper' else 556)
+    if case == 'no_name':
+        player = None
+    elif case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (720, 563))
+    elif case == 'attack':
+        f.attack_button = True
+    elif case in ('empty', 'blocked'):
+        stamp(f, 'limbo_' + case)
+    assert return_from_camp(f, player, attempt=7 if case == 'spent' else 5) is None
+
+
 def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     f, player = respawn_scene(337, 472)
     plan = BattlePlan(player)
