@@ -15,16 +15,16 @@ def _notice(frame):
         return 'fire' if fire else 'wind'
 
 
-def _scroll_paper(area, *, upper=False):
+def _scroll_paper(area, *, threshold=.71, unique=False):
     # 五行卷轴的纸面比十尾大。靠近倒计时时会被文字遮住一角，要求场上只有一个候选。
     scene = cv2.inRange(area, (0, 0, 152), (179, 84, 255))
     paper = cv2.resize(markers()['scroll_paper'], None, fx=1.4, fy=1.4, interpolation=cv2.INTER_NEAREST)
     scores = cv2.max(cv2.matchTemplate(scene, paper, cv2.TM_CCOEFF_NORMED),
                      cv2.matchTemplate(scene, cv2.flip(paper, 1), cv2.TM_CCOEFF_NORMED))
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
-    if score < (.61 if upper else .71):
+    if score < threshold:
         return
-    if upper:
+    if unique:
         scores[max(0, y-32):y+33, max(0, x-38):x+39] = 0
         if scores.max() >= .56:
             return
@@ -45,7 +45,7 @@ def _scroll(frame):
 
 def _upper_wind_scroll(frame):
     """倒计时旁的风卷轴在常规搜索区上方。核对金筒和落点，并避开队友的脚圈。"""
-    point = _scroll_paper(frame.hsv[212:366, 120:1300], upper=True)
+    point = _scroll_paper(frame.hsv[212:366, 120:1300], threshold=.61, unique=True)
     if not point:
         return
     x, y = 120 + point[0], 212 + point[1]
@@ -57,6 +57,29 @@ def _upper_wind_scroll(frame):
     if (cv2.countNonZero(gold) >= 1400 and 2700 <= cv2.countNonZero(halo) <= 5800
             and min(cv2.countNonZero(halo[:, :43]), cv2.countNonZero(halo[:, -43:])) >= 600
             and cv2.countNonZero(blue) < 180):
+        return x, y + 65
+
+
+def _lower_fire_scroll(frame):
+    """底部血条挡住落点时，核对唯一纸面、金筒两端、青边和血条上方的金弧。"""
+    point = _scroll_paper(frame.hsv[610:719, 230:1030], threshold=.76, unique=True)
+    if not point:
+        return
+    x, y = 230 + point[0], 610 + point[1]
+    if not 639 <= y <= 686:
+        return
+    body = frame.hsv[y-41:y+37, x-40:x+41]
+    gold = cv2.inRange(body, (10, 110, 165), (34, 255, 255))
+    rim = cv2.inRange(body, (82, 45, 100), (112, 255, 255))
+    if (cv2.countNonZero(gold) < 2200 or cv2.countNonZero(gold[:27]) < 520
+            or cv2.countNonZero(gold[-25:]) < 720 or cv2.countNonZero(rim) < 45):
+        return
+    # 血条本身也呈金色。只看上方露出的部分，有队友站在落点时不抢盾。
+    ground = frame.hsv[y+38:min(y+78, 738), x-86:x+87]
+    halo = cv2.inRange(ground[:, 21:-21], (10, 88, 172), (36, 255, 255))
+    blue = cv2.inRange(ground, (85, 44, 115), (117, 255, 255))
+    if (cv2.countNonZero(halo) >= 970 and cv2.countNonZero(halo[:, 33:-33]) >= 540
+            and cv2.countNonZero(blue) < 160):
         return x, y + 65
 
 
@@ -286,6 +309,14 @@ class PuppetGuard:
         if self.attempted or frame.impact_flash or frame.has('war_fireball', .90):
             return
         scroll = _scroll(frame)
+        if not scroll and kind == 'fire':
+            drop = _lower_fire_scroll(frame)
+            if drop:
+                feet = verified_squad_feet(frame)
+                if feet and 25 < drop[1] - feet[1] <= 230 and abs(drop[0] - feet[0]) <= 485:
+                    self.attempted = True
+                    return approach(feet, drop)
+                return
         covered = not scroll
         if covered:
             scroll = self._recheck_scroll(frame, elapsed)

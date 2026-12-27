@@ -100,6 +100,44 @@ def test_no_scroll_move_on_partial_or_inapplicable_evidence(case):
     assert PuppetGuard().step(f, 18) is None
 
 
+def bottom_scroll(case=None, x=658):
+    y = 687 if case == 'clipped' else 682
+    feet = {'missing': None, 'far': (412, 410), 'side': (1180, 532)}.get(case, (412, 532))
+    image = field(kind='wind' if case == 'wind' else 'fire', notice=case != 'late',
+                  feet=feet, ally=case == 'ally')
+    add_scroll(image, (x, y), omit=case)
+    if case != 'rim':
+        image[y-18:y+9, x-35:x-31] = (179, 145, 43)
+    if case == 'occupied':
+        image[y+40:y+49, x-28:x+28] = (172, 86, 20)
+    if case == 'second':
+        add_scroll(image, (895, y))
+    if case == 'fireball':
+        stamp(image, 'war_fireball')
+    image[738:782, 240:1030] = (41, 177, 251)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [310, 658])
+def test_bottom_fire_scroll_uses_only_visible_halo_above_boss_bar(x):
+    guard = PuppetGuard()
+    f = bottom_scroll(x=x)
+    assert _scroll(f) is None
+    dx, dy, ms = guard.step(f, 30.6)
+    assert (dx - 328) * (x - 412) > 0 and dy > 826 and 360 <= ms <= 1050
+    assert guard.step(f, 31.9) is None
+
+
+@pytest.mark.parametrize('case', ['tube', 'paper', 'halo', 'rim', 'clipped', 'occupied', 'second',
+                                  'missing', 'ally', 'far', 'side', 'late', 'wind', 'fireball'])
+def test_bottom_fire_scroll_needs_live_alert_clear_paper_and_unoccupied_ground(case):
+    guard = PuppetGuard()
+    if case == 'late':
+        assert guard.step(Frame(field(kind='fire')), 29.5) is None
+    assert guard.step(bottom_scroll(case), 30.6) is None
+    assert not guard.attempted
+
+
 def obstructed_player(case=None, kind='fire'):
     image = add_scroll(field(kind=kind, feet=None, notice=case != 'ended'), (695, 485))
     f = Frame(image)
