@@ -274,9 +274,11 @@ def _right_hand_exit(frame):
         return 548, 675, 515
 
 
-def _bottom_ring(frame):
+def _bottom_ring(frame, *, right_gate=False):
     """末行战斗房的近景脚圈下沿会被屏幕裁掉。只在底部补黑边，核对亮青弧线两侧。"""
-    glow = player_glow(frame.hsv[720:, :1190])
+    # 靠近右门时，普攻键下方仍会露出完整亮弧。门和箭头都清晰才扩大搜索区。
+    limit = 1340 if right_gate else 1190
+    glow = player_glow(frame.hsv[720:, :limit])
     padded = cv2.copyMakeBorder(glow, 0, 42, 0, 0, cv2.BORDER_CONSTANT)
     small = cv2.resize(padded, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     scores = cv2.matchTemplate(small, PLAYER_RING, cv2.TM_CCOEFF_NORMED)
@@ -441,7 +443,9 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
                     return steer(1450, 650 - feet[1])
         elif not feet or feet[1] >= 700:
             # 贴底后继续向下或回左会原地绕圈。先沿下半场向右，等右门出现再对准门心。
-            bottom = _bottom_ring(frame)
+            near = (target is not None and attempt > 0 and target[0] >= 1310 and 610 <= target[1] <= 690
+                    and not frame.impact_flash and frame.near_blue_door(*target))
+            bottom = _bottom_ring(frame, right_gate=near)
             if bottom:
                 if not target:
                     return steer(min(930, 1390 - bottom[0]), 700 - bottom[1])

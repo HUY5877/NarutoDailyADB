@@ -1620,6 +1620,38 @@ def test_last_row_bottom_ring_prevents_pushing_down_or_back_again(attempt):
     assert travel(near, 3, pos, (0, 4), 'right', attempt + 1) == steer(gate[0] - 412 - 28, gate[1] - 786)
 
 
+def combat_at_right_gate(x=1198, *, arrow=True, blue=True, bright=True):
+    f = combat(3, (1, 4))
+    if arrow:
+        f.bgr[570:600, 1228:1263] = (30, 240, 30)
+    if blue:
+        f.bgr[515:665, 1345:1425] = (240, 180, 60)
+    color = (246, 223, 85) if bright else (150, 86, 42)
+    cv2.ellipse(f.bgr, (x, 784), (84, 28), 0, 0, 360, color, 10)
+    f.feet = None
+    return f
+
+
+@pytest.mark.parametrize('x,attempt', [(1198, 6), (1190, 7)])
+def test_bottom_ring_below_attack_button_returns_to_right_gate(x, attempt):
+    f = combat_at_right_gate(x)
+    gate = f.doors(3)['right']
+    assert gate[0] >= 1310 and f.near_blue_door(*gate)
+    dx, dy, duration = travel(f, 3, (1, 4), (0, 4), 'right', attempt)
+    assert dx > 328 and dy < 740 and 320 <= duration <= 700
+
+
+@pytest.mark.parametrize('case', ['arrow', 'blue', 'flash', 'dark', 'first', 'ambiguous'])
+def test_right_gate_ring_extension_needs_clear_door_and_both_sides(case):
+    f = combat_at_right_gate(arrow=case != 'arrow', blue=case != 'blue', bright=case != 'dark')
+    if case == 'ambiguous':
+        cv2.ellipse(f.bgr, (740, 784), (84, 28), 0, 0, 360, (246, 223, 85), 10)
+    f.impact_flash = case == 'flash'
+    attempt = 0 if case == 'first' else 6
+    cmd = travel(f, 3, (1, 4), (0, 4), 'right', attempt)
+    assert cmd == ((605, 963, 1070) if case == 'first' else (328, 1053, 177))
+
+
 @pytest.mark.parametrize('case', ['dark', 'half', 'flash', 'second', 'empty', 'effect', 'high'])
 def test_last_row_ignores_uncertain_bottom_rings_and_other_rooms(case):
     pos = (1, 4)
