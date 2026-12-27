@@ -231,6 +231,26 @@ def player_ring(frame):
     return max(rings)[1] if rings else frame.feet
 
 
+def crossing_lower_exit(frame, *, moving_right):
+    """一阶段首领房靠近下门时，血条会挡住脚圈中部。只认向场中移动的本号亮圈。"""
+    if frame.impact_flash or not frame.feet:
+        return False
+    x, y = frame.feet
+    distance = 720 - x if moving_right else x - 720
+    if not (80 <= distance <= 460 and 735 <= y <= 765):
+        return False
+    glow = player_glow(frame.hsv[y-35:y+36, x-76:x+77])
+    if cv2.countNonZero(glow[26:45]) > 50:
+        return False
+    # 排除队友暗圈、血条下方单独的蓝光和竖直贯穿的技能光柱。
+    for arc in (glow[:25], glow[-25:]):
+        left, _, width, height = cv2.boundingRect(arc)
+        if not (left < 76 < left + width and width >= 48 and height <= 20
+                and cv2.countNonZero(arc) >= 150):
+            return False
+    return True
+
+
 def ghost_edge(frame):
     """第二阶段只认贴墙的亮青脚圈，右侧排除技能按钮覆盖的部分。"""
     feet = player_ring(frame)

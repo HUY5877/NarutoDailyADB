@@ -3,8 +3,8 @@ from ..pursuit import Pursuit
 from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from .vision import (
-    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, gathered_teammates, player_ring, portal, respawn_feet,
-    watching_offline,
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, crossing_lower_exit, gathered_teammates, player_ring,
+    portal, respawn_feet, watching_offline,
 )
 
 WAIT = ('waiting', None)
@@ -19,12 +19,15 @@ class MadaraBattle:
         self.edge = None
         self.since = self.last = self.next_move = 0
 
-    def move(self, frame, now):
+    def move(self, frame, now, *, avoid_lower_exit=False):
         step = self.chase.follow(frame, now)
         if step or self.chase.side or now < self.next_move:
             self.edge = None
             if step:
                 self.next_move = now + 4
+                if avoid_lower_exit and crossing_lower_exit(frame, moving_right=step[0] > 328):
+                    # 沿下沿横追容易进入下方房间。保留箭头的左右方向和时长，稍往上走。
+                    return step[0], 738, step[2]
             return step
         feet = player_ring(frame)
         if not feet or 115 <= feet[0] <= 1330:
@@ -103,7 +106,7 @@ class BattlePlan:
     def _fight(self, frame, now):
         move = None
         if self.phase == 1 or (self.phase == 3 and self.pos == BOSS_ROOM):
-            move = self.boss.move(frame, now)
+            move = self.boss.move(frame, now, avoid_lower_exit=self.phase == 1 and self.pos == (0, 0))
         elif self.way != 'fight':
             feet = player_ring(frame)
             if feet and (feet[0] < 392 or feet[0] > 997):

@@ -1094,6 +1094,34 @@ def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
 
 
 @pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+@pytest.mark.parametrize('case', ['crossing', 'outward', 'far', 'higher', 'middle', 'only-bottom',
+                                  'only-top', 'teammate', 'flash', 'pillar', 'unknown', 'lower', 'final'])
+def test_first_madara_steers_above_lower_exit_only_on_confirmed_inward_chase(side, x, case):
+    phase, pos = (3, BOSS_ROOM) if case == 'final' else (1, (0, int(case == 'lower')))
+    frame = arrow_frame(side)
+    frame.attack_button = True
+    fx = {'outward': 1010, 'far': 109, 'middle': 710}.get(case, 420)
+    if side == 'left':
+        fx = 1440 - fx
+    fy = 655 if case == 'higher' else 751
+    frame.feet = None if case == 'unknown' else (fx, fy)
+    frame.impact_flash = case == 'flash'
+    color = (176, 114, 39) if case == 'teammate' else (249, 238, 66)
+    if case != 'only-bottom':
+        cv2.ellipse(frame.bgr, (fx, fy), (69, 23), 0, 230, 310, color, 5)
+    if case != 'only-top':
+        cv2.ellipse(frame.bgr, (fx, fy), (69, 26), 0, 40, 140, color, 5)
+    if case == 'pillar':
+        frame.bgr[fy-33:fy+34, fx-10:fx+10] = color
+    plan = BattlePlan()
+    assert plan.step(frame, phase, pos, [], 0) == ('waiting', None)
+    assert plan.step(frame, phase, pos, [], 1) == ('fight', None)
+    assert plan.step(frame, phase, pos, [], 2.1) == ('adjust', (x, 738 if case == 'crossing' else 849, 920))
+    assert plan.step(frame, phase, pos, [], 3.2) == ('fight', None)
+    assert plan.step(frame, phase, pos, [], 4.3) == ('fight', None)
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
 def test_madara_confirms_dark_arrow_only_after_a_clear_one(side, x):
     from naruto_team_raid.pursuit import enemy_side
     boss = MadaraBattle()
