@@ -1504,6 +1504,37 @@ def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
     assert r.member and len(device.taps) == 2
 
 
+@pytest.mark.parametrize('case', ['clear', 'high', 'low', 'no-top', 'no-bottom', 'dark', 'partial',
+                                  'glare', 'flash', 'other-room', 'other-feet', 'no-combat', 'first'])
+def test_second_stage_left_gate_with_arrow_covered_by_split_enemies(case):
+    pos = (2, 2) if case == 'other-room' else (2, 1)
+    image = combat(2, pos).bgr
+    if case != 'no-top':
+        image[518:572, :59] = (198, 147, 42)
+    if case != 'no-bottom':
+        image[600:685, :73] = (198, 147, 42)
+    y = {'high': 740, 'low': 792}.get(case, 755)
+    _split_circle(image, (38, y))
+    if case == 'dark':
+        image[710:, :120] //= 2
+    elif case == 'partial':
+        image[y:, :120] = 0
+    elif case == 'glare':
+        image[729:791, :101] = (248, 220, 83)
+    frame = Frame(image)
+    frame.feet = (507, 577) if case == 'other-feet' else None
+    frame.attack_button = case != 'no-combat'
+    frame.impact_flash = case == 'flash'
+    assert 'left' not in frame.doors(2)
+    move = travel(frame, 2, pos, (1, 1), 'left', 0 if case == 'first' else 3)
+    if case in ('clear', 'high', 'low'):
+        assert move[0] == 328 and move[1] < 650 and 340 <= move[2] <= 560
+    elif case == 'first':
+        assert move == (30, 824, 2450)
+    else:
+        assert move == (64, 915, 620)
+
+
 def test_second_stage_follows_small_ring_to_boss_door_with_hidden_arrow():
     pos = (1, 1)
     image = combat(2, pos).bgr

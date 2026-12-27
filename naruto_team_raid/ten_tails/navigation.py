@@ -192,24 +192,29 @@ def direction(frame, stage, pos):
     return 'down' if y < 4 else 'right'
 
 
-def _below_left_gate(frame):
+def _below_left_gate(frame, *, split=False):
     """人物贴左墙时亮圈被左边或下沿裁掉。蓝门本身的竖直高光不能当成脚圈。"""
     if frame.impact_flash:
         return
-    field = frame.hsv[710:, :125]
+    top = 700 if split else 710
+    ring = _SPLIT_RING if split else _HAND_RING
+    height, width = ring.shape
+    field = frame.hsv[top:, :125]
     glow = player_glow(field)
-    padded = cv2.copyMakeBorder(glow, 0, 24, 61, 0, cv2.BORDER_CONSTANT)
-    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(padded, _HAND_RING, cv2.TM_CCOEFF_NORMED))
+    padded = cv2.copyMakeBorder(glow, 0, height // 2, width // 2, 0, cv2.BORDER_CONSTANT)
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(padded, ring, cv2.TM_CCOEFF_NORMED))
     if score < .34 or not 9 <= x <= 60:
         return
-    band = padded[y:y+48, x:x+122]
-    arc = band & _HAND_RING
+    band = padded[y:y+height, x:x+width]
+    arc = band & ring
     if cv2.countNonZero(arc) < max(315, .77 * cv2.countNonZero(band)):
         return
-    halo = cv2.inRange(field[y:y+48, :97], (93, 54, 66), (121, 255, 198))
+    if split and min(cv2.countNonZero(arc[:29]), cv2.countNonZero(arc[29:])) < 100:
+        return
+    halo = cv2.inRange(field[y:y+height, :97], (93, 54, 66), (121, 255, 198))
     if cv2.countNonZero(halo) < 1100 or cv2.mean(field, mask=glow)[1] < 108:
         return
-    bottom = 710 + y + 24
+    bottom = top + y + height // 2
     if not frame.feet or (abs(frame.feet[0] - x) < 60 and abs(frame.feet[1] - bottom) < 45):
         return bottom
 
@@ -503,6 +508,14 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
             and not frame.attack_button and not feet and target and target[0] < 435):
         # 营地贴底时蓝圈会消失。下门已在左侧，向左贴着底边过门，避免原地左右交替。
         return 66, 840, 980
+    if (stage == 2 and pos == (2, 1) and way == 'left' and attempt and frame.attack_button
+            and not target and not feet):
+        # 分裂体挡住左箭头时，蓝门上下两段和本号脚圈仍可见。先回到门高，避免贴墙往下推。
+        blue = cv2.inRange(frame.hsv[470:708, :103], (90, 50, 170), (115, 255, 255))
+        if min(cv2.countNonZero(blue[:120]), cv2.countNonZero(blue[120:])) >= 350:
+            bottom = _below_left_gate(frame, split=True)
+            if bottom:
+                return steer(0, 649 - bottom)
     if stage == 2 and way == 'left' and target and target[0] < 72 and not feet:
         bottom = frame.left_ring_bottom()
         if bottom is not None:
