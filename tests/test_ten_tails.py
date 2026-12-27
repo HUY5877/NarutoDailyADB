@@ -517,6 +517,53 @@ def test_removed_member_recovers_only_after_hall_is_stable():
     assert device.taps == [(1289, 885), (1857, 51)]
 
 
+@pytest.mark.parametrize('ad', [False, True])
+def test_practice_retry_can_return_to_member_room_after_delayed_queue(ad):
+    delayed = member('ad_watch', code=1) if ad else member(code=1)
+    new = member(code=2)
+    # 迟到的普通队员页持续超过入口的 16 秒等待期，但未超过进队后 30 秒的正常等待期。
+    change = [dialog('exit_team'), lobby(), new] if ad else [delayed] * 28
+    won = picture('victory', 'clear_time', 'back')
+    device = Device(menu(), dialog('no_reward'), lobby(), *[hall()] * 6, picture('ninja'),
+                    menu(), delayed, delayed, *change, picture('prepare', 'ready'), picture('skip'),
+                    *[combat(1, (0, 1))] * 6, won, won, hall(), picture('ninja'))
+    raid = device.raid()
+    assert raid.run(180, practice=True, max_retries=1) == 'cleared'
+    assert raid.last_room == (new if ad else delayed).room_code
+    assert device.taps.count((1289, 885)) == 1 + int(ad)
+    assert device.taps.count((1768, 992)) == int(ad)
+    assert device.taps.count((947, 900)) == 1
+    assert device.taps.count((780, 680)) == 1 + int(ad)
+
+
+@pytest.mark.parametrize('case', ['host', 'different', 'unknown', 'first-unknown', 'list'])
+def test_practice_retry_rejects_unverified_delayed_room(case):
+    room = member(code=1)
+    second = {'host': host(), 'different': member(code=2), 'unknown': member(), 'list': lobby()}.get(case, room)
+    device = Device(menu(), dialog('no_reward'), lobby(), *[hall()] * 6, picture('ninja'),
+                    menu(), member() if case == 'first-unknown' else room, second, *[picture()] * 35)
+    with pytest.raises(VisualError):
+        device.raid().run(180, practice=True, max_retries=1)
+    assert device.taps == [(1693, 900), (780, 680), (1289, 885), (1857, 51), (1693, 900)]
+
+
+@pytest.mark.parametrize('case', ['fresh', 'retry', 'paid', 'joined', 'ready'])
+def test_unknown_member_room_is_never_an_invitation_to_requeue(case):
+    room = member(code=1)
+    prior = [lobby(), room, *([picture('prepare', 'ready')] if case == 'ready' else []),
+             *[hall()] * 6, picture('ninja')] if case in ('joined', 'ready') else []
+    device = Device(*prior, *[room] * 36)
+    raid = device.raid()
+    if prior:
+        assert raid.match(180) is None
+    if case == 'paid':
+        raid.pending_queue = True
+    start = len(device.taps)
+    with pytest.raises(VisualError):
+        raid.enter(menu('active') if case == 'paid' else menu(), case != 'paid', retry=case != 'fresh')
+    assert device.taps[start:] == [(1693, 900)]
+
+
 def test_match_uses_fresh_battle_frame_after_slow_loading():
     device = Device(lobby(), member(code=1), picture('prepare', 'ready'), combat(1, (0, 1)))
     raid = device.raid()

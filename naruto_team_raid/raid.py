@@ -73,6 +73,7 @@ class TeamRaid:
         self._checking_entry = False
         self.avoided = set()
         self.last_room = None
+        self.pending_queue = False
         self._read_frame = None
 
     def progress(self, step, message, *args):
@@ -193,6 +194,7 @@ class TeamRaid:
 
     def enter(self, frame, practice, *, retry=False):
         """仅首次正式挑战可扣券。练习新开房须确认无奖励，重连可直接返回战场。"""
+        pending, self.pending_queue = self.pending_queue, False
         if frame.page != self.frame_type.selected_page:
             raise VisualError(f'未确认选中{self.name}，停止操作')
         active = frame.challenge_active
@@ -207,9 +209,21 @@ class TeamRaid:
         # 断线重登仍能看到正常选关页。即便明确剩 0 券，也要点「挑战」才知道是否直接续入旧局。
         # 券数不明仍在上面停手。0 券只观察入口，下面两种开局弹窗都取消，不能匹配或扣券。
         self.tap(1270, 675)
-        next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active,
+        pages = ('cost', 'free', 'missions', 'teams')
+        if pending and practice and retry and not self.rejoin_only:
+            pages += ('member',)
+        next_frame = self.wait(*pages, allow_rejoin=practice and not active,
                                timeout=ENTRY_TIMEOUT if self._checking_entry else 16,
                                unchanged_menu=None if active else frame.raid_menu)
+        if next_frame.page == 'member':
+            # 上次排队的结果可能迟至重进时才到。先复核队员身份与房号，再走原有的广告和退房检查。
+            self.pause(.4)
+            current = self.frame()
+            if (current.page != 'member' or next_frame.room_code is None
+                    or not same_room(next_frame.room_code, current.room_code)):
+                raise VisualError(f'{self.name}重进时未确认同一队员房间，停止点击')
+            self.progress(1, f'{self.name}重进时已进入队员房间，复核本次匹配')
+            return current
         if not next_frame.page and next_frame.stage:
             self.progress(1, f'{self.name}已回到原战场，继续挑战')
             return next_frame
@@ -375,6 +389,7 @@ class TeamRaid:
             return self._match(seconds, frame, read)
 
     def _match(self, seconds, frame, read):
+        self.pending_queue = False
         self.last_room = self.seat = None
         self.squad_leader = False
         end = self.clock() + seconds
@@ -429,6 +444,9 @@ class TeamRaid:
                     continue
                 room.block()
                 if not back_in_list:
+                    # 仅记录已排队却从未见到队员房或准备页的请求。被踢出或主动退房不能接管下一间房。
+                    self.pending_queue = (requested and last_queue is not None and room.joined is None
+                                          and not room.preparations and page in self.entry)
                     return self.recover(frame)
                 self.progress(1, f'{self.name}已离开原队，回到组队列表')
                 room = RoomWait(self.avoided)
@@ -607,6 +625,7 @@ class TeamRaid:
                 self._checking_entry = False
 
     def _run(self, seconds, practice, max_retries):
+        self.pending_queue = False
         if self.rejoin_only and not practice:
             raise VisualError('仅无奖励练习可在剩余时间不足时尝试续战')
         budget = RetryBudget(0 if self.rejoin_only else max_retries)
@@ -650,7 +669,7 @@ class TeamRaid:
                     return self.claim_final(frame, practice)
                 frame = self.dismiss_missions()
             self._checking_entry = False
-            if frame.page == 'teams':
+            if frame.page == 'teams' or (practice and attempt and frame.page == 'member'):
                 result = self.match(seconds, frame)
             elif practice and not frame.page and frame.stage:
                 result = frame
