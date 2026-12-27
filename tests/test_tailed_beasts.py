@@ -532,6 +532,29 @@ def test_four_tails_steps_off_visible_fire_once_or_heads_to_confirmed_water():
     assert x > 400 and y < 826 and ms <= 1050
 
 
+@pytest.mark.parametrize('case', ['near', 'no_warning', 'one_edge', 'solid', 'far', 'blocked'])
+def test_four_tails_recognizes_large_clipped_flame_only_with_two_red_edges(case):
+    f = ground_fire_scene(fire=None, warning=case != 'no_warning')
+    x = 780 if case == 'far' else 474
+    # 黄焰贯穿血条下方，面积超过普通小火圈。两边都应露出红边。
+    f.bgr[767:, x-60:x+60] = (32, 95, 248)
+    f.bgr[767:, x-40:x+40] = (25, 190, 249)
+    f.bgr[767:770, x-60:x+60] = (25, 190, 249)
+    if case == 'one_edge':
+        f.bgr[770:, x-60:x-50] = (40, 36, 46)
+        f.bgr[770:, x-50:x+30] = (25, 190, 249)
+        f.bgr[770:, x+30:x+60] = (32, 95, 248)
+    elif case == 'solid':
+        f.bgr[767:, x-52:x+52] = (25, 190, 249)
+    elif case == 'blocked':
+        f.bgr[600:680, 310:405] = (30, 160, 249)
+    move = TailBattle().step(f, 17, (433, 160))
+    if case == 'near':
+        assert move and move[0] == 328 and move[1] < 650 and 400 < move[2] < 750
+    else:
+        assert move is None
+
+
 @pytest.mark.parametrize('case', ['no-notice', 'another-player', 'no-fire', 'no-ring', 'blocked',
                                   'wrong-stage', 'all-orange', 'no-red', 'ally'])
 def test_fire_notice_never_guesses_water_or_steers_on_teammate_or_skill_effects(case):

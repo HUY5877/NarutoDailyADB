@@ -87,13 +87,21 @@ def _nearby_fires(frame, feet):
     yellow = cv2.inRange(floor, (13, 115, 230), (36, 255, 255))
     flames = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
     for left, top, w, h, area in cv2.connectedComponentsWithStats(flames)[2][1:]:
-        if not (65 <= w <= 135 and h >= 19 and 550 <= area <= 3300):
+        if not (65 <= w <= 135 and h >= 19 and area >= 550):
             continue
         if abs(left + w // 2 - x) > 170 or abs(767 + top + h // 2 - y) > 44:
             continue
         rim = cv2.inRange(floor[:, left:left+w], (3, 131, 180), (12, 255, 255))
-        if cv2.countNonZero(rim) >= 500:
-            centers.append(left + w // 2)
+        red = cv2.countNonZero(rim)
+        if red < 500:
+            continue
+        if area > 3300:
+            # 贴底的地火可能贯穿血条下整条可见区域。大块黄光需同时露出两侧红边。
+            edge = w // 4
+            if (h < 38 or top + h < len(floor) - 1 or area > .78 * w * h or red < 1000
+                    or cv2.countNonZero(rim[:, :edge]) < 180 or cv2.countNonZero(rim[:, -edge:]) < 180):
+                continue
+        centers.append(left + w // 2)
     return centers
 
 
