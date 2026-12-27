@@ -1,4 +1,4 @@
-"""十二人团练习。只在确认无奖励后进场，不接受正式挑战。"""
+"""十二人团的修罗正式挑战与内部无奖励测试。"""
 import logging
 
 from naruto_daily.common.execution import check_execution
@@ -257,13 +257,14 @@ class SquadFight(Combat):
         raise VisualError(f'{self.raid.name}长时间未确认小战、地图或结算')
 
 
-class SquadPractice(TeamRaid):
+class SquadRaid(TeamRaid):
     battle_type = SquadFight
+    allow_formal = False
 
     def __init__(self, client, clock, sleep, *, difficulty):
         super().__init__(client, clock, sleep)
         if difficulty not in ('普通', '修罗'):
-            raise ValueError('练习难度仅支持普通或修罗')
+            raise ValueError('十二人团难度仅支持普通或修罗')
         self.difficulty = difficulty
         self.confirmed_member = None
 
@@ -288,28 +289,41 @@ class SquadPractice(TeamRaid):
     def select(self, frame):
         # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
         if (self.member is None and frame.page in ('hall', 'menu', self.frame_type.selected_page)
-                and not frame.challenge_active):
+                and (self._checking_entry or not frame.challenge_active)):
             self.return_home(frame)
             frame = self.wait('home')
         return super().select(frame)
 
+    def can_reopen(self, frame):
+        return (frame.page == self.frame_type.selected_page and frame.difficulty == '修罗'
+                and frame.active_difficulty == '修罗')
+
+    def _check_mode(self, practice):
+        if not practice and (not self.allow_formal or self.difficulty != '修罗'):
+            raise VisualError('该入口仅支持无奖励练习，不能开启正式挑战')
+
     def enter(self, frame, practice, *, retry=False):
-        if not practice or frame.page != self.frame_type.selected_page or frame.challenge_active:
+        self._check_mode(practice)
+        if frame.page != self.frame_type.selected_page:
+            raise VisualError(f'未确认选中{self.name}，停止操作')
+        if practice and frame.challenge_active:
             raise VisualError('未确认可供无奖励练习的副本，停止操作')
+        active = frame.active_difficulty
+        if active and active != self.difficulty:
+            raise VisualError(f'{self.name}已有其他难度或难度不明的挑战，未放弃原挑战')
         if self.member is None:
             raise VisualError('未从主页确认本号昵称，停止组队')
         if frame.difficulty and frame.difficulty != self.difficulty:
             self.tap(1011 if self.difficulty == '普通' else 1206, frame.mode_y, delay=1)
             frame = self.wait(self.frame_type.selected_page)
-        if frame.difficulty != self.difficulty or frame.challenge_active:
-            raise VisualError('未确认练习难度或仍有挑战任务，停止操作')
-        return super().enter(frame, True, retry=retry)
+        if frame.difficulty != self.difficulty or frame.active_difficulty != active:
+            raise VisualError('未确认难度或挑战状态已变化，停止操作')
+        return super().enter(frame, practice, retry=retry)
 
     def run(self, seconds, *, practice=True, max_retries=2):
-        if practice is not True:
-            raise VisualError('十二人团仅支持无奖励练习')
+        self._check_mode(practice)
         try:
-            return super().run(seconds, practice=True, max_retries=max_retries)
+            return super().run(seconds, practice=practice, max_retries=max_retries)
         finally:
             # 只在这一轮自动重试之间保留昵称，不带到下次任务。
             self.member = self.confirmed_member = None

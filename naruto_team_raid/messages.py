@@ -9,7 +9,8 @@ RAID_NAMES = {
     'ten_tails': '十尾人柱力',
     'limbo': '轮墓边狱',
 }
-PRACTICE_MODES = ('shinobi_war', 'tailed_beasts')
+SHURA_MODES = ('shinobi_war', 'tailed_beasts')
+EXISTING_RAID_MESSAGE = '您有正在进行的团本，脚本无法自动完成本次任务。请等待团本结束后再申请。'
 
 MESSAGES = {
     'running_daily': '登录成功，开始执行团队副本「{name}」',

@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
 from .run_logs import SAFE_RUN_ERRORS
 from .qq_bindings import OPENID_PATTERN
 from .user_options import MainTask, TeamRaidMode, task_message
@@ -178,6 +179,7 @@ class QQGroupNotifier:
         member_openid: str = '',
         main_task: MainTask = 'daily',
         team_raid_mode: TeamRaidMode = 'ten_tails',
+        raid_already_running: bool = False,
     ) -> None:
         if status not in {"completed", "failed", "expired"}:
             return
@@ -186,7 +188,9 @@ class QQGroupNotifier:
 
         prefix = '' if member_openid else f'{_notification_name(user_name)}，'
         options = {'mainTask': main_task, 'teamRaidMode': team_raid_mode}
-        if status == "completed":
+        if status == "completed" and main_task == 'team_raid' and raid_already_running:
+            result = EXISTING_RAID_MESSAGE
+        elif status == "completed":
             result = task_message(options, status, '决斗场周胜任务结束啦！辛苦啦～'
                                   if main_task == 'arena_weekly' else '日常任务全部搞定啦！辛苦啦～')
         elif status == "expired":

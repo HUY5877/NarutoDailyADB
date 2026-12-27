@@ -49,9 +49,11 @@ def _dark_header(frame):
 
 
 def boss_notice(frame):
-    """只识别第三阶段挑战白面具的说明，不点普通确认框。"""
-    return (frame.has('battle_notice_ok', .92) and frame.has('battle_notice', .90)
-            and not frame.has('cancel') and _dark_header(frame))
+    """只处理白面具挑战说明或「挑战白面具失败，第三阶段重置」。"""
+    if not frame.has('battle_notice_ok', .92) or frame.has('cancel') or frame.has('confirm'):
+        return False
+    # 重置提示也会覆盖小战加载页，此时没有地图上的白面具目标栏。
+    return frame.has('mask_reset', .92) or (frame.has('battle_notice', .90) and _dark_header(frame))
 
 
 def revive_window(frame):

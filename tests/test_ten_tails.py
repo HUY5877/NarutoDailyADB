@@ -31,6 +31,9 @@ def picture(*names, cross=None):
         mask = markers()[name]
         h, w = mask.shape
         bgr[y:y + h, x:x + w] = mask[:, :, None] * 255
+        if name == 'cost':
+            # 扣券行截在数字右沿，补上弹窗正文底色，便于检查后面有无第二位数字。
+            bgr[y:y + h, x + w:x + w + 32] = 255
     if cross:
         x, y = cross
         bgr[y - 15:y + 15, x - 16:x + 16] = (0, 65, 238)
@@ -780,6 +783,23 @@ def test_obscured_hall_requires_both_board_and_settings_and_is_not_an_entry():
     device = Device(picture('ninja'))
     device.raid().return_home(current)
     assert device.taps == [(1857, 51)]
+
+
+def test_announcement_and_player_title_leave_only_the_rank_and_part_of_the_first_character():
+    image = picture('hall', 'hall_rank', 'hall_gear', cross=(1393, 38)).bgr
+    image[187:195, 1377:1387] = 0
+    image[213:308, 1320:] = 0
+    image[64:320] = np.roll(image[64:320], -638, axis=1)
+    f = Frame(image)
+    assert f.hall == (728, 201)
+    device = Device(f, menu('zero_ticket'))
+    assert device.raid().select(f).page == 'ten'
+    assert device.taps == [(971, 268)] and not device.moves
+    for rect in (np.s_[721:777, 1351:1405], np.s_[263:313, 23:79],
+                 np.s_[187:205, 708:749], np.s_[205:213, 708:749]):
+        changed = image.copy()
+        changed[rect] = 0
+        assert Frame(changed).hall is None
 
 
 def test_paid_entry_claims_once_and_returns_control_only_at_home():

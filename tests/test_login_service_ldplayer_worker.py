@@ -426,7 +426,7 @@ def test_secret_completion_stops_real_runner_and_preserves_worker_success_protoc
     ({'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails', 'secretRealmMode': 'skip'}, True, 'skip'),
     ({'mainTask': 'team_raid'}, True, 'all'),
     ({'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, True, 'all'),
-    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war'}, True, 'all'),
+    ({'mainTask': 'team_raid', 'teamRaidMode': 'shinobi_war', 'teamRaidRulesVersion': 2}, True, 'all'),
 ])
 def test_daily_worker_extends_deadline_at_authorization_and_shares_budget_with_login_finish(
     monkeypatch, tmp_path, options, enabled, mode,
@@ -740,7 +740,7 @@ def test_raid_one_hour_includes_login_finish(monkeypatch, tmp_path, elapsed, suc
     monkeypatch.setattr(ldplayer_worker, "_load_dependencies", lambda: daily_dependencies([]))
     monkeypatch.setattr(ldplayer_worker, "_load_daily_session", lambda: Session)
     message = request(now, dailyConfigPath=str(tmp_path / "daily.json"), dailyTimeoutSeconds=7200,
-                      userOptions={"mainTask": "team_raid", "teamRaidMode": "tailed_beasts"})
+                      userOptions={"mainTask": "team_raid", "teamRaidMode": "tailed_beasts", "teamRaidRulesVersion": 2})
     output = StringIO()
     code = ldplayer_worker.main(input_stream=StringIO(json.dumps(message) + "\n"), output_stream=output,
                                 clock=lambda: clock[0], use_watchdog=False)

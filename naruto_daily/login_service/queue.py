@@ -297,6 +297,8 @@ if ARGV[8] ~= '' then session.error = ARGV[8] end
 if ARGV[10] ~= '' then session.startedAt = ARGV[10] end
 if ARGV[11] ~= '' then session.authorizedAt = ARGV[11] end
 if ARGV[12] ~= '' then session.executionDeadline = tonumber(ARGV[12]) end
+-- 客户端收到完成状态就会停止轮询，跳过原因必须和终态一起写入。
+if target == 'completed' and ARGV[13] == '1' then session.raidAlreadyRunning = true end
 if terminal[target] then
     if session.finishedAt == nil or session.finishedAt == cjson.null then session.finishedAt = ARGV[9] end
     session.refreshRequestId = nil
@@ -623,7 +625,8 @@ return session.userId
             *self._run_args(record), status, code, error,
             self._iso(models.time.time()), self._iso(record.daily_started_at),
             self._iso(record.authorized_at),
-            '' if record.execution_deadline is None else str(record.execution_deadline), record.attempt_id or '',
+            '' if record.execution_deadline is None else str(record.execution_deadline),
+            '1' if record.raid_already_running else '', record.attempt_id or '',
         )
         return bool(changed)
 

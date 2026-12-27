@@ -228,6 +228,22 @@ def test_white_mask_notice_is_specific_to_beast_raid():
     assert not SquadFight(setup_raid(WarPractice)).prompt(f)
 
 
+def test_white_mask_phase_reset_over_a_loading_screen_needs_the_specific_message_twice():
+    f = scene(BeastPractice, 'mask_reset', 'battle_notice_ok')
+    assert f.page == 'notice' and not f.existing_raid_prompt
+    finish = victory(BeastPractice)
+    raid = setup_raid(BeastPractice, f, f, finish)
+    assert SquadFight(raid).run() is finish
+    assert raid.client.taps == [(955, 679)]
+    assert not SquadFight(setup_raid(WarPractice)).prompt(f)
+    other = scene(BeastPractice, 'existing_raid', 'raid_return', 'battle_notice_ok')
+    assert not SquadFight(raid).prompt(other)
+    assert not SquadFight(raid).prompt(scene(BeastPractice, 'mask_reset', 'battle_notice_ok', 'cancel'))
+    raid = setup_raid(BeastPractice, f, other, finish)
+    assert SquadFight(raid).run() is finish
+    assert not raid.client.taps
+
+
 @pytest.mark.parametrize('underneath', [('skip',), ('squad_pause', 'squad_clock'), ('squad_guide', 'squad_guide_page')])
 def test_unrelated_center_button_blocks_input_on_the_scene_below(underneath):
     f = scene(WarPractice, 'phase_ok', *underneath)
@@ -754,7 +770,7 @@ def test_squad_retry_can_only_reuse_a_template_that_identified_a_damage_row(dama
 
 
 def test_squad_new_run_cannot_inherit_a_previous_confirmed_profile():
-    r = setup_raid(WarPractice, scene(WarPractice, 'mission', 'ten'),
+    r = setup_raid(BeastPractice, scene(BeastPractice, 'mission', 'beast_shura_mission'),
                    hall(), *[picture('ninja')] * 18)
     r.member = r.confirmed_member = RaidMember.from_home(named_home())
     with pytest.raises(VisualError, match='当前任务未完成'):

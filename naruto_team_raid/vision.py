@@ -45,7 +45,7 @@ ORIGINS = {
     'hall_detail': (995, 67), 'hall_gear': (1351, 721), 'hall_rank': (661, 263),
     'match_success': (654, 384),
     'menu': (99, 49), 'selected': (111, 451), 'challenge': (1209, 584),
-    'tickets': (636, 725), 'one': (794, 725), 'two': (794, 725),
+    'tickets': (636, 725), 'zero_ticket': (794, 725), 'one': (794, 725), 'two': (794, 725),
     'level_below': (480, 384), 'system_locked': (760, 384),
     'active': (1054, 372), 'story': (1030, 199), 'question': (525, 318),
     'squad_active': (1221, 395),
@@ -102,6 +102,7 @@ ORIGINS = {
     'room_expired': (565, 337), 'raid_new_version': (435, 337),
     'raid_system_version': (430, 372),
     'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
+    'existing_raid': (437, 316), 'raid_return': (681, 363),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
     'beast_statue_header': (640, 11), 'beast_utakata': (493, 129),
     'beast_fu': (723, 217), 'beast_roshi': (1204, 175),
@@ -121,6 +122,7 @@ ORIGINS = {
     'statue_leg_left': (1242, 20), 'statue_leg_right': (1242, 20),
     'white_mask_bar': (706, 708),
     'six_hosts': (605, 10), 'masked_man': (626, 6), 'battle_notice': (438, 300), 'battle_notice_ok': (610, 473),
+    'mask_reset': (478, 336),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'tail_ground_fire': (731, 182),
     'isobu_claw': (8, 540),
@@ -268,6 +270,8 @@ class Frame:
                 return 1
             if self.has('two', .90):
                 return 2
+            if self.has('zero_ticket', .90):
+                return 0
 
     @property
     def level_blocked(self):
@@ -387,6 +391,11 @@ class Frame:
                 self.mask[60:121, :100], label, cv2.TM_CCOEFF_NORMED))
             if score > .84:
                 return x, y + 60
+            # 顶部公告可能完全挡住「详情」。用榜单下沿的第一名图标还原同一个锚点，
+            # 后面仍需按相对位置确认「团队副本」的字形，不能直接点推算的坐标。
+            rank = self.find('hall_rank', (0, 229, 751, 341), .90)
+            if rank:
+                return rank[0] + 349, rank[1] - 221
 
     def _covered_sign(self):
         # “详情”到牌子左上角的相对距离不随镜头左右移动。仍须能看清“团”或两段笔画。
@@ -402,7 +411,8 @@ class Frame:
 
         if score(0, 57) > .78:
             return x + 20, y + 29
-        if score(0, 26) > .78 and score(18, 26) > .60:
+        # 称号从下方盖住「团」的左下笔画时，额外确认上半字形，仍须保留下缘笔画。
+        if score(18, 26) > .60 and (score(0, 26) > .78 or (score(0, 26) > .72 and score(0, 19) > .76)):
             return x + 20, y + 14
         if score(0, 19) > .63 and score(48, 71) > .80:
             return x + 20, y + 57
@@ -452,6 +462,27 @@ class Frame:
     def ticket_prompt(self):
         return self.has(self.question_label, .89) and self.has('cost', .92)
 
+    def single_ticket(self):
+        """长句相似不足以证明末尾为 ×1。按本帧整行的实际位置单独复核乘数和空白。"""
+        template = markers()['cost']
+        h, w = template.shape
+        score, (cx, cy) = self.locate('cost')
+        if score < .92:
+            return False
+        x, y = cx - w // 2, cy - h // 2
+        row = self.mask[y:y+h, x:x+w]
+        for left, threshold in ((354, .85), (370, .82)):
+            if cv2.matchTemplate(row[:, left:], template[:, left:], cv2.TM_CCOEFF_NORMED)[0, 0] < threshold:
+                return False
+        # 防止只看到两位数的首位。保留字形外沿的两像素描边。
+        return bool(self.mask[y+4:y+h-5, x+w+2:x+w+24].mean() >= .98)
+
+    def verified_cost(self):
+        return self.single_ticket() and self.has(self.question_label, .89)
+
+    def mission_title(self):
+        return self.has(self.mission_label)
+
     def text_input_open(self):
         # 输入时地图和技能键都还在。检查底部白色输入条和右下角的深色「确定」，排除全屏白光。
         button = self.bgr[767:787, 1381:1422, 1]
@@ -459,6 +490,13 @@ class Frame:
             return False
         bar = self.bgr[751:807:3, ::5]
         return np.mean(np.all(bar > 240, axis=2)) > .84
+
+    @cached_property
+    def existing_raid_prompt(self):
+        """跨档重连的单按钮提示「还有一个其他副本正在进行中，是否返回？」。"""
+        return (self.has('existing_raid', .90) and self.has('raid_return', .88)
+                and not self.has('cancel') and not self.has('confirm')
+                and self.find('confirm', (655, 466, 790, 553), .86) is not None)
 
     @cached_property
     def reconnect_prompt(self):
@@ -499,7 +537,7 @@ class Frame:
         if self.has('raid_new_version', .90) or self.has('raid_system_version', .90):
             return 'update_required'
         if self.find('confirm', (655, 466, 790, 553), .86):
-            if self.has('cancel') or self.has('confirm'):
+            if self.has('cancel') or self.has('confirm') or self.existing_raid_prompt or self.has('mask_reset', .92):
                 return 'notice'
             if self.has('room_expired', .89) or (not self.timeout_confirm and room_closed_notice(self)):
                 return 'expired_room'
@@ -507,7 +545,7 @@ class Frame:
             return 'notice'
         if self.has('claim_dialog', .89) and self.has('collect'):
             return 'collect'
-        if self.has('mission') and self.has(self.mission_label):
+        if self.has('mission') and self.mission_title():
             return 'missions'
         if self.has('completed'):
             return 'completed'

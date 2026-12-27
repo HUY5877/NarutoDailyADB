@@ -183,6 +183,24 @@ def test_finished_tasks_send_named_active_group_messages(monkeypatch, status, er
         assert private_value not in payload["content"]
 
 
+@pytest.mark.parametrize("bound", [True, False])
+def test_existing_raid_notification_asks_player_to_wait_without_reporting_a_clear(monkeypatch, bound):
+    transport = QQTransport(token_response(), {"id": "message-1"})
+    _, notifier = make_notifier(monkeypatch, transport)
+    asyncio.run(notifier.notify_task_finished(
+        TASK_ID, "小鸣人", status="completed", main_task="team_raid", raid_already_running=True,
+        member_openid="test-member" if bound else "",
+    ))
+    assert len(transport.requests) == 2
+    request = transport.requests[-1][0]
+    assert request.full_url == "https://api.bot.qq.com/v2/groups/test-group-openid/messages"
+    payload = request_json(request)
+    message = (payload["markdown"] if bound else payload)["content"]
+    assert message.startswith('<qqbot-at-user id="test-member" /> ' if bound else "小鸣人，")
+    assert "您有正在进行的团本，脚本无法自动完成本次任务。请等待团本结束后再申请。" in message
+    assert "通关" not in message and "失败" not in message
+
+
 def test_weekly_match_timeout_never_reports_secret_realm_progress(monkeypatch):
     transport = QQTransport(token_response(), {"id": "message-1"})
     _, notifier = make_notifier(monkeypatch, transport)

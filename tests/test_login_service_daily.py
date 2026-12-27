@@ -205,6 +205,8 @@ def test_selected_raid_uses_the_same_single_task_and_budget(
         ]
 
     options = {'mainTask': 'team_raid', 'teamRaidMode': mode}
+    if selected:
+        options['teamRaidRulesVersion'] = 2
     session, clock, commands = session_for(tmp_path, change=configure, user_options=options)
     deadline = clock() + 1800
     calls = []
@@ -217,7 +219,7 @@ def test_selected_raid_uses_the_same_single_task_and_budget(
     monkeypatch.setattr(TeamRaid, 'run', run)
     session._logged_in = True
     assert session.run_daily(deadline, on_arena_started=lambda _: pytest.fail('意外进入周胜')) == 1
-    assert calls == [(name, selected, 260, selected is not None, 1)]
+    assert calls == [(name, selected, 260, False, 1)]
     assert not commands
 
 

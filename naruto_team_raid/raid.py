@@ -6,12 +6,14 @@ from naruto_daily.common.visual import VisualError
 from . import RaidGameExited
 from .lobby import open_challenge_hall, open_team_menu
 from .member import RaidMember
+from .messages import EXISTING_RAID_MESSAGE
 from .room import RetryBudget, RoomWait, same_room
-from .vision import live_frames
+from .vision import Frame, live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
 # 各次重试共用一个截止时间，预留匹配以外的实战和结算时间。
 MIN_BATTLE_SECONDS = 18 * 60
+ENTRY_TIMEOUT = 65
 
 
 def _battle_stage(frame):
@@ -22,6 +24,28 @@ def _battle_stage(frame):
     if not stage or (isinstance(stage, int) and frame.tile(stage) is None) or frame.failure:
         return None
     return stage
+
+
+def _existing_battle(frame):
+    """新申请可能直接重连到另一档团本。只看战场特征，不凭选关页的“挑战中”判断。"""
+    from .limbo.vision import current_tile, stage as limbo_stage
+    from .squad import in_squad_battle, on_team_map
+
+    if frame.page or frame.has('confirm') or frame.has('cancel'):
+        return None
+    if in_squad_battle(frame) or on_team_map(frame):
+        return 'squad' if not frame.failure else None
+    stage = limbo_stage(frame)
+    if stage and current_tile(frame, stage) is not None and not frame.failure:
+        return 'limbo'
+    # 十尾与轮墓的小地图布局不同，不能调用申请档位重写的 stage / tile。
+    ten = frame if type(frame) is Frame else Frame(frame.bgr)
+    if _battle_stage(ten):
+        return 'ten_tails'
+
+
+class _ExistingRaid(Exception):
+    """已进入申请之前的战场，原地停手，不退队也不回主页。"""
 
 
 class RaidUnavailable(VisualError):
@@ -46,6 +70,7 @@ class TeamRaid:
         self.seat = None
         self.squad_leader = False
         self.rejoin_only = False
+        self._checking_entry = False
         self.avoided = set()
         self.last_room = None
         self._read_frame = None
@@ -76,6 +101,9 @@ class TeamRaid:
             frame = self.frame()
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
+            if self._checking_entry and frame.page == 'notice' and frame.existing_raid_prompt:
+                # 按「确定」会回到原团。新申请保留弹窗，既不接管也不退出旧局。
+                raise _ExistingRaid
             if frame.page in pages:
                 return frame
             if unchanged_menu is not None:
@@ -90,6 +118,11 @@ class TeamRaid:
                 if stage and stage == previous:
                     return frame
                 previous = stage
+            elif self._checking_entry:
+                current = _existing_battle(frame)
+                if current and current == previous:
+                    raise _ExistingRaid
+                previous = current
             self.pause(.4)
         if unchanged_menu is not None and unchanged >= 3:
             reason = '未能选中' if frame.page == 'menu' else '未能开启挑战'
@@ -114,7 +147,8 @@ class TeamRaid:
             frame = open_challenge_hall(self, frame)
         if frame.page == 'hall':
             open_team_menu(self, frame)
-            frame = self.wait('menu', self.frame_type.selected_page)
+            # 直接重连可能先播放加载动画。期间只等新画面，不重复点团本入口。
+            frame = self.wait('menu', self.frame_type.selected_page, timeout=ENTRY_TIMEOUT if self._checking_entry else 16)
         if frame.page == 'menu':
             frame = self.choose_raid(frame)
         return frame
@@ -166,24 +200,33 @@ class TeamRaid:
         if retry and not practice and not active:
             self.return_home(frame)
             raise VisualError(f'未确认{self.name}仍在挑战中，停止重试，避免再次消耗挑战券')
-        if not practice and not active and not ticket:
+        if not practice and not active and ticket is None:
             self.progress(0, f'{self.name}未确认有剩余挑战券，跳过')
             self.return_home(frame)
             return None
+        # 断线重登仍能看到正常选关页。即便明确剩 0 券，也要点「挑战」才知道是否直接续入旧局。
+        # 券数不明仍在上面停手。0 券只观察入口，下面两种开局弹窗都取消，不能匹配或扣券。
         self.tap(1270, 675)
         next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active,
+                               timeout=ENTRY_TIMEOUT if self._checking_entry else 16,
                                unchanged_menu=None if active else frame.raid_menu)
         if not next_frame.page and next_frame.stage:
             self.progress(1, f'{self.name}已回到原战场，继续挑战')
             return next_frame
         if next_frame.page in ('cost', 'free'):
             paid = next_frame.page == 'cost'
-            if self.rejoin_only or (paid and (practice or retry or active or not ticket)) or (not paid and not practice):
-                reason = '不允许本次扣券' if paid else '今日已无奖励'
-                if self.rejoin_only:
-                    reason = '未能续战，不能开新局'
-                elif practice:
-                    reason = '检测到扣券提示，跳过本次练习'
+            reason = None
+            if self.rejoin_only:
+                reason = '未能续战，不能开新局'
+            elif paid and practice:
+                reason = '检测到扣券提示，跳过本次练习'
+            elif paid and (retry or active or not ticket):
+                reason = '不允许本次扣券'
+            elif paid and not next_frame.verified_cost():
+                reason = '未能确认所选副本仅消耗 1 张挑战券'
+            elif not paid and not practice:
+                reason = '今日已无奖励'
+            if reason:
                 self.progress(0, f'{self.name}%s，取消并返回', reason)
                 self.tap(850, 510)
                 self.return_home(self.wait(self.frame_type.selected_page, 'menu'))
@@ -234,10 +277,13 @@ class TeamRaid:
         self.tap(1135, 435)
         return self.wait('teams', *self.entry)
 
+    def can_reopen(self, frame):
+        return frame.page == self.frame_type.selected_page and frame.challenge_active
+
     def collect(self, frame):
         if frame.page in self.entry:
             frame = self.select(frame)
-            if not frame.challenge_active:
+            if not self.can_reopen(frame):
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
             self.tap(1270, 675)
             frame = self.wait('missions', 'cost', 'free', 'completed')
@@ -550,7 +596,15 @@ class TeamRaid:
     def run(self, seconds, *, practice, max_retries=2):
         # 进本、换房和结算也需要多次复核画面，和战斗共用同一个按需取图通道。
         with live_frames(self):
-            return self._run(seconds, practice, max_retries)
+            try:
+                return self._run(seconds, practice, max_retries)
+            except _ExistingRaid:
+                LOGGER.info(EXISTING_RAID_MESSAGE, extra={
+                    'action_index': 0, 'action_total': self.final_step, 'raid_already_running': True,
+                })
+                return 'skipped'
+            finally:
+                self._checking_entry = False
 
     def _run(self, seconds, practice, max_retries):
         if self.rejoin_only and not practice:
@@ -569,6 +623,8 @@ class TeamRaid:
                 self.progress(0, f'{self.name}%s第 %d/%d 次重试，重新匹配进房', kind, attempt, max_retries)
             else:
                 self.progress(0, f'正在进入团队副本「{self.name}」')
+            # 只在正式任务尚未匹配时拦截，保留本次正常开战和本机显式续战的流程。
+            self._checking_entry = not practice
             frame = self.wait(*self.entry, 'missions')
             if frame.page == 'missions':
                 if practice or not frame.final_claim:
@@ -593,6 +649,7 @@ class TeamRaid:
                 if frame.final_claim:
                     return self.claim_final(frame, practice)
                 frame = self.dismiss_missions()
+            self._checking_entry = False
             if frame.page == 'teams':
                 result = self.match(seconds, frame)
             elif practice and not frame.page and frame.stage:

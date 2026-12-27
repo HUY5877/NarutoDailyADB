@@ -772,6 +772,11 @@ class LoginRuntime:
         # before any public milestone, Redis refresh, or SLS publication.
         if event.get('backend_only') is True or is_private_capture_message(message):
             return
+        if 'raidAlreadyRunning' in event:
+            if (event['raidAlreadyRunning'] is not True or level != 'INFO' or index != 0 or total not in (5, 6)
+                    or record.user_options.get('mainTask') != 'team_raid' or record.daily_status != 'running_daily'):
+                raise ValueError('Invalid existing raid event')
+            record.raid_already_running = True
         milestone = event.get('secretRealmCompletedAt')
         if 'secretRealmCompletedAt' in event:
             if (not isinstance(milestone, str) or milestone != timestamp
@@ -916,6 +921,7 @@ class LoginRuntime:
                 **({'member_openid': member} if member else {}),
                 main_task=record.user_options.get('mainTask', 'daily'),
                 team_raid_mode=record.user_options.get('teamRaidMode', 'ten_tails'),
+                **({'raid_already_running': True} if record.raid_already_running else {}),
             )
             logger.info('QQ task notification sent for task %s (%s)', record.id, status,
                         extra={'backend_only': True})

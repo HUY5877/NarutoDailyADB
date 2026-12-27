@@ -323,6 +323,8 @@ class ProtocolLogHandler(logging.Handler):
             if type(index) is int and type(total) is int and 0 <= index <= total:
                 event["actionIndex"] = index
                 event["actionTotal"] = total
+                if getattr(record, 'raid_already_running', None) is True and not error:
+                    event['raidAlreadyRunning'] = True
             if getattr(record, 'secret_realm_completed', None) is True and error is None and event['level'] == 'INFO':
                 event['secretRealmCompletedAt'] = event['time']
             self._send_event(event)

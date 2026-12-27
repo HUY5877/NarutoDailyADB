@@ -57,6 +57,7 @@ class TaskRecord:
     _queue_payload: str | None = field(default=None, repr=False, compare=False)
     qr_published: bool = False
     local_raid_login: bool = False
+    raid_already_running: bool = False
     daily_status: str | None = None
     daily_started_at: float | None = None
     secret_realm_completed_at: str | None = None
