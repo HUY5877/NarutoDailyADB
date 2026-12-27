@@ -71,6 +71,52 @@ def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
         assert SquadBattle(level).step(f, 16, (433, 63)) is None
 
 
+def covered_fire_sign(x=498, case=None):
+    f = fire_scene(x, 219, sign=False, notice=case != 'no_notice')
+    f.attack_button = case != 'no_button'
+    f.impact_flash = case == 'flash'
+    glyph = markers()['war_fire_sign']
+    for center in ([x, 936] if case == 'two_signs' else [x]):
+        area = f.hsv[187:252, center-29:center+29]
+        if case != 'tail_only':
+            area[21:45][glyph[21:45] > 0] = (17, 208, 53)
+        if case != 'dim_only':
+            area[45:][glyph[45:] > 0] = (17, 203, 226)
+    pos = (x+315, 564) if case == 'other' else (x+6, 564)
+    if case in ('normal', 'other', 'blocked'):
+        f.feet = pos
+        cv2.ellipse(f.hsv, pos, (84, 28), 0, 0, 360, (92, 126, 243), 10)
+    elif case != 'no_ring':
+        # 转身的白光只留下右上侧一小段亮弧。火焰在左，右侧可以撤离。
+        cv2.ellipse(f.hsv, pos, (84, 28), 0, 283, 354, (101, 125, 173), 10)
+        if case != 'ally':
+            cv2.ellipse(f.hsv, pos, (84, 28), 0, 306, 335, (92, 130, 238), 10)
+    if case == 'another':
+        cv2.ellipse(f.hsv, (900, 512), (84, 28), 0, 0, 360, (92, 120, 243), 10)
+    if case == 'filled':
+        f.hsv[557:572, x-30:x+30] = (92, 140, 244)
+    if case not in ('no_fire', 'normal'):
+        f.hsv[513:596, 268:346] = (21, 204, 218)
+    f.hsv[460:640, 622:936] = (20, 210, 222) if case == 'blocked' else (17, 82, 126)
+    return f
+
+
+@pytest.mark.parametrize('x,case', [(498, None), (508, 'normal'), (943, 'normal')])
+def test_gold_dodges_when_fireball_notice_dims_the_top_of_own_sign(x, case):
+    fight = SquadBattle(130, phase=3)
+    f = covered_fire_sign(x, case)
+    dx, dy, ms = fight.step(f, 14, (433, 139))
+    assert (dx - 328) * (x - 720) < 0 and dy < 826 and 750 < ms <= 1400
+    assert fight.step(f, 15, (433, 139)) is None
+
+
+@pytest.mark.parametrize('case', ['no_notice', 'no_button', 'flash', 'two_signs', 'tail_only', 'dim_only',
+                                  'other', 'blocked', 'no_ring', 'ally', 'another', 'filled', 'no_fire'])
+def test_covered_fireball_sign_does_not_trigger_on_ambiguous_players_or_escape(case):
+    f = covered_fire_sign(case=case)
+    assert SquadBattle(130, phase=3).step(f, 14, (433, 139)) is None
+
+
 def ring_warning(*, x=660, y=542, fire='left', case=None):
     labels = []
     if case != 'no_gold':

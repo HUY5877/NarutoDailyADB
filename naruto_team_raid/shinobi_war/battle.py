@@ -584,6 +584,57 @@ def _fire_ring_dodge(frame):
         return 68, 826, 820
 
 
+def _banner_fire_dodge(frame, sign):
+    """提示横幅压暗火字上半部。只在同一位置核对横幅内的暗笔画和露出的撇捺。"""
+    if not frame.attack_button or frame.impact_flash or not frame.find('kinkaku', (631, 0, 737, 73)):
+        return
+    # 第一行白字会盖住字头。下半字跨过横幅下沿，保留暗橙色笔画一起匹配。
+    strip = cv2.inRange(frame.hsv[198:268, 240:1200], (10, 154, 36), (26, 255, 255))
+    scores = cv2.matchTemplate(strip, sign[21:], cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    if score < .76:
+        return
+    scores[:, max(0, u-22):u+23] = 0
+    if scores.max() >= .64:
+        return
+    h, w = sign.shape
+    left, top = u + 240, v + 198 - 21
+    mark = frame.hsv[top:top+h, left:left+w]
+    dim = cv2.inRange(mark[22:40], (10, 156, 33), (27, 255, 119))
+    tail = cv2.inRange(mark[46:], (10, 122, 175), (31, 255, 255))
+    if (cv2.matchTemplate(dim, sign[22:40], cv2.TM_CCOEFF_NORMED)[0, 0] < .73
+            or cv2.matchTemplate(tail, sign[46:], cv2.TM_CCOEFF_NORMED)[0, 0] < .75):
+        return
+    x, y = left + w//2, top + h//2 + 345
+    feet = verified_squad_feet(frame)
+    blue = cv2.inRange(frame.hsv[298:759], (86, 30, 142), (106, 255, 255))
+    strength, cx, cy = field_circle(blue, PLAYER_RING)
+    if strength < .25 or abs(cx - x) > 32 or abs(cy - y) > 24:
+        return
+    blue[cy-298-50:cy-298+51, cx-112:cx+113] = 0
+    if field_circle(blue, PLAYER_RING)[0] >= .35:
+        return
+    if feet:
+        if abs(feet[0] - x) > 42 or abs(feet[1] - y) > 36:
+            return
+    else:
+        # 转身白光可能只留下上弧。必须另有紧贴外侧的明火，才允许从残弧判断退路。
+        glow = player_glow(frame.hsv[y-40:y+41, x-104:x+105])
+        if (frame.feet or cv2.countNonZero(glow[:36]) < 170
+                or cv2.countNonZero(glow[32:50, 74:135]) > 45):
+            return
+        outside = (frame.hsv[y-86:y+61, max(228, x-430):x-110] if x < 720
+                   else frame.hsv[y-86:y+61, x+110:min(1198, x+430)])
+        if outside.shape[1] < 110 or cv2.countNonZero(cv2.inRange(outside, (9, 152, 172), (32, 255, 255))) < 350:
+            return
+    lane = frame.hsv[y-86:y+61, x+110:x+430] if x < 720 else frame.hsv[y-86:y+61, x-430:x-110]
+    ground = cv2.inRange(lane, (0, 130, 121), (32, 255, 255))
+    flames = cv2.inRange(lane, (9, 152, 172), (32, 255, 255))
+    if (55 <= lane[:, :, 2].mean() <= 196 and cv2.countNonZero(ground) < ground.size * .09
+            and cv2.countNonZero(flames) < 200):
+        return 554 if x < 720 else 102, 675, 1350
+
+
 def fireball_dodge(frame, *, solo=False):
     """金角追踪火球只标记一人。确认火字或地面预警圈属于本号后再跑开。"""
     if not frame.has('war_fireball', .90):
@@ -592,7 +643,7 @@ def fireball_dodge(frame, *, solo=False):
     orange = cv2.inRange(frame.hsv[15:458], (10, 122, 175), (31, 255, 255))
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(orange, sign, cv2.TM_CCOEFF_NORMED))
     if score < .68:
-        return _fire_ring_dodge(frame)
+        return _fire_ring_dodge(frame) or _banner_fire_dodge(frame, sign)
     if score < .74:
         if not solo:
             return
