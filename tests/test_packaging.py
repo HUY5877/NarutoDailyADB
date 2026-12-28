@@ -19,6 +19,7 @@ SERVICE_TEMPLATES = {
 }
 PACKAGED_TEMPLATES = {
     *SHARED_TEMPLATES.values(),
+    "team_raid_label.png", "go_now_button.png", "completed_stamp.png",
     *(f"login_{name}.png" for name in SERVICE_TEMPLATES),
     "announcement_close.png",
     "secret_ninja_confirm.png", "secret_ninja_info.png", "secret_ninja_outfit.png", "secret_ninja_return.png",
@@ -127,6 +128,7 @@ for name in ninja_selection._TARGETS:
     assert ninja_selection._template(name) is not None
 
 from naruto_team_raid.vision import markers, ORIGINS
+from naruto_team_raid.lobby import RAID_CARD
 from naruto_team_raid.ten_tails import handle_ten_tails
 from naruto_weekly.entry import enter_arena
 from naruto_weekly.battle import run_duel_battle
@@ -141,6 +143,9 @@ gray[150:150 + h, 400:400 + w] = failure
 assert failure_banner_visible(gray)
 
 assert handle_ten_tails.__module__ == 'naruto_team_raid.ten_tails.handler'
+for field in ('template', 'button_template', 'completed_template'):
+    template = RAID_CARD[field]
+    assert template.is_relative_to(installed_root) and template.is_file()
 assert run_duel_battle.__module__ == 'naruto_weekly.battle'
 assert enter_arena.__module__ == 'naruto_weekly.entry'
 assert not (installed_root / 'naruto_daily/arena').exists()

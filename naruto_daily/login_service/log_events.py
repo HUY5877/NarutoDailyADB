@@ -325,6 +325,8 @@ class ProtocolLogHandler(logging.Handler):
                 event["actionTotal"] = total
                 if getattr(record, 'raid_already_running', None) is True and not error:
                     event['raidAlreadyRunning'] = True
+                elif getattr(record, 'raid_card_completed', None) is True and not error:
+                    event['raidCardCompleted'] = True
             if getattr(record, 'secret_realm_completed', None) is True and error is None and event['level'] == 'INFO':
                 event['secretRealmCompletedAt'] = event['time']
             self._send_event(event)

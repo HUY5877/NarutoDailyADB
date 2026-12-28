@@ -13,7 +13,7 @@ from naruto_team_raid.squad_raid import REVIVE, SquadFight
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.vision import markers
 from test_limbo import stamp
-from test_ten_tails import Device, hall, member, picture, with_reconnect_prompt, with_text_input
+from test_ten_tails import ROOT, Device, hall, member, picture, with_reconnect_prompt, with_text_input
 
 RAIDS = (PainPractice, WarPractice, BeastPractice)
 
@@ -687,7 +687,7 @@ def test_retry_waits_for_profile_to_slide_in_before_opening_hall():
     home = picture('ninja')
     ready = named_home()
     r = setup_raid(WarPractice, home, ready, named_home(), hall(), selected(WarPractice, '普通'))
-    assert r.select(home).page == 'war'
+    assert r.select(home, resume=True).page == 'war'
     assert r.member.matches_profile(RaidMember.from_home(ready)) and len(r.client.taps) == 2
 
 
@@ -700,9 +700,10 @@ def test_first_entry_outside_home_checks_profile_before_squad_practice(cls, star
     first = {'hall': hall(), 'menu': menu, 'selected': chosen}[start]
     exits = [] if start == 'hall' else [hall()]
     free = scene(cls, 'no_reward', 'cancel', 'confirm')
-    r = setup_raid(cls, *exits, home, home, named_home(), hall(), menu, chosen, free,
+    r = setup_raid(cls, *exits, home, home, named_home(), menu, chosen, free,
                    lobby(cls, '修罗'), mode='修罗')
     r.member = None
+    r.client.screenshot = (ROOT / 'tests/fixtures/reward_cards_moved.png').read_bytes
     assert r.enter(r.select(first), True).page == 'teams'
     assert r.member.matches_profile(RaidMember.from_home(home))
     assert r.client.taps[:len(exits)+1] == [(167, 1021)] * len(exits) + [(1857, 51)]
@@ -715,7 +716,7 @@ def test_squad_retry_does_not_replace_a_confirmed_name_with_a_sliding_profile(cl
     assert RaidMember.from_home(moved) is not None
     r = setup_raid(cls, moved, named_home(dy=1), hall(), selected(cls, '普通'))
     r.confirmed_member = r.member = RaidMember.from_home(named_home())
-    assert r.select(moved).page == cls.frame_type.selected_page
+    assert r.select(moved, resume=True).page == cls.frame_type.selected_page
     assert r.member is r.confirmed_member
     assert len(r.client.taps) == 2
 

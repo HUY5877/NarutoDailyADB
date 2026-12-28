@@ -58,6 +58,7 @@ class TaskRecord:
     qr_published: bool = False
     local_raid_login: bool = False
     raid_already_running: bool = False
+    raid_card_completed: bool = False
     daily_status: str | None = None
     daily_started_at: float | None = None
     secret_realm_completed_at: str | None = None
@@ -74,6 +75,7 @@ class TaskRecord:
     _notification_user_id: str | None = field(default=None, repr=False, compare=False)
     _username_lookup_task: Task[str] | None = field(default=None, repr=False, compare=False)
     _terminal_notification_scheduled: bool = field(default=False, repr=False, compare=False)
+    _raid_settlement_scheduled: bool = field(default=False, repr=False, compare=False)
     attempt_id: str | None = field(default=None, repr=False, compare=False)
     _admin_interrupted: bool = field(default=False, repr=False, compare=False)
     _user_cancelled: bool = field(default=False, repr=False, compare=False)
@@ -83,6 +85,12 @@ class TaskRecord:
     _failure_screenshot_attempted: bool = field(default=False, repr=False, compare=False)
     _failure_observed_at: float | None = field(default=None, repr=False, compare=False)
     _qr_expiry_scheduled: bool = field(default=False, repr=False, compare=False)
+
+    @property
+    def raid_skip_flag(self) -> str:
+        if self.raid_already_running:
+            return 'raidAlreadyRunning'
+        return 'raidCardCompleted' if self.raid_card_completed else ''
 
     @property
     def login_started(self) -> bool:

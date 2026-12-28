@@ -20,6 +20,7 @@ import time
 from typing import TYPE_CHECKING
 
 from naruto_daily.common.environment import model_environment_for_child
+from naruto_team_raid.settlement import MAX_SETTLEMENT_BYTES
 
 from naruto_weekly import ARENA_WEEKLY_SECONDS
 
@@ -456,6 +457,8 @@ class LoginRuntime:
                 ) is not None
             if record.local_raid_login:
                 message['localRaidLogin'] = True
+            if daily and main_task == 'team_raid' and self._qq_notifier is not None:
+                message['notifyRaidSettlement'] = True
             child.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
             child.stdin.close()
             async with asyncio.timeout(max(0.001, record.expires_at_ms / 1000 - time.time())) as timeout:
@@ -481,6 +484,9 @@ class LoginRuntime:
                         continue
                     if daily and event.get("type") == "log":
                         self._accept_log(record, event)
+                    elif daily and event.get('type') == 'raid_settlement':
+                        if action_count is None:
+                            self._notify_raid_settlement(record, event.get('jpeg'))
                     elif daily and event.get('type') == 'module':
                         name, state, serial = event.get('name'), event.get('state'), event.get('serial')
                         if (record.authorized_at is None and record.daily_started_at is None
@@ -772,11 +778,14 @@ class LoginRuntime:
         # before any public milestone, Redis refresh, or SLS publication.
         if event.get('backend_only') is True or is_private_capture_message(message):
             return
-        if 'raidAlreadyRunning' in event:
-            if (event['raidAlreadyRunning'] is not True or level != 'INFO' or index != 0 or total not in (5, 6)
+        skip_flags = event.keys() & {'raidAlreadyRunning', 'raidCardCompleted'}
+        if skip_flags:
+            if (len(skip_flags) != 1 or event[next(iter(skip_flags))] is not True
+                    or level != 'INFO' or index != 0 or total not in (5, 6)
                     or record.user_options.get('mainTask') != 'team_raid' or record.daily_status != 'running_daily'):
-                raise ValueError('Invalid existing raid event')
-            record.raid_already_running = True
+                raise ValueError('Invalid raid skip event')
+            record.raid_already_running = 'raidAlreadyRunning' in event
+            record.raid_card_completed = 'raidCardCompleted' in event
         milestone = event.get('secretRealmCompletedAt')
         if 'secretRealmCompletedAt' in event:
             if (not isinstance(milestone, str) or milestone != timestamp
@@ -851,6 +860,33 @@ class LoginRuntime:
         self._notification_tasks.add(task)
         task.add_done_callback(self._notification_tasks.discard)
 
+    def _notify_raid_settlement(self, record: TaskRecord, jpeg: object) -> None:
+        if (self._qq_notifier is None or self._stopping or record.local_raid_login
+                or record.user_options.get('mainTask') != 'team_raid' or record.daily_status != 'running_daily'
+                or record.raid_skip_flag or record._raid_settlement_scheduled):
+            return
+        if not isinstance(jpeg, str):
+            return
+        try:
+            data = base64.b64decode(jpeg, validate=True)
+        except ValueError:
+            data = b''
+        if not (data.startswith(b'\xff\xd8\xff') and data.endswith(b'\xff\xd9') and len(data) <= MAX_SETTLEMENT_BYTES):
+            logger.warning('Task %s: 团本结算图无效，跳过发图', record.id, extra={'backend_only': True})
+            return
+        record._raid_settlement_scheduled = True
+        task = asyncio.create_task(self._send_raid_settlement(record.id, jpeg))
+        self._notification_tasks.add(task)
+        task.add_done_callback(self._notification_tasks.discard)
+
+    async def _send_raid_settlement(self, task_id: str, jpeg: str) -> None:
+        try:
+            await self._qq_notifier.notify_raid_settlement(jpeg)
+            logger.info('QQ raid settlement sent for task %s', task_id, extra={'backend_only': True})
+        except Exception as error:
+            logger.warning('QQ raid settlement failed for task %s (%s)', task_id, type(error).__name__,
+                           extra={'backend_only': True})
+
     async def _notification_username(self, record: TaskRecord) -> str:
         # Share one lookup between QR refreshes and the final notification.
         if record._username_lookup_task is None:
@@ -922,6 +958,7 @@ class LoginRuntime:
                 main_task=record.user_options.get('mainTask', 'daily'),
                 team_raid_mode=record.user_options.get('teamRaidMode', 'ten_tails'),
                 **({'raid_already_running': True} if record.raid_already_running else {}),
+                **({'raid_card_completed': True} if record.raid_card_completed else {}),
             )
             logger.info('QQ task notification sent for task %s (%s)', record.id, status,
                         extra={'backend_only': True})

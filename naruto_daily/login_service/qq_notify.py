@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
+from naruto_team_raid.messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 from .run_logs import SAFE_RUN_ERRORS
 from .qq_bindings import OPENID_PATTERN
 from .user_options import MainTask, TeamRaidMode, task_message
@@ -93,11 +93,7 @@ class QQGroupNotifier:
     def __init__(self, app_id: str, app_secret: str, group_openid: str):
         self._app_id = app_id
         self._app_secret = app_secret
-        self._message_url = (
-            "https://api.bot.qq.com/v2/groups/"
-            + urllib.parse.quote(group_openid, safe="")
-            + "/messages"
-        )
+        self._group_url = "https://api.bot.qq.com/v2/groups/" + urllib.parse.quote(group_openid, safe="")
         self._token = ""
         self._refresh_at = 0.0
         self._token_lock = asyncio.Lock()
@@ -180,6 +176,7 @@ class QQGroupNotifier:
         main_task: MainTask = 'daily',
         team_raid_mode: TeamRaidMode = 'ten_tails',
         raid_already_running: bool = False,
+        raid_card_completed: bool = False,
     ) -> None:
         if status not in {"completed", "failed", "expired"}:
             return
@@ -190,6 +187,8 @@ class QQGroupNotifier:
         options = {'mainTask': main_task, 'teamRaidMode': team_raid_mode}
         if status == "completed" and main_task == 'team_raid' and raid_already_running:
             result = EXISTING_RAID_MESSAGE
+        elif status == "completed" and main_task == 'team_raid' and raid_card_completed:
+            result = RAID_CARD_COMPLETED_MESSAGE
         elif status == "completed":
             result = task_message(options, status, '决斗场周胜任务结束啦！辛苦啦～'
                                   if main_task == 'arena_weekly' else '日常任务全部搞定啦！辛苦啦～')
@@ -208,6 +207,17 @@ class QQGroupNotifier:
             token=token, member_openid=member_openid,
         )
 
+    async def notify_raid_settlement(self, jpeg_base64: str) -> None:
+        """直接向已配置的群发送一张图片，不创建公开链接。"""
+        token = await self._access_token()
+        response = await asyncio.to_thread(
+            _post_json, self._group_url + '/files',
+            {'file_type': 1, 'file_name': 'team-raid.jpg', 'file_data': jpeg_base64, 'srv_send_msg': True},
+            token=token,
+        )
+        if not response.get('id'):
+            raise QQNotifyError('QQ group image delivery was not confirmed')
+
     async def _send_message(self, content: str, *, token: str, member_openid: str = '') -> None:
         payload = {'msg_seq': next(self._message_sequences)}
         if member_openid:
@@ -219,7 +229,7 @@ class QQGroupNotifier:
             payload.update({'msg_type': 0, 'content': content})
         await asyncio.to_thread(
             _post_json,
-            self._message_url,
+            self._group_url + '/messages',
             payload,
             token=token,
         )

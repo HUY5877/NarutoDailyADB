@@ -100,27 +100,31 @@ def published(reporter, task_id):
             if event["message"] != "登录申请已提交，等待执行服务器领取任务。"]
 
 
-def test_existing_raid_reason_is_atomic_with_terminal_status():
+@pytest.mark.parametrize('attr,flag', [
+    ('raid_already_running', 'raidAlreadyRunning'), ('raid_card_completed', 'raidCardCompleted'),
+])
+def test_raid_skip_reason_is_atomic_with_terminal_status(attr, flag):
     async def scenario():
         client, cfg = fake_client(), config()
         queue = RedisTaskQueue(cfg, client=client)
         try:
             record = await claim(client, queue)
             record.user_options['mainTask'] = 'team_raid'
-            record.raid_already_running = True
+            setattr(record, attr, True)
             assert await queue.set_execution_status(record, 'completed')
             run_key, _, _ = keys(cfg, record)
             final = json.loads(await client.get(run_key))
-            assert final['status'] == 'completed' and final['raidAlreadyRunning'] is True
+            assert final['status'] == 'completed' and final[flag] is True
             assert 'errorCode' not in final
         finally:
             await client.aclose()
     asyncio.run(scenario())
 
 
-def test_existing_raid_reason_is_available_even_without_public_logs():
+@pytest.mark.parametrize('flag', ['raidAlreadyRunning', 'raidCardCompleted'])
+def test_raid_skip_reason_is_available_even_without_public_logs(flag):
     from types import SimpleNamespace
-    from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
+    from naruto_team_raid.messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 
     options = {'mainTask': 'team_raid', 'teamRaidMode': 'ten_tails'}
     record = parse_queue_task(body() | {'userOptions': options}, 'login')
@@ -128,17 +132,17 @@ def test_existing_raid_reason_is_available_even_without_public_logs():
     reporter = RedisRunReporter(config(), SimpleNamespace(owner='worker'))
     runtime = SimpleNamespace(_run_reporter=reporter)
     reporter.emit(record, status='running_daily')
-    event = dict(level='INFO', time=iso_time(), message=EXISTING_RAID_MESSAGE,
-                 actionIndex=0, actionTotal=5, raidAlreadyRunning=True)
-    for invalid in (dict(actionIndex=1), dict(raidAlreadyRunning='true')):
+    message = RAID_CARD_COMPLETED_MESSAGE if flag == 'raidCardCompleted' else EXISTING_RAID_MESSAGE
+    event = dict(level='INFO', time=iso_time(), message=message, actionIndex=0, actionTotal=5, **{flag: True})
+    for invalid in (dict(actionIndex=1), {flag: 'true'}, dict(raidAlreadyRunning=True, raidCardCompleted=True)):
         with pytest.raises(ValueError):
             LoginRuntime._accept_log(runtime, record, event | invalid)
-    assert not record.raid_already_running
+    assert not record.raid_skip_flag
     LoginRuntime._accept_log(runtime, record, event)
     reporter.emit(record, status='completed')
     run = reporter._states[record.id]
     assert run['status'] == 'completed' and run['actionIndex'] == 0
-    assert run['raidAlreadyRunning'] is True and run['logSource'] == 'disabled'
+    assert run[flag] is True and run['logSource'] == 'disabled'
 
 
 @pytest.mark.parametrize('outcome', ['completed', 'daily_failed', 'daily_timeout'])

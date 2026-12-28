@@ -286,13 +286,13 @@ class SquadRaid(TeamRaid):
             self.pause(.45)
             frame = self.wait('home', timeout=3)
 
-    def select(self, frame):
+    def select(self, frame, *, resume=False):
         # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
         if (self.member is None and frame.page in ('hall', 'menu', self.frame_type.selected_page)
                 and (self._checking_entry or not frame.challenge_active)):
             self.return_home(frame)
             frame = self.wait('home')
-        return super().select(frame)
+        return super().select(frame, resume=resume)
 
     def can_reopen(self, frame):
         return (frame.page == self.frame_type.selected_page and frame.difficulty == '修罗'
