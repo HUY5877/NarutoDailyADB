@@ -2172,6 +2172,42 @@ def test_ten_tails_skips_visible_chase_on_unclear_or_conflicting_targets(case):
     assert bool(device.taps) == (case != 'cover')
 
 
+@pytest.mark.parametrize('case', ['clear', 'top-only', 'bottom-only', 'teammate', 'filled', 'column',
+                                  'not-at-wall', 'high', 'near', 'two', 'flash', 'arrow', 'cover'])
+def test_six_player_turns_from_clipped_right_ring_only_towards_clear_distant_boss(case):
+    from naruto_team_raid.pursuit import verified_squad_feet
+
+    y = 469 if case == 'high' else 525
+    target = (1090, 565) if case == 'near' else (325, 565)
+    frame = visible_boss((1450, y), target, case=case)
+    if case == 'top-only':
+        frame.bgr[y:, 1360:] = 0
+    if case == 'bottom-only':
+        frame.bgr[:y, 1360:] = 0
+    if case == 'not-at-wall':
+        frame.bgr[:, 1422:] = 0
+    if case == 'filled':
+        frame.bgr[y-9:y+9, 1395:] = (246, 223, 85)
+    if case == 'column':
+        frame.bgr[420:740, 1360:1375] = (246, 223, 85)
+    assert not verified_squad_feet(frame)
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    if case != 'clear':
+        assert not device.moves
+        return
+    assert len(device.moves) == 1 and not device.taps
+    _, _, x, dy, duration = device.moves[0]
+    assert x < 100 and 826 < dy < 875 and 800 <= duration <= 1050
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps
+
+
 def fallen_arrow(side, case):
     image = boss_arrow(side).bgr
     image[28:66, 55:82] = (19, 24, 29)

@@ -1312,6 +1312,20 @@ def test_madara_moves_up_from_health_bar_towards_visible_boss(player, target, si
     assert boss.move(frame, 2, avoid_lower_exit=True) is None
 
 
+@pytest.mark.parametrize('y, target', [(525, (325, 565)), (528, (407, 564))])
+def test_last_madara_crosses_to_left_while_player_ring_is_cut_off(y, target):
+    f = scene()
+    f.attack_button = True
+    cv2.ellipse(f.bgr, (1450, y), (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    cv2.ellipse(f.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(f.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    plan = BattlePlan()
+    assert plan.step(f, 3, BOSS_ROOM, [], 0) == ('waiting', None)
+    way, (dx, dy, duration) = plan.step(f, 3, BOSS_ROOM, [], 1)
+    assert way == 'adjust' and dx < 100 and 826 < dy < 875 and duration <= 1050
+    assert plan.step(f, 3, BOSS_ROOM, [], 2) == ('fight', None)
+
+
 def _madara_mark(image, x, y, case):
     if case != 'no_red':
         cv2.ellipse(image, (x, y), (20, 15), 0, 0, 360, (20, 28, 180), -1)

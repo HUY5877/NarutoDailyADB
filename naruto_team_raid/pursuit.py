@@ -100,11 +100,33 @@ def _boss_ring(frame, marker=None):
     return found or (marker(frame) if marker else None)
 
 
+def _right_edge_feet(frame):
+    """贴右墙时只能看到半个脚圈。避开技能键，核对延伸到屏幕边缘的上下两段青弧。"""
+    glow = player_glow(frame.hsv[410:740, 1360:])
+    rows = np.nonzero(glow)[0]
+    if rows.size < 400 or not 40 <= rows[-1] - rows[0] <= 72:
+        return
+    y = int((rows[0] + rows[-1]) // 2)
+    if not 100 <= y <= 287:
+        return
+    rim = glow[y-38:y+39, -48:]
+    if cv2.countNonZero(rim[30:47]) > 26:
+        return
+    for arc in (rim[:30], rim[-30:]):
+        if cv2.countNonZero(arc) < 120 or cv2.countNonZero(arc[:, -16:]) < 55:
+            return
+    return 1439, 410 + y
+
+
 def _visible_boss_step(frame, marker=None):
     if not frame.attack_button or frame.impact_flash:
         return
     target = _boss_ring(frame, marker)
-    feet = verified_squad_feet(frame) if target else None
+    if not target:
+        return
+    feet = verified_squad_feet(frame)
+    if not feet and 1439 - target[0] >= 480:
+        feet = _right_edge_feet(frame)
     if not feet:
         return
     x, y = feet
