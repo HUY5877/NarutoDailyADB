@@ -2087,6 +2087,85 @@ def back_scene(target='left', *, ring='bright', bar=True, stage='masked_man', sh
     return f
 
 
+def opening_back(target='left', x=399, *, ally=False):
+    f = back_scene(target, ring=None, bar=False)
+    if x is not None:
+        color = (176, 90, 20) if ally else (255, 225, 74)
+        cv2.ellipse(f.bgr, (x, 523), (84, 28), 0, 0, 360, color, 10)
+    return f
+
+
+@pytest.mark.parametrize('target,x,direction', [('left', 399, -1), ('right', 1020, 1), ('center', 1027, -1),
+                                                ('center', 395, 1), ('left', 306, 0), ('center', 727, 0)])
+def test_back_before_first_hit_checks_countdown_even_during_cooldown(target, x, direction):
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 1.2, zero) == (336, 557, 685)
+    assert b.step(opening_back(None), 3.3, zero) is None
+    assert b.step(opening_back(target, None), 4.4, zero) is None
+    move = b.step(opening_back(target, x), 5.4, zero)
+    if direction:
+        assert np.sign(move[0] - 328) == direction and move[1] == 826
+        assert 360 <= move[2] <= 1050
+    else:
+        assert move is None
+    # 短暂遮住提示时不套用通用试探步，也不重放之前的方向。
+    for t in (6.8, 7.8, 8.8, 9.8, 11.6, 16):
+        assert b.step(opening_back(None, 410), t, zero) is None
+    assert b.step(opening_back('center', 1027), 17, zero) is None
+    assert b.step(opening_back('center', 1027), 18, zero)[0] < 100
+
+
+@pytest.mark.parametrize('case', ['clear', 'no-spawn', 'covered', 'one-side', 'late', 'dark', 'other'])
+def test_back_opening_requires_current_bright_arcs_at_the_confirmed_spawn(case):
+    from naruto_team_raid.tailed_beasts.battle import _back_feet
+
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 1.2, zero)
+    assert b.step(opening_back(None, None if case == 'no-spawn' else 400), 2.5, zero) is None
+    assert b.step(opening_back(None, None), 3.5, zero) is None
+    assert b.step(opening_back('left', None), 4.6, zero) is None
+    f = opening_back('left', None)
+    f.feet = (674, 520) if case == 'other' else None
+    color = (176, 90, 20) if case == 'dark' else (255, 222, 53)
+    f.bgr[508:519, 441:455] = color
+    if case != 'one-side':
+        f.bgr[529:540, 348:361] = color
+    f.bgr[539:543, 382:436] = color
+    if case == 'covered':
+        f.bgr[520:531, 390:405] = color
+    assert _back_feet(f) is None
+    step = b.step(f, 6.8 if case == 'late' else 5.6, zero)
+    if case == 'clear':
+        assert step == (68, 826, 360)
+    else:
+        assert step is None
+
+
+@pytest.mark.parametrize('case', ['missing', 'ally', 'change', 'late', 'unreadable', 'flash', 'buttons'])
+def test_back_zero_never_chases_from_stale_or_incomplete_evidence(case):
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 4, zero) is None
+    f = opening_back('right' if case == 'change' else 'left')
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'buttons':
+        f.attack_button = False
+    assert b.step(f, 5, None if case == 'unreadable' else zero) is None
+    g = opening_back('left', None if case == 'missing' else 399, ally=case == 'ally')
+    assert b.step(g, 8 if case == 'late' else 6, zero) is None
+
+
+def test_back_zero_hint_cannot_complete_a_pair_after_first_hit():
+    b = StatueBattle()
+    assert b.step(opening_back(None), 4, (386, 0)) is None
+    assert b.step(opening_back('left'), 5, (386, 0)) is None
+    assert b.step(back_scene('left'), 6, (386, 189)) is None
+    assert b.step(back_scene('left'), 7, (386, 189))[0] < 100
+
+
 @pytest.mark.parametrize('target,shift', [('left', 0), ('left', 42), ('center', 5)])
 def test_back_switch_checks_target_twice_at_high_share_and_moves_only_once(target, shift):
     b = StatueBattle()

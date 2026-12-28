@@ -999,6 +999,9 @@ def _mask_chase(frame, feet):
     return approach(feet, (tx + (100 if tx < x else -100), ty))
 
 
+_BACK_X = {'left': 308, 'center': 720, 'right': 1132}
+
+
 def _back_target(frame):
     """以雷球熄灭提示为准，右上角的血条在换边后仍可能显示上一个目标。"""
     if frame.impact_flash or not frame.attack_button:
@@ -1034,6 +1037,24 @@ def _back_feet(frame):
         return feet
 
 
+def _back_spawn_arc(frame, spawn):
+    """开场原地出招会盖住上弧。只在刚定位过的出生位复核本帧左右亮边和下弧。"""
+    if not spawn or frame.feet:
+        return
+    x, y = spawn
+    ring = player_glow(frame.hsv[y-30:y+31, x-80:x+81])
+    if (cv2.countNonZero(ring[24:37, 52:109]) > 14 or cv2.countNonZero(ring[:4]) > 15
+            or cv2.countNonZero(ring[-4:]) > 15 or cv2.countNonZero(ring[:24]) < 80
+            or cv2.countNonZero(ring[37:]) < 180):
+        return
+    left = np.nonzero(ring[:, :44])[1]
+    right = np.nonzero(ring[:, 117:])[1]
+    if min(len(left), len(right)) >= 90:
+        center = (left.mean() + right.mean() + 117) / 2
+        if abs(center - 80) <= 10:
+            return x + round(center) - 80, y
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -1054,17 +1075,22 @@ class StatueBattle:
         self.trunk_bar = None
         self.trunk_changed = -10
         self.back_hint = self.back_moved = None
+        self.back_room = False
+        self.back_spawn = None
         self.legs = StatueLegs()
 
-    def _follow_back(self, frame, elapsed, previous):
-        # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
+    def _confirm_back(self, frame, elapsed, previous):
         target = _back_target(frame)
         if not target:
             return
         self.back_hint = target, elapsed
-        if not previous or previous[0] != target or not 0 < elapsed - previous[1] < 2.8:
-            return
-        if self.back_moved == target:
+        if previous and previous[0] == target and 0 < elapsed - previous[1] < 2.8:
+            return target
+
+    def _follow_back(self, frame, elapsed, previous):
+        # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
+        target = self._confirm_back(frame, elapsed, previous)
+        if not target or self.back_moved == target:
             return
         self.back_moved = None
         feet = _back_feet(frame)
@@ -1073,7 +1099,29 @@ class StatueBattle:
         x, y = feet
         if (x < 360 and target != 'left') or (x > 1080 and target != 'right'):
             self.back_moved = target
-            return approach(feet, ({'left': 308, 'center': 720, 'right': 1132}[target], y))
+            return approach(feet, (_BACK_X[target], y))
+
+    def _zero_step(self, frame, elapsed, back_target):
+        if self.back_hint or self.back_room:
+            # 后背的攻击点不会固定在中间。提示被遮住时继续出招，不按旧方向走，也不盲走回场中。
+            if not back_target:
+                return
+            feet = _back_feet(frame)
+            if not feet and elapsed < 6.5 and back_target == 'left':
+                feet = _back_spawn_arc(frame, self.back_spawn)
+            if feet:
+                return approach(feet, (_BACK_X[back_target], feet[1]))
+            return
+        feet = frame.feet
+        if (feet and feet[1] > 680) or self.moves % 3 == 2:
+            move = (336, 557, 636)
+        else:
+            if feet and abs(feet[0] - 724) > 145:
+                self.side = 1 if feet[0] < 724 else -1
+            move = (328 + self.side * 268, 771, 810 if self.moves % 2 == 0 else 1220)
+            self.side = -self.side
+        self.moves += 1
+        return move
 
     def _mask_corner(self, frame, elapsed, side, previous):
         """白面具战下沿会裁掉半个圈。两次清晰定位之间，只接受同一处的淡青弧。"""
@@ -1185,14 +1233,19 @@ class StatueBattle:
             self.trunk_bar = None
             self.trunk_changed = -10
             self.back_moved = None
+            self.back_room = False
+            self.back_spawn = None
             self.legs = StatueLegs()
             self.last_progress = elapsed
             self.zeros = 0
             return 'wait'
         if damage is None:
             self.zeros = 0
+            self.back_spawn = None
         elif damage[1] > 0:
             # 低占比时条长常在相邻两个像素间跳动。保留基准，让连续两次各涨一格仍计作进展。
+            if not self.hit:
+                back = None
             if not self.hit or damage[1] >= self.last_width + (2 if low_share else 1):
                 self.last_progress = elapsed
                 self.last_width = damage[1]
@@ -1203,6 +1256,16 @@ class StatueBattle:
         elif not self.hit:
             self.zeros += 1
         attacking_trunk = self._trunk_progress(frame, elapsed) if self.hit else False
+        # 首伤前还没有后背血条。摇杆冷却期间也读雷球倒计时，不能看见左侧目标却按通用逻辑向右试探。
+        back_target = None
+        if self.zeros and self.opened and elapsed < 3.5 and final_stage(frame):
+            feet = _back_feet(frame)
+            if feet and 380 <= feet[0] <= 445 and 505 <= feet[1] <= 545:
+                self.back_spawn = feet
+        if self.zeros >= 2 and final_stage(frame):
+            back_target = self._confirm_back(frame, elapsed, back)
+            if back_target:
+                self.back_room = True
         if elapsed < self.next_move:
             self.pursuit.observe(frame, elapsed)
             return
@@ -1275,16 +1338,9 @@ class StatueBattle:
                     if not feet or (feet[0] < 285 if previous[0] == 'left' else feet[0] > 1155):
                         self.obscured = previous
             if not move and self.zeros >= 3 and elapsed > 3.3:
-                feet = frame.feet
-                if (feet and feet[1] > 680) or self.moves % 3 == 2:
-                    move = (336, 557, 636)
-                else:
-                    if feet and abs(feet[0] - 724) > 145:
-                        self.side = 1 if feet[0] < 724 else -1
-                    move = (328 + self.side * 268, 771, 810 if self.moves % 2 == 0 else 1220)
-                    self.side = -self.side
-                self.moves += 1
+                move = self._zero_step(frame, elapsed, back_target)
         if move:
             self.zeros = 0
+            self.back_spawn = None
             self.next_move = elapsed + 3.85
         return move
