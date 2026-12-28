@@ -2504,6 +2504,50 @@ def test_server_timeout_blocks_six_player_actions_and_preserves_deadline(under, 
     assert not device.moves and not device.taps and not device.skills
 
 
+ROOM_LOAD_POPUP = ('room_load_title', 'room_load_failed', 'room_load_exit')
+
+
+@pytest.mark.parametrize('missing', ROOM_LOAD_POPUP)
+def test_room_load_failure_requires_full_message_and_single_exit(missing):
+    assert not picture(*(name for name in ROOM_LOAD_POPUP if name != missing)).room_load_failed
+    assert not picture('server_timeout', 'timeout_exit').room_load_failed
+
+
+@pytest.mark.parametrize('conflict', ['map', 'confirm', 'cancel', 'attack'])
+def test_room_load_failure_ignores_combat_and_confirmation_buttons(conflict):
+    f = picture(*ROOM_LOAD_POPUP, conflict) if conflict != 'attack' else picture(*ROOM_LOAD_POPUP)
+    if conflict == 'attack':
+        f.attack_button = True
+    assert not f.room_load_failed
+
+
+def test_failed_room_load_exits_once_until_map_returns():
+    room = combat(3, (4, 4))
+    popup = picture(*ROOM_LOAD_POPUP)
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(room, popup, popup, popup, picture(), popup, popup, room, popup, popup, finish)
+    assert Battle(device.raid()).run() is finish
+    assert device.taps == [(953, 675), (953, 675)]
+    assert len(device.moves) == 1 and not device.skills
+
+
+def test_failed_room_load_needs_a_live_stage_and_two_consecutive_frames():
+    popup = picture(*ROOM_LOAD_POPUP)
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(popup, popup, combat(3, (4, 4)), popup, picture(), popup, finish)
+    assert Battle(device.raid()).run() is finish
+    assert not device.taps and not device.moves and not device.skills
+
+
+def test_stuck_room_load_error_does_not_reset_battle_timeout():
+    popup = picture(*ROOM_LOAD_POPUP)
+    device = Device(combat(3, (4, 4)), *([popup] * 150))
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        Battle(device.raid()).run()
+    assert device.taps == [(953, 675)] and not device.moves and not device.skills
+    assert 90 <= device.time < 92
+
+
 def test_server_timeout_replaces_network_notice_and_clears_on_recovery(caplog):
     old = with_reconnect_prompt(picture())
     popup = picture('server_timeout', 'timeout_exit')

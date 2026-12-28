@@ -103,6 +103,7 @@ ORIGINS = {
     'raid_system_version': (430, 372),
     'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
     'server_timeout': (580, 341), 'timeout_exit': (635, 486),
+    'room_load_title': (655, 190), 'room_load_failed': (531, 333), 'room_load_exit': (668, 480),
     'existing_raid': (437, 316), 'raid_return': (681, 363),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
     'beast_statue_header': (640, 11), 'beast_utakata': (493, 129),
@@ -554,6 +555,13 @@ class Frame:
     def server_timeout(self):
         """战斗中的「服务器响应超时！」仅提供退出战斗，不能透过弹窗操作。"""
         return self.has('server_timeout', .89) and self.has('timeout_exit', .88)
+
+    @cached_property
+    def room_load_failed(self):
+        """过门时的「进战斗失败，请稍后再试」。这里的退出只关闭本次失败的加载。"""
+        return (self.has('room_load_failed', .90) and self.has('room_load_exit', .89)
+                and self.has('room_load_title', .88) and not self.has('cancel') and not self.has('confirm')
+                and not self.has('map', .65) and not self.attack_button)
 
     @cached_property
     def page(self):

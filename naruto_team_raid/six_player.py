@@ -58,6 +58,7 @@ class SixPlayerBattle(Combat):
         reported_wait = False
         denied = False
         last_exit = None
+        dismissed_load = False
         with live_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
             while self.clock() - last_seen < 90:
                 f = frame()
@@ -71,6 +72,16 @@ class SixPlayerBattle(Combat):
                 if f.page == 'disband':
                     raise VisualError('检测到解散团队确认框，停止点击')
                 stage = f.stage
+                # 只在已开战的两次房间之间处理。弹窗延迟消失时不连点，也不延长战斗期限。
+                if self.stage and not denied and not stage and not f.page and f.room_load_failed:
+                    if last_exit == 'room_load_failed' and not dismissed_load:
+                        self.raid.progress(self.stage + 1, '%s进战斗失败，退出本次加载后重新确认地图', self.raid.name)
+                        self.raid.tap(715, 506)
+                        dismissed_load = True
+                    else:
+                        self.raid.pause(.5)
+                    last_exit = 'room_load_failed'
+                    continue
                 # 失败结算可能盖在战斗界面上。也有直接回到大厅的情况，连续两帧核实。
                 exit_page = None
                 if f.failure:
@@ -131,6 +142,7 @@ class SixPlayerBattle(Combat):
                 last_seen = self.clock()
                 self.network_notice = None
                 self.raid.fought = True
+                dismissed_load = False
                 if stage != self.stage:
                     # 从首次确认本阶段开始计时。再次过门或短暂恢复小地图都不能续期。
                     stage_end = last_seen + 10 * 60
