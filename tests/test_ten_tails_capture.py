@@ -457,3 +457,25 @@ def test_no_native_reader_uses_only_one_adb_capture_per_confirmation(monkeypatch
     with vision.live_frames(raid):
         assert raid.frame().page == 'free'
     assert reads == [None]
+
+
+def test_formal_capture_retries_only_the_observation_and_verifies_native_mission(monkeypatch):
+    native = SimpleNamespace(failed=False, was_black=False)
+    client = AdbClient(Path('adb.exe'))
+    elapsed = []
+    raid = Raid(client, lambda: sum(elapsed), elapsed.append)
+    raid.formal = True
+    reads = []
+
+    def capture(client, reader=None):
+        reads.append(reader)
+        if len(reads) == 1:
+            raise visual.VisualError('暂时无法读取当前帧')
+        return SimpleNamespace(page='missions' if reader is native else 'teams')
+
+    monkeypatch.setattr(Frame, 'capture', staticmethod(capture))
+    monkeypatch.setattr(vision, 'open_frames', lambda adb, serial: nullcontext(native))
+    with execution_scope(5, clock=raid.clock, sleep=raid.sleep), vision.live_frames(raid) as read:
+        assert read().page == 'teams'
+    assert reads == [native, native, None]
+    assert elapsed == [1]

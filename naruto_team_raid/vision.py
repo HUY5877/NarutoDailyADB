@@ -10,6 +10,7 @@ import numpy as np
 
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
+from naruto_daily.common.execution import retry_observation
 from naruto_daily.common.ldplayer_capture import open_frames
 from . import RaidGameExited
 from .capture import read_screen
@@ -186,7 +187,7 @@ def live_frames(raid):
         retry_at = None
         probe_at = 0
 
-        def read(*, verify_action=False):
+        def read_once(verify_action):
             nonlocal reader, worked, retry_at, probe_at
             if reader is not None and reader.failed:
                 # 停帧已经用 ADB 复核过。首次取图也失败时先等 15 秒，避免每帧启动一次进程。
@@ -210,10 +211,16 @@ def live_frames(raid):
             if reader is not None and not reader.failed:
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
-                if (verify_action and not reader.was_black
-                        and frame.page in ('cost', 'free', 'leave', 'expired_room', 'missions', 'collect')):
+                if not reader.was_black and (frame.page == 'missions' or (
+                        verify_action and frame.page in ('cost', 'free', 'leave', 'expired_room', 'collect'))):
                     return frame_type.capture(client)
             return frame
+
+        def read(*, verify_action=False):
+            if not getattr(raid, 'formal', False):
+                return read_once(verify_action)
+            # 读图失败只重取当前帧，保留已进入的战场和已点过的领奖行。
+            return retry_observation(lambda: read_once(verify_action), name='团本截图')
 
         raid._read_frame = read
         try:
@@ -605,12 +612,22 @@ class Frame:
             return 'covered_home'
 
     @cached_property
-    def claim(self):
-        return self.find('claim', (782, 270, 916, 625), .88)
+    def claims(self):
+        """逐行定位，避免相似度最高的旧按钮挡住另一行可领的奖励。"""
+        found = {}
+        for row, top in enumerate((270, 403, 545), 1):
+            point = self.find('claim', (782, top, 916, top + 80), .88)
+            if point:
+                found[row] = point
+        return found
 
-    @cached_property
+    @property
+    def claim(self):
+        return next(iter(self.claims.values()), None)
+
+    @property
     def final_claim(self):
-        return self.find('claim', (782, 545, 916, 625), .88)
+        return self.claims.get(3)
 
     @cached_property
     def zero_clear_time(self):

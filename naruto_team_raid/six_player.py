@@ -60,7 +60,7 @@ class SixPlayerBattle(Combat):
         last_exit = None
         dismissed_load = False
         with live_frames(self.raid) as frame, self.client.battle_taps(SKILLS) as tap:
-            while self.clock() - last_seen < 90:
+            while self.observing_battle(last_seen, 90):
                 f = frame()
                 if self.wait_for_network(f):
                     last_exit = None

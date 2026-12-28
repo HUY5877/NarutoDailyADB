@@ -5,7 +5,6 @@ import cv2
 import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
-from naruto_daily.common.visual import VisualError
 from naruto_daily.login_service.log_events import ProtocolLogHandler
 from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.messages import RAID_CARD_COMPLETED_MESSAGE
@@ -104,9 +103,11 @@ def test_completed_card_ends_without_entering_or_matching(cls, on_recheck, caplo
 def test_unrelated_completed_cards_do_not_skip_a_raid_or_bypass_the_reward_page():
     device = Device(home_screen())
     device.screenshot = lambda: rewards('completed')
-    with pytest.raises(VisualError, match='未能确认.*任务状态'):
+    with pytest.raises(DailyDeadlineExceeded, match='总时限'), execution_scope(
+        132, clock=lambda: device.time, sleep=device.sleep,
+    ):
         device.raid().run(360, practice=False)
-    assert device.taps == [(1845, 537)] and device.time == 120.2
+    assert device.taps == [(1845, 537)] and device.time == 132
     assert device.moves and all(y == 550 for _, y, *_ in device.moves)
 
 

@@ -1032,8 +1032,11 @@ def test_only_known_pages_receive_input_and_unknown_battle_times_out():
     raid = device.raid()
     unknown = picture()
     raid.frame = lambda: unknown
-    with pytest.raises(VisualError, match='预期界面'):
+    with pytest.raises(DailyDeadlineExceeded, match='总时限'), execution_scope(
+        39, clock=raid.clock, sleep=raid.sleep,
+    ):
         raid.run(180, practice=False)
+    assert device.time == 39
     with pytest.raises(VisualError, match='未确认通关'):
         Battle(raid).run()
     assert not device.connected and not device.moves and not device.taps and not device.skills

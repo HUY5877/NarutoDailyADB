@@ -1,4 +1,6 @@
 """所有团本统一从每日奖励卡进入。"""
+from contextlib import nullcontext
+
 from naruto_daily.common.execution import PhaseDeadlineExceeded, execution_phase_scope
 from naruto_daily.common.navigation import navigate_to_card, required_template_tap
 from naruto_daily.common.visual import VisualError, bundled_template
@@ -15,9 +17,9 @@ RAID_CARD = dict(
 
 
 def open_raid_card(raid):
-    """只在同一张卡下确认已完成或立刻前往。找不到卡时不耗尽团本的整场时限。"""
+    """正式挑战沿用原截止时间。只在同一张卡下确认已完成或立刻前往。"""
     try:
-        with execution_phase_scope(120, clock=raid.clock, sleep=raid.sleep):
+        with nullcontext() if raid.formal else execution_phase_scope(120, clock=raid.clock, sleep=raid.sleep):
             required_template_tap(raid.client, REWARD_BUTTON)
             return not navigate_to_card(raid.client, RAID_CARD).completed
     except PhaseDeadlineExceeded as exc:

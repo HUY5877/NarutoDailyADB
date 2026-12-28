@@ -44,6 +44,11 @@ class Combat:
         self.clock = raid.clock
         self.network_notice = None
 
+    def observing_battle(self, last_seen, local_timeout):
+        # 正式任务保留战斗上下文等转场和网络恢复，不能因局部静默时间到期而退出旧战场。
+        check_execution()
+        return self.raid.formal or self.clock() - last_seen < local_timeout
+
     def wait_for_network(self, frame):
         if frame.page != 'notice':
             return False
@@ -56,7 +61,7 @@ class Combat:
         if self.network_notice != notice:
             LOGGER.warning('%s检测到游戏%s，暂停操作，等待恢复', self.raid.name, notice)
             self.network_notice = notice
-        # 保留战斗原有的无操作时限。弹窗背后可能仍有小地图、技能或结算按钮。
+        # 弹窗背后可能仍有小地图、技能或结算按钮，等待它自行消失。
         self.raid.pause(.8)
         return True
 

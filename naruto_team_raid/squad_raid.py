@@ -179,7 +179,7 @@ class SquadFight(Combat):
     def run(self):
         last_seen = self.clock()
         with live_frames(self.raid) as read, self.client.battle_taps(SKILLS) as tap:
-            while self.clock() - last_seen < 126:
+            while self.observing_battle(last_seen, 126):
                 frame = read()
                 if self.wait_for_network(frame):
                     continue
