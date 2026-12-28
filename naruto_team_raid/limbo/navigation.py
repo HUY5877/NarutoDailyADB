@@ -98,7 +98,7 @@ class GhostRoom:
         return frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)
 
     def _escape_corner(self, frame, now):
-        # 队友能继续削血。被打到最下角时，等同侧亮圈出现三次再往斜上方回场一次。
+        # 队友能继续削血。被打到左墙或最下角时，等同一处亮圈出现三次再回场一次。
         feet = player_ring(frame)
         if not feet:
             return
@@ -114,6 +114,8 @@ class GhostRoom:
         if hits >= 2 and now - since >= 2.8:
             self.escaped_corner = True
             self.chase.next_move = now + 4
+            if side == 'left-wall':
+                return 608, 818, 850
             return (572 if side == 'left' else 84), 674, 860
 
     def recenter(self, frame, now):

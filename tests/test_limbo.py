@@ -771,6 +771,34 @@ def test_ghost_corner_needs_recent_matching_bright_arcs(problem):
     assert room.recenter(f, {'short': 2.1, 'gap': 7}.get(problem, 4)) is None
 
 
+@pytest.mark.parametrize('case', ['clear', 'bright-wall', 'spill', 'dim', 'other-feet', 'outside',
+                                  'no-hp', 'flash', 'short', 'expired', 'reset', 'corner', 'no-hud'])
+def test_ghost_left_wall_requires_three_consistent_lower_arcs(case):
+    room = GhostRoom()
+    for t in (0, 1.1):
+        assert room.recenter(active_ghost(68, 715, green=175 - int(t * 10)), t) is None
+    if case == 'reset':
+        room.reset_recovery()
+    f = active_ghost(68, {'corner': 790, 'outside': 635}.get(case, 717), label=case != 'no-hp',
+                     color=(181, 114, 33) if case == 'dim' else (250, 218, 61))
+    if case == 'bright-wall':
+        f.bgr[592:684, :20] = 190
+    if case == 'spill':
+        f.bgr[755:770, :125] = (250, 218, 61)
+    if case == 'other-feet':
+        f.feet = (800, 682)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'no-hud':
+        f.bgr[:96] = 0
+    move = room.recenter(f, {'short': 2.1, 'expired': 6}.get(case, 3.25))
+    if case == 'clear':
+        assert move and move[0] > 550 and 800 <= move[1] <= 826 and 600 <= move[2] <= 950
+        assert all(room.recenter(active_ghost(68, 715, green=180 - t), t) is None for t in range(4, 13))
+    else:
+        assert move is None
+
+
 def test_ghost_forgets_corner_after_returning_to_open_ground():
     room = GhostRoom()
     for t, x, y in [(0, 1391, 790), (1, 1391, 790), (2, 610, 608), (3, 1391, 790)]:

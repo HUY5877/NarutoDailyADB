@@ -299,6 +299,19 @@ def crossing_lower_exit(frame, *, moving_right):
 
 def ghost_corner(frame, feet):
     """贴底时亮圈只剩一段弧，右侧只看技能键外面的窄条。"""
+    if feet[0] < 110 and 690 <= feet[1] <= 748:
+        # 左侧岩壁会盖住脚圈左端。起身时上弧被挡，仍可核实下弧和下方的暗带。
+        if frame.feet and frame.feet[0] >= 115:
+            return
+        wall = frame.hsv[592:684, :20, 2]
+        glow = player_glow(frame.hsv[727:777, :155])
+        arc = glow[:26]
+        x, _, width, height = cv2.boundingRect(arc)
+        if (np.count_nonzero(wall <= 66) >= 1660 and x < 36 and 65 <= width <= 145
+                and 7 <= height <= 22 and 280 <= cv2.countNonZero(arc) <= 980
+                and cv2.countNonZero(glow[26:]) < 60):
+            return 'left-wall'
+        return
     if feet[1] < 762 or 115 <= feet[0] <= 1330:
         return
     left = feet[0] < 115
