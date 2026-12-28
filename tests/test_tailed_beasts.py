@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.tailed_beasts.battle import (
-    HostBattle, StatueBattle, TailBattle, boss_notice, can_revive, final_stage, first_stage, second_stage,
+    HostBattle, StatueBattle, TailBattle, _back_target, boss_notice, can_revive, final_stage, first_stage, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.tailed_beasts.raid import BeastFrame
@@ -2505,6 +2505,32 @@ def test_back_switch_discards_unconfirmed_task_or_missing_current_feet(gap):
         assert b.step(card, 48, d) is None
     f = back_scene(ring=None if gap == 'lost-ring' else 'bright')
     assert b.step(f, {'zero-time':47, 'long':52}.get(gap, 49), d) is None
+
+
+@pytest.mark.parametrize('shift', [0, 5, 42])
+@pytest.mark.parametrize('width', [1440, 960, 720])
+def test_last_right_back_keeps_its_direction_when_the_suffix_matches_left(shift, width):
+    # 最后一个目标不再显示倒计时。实战中“侧后背”的笔画更接近左侧模板。
+    f = back_scene('left', shift=shift)
+    x, y = ORIGINS['statue_back_left']
+    first = markers()['statue_back_right'][:, 11:37]
+    f.bgr[y:y+32, x+shift+5:x+shift+31] = first[..., None] * 255
+    small = cv2.resize(f.bgr, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+    view = Frame(cv2.resize(small, (1440, 810), interpolation=cv2.INTER_AREA))
+    view.attack_button = True
+    assert _back_target(view) == 'right'
+    b = StatueBattle()
+    for t in (34, 35.2, 36.4):
+        assert b.step(view, t, (433, 129)) is None
+
+
+@pytest.mark.parametrize('side,start', [('left', 5), ('center', 5), ('right', 11)])
+def test_back_cannot_guess_the_direction_from_the_other_three_characters(side, start):
+    f = back_scene(side)
+    x, y = ORIGINS['statue_back_' + side]
+    assert _back_target(f) == side
+    f.mask[y:y+32, x+start:x+start+26] = 0
+    assert _back_target(f) is None
 
 
 def test_back_switch_rearms_for_center_and_left_with_two_confirmations_each():

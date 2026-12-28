@@ -1173,12 +1173,25 @@ def _back_target(frame):
         return
     # 计时从两位变一位，或只剩最后一块后背时，整行提示会向右移。
     field = (488, 174, 700, 218)
-    scores = sorted((frame.locate('statue_back_' + side, field)[0], side)
-                    for side in ('left', 'center', 'right'))
-    score, side = scores[-1]
-    # 缩小再还原的截图会损失细笔画。分数较低时，方向之间必须拉开更大的差距。
-    if score >= .75 and score - scores[-2][0] >= (.07 if score >= .84 else .12):
-        return side
+    # “左侧后背”和“右侧后背”有三个字相同，字重变化时整句最高分会选反。
+    # 先定位完整词组，再对照首字。右侧模板左边比另两张多留了 6 像素。
+    target = None
+    for side, start in (('left', 5), ('center', 5), ('right', 11)):
+        key = 'statue_back_' + side
+        score, (x, y) = frame.locate(key, field)
+        if score < .69:
+            continue
+        mark = markers()[key]
+        h, w = mark.shape
+        x, y = x - w // 2 + start, y - h // 2
+        first = mark[2:-1, start:start+26]
+        area = frame.mask[y:y+h, x-2:x+28]
+        if cv2.matchTemplate(area, first, cv2.TM_CCOEFF_NORMED).max() < .72:
+            continue
+        if target:
+            return
+        target = side
+    return target
 
 
 def _back_feet(frame):
