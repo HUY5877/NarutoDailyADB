@@ -8,6 +8,7 @@ from .lobby import open_challenge_hall, open_raid_card, open_team_menu
 from .member import RaidMember
 from .messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 from .room import RetryBudget, RoomWait, same_room
+from .settlement import report_settlement
 from .vision import Frame, live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -594,6 +595,8 @@ class TeamRaid:
             self.pause(.5)
             frame = self.frame()
         self.progress(self.final_step, f'已确认通关{self.name}')
+        if not practice:
+            report_settlement(frame.bgr)
         self.tap(130, 766, delay=1.5)
         frame = self.wait(*self.entry, 'missions', 'completed', timeout=30)
         if practice:

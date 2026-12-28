@@ -93,11 +93,7 @@ class QQGroupNotifier:
     def __init__(self, app_id: str, app_secret: str, group_openid: str):
         self._app_id = app_id
         self._app_secret = app_secret
-        self._message_url = (
-            "https://api.bot.qq.com/v2/groups/"
-            + urllib.parse.quote(group_openid, safe="")
-            + "/messages"
-        )
+        self._group_url = "https://api.bot.qq.com/v2/groups/" + urllib.parse.quote(group_openid, safe="")
         self._token = ""
         self._refresh_at = 0.0
         self._token_lock = asyncio.Lock()
@@ -211,6 +207,17 @@ class QQGroupNotifier:
             token=token, member_openid=member_openid,
         )
 
+    async def notify_raid_settlement(self, jpeg_base64: str) -> None:
+        """直接向已配置的群发送一张图片，不创建公开链接。"""
+        token = await self._access_token()
+        response = await asyncio.to_thread(
+            _post_json, self._group_url + '/files',
+            {'file_type': 1, 'file_name': 'team-raid.jpg', 'file_data': jpeg_base64, 'srv_send_msg': True},
+            token=token,
+        )
+        if not response.get('id'):
+            raise QQNotifyError('QQ group image delivery was not confirmed')
+
     async def _send_message(self, content: str, *, token: str, member_openid: str = '') -> None:
         payload = {'msg_seq': next(self._message_sequences)}
         if member_openid:
@@ -222,7 +229,7 @@ class QQGroupNotifier:
             payload.update({'msg_type': 0, 'content': content})
         await asyncio.to_thread(
             _post_json,
-            self._message_url,
+            self._group_url + '/messages',
             payload,
             token=token,
         )

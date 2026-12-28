@@ -20,6 +20,7 @@ from uuid import UUID
 from naruto_daily.common.execution import DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
 from naruto_team_raid import RaidGameExited, RaidLoginChoiceRequired
+from naruto_team_raid.settlement import settlement_reporting
 
 from .log_events import forward_task_logs
 from .user_options import parse_user_options, task_timeout_seconds
@@ -379,6 +380,13 @@ def main(
             _send(output_stream, {"type": "logged_in"})
 
             phase = "daily"
+            if (user_options.get('mainTask') == 'team_raid' and not local_raid
+                    and message.get('notifyRaidSettlement') is True):
+                log_context.enter_context(settlement_reporting(
+                    lambda jpeg: _send(output_stream, {
+                        'type': 'raid_settlement', 'jpeg': base64.b64encode(jpeg).decode('ascii'),
+                    }),
+                ))
             with redirect_stdout(sys.stderr):
                 if user_options.get('mainTask') == 'arena_weekly':
                     def arena_started(battle_deadline):
