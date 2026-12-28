@@ -1178,6 +1178,39 @@ def test_madara_moves_up_from_health_bar_towards_visible_boss(player, target, si
     assert boss.move(frame, 2, avoid_lower_exit=True) is None
 
 
+def _madara_mark(image, x, y, case):
+    if case != 'no_red':
+        cv2.ellipse(image, (x, y), (20, 15), 0, 0, 360, (20, 28, 180), -1)
+    cv2.circle(image, (x - 9, y), 5, (45, 184, 249), -1)
+    if case != 'single':
+        cv2.circle(image, (x + 9, y + (7 if case == 'tilted' else 0)), 5, (45, 184, 249), -1)
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'high', 'single', 'no_red', 'two', 'tilted',
+                                  'flash', 'teammate', 'arrow', 'near', 'other_room'])
+def test_first_madara_rechecks_head_mark_when_skills_hide_the_red_ring(case):
+    left = case == 'left'
+    frame = scene()
+    frame.attack_button = True
+    player = (1020 if left else 410, 750)
+    color = (165, 77, 43) if case == 'teammate' else (246, 223, 85)
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
+    x = 127 if left else 591 if case == 'near' else 1080
+    _madara_mark(frame.bgr, x, 156 if case == 'high' else 355, case)
+    if case == 'two':
+        _madara_mark(frame.bgr, 175, 263, case)
+    if case == 'flash':
+        frame.impact_flash = True
+    if case == 'arrow':
+        frame = arrow_frame('left', frame=frame)
+        frame.attack_button = True
+    move = MadaraBattle().move(frame, 5, avoid_lower_exit=case != 'other_room')
+    if case in ('left', 'right', 'high'):
+        assert move and (move[0] < 328) == left and move[1] < 826
+    else:
+        assert move is None
+
+
 def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
     frame = frame or scene()
     points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])

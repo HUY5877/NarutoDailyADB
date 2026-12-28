@@ -4,7 +4,7 @@ from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from .vision import (
     BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, crossing_lower_exit, gathered_teammates, player_ring,
-    portal, respawn_feet, watching_offline,
+    madara_marker, portal, respawn_feet, watching_offline,
 )
 
 WAIT = ('waiting', None)
@@ -20,7 +20,7 @@ class MadaraBattle:
         self.since = self.last = self.next_move = 0
 
     def move(self, frame, now, *, avoid_lower_exit=False):
-        step = self.chase.follow_boss(frame, now)
+        step = self.chase.follow_boss(frame, now, marker=madara_marker if avoid_lower_exit else None)
         if step or self.chase.side or now < self.next_move:
             self.edge = None
             if step:

@@ -213,6 +213,30 @@ def left_exit_arc(frame):
     return feet
 
 
+def madara_marker(frame):
+    """首房斑的脚圈常被技能键盖住。用头顶红色标记里的两只亮眼复核位置。"""
+    yellow = cv2.inRange(frame.hsv[98:432], (12, 95, 206), (37, 255, 255))
+    eyes = [(int(x + w//2), int(y + h//2 + 98))
+            for x, y, w, h, size in cv2.connectedComponentsWithStats(yellow)[2][1:]
+            if 8 <= w <= 15 and 7 <= h <= 15 and 48 <= size <= 136]
+    found = None
+    for x, y in eyes:
+        for right, row in eyes:
+            if not (15 <= right - x <= 21 and abs(y - row) <= 3):
+                continue
+            cx, cy = (x + right)//2, (y + row)//2
+            if not 23 <= cx <= 1417:
+                continue
+            red = cv2.inRange(frame.hsv[cy-21:cy+19, cx-23:cx+23], (0, 99, 99), (11, 255, 255))
+            if not 425 < cv2.countNonZero(red) < 1000 or cv2.countNonZero(red[19:36, 11:34]) < 160:
+                continue
+            if found:
+                return
+            # 标记会随动作上下浮动，只估算脚下所在的一排，不追到屏幕下沿。
+            found = cx, min(710, cy + 335)
+    return found
+
+
 def player_ring(frame):
     """优先找脚下较大的亮蓝色圈。技能区只在贴最右边时保留一条窄边。"""
     blue = cv2.inRange(frame.hsv[410:], (86, 60, 163), (114, 255, 255))

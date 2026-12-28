@@ -77,7 +77,7 @@ def approach(feet, target):
     return x, y, min(1050, max(360, int(1.32 * distance + 128)))
 
 
-def _boss_ring(frame):
+def _boss_ring(frame, marker=None):
     """六人团首领脚下的橙心红圈。排除技能图标、火光和多个候选。"""
     # 轮墓第一阶段斑在最上排时，橙心的中心可高至画面的第 465 行。
     ground = frame.hsv[428:730]
@@ -97,13 +97,13 @@ def _boss_ring(frame):
         if found:
             return
         found = px, py
-    return found
+    return found or (marker(frame) if marker else None)
 
 
-def _visible_boss_step(frame):
+def _visible_boss_step(frame, marker=None):
     if not frame.attack_button or frame.impact_flash:
         return
-    target = _boss_ring(frame)
+    target = _boss_ring(frame, marker)
     feet = verified_squad_feet(frame) if target else None
     if not feet:
         return
@@ -221,12 +221,12 @@ class Pursuit:
         side, self.side = self.side, None
         return (52 if side == 'left' else 603), 849, 920
 
-    def follow_boss(self, frame, now):
+    def follow_boss(self, frame, now, *, marker=None):
         """首领瞬移后仍在画面内时没有箭头。只按本帧双方脚圈修正大幅错位。"""
         step = self.follow(frame, now)
         if step or self.side or self.blink or now < self.next_move:
             return step
-        step = _visible_boss_step(frame)
+        step = _visible_boss_step(frame, marker)
         if step and not any(_visible(r) or _dim_arrow(r) for r in _arrow_regions(frame)):
             self.next_move = now + 4
             return step
