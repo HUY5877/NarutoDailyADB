@@ -4,7 +4,7 @@ from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from .vision import (
     BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_return_gate, crossing_lower_exit,
-    gathered_teammates, madara_marker, player_ring, portal, respawn_feet, watching_offline,
+    edge_hits, gathered_teammates, madara_marker, player_ring, portal, respawn_feet, watching_offline,
 )
 
 WAIT = ('waiting', None)
@@ -30,7 +30,7 @@ class MadaraBattle:
                     return step[0], 738, step[2]
             return step
         feet = player_ring(frame)
-        if not feet or 115 <= feet[0] <= 1330:
+        if not feet or 115 <= feet[0] <= 1330 or edge_hits(frame, feet):
             self.edge = None
             return None
         side = 'left' if feet[0] < 115 else 'right'

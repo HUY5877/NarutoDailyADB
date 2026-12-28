@@ -1388,6 +1388,34 @@ def test_madara_recovers_from_a_persistent_edge_only(monkeypatch, x, sign):
     assert boss.move(f, 13) is None
 
 
+@pytest.mark.parametrize('x', [42, 1391])
+@pytest.mark.parametrize('case', ['near', 'far', 'fire', 'single', 'small', 'unoutlined'])
+def test_madara_does_not_walk_away_from_nearby_critical_hits(monkeypatch, x, case):
+    from naruto_team_raid.limbo import battle
+
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (x, 524))
+    boss = MadaraBattle()
+    assert boss.move(scene(), 0) is None
+    assert boss.move(scene(), 1) is None
+    f = scene()
+    left = 15 if (x < 115) != (case == 'far') else 1205
+    if case == 'fire':
+        f.bgr[172:350, left:left+200] = (25, 205, 254)
+    else:
+        if case == 'unoutlined':
+            f.bgr[156:440, left-5:left+221] = 150
+        cv2.putText(f.bgr, '8' if case == 'single' else '83296', (left, 282),
+                    cv2.FONT_HERSHEY_SIMPLEX, .55 if case == 'small' else 2, (25, 205, 254), 5, cv2.LINE_AA)
+    move = boss.move(f, 2.1)
+    if case == 'near':
+        assert move is None
+        assert boss.move(scene(), 3) is None
+        assert boss.move(scene(), 4) is None
+        assert boss.move(scene(), 5.2) is not None
+    else:
+        assert move and (move[0] > 328) == (x < 115)
+
+
 def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monkeypatch):
     from naruto_team_raid.limbo import battle
 
