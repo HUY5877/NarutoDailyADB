@@ -1211,6 +1211,51 @@ def test_stalled_host_tracks_visible_target_before_turning_back():
     assert abs(x - 328) < 35 and 990 < y < 1080
 
 
+def grounded_duel(own=(878, 456), enemy=(503, 665), *, flying=False, rim=True):
+    f = scene('six_hosts')
+    f.attack_button = True
+    draw_host_stance(f, *own, flying=flying)
+    if enemy:
+        if rim:
+            cv2.ellipse(f.bgr, enemy, (96, 35), 0, 0, 360, (31, 38, 198), -1)
+        cv2.ellipse(f.bgr, enemy, (56, 21), 0, 0, 360, (76, 166, 249), -1)
+    return f
+
+
+@pytest.mark.parametrize('own,enemy,signs', [
+    ((878, 456), (503, 665), (-1, 1)), ((944, 532), (829, 611), (-1, 1)),
+    ((506, 534), (253, 477), (-1, -1)), ((462, 640), (920, 454), (1, -1)),
+])
+def test_missed_host_realigns_to_current_colored_target_before_stall(own, enemy, signs):
+    battle = missed_opener()
+    battle.last_move = 6
+    f = grounded_duel(own, enemy)
+    assert battle.step(f, 7, (433, 0)) is None
+    x, y, ms = battle.step(f, 7.5, (433, 0))
+    assert (np.sign(x - 328), np.sign(y - 826)) == signs and 360 <= ms <= 1050
+    assert battle.step(f, 8.6, (433, 0)) is None
+
+
+@pytest.mark.parametrize('problem', ['air', 'lost', 'aligned', 'flash', 'no_rim', 'no_bar', 'hit', 'skill'])
+def test_early_realignment_requires_grounded_player_miss_and_boss_ring(problem):
+    battle = missed_opener()
+    battle.last_move = 6
+    f = grounded_duel(enemy={'lost': None, 'aligned': (907, 492), 'skill': (1279, 679)}.get(problem, (503, 665)),
+                      flying=problem == 'air', rim=problem != 'no_rim')
+    f.impact_flash = problem == 'flash'
+    damage = {'no_bar': None, 'hit': (480, 19)}.get(problem, (480, 0))
+    assert battle.step(f, 7.5, damage) is None
+
+
+def test_unchanged_bright_circle_without_grounded_character_does_not_reverse():
+    battle = missed_opener()
+    f = grounded_duel((980, 533), None, flying=True)
+    assert battle.step(f, 12, (433, 0)) is None
+    assert battle.step(f, 13, (433, 0)) is None
+    landed = grounded_duel((980, 533), (1150, 600))
+    assert battle.step(landed, 14, (433, 0))[0] > 328
+
+
 def test_in_reach_stalled_host_attacks_in_place_then_rechecks():
     frame = host_rings((615, 456), (720, 454))
     battle = HostBattle()
@@ -2335,44 +2380,62 @@ def red_armour_scene(*, missing=None, more=False):
     return f
 
 
-def test_han_target_retry_uses_visible_armour_after_a_full_pass():
+def test_han_prefers_verified_armour_before_retrying_its_nameplate():
     f = red_armour_scene()
     label, body = ('汉', (436, 237)), ('汉', (526, 237))
-    assert [select(f, 4, t) for t in range(4)] == [label, body, label, body]
+    assert [select(f, 4, t) for t in range(4)] == [body, label, body, label]
     f = red_armour_scene(more=True)
-    assert select(f, 4, 0) == label
+    assert select(f, 4, 0) == body
     assert select(f, 4, 1)[0] == '矢仓'
     assert select(f, 4, 2)[0] == '找人柱力'
-    assert select(f, 4, 3) == body
+    assert select(f, 4, 3) == label
     assert select(f, 4, 4)[0] == '矢仓'
-    assert select(f, 4, 6) == label
+    assert select(f, 4, 6) == body
 
 
 def test_han_repeated_visible_host_skips_search_swipes_when_counting_taps():
     f = red_armour_scene()
     f.hsv[18:58, 994:1022] = (22, 163, 156)
-    assert select(f, 4, 10) == ('汉', (526, 237))
+    assert select(f, 4, 10) == ('汉', (436, 237))
+    assert select(f, 4, 12) == ('汉', (526, 237))
     f.hsv[18:58, 746:776] = 0
     assert select(f, 4, 10)[0] != '汉'
 
 
 @pytest.mark.parametrize('problem', ['hat', 'arms', 'belt', 'title'])
 def test_han_retry_avoids_covered_or_unclear_armour(problem):
-    assert select(red_armour_scene(missing=problem), 4, 1) == ('汉', (436, 237))
+    assert select(red_armour_scene(missing=problem), 4, 0) == ('汉', (436, 237))
 
 
-def test_last_utakata_retry_alternates_only_with_visible_robe_and_belt():
+def test_utakata_uses_visible_robe_and_belt_even_with_other_targets():
     frame = target_map(1, 'beast_utakata', alive=(1008,))
     label = ('羽高', (509, 176))
     body = ('羽高', (405, 222))
-    assert select(frame, 3, 1) == label
+    assert select(frame, 3, 0) == label
     patch = frame.hsv[198:249, 379:431]
     patch[:] = (102, 73, 205)
-    assert select(frame, 3, 1) == label
+    assert select(frame, 3, 0) == label
     patch[10:21] = (13, 146, 180)
-    assert [select(frame, 3, n) for n in range(4)] == [label, body, label, body]
+    assert [select(frame, 3, n) for n in range(4)] == [body, label, body, label]
     frame.hsv[18:58, 846:876, 1] = 150
+    assert select(frame, 3, 0) == body
     assert select(frame, 3, 1) == label
+
+
+@pytest.mark.parametrize('missing', [None, 'hair', 'coat', 'sash', 'defeated'])
+def test_fu_body_requires_hair_white_top_and_red_sash(missing):
+    f = target_map(1, 'beast_fu', alive=() if missing == 'defeated' else (964,))
+    if missing != 'hair':
+        f.hsv[161:185, 827:861] = (85, 66, 182)
+    if missing != 'coat':
+        f.hsv[204:224, 819:846] = (53, 19, 178)
+    if missing != 'sash':
+        f.hsv[200:223, 847:871] = (179, 149, 168)
+    if missing == 'defeated':
+        assert select(f, 3, 0) is None
+    else:
+        assert select(f, 3, 0) == ('枫', (739, 264) if missing else (847, 222))
+        assert select(f, 3, 1) == ('枫', (739, 264))
 
 
 def test_mask_support_then_remaining_beasts_only():

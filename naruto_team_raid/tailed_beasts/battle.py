@@ -5,7 +5,9 @@ import cv2
 import numpy as np
 
 from ..combat import HealthWatch
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
+from ..pursuit import (
+    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, squad_feet, verified_squad_feet,
+)
 from ..vision import ORIGINS, markers
 from .legs import StatueLegs
 
@@ -197,13 +199,17 @@ def _clear_burn(frame, ground_fire, *, recent_burn=False, missed_tail=False):
                 return approach(feet, (x + away * 110, y - 145))
 
 
-def _host_ring_colors(frame, x, y, minimum):
+def _host_ring_colors(frame, x, y, minimum, *, clipped=False):
     """检查首领脚圈两侧的红边和亮黄中心，排除火光及普通小怪。"""
     ring = frame.hsv[y-36:y+37, x-85:x+86]
     rim = cv2.inRange(ring, (0, 120, 135), (12, 255, 255))
     center = cv2.inRange(ring[18:54, 50:-50], (8, 68, 222), (31, 244, 255))
-    return (min(cv2.countNonZero(rim[:, :45]), cv2.countNonZero(rim[:, -45:])) > minimum
-            and cv2.countNonZero(center) > 1100)
+    edges = cv2.countNonZero(rim[:, :45]), cv2.countNonZero(rim[:, -45:])
+    if clipped:
+        # 汉的腿和飞石会压住一侧。另一侧、上下两段红弧和橙色中心必须同时清晰。
+        return (min(edges) > minimum and max(edges) > 820 and cv2.countNonZero(center) > 1480
+                and min(cv2.countNonZero(rim[:20]), cv2.countNonZero(rim[-20:])) > 300)
+    return min(edges) > minimum and cv2.countNonZero(center) > 1100
 
 
 def _upper_host_ring(frame, x, y):
@@ -212,14 +218,19 @@ def _upper_host_ring(frame, x, y):
             and _host_ring_colors(frame, x, y, 800))
 
 
-def _full_bar_move(frame):
-    """第一名始终是满条，首领血条连续不动时才复核距离。"""
+def _grounded_host_move(frame, *, missed=False):
+    """核对落地的本号与人柱力的距离。零伤时兼容被部分遮挡的红圈。"""
     feet = verified_squad_feet(frame)
     if not feet or not _grounded_host(frame, feet):
         return
     orange = cv2.inRange(frame.hsv[298:759], (0, 65, 209), (32, 255, 255))
     score, x, y = field_circle(orange, _HOST)
-    if score < .63 or not _host_ring_colors(frame, x, y, 500):
+    if missed:
+        if not (.50 <= score and 95 <= x <= 1345 and 425 <= y <= 705) or (x > 1180 and y > 515):
+            return
+        if not _host_ring_colors(frame, x, y, 180, clipped=True):
+            return
+    elif score < .63 or not _host_ring_colors(frame, x, y, 500):
         return
     if abs(feet[0] - x) >= 160 or abs(feet[1] - y) >= 65:
         return approach(feet, (x, y))
@@ -475,6 +486,16 @@ class HostBattle:
                 self.can_search = False
                 self.last_move = elapsed
                 return move
+        # 连续零伤时不必再等五秒。只有当前双方都能定位且没有屏外箭头，才提前调整上下排。
+        if (missed_host and frame.attack_button and self.last_burn is None and elapsed >= 4
+                and elapsed - self.last_move >= 1.4 and elapsed >= self.pursuit.next_move):
+            move = _grounded_host_move(frame, missed=True)
+            if move and not enemy_side(frame):
+                self.pursuit.side = None
+                self.pursuit.next_move = elapsed + 3
+                self.can_search = False
+                self.last_move = elapsed
+                return move
         if elapsed - self.last_move < (2 if missed_tail or missed_host else 4):
             self.pursuit.observe(frame, elapsed)
             return
@@ -537,7 +558,7 @@ class HostBattle:
             if self.health is None:
                 self.health = HealthWatch()
             if self.health.stalled(frame, elapsed) and elapsed - self.last_move > 7.5:
-                return _full_bar_move(frame)
+                return _grounded_host_move(frame)
             return
         if missed:
             # 被击退或封印后，不能假定上次摇杆已把本号带到了另一侧。
@@ -545,7 +566,9 @@ class HostBattle:
             feet = verified_squad_feet(frame)
             if feet:
                 self.can_search = False
-                if self.last_burn is not None and feet[1] >= 525 and not _grounded_host(frame, feet):
+                # 被击飞时仍有完整蓝圈。场内看不到落地轮廓，不能仅凭蓝圈左右位置反向推杆。
+                in_field = frame.attack_button and 245 <= feet[0] <= 1080 and 425 <= feet[1] <= 700
+                if (in_field or self.last_burn is not None and feet[1] >= 525) and not _grounded_host(frame, feet):
                     return
         if low_share:
             # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。

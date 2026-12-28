@@ -37,7 +37,7 @@ def _utakata_target(frame, point):
 
 
 def _han_target(frame, point):
-    """名牌未点进时，核对右侧斗笠、抱臂的红甲和深色腰带，称号挡住时仍点名牌。"""
+    """核对右侧斗笠、抱臂的红甲和深色腰带，称号挡住时仍点名牌。"""
     x, y = point
     if not 280 <= x <= 1160:
         return point
@@ -50,6 +50,20 @@ def _han_target(frame, point):
             and cv2.countNonZero(cv2.inRange(belt, (0, 0, 16), (179, 72, 116))) > 1430
             and cv2.countNonZero(cv2.inRange(hsv[y-59:y+35, x+36:x+148, 2], 190, 255)) < 710):
         return x + 90, y
+    return point
+
+
+def _fu_target(frame, point):
+    x, y = point
+    if not 140 <= x <= 1140:
+        return point
+    hair = frame.hsv[y-110:y-71, x+78:x+130]
+    top = frame.hsv[y-66:y-27, x+77:x+148]
+    red = (cv2.countNonZero(cv2.inRange(top, (155, 109, 114), (179, 255, 255)))
+           + cv2.countNonZero(cv2.inRange(top, (0, 115, 130), (9, 255, 255))))
+    if (cv2.countNonZero(cv2.inRange(hair, (76, 24, 115), (99, 116, 250))) > 505
+            and cv2.countNonZero(cv2.inRange(top, (0, 0, 141), (179, 64, 234))) > 370 and red > 430):
+        return x + 108, y - 42
     return point
 
 
@@ -69,10 +83,11 @@ def _hosts(frame, squad, attempt):
             # 每第三次是移动。只轮换当前能看到的目标，避免第三队反复点汉、跳过矢仓。
             taps = attempt - attempt // 3
             name, point = visible[taps % len(visible)]
-            if name == '羽高' and len(alive) == 1 and attempt % 2:
-                point = _utakata_target(frame, point)
-            if name == '汉' and (attempt if len(alive) == 1 else taps // len(visible)) % 2:
-                point = _han_target(frame, point)
+            # 牌子能看清却点不进时会白等一轮。能核实本体就先点本体，下一轮再试名牌。
+            turn = attempt if len(alive) == 1 else taps // len(visible)
+            body = {'羽高': _utakata_target, '汉': _han_target, '枫': _fu_target}.get(name)
+            if body and turn % 2 == 0:
+                point = body(frame, point)
             return name, point
     left = '二位由木人' in alive and ('汉' not in alive or attempt % 2)
     if attempt % 4 == 3:
