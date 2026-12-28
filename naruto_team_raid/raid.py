@@ -4,9 +4,9 @@ import logging
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
 from . import RaidGameExited
-from .lobby import open_challenge_hall, open_team_menu
+from .lobby import open_challenge_hall, open_raid_card, open_team_menu
 from .member import RaidMember
-from .messages import EXISTING_RAID_MESSAGE
+from .messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 from .room import RetryBudget, RoomWait, same_room
 from .vision import Frame, live_frames
 
@@ -46,6 +46,10 @@ def _existing_battle(frame):
 
 class _ExistingRaid(Exception):
     """已进入申请之前的战场，原地停手，不退队也不回主页。"""
+
+
+class _RaidCardCompleted(Exception):
+    """每日任务卡已盖章，结束本次申请。"""
 
 
 class RaidUnavailable(VisualError):
@@ -141,12 +145,17 @@ class TeamRaid:
             member = self.home_member(frame)
         return frame, member
 
-    def select(self, frame):
+    def select(self, frame, *, resume=False):
         if frame.page == 'home':
             frame, self.member = self._home_profile(frame)
-            frame = open_challenge_hall(self, frame)
+            # 扣券后卡片可能已盖章，原局重试和补领奖励不能再依赖它。
+            if resume:
+                frame = open_challenge_hall(self, frame)
+            elif not open_raid_card(self):
+                raise _RaidCardCompleted
         if frame.page == 'hall':
             open_team_menu(self, frame)
+        if frame.page in ('home', 'hall'):
             # 直接重连可能先播放加载动画。期间只等新画面，不重复点团本入口。
             frame = self.wait('menu', self.frame_type.selected_page, timeout=ENTRY_TIMEOUT if self._checking_entry else 16)
         if frame.page == 'menu':
@@ -282,7 +291,7 @@ class TeamRaid:
 
     def collect(self, frame):
         if frame.page in self.entry:
-            frame = self.select(frame)
+            frame = self.select(frame, resume=True)
             if not self.can_reopen(frame):
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
             self.tap(1270, 675)
@@ -598,6 +607,11 @@ class TeamRaid:
         with live_frames(self):
             try:
                 return self._run(seconds, practice, max_retries)
+            except _RaidCardCompleted:
+                LOGGER.info(RAID_CARD_COMPLETED_MESSAGE, extra={
+                    'action_index': 0, 'action_total': self.final_step, 'raid_card_completed': True,
+                })
+                return 'skipped'
             except _ExistingRaid:
                 LOGGER.info(EXISTING_RAID_MESSAGE, extra={
                     'action_index': 0, 'action_total': self.final_step, 'raid_already_running': True,
@@ -631,7 +645,8 @@ class TeamRaid:
                     raise VisualError('当前任务未完成，无法从任务面板判断房间状态')
             else:
                 try:
-                    frame = self.enter(self.select(frame), practice, retry=attempt > 0)
+                    frame = self.select(frame, resume=attempt > 0 or self.rejoin_only)
+                    frame = self.enter(frame, practice, retry=attempt > 0)
                 except RaidUnavailable as error:
                     if attempt or self.rejoin_only:
                         raise

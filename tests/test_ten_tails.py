@@ -806,14 +806,16 @@ def test_paid_entry_claims_once_and_returns_control_only_at_home():
     victory = picture('victory', 'clear_time', 'back')
     fight = combat(3, (4, 4))
     device = Device(
-        picture('ninja'), hall(), menu('two'), dialog('question', 'cost'),
+        picture('ninja'), menu('two'), dialog('question', 'cost'),
         picture('mission', 'ten'), lobby(), member('full', 'six'), picture('prepare', 'ready'),
         picture('ninja_stable', 'proceed', 'cancel'), picture('skip'),
         fight, fight, fight, victory, victory, hall(), menu('active', 'one'),
         picture('mission', 'ten', 'claim'), picture('claim_dialog', 'collect'),
         picture('completed'), hall(), picture('ninja'),
     )
+    device.screenshot = (ROOT / 'tests/fixtures/reward_cards_moved.png').read_bytes
     assert device.raid().run(180, practice=False) == 'cleared'
+    assert device.taps[0] == (1845, 537)
     assert device.skills > 0 and not device.connected
     assert device.taps.count((1289, 885)) == 1
     assert device.taps.count((780, 680)) == 2  # 开启一次，领取一次
@@ -1381,7 +1383,7 @@ def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
     r = device.raid()
     r.member = RaidMember.from_home(ready)
     assert r.member
-    assert r.select(partial).page == 'ten'
+    assert r.select(partial, resume=True).page == 'ten'
     assert r.member and len(device.taps) == 2
 
 
@@ -2070,7 +2072,7 @@ def test_home_pan_and_hall_recognition_from_real_scenes():
     moved = frame('main_page_activity_evening.png')
     assert moved.ninja
     device = Device(moved, frame('secret_entry_challenge.png'), menu('one'))
-    assert device.raid().select(home).page == 'ten'
+    assert device.raid().select(home, resume=True).page == 'ten'
     assert len(device.moves) == 1 and len(device.taps) == 2
 
 
@@ -2078,7 +2080,7 @@ def test_ninja_button_reappears_after_home_animation():
     covered = picture('home_fixed', 'rewards')
     clear = picture('ninja')
     device = Device(covered, covered, clear, hall(), menu('one'))
-    assert device.raid().select(covered).page == 'ten'
+    assert device.raid().select(covered, resume=True).page == 'ten'
     assert len(device.moves) == 1 and len(device.taps) == 2
 
 
@@ -2099,7 +2101,7 @@ def test_small_home_sign_is_only_clicked_after_moving_clear_of_the_character(wid
     assert not partial.ninja and clear.ninja == (x + 270, y)
     assert not small_home_sign(width, height, x, y, home=False).ninja
     device = Device(partial, clear, hall(), menu('one'))
-    assert device.raid().select(partial).page == 'ten'
+    assert device.raid().select(partial, resume=True).page == 'ten'
     assert [a < b for a, _, b, _, _ in device.moves] == [False, True]
     assert device.taps[0] == (round((x + 270) * 4 / 3), round(y * 4 / 3))
 
@@ -2117,11 +2119,11 @@ def test_sign_beside_shop_must_move_clear_before_tapping():
     edge = small_home_sign(34, 119, 1327, 311)
     clear = small_home_sign(34, 119, 786, 311)
     device = Device(clear, hall(), menu('one'))
-    assert device.raid().select(edge).page == 'ten'
+    assert device.raid().select(edge, resume=True).page == 'ten'
     assert len(device.moves) == 1 and device.taps[0] == (1048, 415)
     stuck = Device(*[edge] * 15)
     with pytest.raises(VisualError, match='未找到忍者挑战'):
-        stuck.raid().select(edge)
+        stuck.raid().select(edge, resume=True)
     assert not stuck.taps
 
 
@@ -2130,7 +2132,7 @@ def test_small_home_sign_never_taps_through_an_overlay_or_pans_indefinitely():
     for frames in ([partial, dialog('question')], [partial] * 15):
         device = Device(*frames)
         with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
-            device.raid().select(partial)
+            device.raid().select(partial, resume=True)
         assert len(device.moves) == 2 and not device.taps
 
 
@@ -2146,20 +2148,20 @@ def test_heavily_covered_sign_needs_the_profile_and_a_clear_final_frame():
     partial = sign(981, .60)
     clear = small_home_sign(34, 119, 1154, 530)
     device = Device(hidden, partial, clear, hall(), menu('one'))
-    assert device.raid().select(hidden).page == 'ten'
+    assert device.raid().select(hidden, resume=True).page == 'ten'
     assert device.moves == [(1450, 695, 470, 695, 550), (557, 695, 827, 695, 730), (557, 695, 704, 695, 600)]
     assert device.taps[0] == (1539, 707)
     # 同一夜景中，第二次停在人物正后方。滑动后一帧只看得到奖励图标。
     behind = sign(850, .31)
     for sequence in [(hidden, behind), (behind,)]:
         device = Device(*sequence, picture('rewards'), clear, hall(), menu('one'))
-        assert device.raid().select(hidden).page == 'ten'
+        assert device.raid().select(hidden, resume=True).page == 'ten'
         assert device.moves[1:] == [(557, 695, 827, 695, 730)] * len(sequence)
         assert device.taps[0] == (1539, 707)
     for frames, moves in [([sign(636, .29, False)] * 15, 1), ([hidden, partial] + [partial] * 15, 3)]:
         stuck = Device(*frames)
         with pytest.raises(VisualError, match='未找到忍者挑战'):
-            stuck.raid().select(hidden)
+            stuck.raid().select(hidden, resume=True)
         assert len(stuck.moves) == moves and not stuck.taps
 
 
@@ -2168,7 +2170,7 @@ def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
     for frames in ([covered, dialog('question')], [covered] * 14):
         device = Device(*frames)
         with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
-            device.raid().select(covered)
+            device.raid().select(covered, resume=True)
         assert len(device.moves) == 1 and not device.taps
 
 

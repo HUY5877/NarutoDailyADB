@@ -22,6 +22,7 @@ naruto-login-service = "naruto_daily.login_service.__main__:main"
 
 [tool.setuptools.package-data]
 "naruto_daily.assets" = [
+    "team_raid_label.png", "go_now_button.png", "completed_stamp.png",
     "secret_poison_failure.png",
     "qq_android_button.png", "qq_account_switch_account.png", "start_game_button.png", "announcement_close.png",
     "login_add_account.png", "login_game_back.png", "login_other_login.png", "login_startup_ad_close.png",

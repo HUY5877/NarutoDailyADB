@@ -89,7 +89,7 @@ if update.status == 'completed' and not terminal[old.status] then statusAllowed 
 if statusAllowed and not terminal[old.status] and not terminal[update.status]
     and (rank[old.status] or 0) > (rank[update.status] or 0) then statusAllowed = false end
 local fields = {'username', 'startedAt', 'authorizedAt', 'scanCapturedAt',
-    'secretRealmCompletedAt', 'raidAlreadyRunning', 'actionIndex', 'actionTotal',
+    'secretRealmCompletedAt', 'raidAlreadyRunning', 'raidCardCompleted', 'actionIndex', 'actionTotal',
     'logSource', 'logCursor', 'updatedAt', 'sequence'}
 for _, key in ipairs(fields) do
     if update[key] ~= nil and update[key] ~= cjson.null then old[key] = update[key] end
@@ -212,9 +212,9 @@ class RedisRunReporter:
             state["errorCode"] = error_code
         if action_index is not None and action_total is not None:
             state.update(actionIndex=action_index, actionTotal=action_total)
-        if state['status'] == 'completed' and record.raid_already_running:
+        if state['status'] == 'completed' and record.raid_skip_flag:
             # 没开日志服务或日志尚未到达时，网站也能说明为什么跳过。
-            state['raidAlreadyRunning'] = True
+            state[record.raid_skip_flag] = True
         self._sequence += 1
         state.update(updatedAt=now, workerId=self.queue.owner, sequence=self._sequence)
         if record.attempt_id is not None:
