@@ -3767,6 +3767,72 @@ def test_invalid_retry_count_rejected(tmp_path, setting):
         load_settings(path)
 
 
+def promoted_host(code=1):
+    image = host().bgr
+    image[23:42, 152 + code:249:3] = 255
+    return Frame(image)
+
+
+def host_prompt(room, text='disband'):
+    image = room.bgr // 4
+    image[312:541, 510:925] = dialog(text).bgr[312:541, 510:925]
+    return Frame(image)
+
+
+def test_promoted_after_defeat_disbands_original_room_and_retries():
+    entry = (menu('one'), dialog('no_reward'), lobby(), member('six', code=1), picture('skip'), combat(3, (4, 4)))
+    promoted = promoted_host()
+    confirm = host_prompt(promoted)
+    final = picture('victory', 'clear_time', 'back')
+    device = Device(*entry, picture('raid_defeat', 'raid_expired'), *[picture()] * 3,
+                    promoted, promoted, promoted, confirm, confirm, hall(), picture('ninja'),
+                    picture('ninja'), hall(), *entry[:3], member('six', code=2), *entry[4:],
+                    final, final, hall(), picture('ninja'))
+    assert device.raid().run(240, practice=True, max_retries=1) == 'cleared'
+    assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((1832, 51)) == 1
+    assert device.taps.count((780, 680)) == 3  # 两次无奖励和一次解散
+    assert (1768, 992) not in device.taps
+
+
+def failed_raid(device):
+    raid = device.raid()
+    raid.last_room = member(code=1).room_code
+    raid.fought = True
+    return raid
+
+
+@pytest.mark.parametrize('changed', ['room', 'role', 'exit', 'cost', 'blank', 'stale', 'second'])
+def test_disband_requires_two_matching_confirmations_over_original_host(changed):
+    room = promoted_host()
+    prompt = host_prompt(room)
+    other = {'room': host_prompt(promoted_host(2)), 'role': host_prompt(member(code=1)),
+             'exit': host_prompt(room, 'exit_team'), 'cost': dialog('question', 'cost'),
+             'blank': dialog('disband'), 'stale': picture('prepare', 'ready'),
+             'second': host_prompt(promoted_host(2))}[changed]
+    device = Device(room, prompt if changed == 'second' else other, other)
+    with pytest.raises(VisualError):
+        failed_raid(device).recover(room)
+    assert device.taps == [(1832, 51)]
+
+
+def test_no_disband_if_leader_changed_before_opening_menu():
+    device = Device(member(code=1), member(code=1), dialog('exit_team'), hall(), picture('ninja'))
+    failed_raid(device).recover(promoted_host())
+    assert device.taps == [(1768, 992), (780, 680), (1857, 51)]
+
+
+def test_no_disband_without_actual_battle_or_recorded_room():
+    room = promoted_host()
+    expired = timeout_dialog('room_expired')
+    for fought, code in ((False, room.room_code), (True, None)):
+        device = Device(room, expired, expired, hall(), picture('ninja'))
+        raid = device.raid()
+        raid.fought, raid.last_room = fought, code
+        raid.recover(room)
+        assert device.taps == [(960, 679), (1857, 51)]
+
+
 def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
     released = timeout_dialog('room_expired')
     device = Device(host(), host(), released, released, hall(), picture('ninja'))

@@ -212,6 +212,7 @@ class SquadFight(Combat):
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
                     self.network_notice = None
+                    self.raid.fought = True
                     if frame.stage == 'map':
                         self.map_step(frame)
                     else:

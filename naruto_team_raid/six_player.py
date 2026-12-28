@@ -130,6 +130,7 @@ class SixPlayerBattle(Combat):
                     continue
                 last_seen = self.clock()
                 self.network_notice = None
+                self.raid.fought = True
                 if stage != self.stage:
                     # 从首次确认本阶段开始计时。再次过门或短暂恢复小地图都不能续期。
                     stage_end = last_seen + 10 * 60

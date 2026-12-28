@@ -73,6 +73,7 @@ class TeamRaid:
         self._checking_entry = False
         self.avoided = set()
         self.last_room = None
+        self.fought = False
         self.pending_queue = False
         self._read_frame = None
 
@@ -358,6 +359,8 @@ class TeamRaid:
             frame = self.frame()
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
+            if after_failure and not confirmed and frame.page == 'host' and self.fought:
+                frame = self.wait_room_closed(frame)
             if frame.page in ('host', 'disband'):
                 raise VisualError('退队期间已是团长，停止点击')
             if frame.page in ('teams', 'missions', *self.entry):
@@ -552,17 +555,35 @@ class TeamRaid:
                 self.pause(.5)
             frame = read()
 
+    def _can_disband(self, frame):
+        return (self.fought and self.last_room and frame.page == 'host' and not frame.stage
+                and same_room(self.last_room, frame.room_code) and frame.orange_x(1374, 38)
+                and not frame.has('confirm') and not frame.has('cancel'))
+
+    def _disband(self, host):
+        self.progress(1, '团本战败后接任原队团长，核对解散提示')
+        self.tap(1374, 38, delay=1)
+        for _ in range(2):
+            frame = self.frame()
+            if frame.page in (*self.entry, 'teams', 'missions', 'expired_room'):
+                return frame
+            if not frame.confirms_disband(host):
+                raise VisualError('未确认原房解散提示，停止点击')
+        self.tap(585, 510, delay=1.2)
+        return self.wait(*self.entry, 'teams', 'missions', 'expired_room')
+
     def wait_room_closed(self, frame):
-        """复核离队通知。团长只等系统解散或移交，恢复原房队员后由调用方退队。"""
+        """战败后只解散连续两次确认的原房。身份或房号不明时等系统移交。"""
         if frame.page == 'host':
             origin = frame.room_code or self.last_room
             if self.last_room is not None and origin is not None and not same_room(origin, self.last_room):
                 raise VisualError('失败后房间已变更，停止操作')
-            self.progress(1, '团本失败后已成为团长，等待原队自动解散或系统移交团长')
+            self.progress(1, '团本失败后已成为团长，复核原房和团长身份')
             end = self.clock() + min(24 * 60, stage_timeout(24 * 60))
             delay, member = 12, False
             while self.clock() < end:
-                self.pause(max(0, min(delay, end - self.clock())))
+                host = self._can_disband(frame)
+                self.pause(max(0, min(.5 if host else delay, end - self.clock())))
                 frame = self.frame()
                 # 满员倒计时到期后系统可能改选团长。新团长立即开团时只等准备结束，不点准备。
                 if (frame.page is None and frame.has('prepare') and frame.has('ready')
@@ -574,6 +595,9 @@ class TeamRaid:
                 if origin and frame.room_code and not same_room(origin, frame.room_code):
                     raise VisualError('等待期间房间已变更，停止操作')
                 if frame.page == 'host':
+                    if host and self._can_disband(frame):
+                        frame = self._disband(frame)
+                        break
                     delay, member = 12, False
                 elif not origin or not frame.room_code:
                     raise VisualError('团长移交后无法确认原房号，停止操作')
@@ -668,6 +692,8 @@ class TeamRaid:
         attempt = 0
         matched = False
         while budget.available:
+            self.fought = False
+            self.last_room = None
             if not self.rejoin_only and stage_timeout(40 * 60) < MIN_BATTLE_SECONDS + seconds:
                 if attempt:
                     raise VisualError('团本剩余时间不足，不再开新房间')

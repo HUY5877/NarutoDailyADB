@@ -453,6 +453,18 @@ class Frame:
             return tuple(int.from_bytes(np.packbits(part).tobytes(), 'big')
                          for part in np.array_split(digits, 8, axis=1))
 
+    def confirms_disband(self, host):
+        """弹窗会压暗背景。逐位核对原房号和团长的开始按钮，不用亮度阈值。"""
+        if self.page != 'disband' or self.stage or host.page != 'host':
+            return False
+        _, (x, y) = host.locate('room_id')
+        digits = np.s_[y - 8:y + 14, x + 58:x + 157]
+        start = np.s_[719:758, 1282:1375]
+        return (cv2.matchTemplate(self.bgr[start], host.bgr[start], cv2.TM_CCOEFF_NORMED)[0, 0] > .94
+                and all(cv2.matchTemplate(current, previous, cv2.TM_CCOEFF_NORMED)[0, 0] > .94
+                        for current, previous in zip(np.array_split(self.bgr[digits], 8, axis=1),
+                                                     np.array_split(host.bgr[digits], 8, axis=1))))
+
     @cached_property
     def twelve_seats(self):
         # 人数常被进场公告挡住。检查最左列两张卡的完整昵称和战力，兼容短昵称和空位。
