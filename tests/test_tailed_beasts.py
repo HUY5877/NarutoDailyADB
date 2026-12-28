@@ -679,6 +679,46 @@ def test_host_obscured_opener_still_searches_within_ten_seconds():
     assert fight.step(f, 10, (438, 0)) is not None
 
 
+def joined_host(case='right'):
+    f = host_rings((410, 546)) if case == 'other' else scene('six_hosts')
+    f.attack_button = case != 'blocked'
+    f.impact_flash = case == 'flash'
+    if case != 'bar_hidden':
+        f.bgr[749:757, 269:810] = (23, 116, 251)
+    if case != 'hidden':
+        f.bgr[440:458, 1370:1393] = (254, 217, 22)
+    if case == 'arrow':
+        arrow = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+        cv2.fillPoly(f.bgr, [arrow], (11, 121, 250))
+    return f
+
+
+def test_late_host_recovers_left_after_two_right_wall_sightings():
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('hidden'), 0, zero) == 'wait'
+    assert b.step(joined_host(), .41, zero) == 'wait'
+    assert b.step(joined_host('hidden'), .83, zero) == 'wait'
+    x, y, ms = b.step(joined_host('bar_hidden'), 1.23, zero)
+    assert x < 328 and y > 826 and ms <= 1100
+    assert b.step(joined_host(), 2.8, zero) is None
+
+
+@pytest.mark.parametrize('case', ['single', 'hidden', 'other', 'blocked', 'flash', 'unknown', 'arrow', 'stale', 'hit'])
+def test_late_host_never_assumes_left_spawn_or_trusts_uncertain_wall(case):
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('hidden' if case == 'single' else 'right'), .2, zero) == 'wait'
+    bar = None if case == 'unknown' else (480, 13) if case == 'hit' else zero
+    assert b.step(joined_host(case), 2 if case == 'stale' else 1.23, bar) is None
+    assert b.step(joined_host('hidden'), 12, bar) is None
+
+
+def test_late_host_follows_confirmed_arrow_before_any_wall_move():
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('arrow'), .41, zero) == 'wait'
+    assert b.step(joined_host('arrow'), .81, zero)[0] > 328
+    assert b.step(joined_host(), 1.23, zero) is None
+
+
 def water_wall_scene(case='', *, y=621, target=370):
     f = scene('four_beasts' if case == 'stage' else 'six_hosts')
     f.attack_button = case != 'button'

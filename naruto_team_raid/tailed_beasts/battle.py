@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..combat import HealthWatch
+from ..combat import HealthWatch, boss_health_bar
 from ..pursuit import (
     PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, squad_feet, verified_squad_feet,
 )
@@ -455,7 +455,9 @@ class HostBattle:
         self.can_search = True
         self.pursuit = Pursuit()
 
-    def _opening(self, frame, elapsed):
+    def _opening(self, frame, elapsed, damage):
+        if not self.can_search or (damage is not None and first_stage(frame) and boss_health_bar(frame) is not None):
+            return self._join_host(frame, elapsed, damage)
         # 若加载结束时敌人已经落地，直接按敌我脚圈调整纵向距离。
         move = _host_move(frame, opening=True)
         if move:
@@ -463,6 +465,31 @@ class HostBattle:
         if elapsed < 1.15:
             return 'wait'
         return 606, 841, 1150
+
+    def _join_host(self, frame, elapsed, damage):
+        # 首帧就有血条时战斗已经开始，可能早已被击退，不能再假定本号从左边出生。
+        self.can_search = False
+        if damage is None or not frame.attack_button or frame.impact_flash or not first_stage(frame):
+            self.right_ring = None
+            self.pursuit.side = None
+            return
+        move = self.pursuit.follow(frame, elapsed)
+        if move:
+            return move
+        if self.pursuit.side:
+            self.right_ring = None
+        elif verified_squad_feet(frame):
+            self.right_ring = None
+            move = _grounded_host_move(frame, missed=True)
+            if move:
+                return move
+        elif _upper_right_ring(frame):
+            # 允许特效短暂遮挡中间一帧，出手这一帧必须重新看见右墙亮弧。
+            if self.right_ring is not None and 0 < elapsed - self.right_ring <= 1.3:
+                return approach((1306, 456), (690, 560))
+            self.right_ring = elapsed
+        if elapsed < 1.15:
+            return 'wait'
 
     def step(self, frame, elapsed, damage, *, low_share=False):
         previous_host, self.clipped_host = self.clipped_host, None
@@ -477,7 +504,7 @@ class HostBattle:
                 self.width = width
                 self.last_progress = elapsed
         if not self.opened and not self.hit and elapsed < 3:
-            move = self._opening(frame, elapsed)
+            move = self._opening(frame, elapsed, damage)
             if move == 'wait':
                 return move
             self.opened = True
@@ -670,7 +697,7 @@ class TailBattle(HostBattle):
         self.guard_tip = None
         self.lower_ring = None
 
-    def _opening(self, frame, elapsed):
+    def _opening(self, frame, elapsed, damage):
         if self.direction is None:
             self.direction = _spawn_side(frame)
         if elapsed < 1.1:

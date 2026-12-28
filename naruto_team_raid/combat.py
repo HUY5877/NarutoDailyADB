@@ -10,6 +10,13 @@ LOGGER = logging.getLogger('naruto_daily')
 SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
 
 
+def boss_health_bar(frame):
+    bar = frame.bgr[749:757, 269:810]
+    colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
+    if cv2.countNonZero(colored) >= colored.size * .88:
+        return bar
+
+
 class HealthWatch:
     """按首领血条颜色判断是否连续打空，只保存均值。"""
 
@@ -18,9 +25,8 @@ class HealthWatch:
         self.since = self.seen = 0
 
     def stalled(self, frame, elapsed):
-        bar = frame.bgr[749:757, 269:810]
-        colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
-        if cv2.countNonZero(colored) < colored.size * .88:
+        bar = boss_health_bar(frame)
+        if bar is None:
             self.value = None
             return False
         # 血条在红、橙、黄之间逐层变化，绿色通道可以区分这三种颜色。
