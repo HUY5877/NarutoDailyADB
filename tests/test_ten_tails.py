@@ -1586,6 +1586,61 @@ def test_second_stage_small_ring_adjusts_to_blue_door_without_following_teammate
     assert travel(frame, 2, pos, None, 'up', 2) == steer(gate - 1038, 0)
 
 
+def split_right_wall_scene(case='edge'):
+    image = combat(2, (1, 2)).bgr
+    green, blue = (30, 240, 30), (234, 158, 62)
+    if case != 'no-up':
+        cv2.ellipse(image, (838, 330), (10, 14), 0, 0, 360, green, -1)
+    if case != 'no-right':
+        cv2.ellipse(image, (1060 if case == 'offset' else 1240, 581), (13, 10), 0, 0, 360, green, -1)
+    if case != 'no-upper-blue':
+        cv2.ellipse(image, (838, 473), (58, 110), 0, 0, 360, blue, -1)
+    if case != 'no-side-blue':
+        cv2.ellipse(image, (1344, 580), (52, 100), 0, 0, 360, blue, -1)
+    if case != 'empty':
+        x = 1090 if case == 'first-seat' else 1104
+        image[280:296, x:x+15] = (60, 160, 215)
+    if case == 'teammate':
+        image[260:276, 1104:1119] = (40, 65, 180)
+    if case not in ('no-player', 'skill-only'):
+        x, y = (1291, 365) if case in ('shoulders', 'first-seat') else (1436, 339)
+        if case == 'cloak':
+            x, y = 1392, 456
+        cv2.ellipse(image, (x, y), (17, 18), 0, 0, 360, (145, 166, 181), -1)
+        cv2.line(image, (x-16, y+10), (x+14, y-10), (20, 20, 20), 4)
+    if case == 'skill-only':
+        cv2.circle(image, (1295, 484), 54, (240, 221, 92), 6)
+    if case == 'wide':
+        image[291:348, 1220:1435] = 255
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', ['shoulders', 'edge', 'cloak', 'first-seat'])
+def test_split_right_wall_breaks_all_three_blind_moves_with_one_return_toward_upper_gate(case):
+    f = split_right_wall_scene(case)
+    assert f.tile(2) == (1, 2) and direction(f, 2, (1, 2)) == 'up'
+    assert not f.feet and not navigation._split_ring(f)
+    for attempt in (1, 2, 3, 55):
+        x, y, duration = travel(f, 2, (1, 2), (1, 3), 'up', attempt)
+        assert x < 140 and 780 < y < 826 and 630 < duration < 935
+    # 回到门口要按新画面的脚圈微调，不能再向左拉。
+    f.feet = (839, 568)
+    assert travel(f, 2, (1, 2), None, 'up', 56) == (328, 577, 135)
+
+
+@pytest.mark.parametrize('case', ['no-up', 'no-right', 'offset', 'no-upper-blue', 'no-side-blue',
+                                  'empty', 'teammate', 'no-player', 'skill-only', 'wide', 'flash',
+                                  'other-room', 'first'])
+def test_split_right_wall_requires_single_player_visible_outline_and_both_verified_gates(case):
+    f = split_right_wall_scene(case)
+    pos = (1, 1) if case == 'other-room' else (1, 2)
+    attempt = 0 if case == 'first' else 5
+    assert travel(f, 2, pos, None, 'up', attempt)[0] > 328
+
+
 def _split_circle(image, center, *, left_hidden=False):
     x, y = center
     cv2.ellipse(image, center, (72, 27), 0, 0, 360, (150, 87, 35), -1)

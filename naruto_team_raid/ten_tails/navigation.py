@@ -401,6 +401,35 @@ def _split_up_from_lower_gate(frame):
         return steer(target - feet[0], 568 - feet[1])
 
 
+def _split_right_wall(frame, upper, right):
+    """第三行中间房，脚圈被技能键或右门挡住时，从右墙向上门回拉。"""
+    if (frame.impact_flash or not right or not 790 <= upper[0] <= 880
+            or not 1300 <= right[0] <= 1410 or not 470 <= right[0] - upper[0] <= 560):
+        return
+    # 两枚箭头都要有对应的蓝门。右门仅取技能键外侧的竖条，避免把蓝色技能算成门。
+    x = upper[0]
+    for area, minimum in ((frame.hsv[380:570, x-66:x+66], 4100), (frame.hsv[506:664, 1354:1415], 1000)):
+        blue = cv2.inRange(area, (90, 50, 170), (115, 255, 255))
+        mid = len(blue) // 2
+        if min(cv2.countNonZero(blue[:mid]), cv2.countNonZero(blue[mid:])) < minimum:
+            return
+    # 本格只有一个队员编号时，右侧的人物轮廓才可用于定位。多人、未清场或空格都不猜。
+    tile = np.uint8(frame.hsv[259:298, 1089:1135, 2] > 112)
+    badges = [(w, h) for _, _, w, h, n in cv2.connectedComponentsWithStats(tile)[2][1:] if n > 44]
+    if len(badges) != 1 or not (8 <= badges[0][0] <= 19 and 11 <= badges[0][1] <= 20):
+        return
+    # 小地图右侧、技能键上方能看到头肩。人物挤出屏幕时仅露出右边缘的衣摆。
+    gray = cv2.cvtColor(frame.bgr[286:477, 1215:], cv2.COLOR_BGR2GRAY)
+    edges = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+    edges[124:, :150] = 0
+    outline = np.uint8(edges >= 44)
+    _, _, width, height = cv2.boundingRect(outline)
+    if not (200 <= cv2.countNonZero(outline) <= 2700 and 14 <= width <= 150 and height >= 24):
+        return
+    player_x = 1215 + int(np.median(np.nonzero(outline)[1]))
+    return steer(x - player_x, -18)
+
+
 def _camp_right_gate(frame):
     """二阶段出生在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
     blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
@@ -551,6 +580,10 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
                 ring = _split_ring(frame)
                 if ring and (not feet or abs(ring[0] - feet[0]) > 100):
                     feet = ring
+                if attempt and not feet:
+                    correction = _split_right_wall(frame, target, doors.get('right'))
+                    if correction:
+                        return correction
         if pos == (1, 1) and not feet and (target or 'right' in doors):
             ring = _split_ring(frame)
             if not ring and target and frame.near_blue_door(1380, 650):
