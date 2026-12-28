@@ -17,6 +17,24 @@ def player_glow(hsv):
     return cv2.inRange(hsv, (85, 37, 203), (99, 255, 255))
 
 
+def edge_hit_pixels(frame, *, left, y):
+    """靠墙处成串的黄字暴击。返回黄字面积，方便对比两帧，不能据此认定是本号打出的伤害。"""
+    start = 0 if left else 1192
+    area = frame.hsv[max(156, y-378):min(572, y-95), start:start+248]
+    yellow = cv2.inRange(area, (17, 116, 184), (32, 255, 255))
+    pixels = cv2.countNonZero(yellow)
+    if pixels < 1720:
+        return 0
+    # 金色技能图标、聊天文字和整片火光不能当作带黑边的伤害数字。
+    digits = sum(1 for _, _, w, h, n in cv2.connectedComponentsWithStats(yellow)[2][1:]
+                 if 22 <= w <= 76 and 23 <= h <= 68 and 320 <= n <= 1530 and n < .72 * w * h)
+    if digits < 3:
+        return 0
+    dark = cv2.inRange(area, (0, 0, 0), (179, 255, 55))
+    border = cv2.dilate(yellow, np.ones((7, 7), np.uint8))
+    return pixels if cv2.countNonZero(cv2.bitwise_and(border, dark)) >= 690 else 0
+
+
 def field_circle(area, template):
     """十二人小战从画面第 298 行截取场地，在半分辨率下匹配并返回原图坐标。"""
     small = cv2.resize(area, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)

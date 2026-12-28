@@ -4,7 +4,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..pursuit import PLAYER_RING, player_glow, small_player_feet, verified_squad_feet
+from ..pursuit import PLAYER_RING, edge_hit_pixels, player_glow, small_player_feet, verified_squad_feet
 from ..vision import markers
 
 JOYSTICK = (328, 826)
@@ -50,6 +50,20 @@ def _player_arc(frame, px, py, front):
     if front and edge and py >= 700 and saturation > 120 and frame.hand_edge_ring(px < 75):
         return True
     return saturation >= 85 and score >= (.25 if edge else .29)
+
+
+def hand_hits(frame, column):
+    """冲过手掌又看不到本号时，只用靠营地一侧、确实在变化的命中位置修正朝向。"""
+    if column not in (0, 2) or frame.impact_flash or not frame.attack_button or frame.defeated():
+        return 0
+    left = column == 2
+    hit = edge_hit_pixels(frame, left=left, y=550)
+    if not hit or edge_hit_pixels(frame, left=not left, y=550):
+        return 0
+    # 已经能定位本号或有多个亮弧时，不追队友的伤害字样。上方蓝色技能图标在区域外。
+    if cv2.countNonZero(player_glow(frame.hsv[533:740])) >= 100 or frame.feet:
+        return 0
+    return hit
 
 
 def first_alignment(frame, column, near_gate):

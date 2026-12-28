@@ -3059,6 +3059,70 @@ def hand_position(col, x, *, glow=True, halo=True, door=False, y=674):
     return image
 
 
+def hand_burst(col, *, health=100, digits='83296', case=None):
+    aligned = 420 if col == 2 else 1020
+    image = hand_position(col, aligned, y=580, glow=case == 'ring', halo=case == 'ring', door=case == 'gate')
+    if health is not None:
+        image[749:757, 269:810] = (17, health, 255)
+    side = 15 if (col == 2) != (case == 'opposite') else 1205
+    for left in ((15, 1205) if case == 'both' else (side,)):
+        if case == 'fire':
+            image[180:351, left:left+200] = (25, 205, 254)
+        else:
+            if case == 'pale':
+                image[156:440, left-5:left+221] = 150
+            cv2.putText(image, digits, (left, 282), cv2.FONT_HERSHEY_SIMPLEX, 2,
+                        (25, 205, 254), 5, cv2.LINE_AA)
+    f = Frame(image)
+    if case == 'defeated':
+        f.defeated = lambda: True
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('col,dx', [(0, 602), (2, 54)])
+def test_hand_hidden_behind_buttons_turns_on_two_changing_bursts(col, dx):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 1, (col, 1), 'fight', 2
+    battle.step(hand_burst(col), 1, (col, 1), None)
+    assert device.taps and not device.moves
+    device.time = 1.38
+    battle.step(hand_burst(col, health=176, digits='8329'), 1, (col, 1), None)
+    assert device.moves == [(328, 826, dx, 780, 510)]
+    for now, digits in [(2, '83296'), (3.4, '8329')]:
+        assert battle.first_move(hand_burst(col, health=int(now*40), digits=digits), now) is None
+
+
+@pytest.mark.parametrize('case', ['same_hits', 'same_hp', 'late', 'missing_hp', 'both', 'opposite',
+                                  'gate', 'ring', 'flash', 'defeated', 'fire', 'pale'])
+def test_hand_rejects_stale_or_ambiguous_hit_positions(case):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (2, 1), 2
+    assert battle.first_move(hand_burst(2), 1) is None
+    health = None if case == 'missing_hp' else 100 if case == 'same_hp' else 168
+    f = hand_burst(2, health=health, digits='83296' if case == 'same_hits' else '8329', case=case)
+    assert battle.first_move(f, 4 if case == 'late' else 2) is None
+    if case == 'same_hits':
+        # 第二帧数字没变不能回身，第三帧数字和血条都变化后可以重新判断。
+        assert battle.first_move(hand_burst(2, health=180, digits='8329'), 3) == (54, 780, 510)
+    elif case not in ('same_hp', 'late'):
+        assert battle.first_move(hand_burst(2, health=180, digits='83296'), 3) is None
+
+
+@pytest.mark.parametrize('gap', ['controls', 'map'])
+def test_hand_forgets_digits_when_map_or_controls_interrupt_combat(gap):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 1, (2, 1), 'fight', 2
+    battle.step(hand_burst(2), 1, (2, 1), None)
+    pos = (0, 1) if gap == 'map' else (2, 1)
+    battle.step(combat(1, pos, fist=gap == 'map'), 1, pos, None)
+    battle.step(hand_burst(2, health=176, digits='8329'), 1, (2, 1), None)
+    assert not device.moves
+
+
 @pytest.mark.parametrize('col,x', [(0, 400), (2, 724), (2, 1045), (2, 1439), (0, 0)])
 def test_hand_turns_back_after_dashing_past_target_despite_team_damage(col, x):
     device = Device()

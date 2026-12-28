@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from ..pursuit import player_glow
+from ..pursuit import edge_hit_pixels, player_glow
 from ..six_player import active_hud
 from ..vision import Frame, markers
 
@@ -280,21 +280,7 @@ def player_ring(frame):
 def edge_hits(frame, feet):
     """贴墙处仍有成串的黄字暴击时，首领也可能就在墙边。只用于阻止无目标回场。"""
     x, y = feet
-    if y < 410:
-        return False
-    left = 0 if x < 115 else 1192
-    area = frame.hsv[max(156, y-378):min(572, y-95), left:left+248]
-    yellow = cv2.inRange(area, (17, 116, 184), (32, 255, 255))
-    if cv2.countNonZero(yellow) < 1720:
-        return False
-    # 金色技能图标、聊天文字和整片火光不能当作带黑边的伤害数字。
-    digits = sum(1 for _, _, w, h, n in cv2.connectedComponentsWithStats(yellow)[2][1:]
-                 if 22 <= w <= 76 and 23 <= h <= 68 and 320 <= n <= 1530 and n < .72 * w * h)
-    if digits < 3:
-        return False
-    dark = cv2.inRange(area, (0, 0, 0), (179, 255, 55))
-    border = cv2.dilate(yellow, np.ones((7, 7), np.uint8))
-    return cv2.countNonZero(cv2.bitwise_and(border, dark)) >= 690
+    return y >= 410 and edge_hit_pixels(frame, left=x < 115, y=y) > 0
 
 
 def crossing_lower_exit(frame, *, moving_right):

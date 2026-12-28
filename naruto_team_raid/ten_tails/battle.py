@@ -3,7 +3,7 @@ import logging
 
 from naruto_daily.common.execution import check_execution
 from .navigation import (JOYSTICK, clear_scroll_row, closing_on_scroll, cover_correction, cover_plan,
-                         direction, faint_scroll_pair, first_alignment, front_wall, has_cover, steer, travel)
+                         direction, faint_scroll_pair, first_alignment, front_wall, hand_hits, has_cover, steer, travel)
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle, fallen_before_return
@@ -17,6 +17,7 @@ class Battle(SixPlayerBattle):
         self.pursuit = Pursuit(confirm_blink=True)
         self.first_health = HealthWatch()
         self.hand_edge = None
+        self.last_hand_hits = None
         self.front_edge = None
         self.adjust_after = 0
         self.pos = self.previous = None
@@ -57,6 +58,7 @@ class Battle(SixPlayerBattle):
         left_room = self.pos == (0, 1)
         stalled = self.first_health.stalled(frame, now)
         previous, self.hand_edge = self.hand_edge, None
+        hits, self.last_hand_hits = self.last_hand_hits, None
         edge, self.front_edge = self.front_edge, None
         if now < self.adjust_after:
             return
@@ -86,6 +88,18 @@ class Battle(SixPlayerBattle):
             # 手房两端都能打空。传送门在靠营地一端，往反方向短移。
             self.first_health = HealthWatch()
             return (602 if left_room != near_gate else 54), 680, 570
+        if not near_gate and self.first_health.value is not None:
+            # 本号可能已经冲到技能键后面。组队血条仍在下降时，复核两帧命中位置再短移回身。
+            pixels = hand_hits(frame, self.pos[0])
+            if pixels:
+                health = self.first_health.value
+                if (hits and 0 < now - hits[0] <= 2.8 and abs(pixels - hits[1]) >= 120
+                        and abs(health - hits[2]) > 1.4):
+                    LOGGER.info('十尾手部连续两帧命中数字集中在%s侧，向手掌短移回身', '右' if left_room else '左')
+                    self.first_health = HealthWatch()
+                    self.adjust_after = now + 4
+                    return (602 if left_room else 54), 780, 510
+                self.last_hand_hits = now, pixels, health
         if self.first_health.value is not None or self.attempt != 2:
             return
         # 第一击始终没打中时根本不显示血条。连续两帧看到同一截脚圈才往内走一次。
@@ -183,6 +197,7 @@ class Battle(SixPlayerBattle):
             self.pursuit = Pursuit(confirm_blink=True)
             self.first_health = HealthWatch()
             self.hand_edge = self.front_edge = self.cover_aim = None
+            self.last_hand_hits = None
             self.cover_seen.clear()
             self.cover_pair = None
             self.raid.pause(.25)
@@ -256,6 +271,7 @@ class Battle(SixPlayerBattle):
             return
         if (stage == self.stage == 1 and self.way == 'fight' and self.pos in ((0, 1), (2, 1))
                 and pos == (2 - self.pos[0], 1) and frame.attack_button):
+            self.last_hand_hits = None
             # 另一只手的格子偶尔会闪出金框。没经过营地就左右互换时，
             # 先暂停一帧，避免把原地战斗误当成再次进房并重复两步开场走位。
             now = self.clock()
@@ -274,6 +290,7 @@ class Battle(SixPlayerBattle):
             self.pursuit = Pursuit(confirm_blink=True)
             self.first_health = HealthWatch()
             self.hand_edge = None
+            self.last_hand_hits = None
             self.front_edge = None
             self.adjust_after = 0
             self.cover_until = 0
@@ -289,6 +306,8 @@ class Battle(SixPlayerBattle):
             self.raid.pause(.35)
             return
         way = direction(frame, stage, pos)
+        if way != 'fight' or not frame.attack_button:
+            self.last_hand_hits = None
         if way == 'wait':
             # 箭头闪烁时保留上次的移动次数，不能重放出生点的大步移动。
             self.raid.pause(.45)
