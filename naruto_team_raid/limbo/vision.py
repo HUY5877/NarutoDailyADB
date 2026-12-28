@@ -275,6 +275,18 @@ def crossing_lower_exit(frame, *, moving_right):
     return True
 
 
+def ghost_corner(frame, feet):
+    """贴底时亮圈只剩一段弧，右侧只看技能键外面的窄条。"""
+    if feet[1] < 762 or 115 <= feet[0] <= 1330:
+        return
+    left = feet[0] < 115
+    strip = frame.hsv[750:, :148] if left else frame.hsv[750:, 1362:]
+    glow = player_glow(strip)
+    _, _, width, height = cv2.boundingRect(glow)
+    if (110 <= cv2.countNonZero(glow) < glow.size * .45 and width >= 12 and 12 <= height <= 52):
+        return 'left' if left else 'right'
+
+
 def ghost_edge(frame):
     """第二阶段只认贴墙的亮青脚圈，右侧排除技能按钮覆盖的部分。"""
     feet = player_ring(frame)

@@ -2,9 +2,10 @@
 from math import hypot
 
 from ..combat import HealthWatch
-from ..six_player import fallen_before_return
+from ..pursuit import Pursuit
+from ..six_player import active_hud, fallen_before_return
 from .vision import (
-    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_camp_gate, current_tile, ghost_edge, left_exit_arc,
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_camp_gate, current_tile, ghost_corner, ghost_edge, left_exit_arc,
     player_ring, portal, respawn_feet, watching_offline,
 )
 
@@ -85,19 +86,55 @@ class GhostRoom:
         self.health = HealthWatch()
         self.edge = None
         self.adjusted = False
+        self.chase = Pursuit()
+        self.corner = None
+        self.escaped_corner = False
 
     @staticmethod
     def has_health(frame):
         return frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)
 
-    def recenter(self, frame, now):
-        """轮墓隐身时没有方向箭头。血条停滞后连续两帧贴同侧墙才回场一次。"""
-        previous, self.edge = self.edge, None
-        if not self.health.stalled(frame, now):
-            self.adjusted = False
+    def _escape_corner(self, frame, now):
+        # 队友能继续削血。被打到最下角时，等同侧亮圈出现三次再往斜上方回场一次。
+        feet = player_ring(frame)
+        if not feet:
             return
-        if (self.adjusted or frame.impact_flash or not self.has_health(frame)
+        side = ghost_corner(frame, feet)
+        if not side:
+            self.corner = None
+            return
+        if not self.corner or self.corner[0] != side or now - self.corner[2] > 3.2:
+            self.corner = side, now, now, 1
+            return
+        _, since, _, hits = self.corner
+        self.corner = side, since, now, hits + 1
+        if hits >= 2 and now - since >= 2.8:
+            self.escaped_corner = True
+            self.chase.next_move = now + 4
+            return (572 if side == 'left' else 84), 674, 860
+
+    def recenter(self, frame, now):
+        """现身时按双方脚圈对位。隐身时只在贴角或卡墙后回场。"""
+        previous, self.edge = self.edge, None
+        stalled = self.health.stalled(frame, now)
+        if not stalled:
+            self.adjusted = False
+        if (frame.impact_flash or not self.has_health(frame)
                 or fallen_before_return(frame) or watching_offline(frame)):
+            self.corner = None
+            return
+        if active_hud(frame):
+            move = self.chase.follow_boss(frame, now)
+            if move or self.chase.side or now < self.chase.next_move:
+                self.corner = None
+                return move
+            if not self.escaped_corner:
+                move = self._escape_corner(frame, now)
+                if move:
+                    return move
+        else:
+            self.corner = None
+        if not stalled or self.adjusted:
             return
         edge = ghost_edge(frame)
         if not edge:
@@ -226,6 +263,9 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
         if visible and feet[0] < 1200:
             return _steer(min(1560, 1920 - feet[0]), y - feet[1], 3100)
         if feet[0] >= 1200 and attempt:
+            # 贴右墙后名牌挡住门，脚圈还在门口上方。先往下挪，避免反复水平推墙。
+            if not visible and 1250 <= feet[0] <= 1355 and 470 <= feet[1] <= 505 and attempt <= 3:
+                return _steer(51, 526 - feet[1], 380)
             dy = (y if visible else 540) - feet[1]
             if dy < -34 or (visible and dy > 34):
                 return _steer(75, dy, 680)

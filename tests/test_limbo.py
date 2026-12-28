@@ -299,6 +299,22 @@ def test_camp_aligns_to_visible_arrow_then_stops_adjusting_on_arrival(monkeypatc
     assert plan.step(f, 3, BOSS_ROOM, [], 11) == ('fight', None)
 
 
+@pytest.mark.parametrize('feet', [(1278, 497), (1268, 502), (1281, 486)])
+def test_high_right_wall_in_camp_adjusts_down_before_repeating_flat_move(monkeypatch, feet):
+    from naruto_team_raid.limbo import navigation
+
+    f = scene()
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.73, 1058, 465))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    x, y, ms = travel(f, 'right', 1, camp=True)
+    assert x > 328 and y > 950 and 195 <= ms < 400
+    assert travel(f, 'right', 1) != (x, y, ms)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1278, 540))
+    assert travel(f, 'right', 2, camp=True) == (626, 818, 890)
+    f.attack_button = True
+    assert travel(f, 'right', 1, camp=True) == travel(f, 'right', 1)
+
+
 def respawn_scene(x, y):
     player = RaidMember(np.random.default_rng(71).integers(0, 255, (29, 143), dtype=np.uint8))
     f = scene()
@@ -612,6 +628,71 @@ def test_ghost_keeps_attacking_with_progress_or_in_other_rooms(phase, cell):
         value = 185 - t * 4 if cell == (1, 1) and phase == 2 else 152
         frame = ghost_combat(68 if t >= 3 else None, green=value)
         assert p.step(frame, phase, cell, [cell], t)[1] is None
+
+
+def active_ghost(x, y, **options):
+    f = ghost_combat(x, y, **options)
+    f.bgr[:96] = limbo_portrait().bgr[:96]
+    return f
+
+
+@pytest.mark.parametrize('x,sign', [(1391, -1), (54, 1)])
+def test_ghost_recovers_once_from_bottom_corner_even_when_teammates_hit(x, sign):
+    room = GhostRoom()
+
+    def step(t):
+        return room.recenter(active_ghost(x, 790, green=190 - t * 4), t)
+
+    assert step(0) is None
+    assert room.recenter(active_ghost(None, 790), 1) is None
+    assert step(2) is None
+    dx, dy, duration = step(4)
+    assert np.sign(dx - 328) == sign and dy < 745 and 550 <= duration <= 950
+    assert all(step(t) is None for t in range(5, 15))
+
+
+@pytest.mark.parametrize('problem', ['short', 'gap', 'other', 'center', 'offline', 'fallen',
+                                     'flash', 'dim', 'flat', 'no_hp', 'no_hud', 'map'])
+def test_ghost_corner_needs_recent_matching_bright_arcs(problem):
+    room = GhostRoom()
+    for t in (0, 2):
+        assert room.recenter(active_ghost(1391, 790), t) is None
+    f = active_ghost(1391, 790)
+    if problem == 'other':
+        f = active_ghost(58, 790)
+    if problem == 'center':
+        f = active_ghost(760, 790)
+    if problem == 'flash':
+        f.impact_flash = True
+    if problem in ('offline', 'fallen'):
+        f.bgr[:96] = limbo_portrait(offline=problem == 'offline', empty=problem == 'fallen').bgr[:96]
+    if problem == 'dim':
+        f = active_ghost(1391, 790, color=(181, 114, 33))
+    if problem == 'flat':
+        f.bgr[746:, 1362:] = (250, 218, 61)
+    if problem == 'no_hp':
+        f = active_ghost(1391, 790, label=False)
+    if problem == 'no_hud':
+        f.bgr[:96] = 0
+    if problem == 'map':
+        room.reset_recovery()
+    assert room.recenter(f, {'short': 2.1, 'gap': 7}.get(problem, 4)) is None
+
+
+def test_ghost_forgets_corner_after_returning_to_open_ground():
+    room = GhostRoom()
+    for t, x, y in [(0, 1391, 790), (1, 1391, 790), (2, 610, 608), (3, 1391, 790)]:
+        assert room.recenter(active_ghost(x, y), t) is None
+
+
+def test_revealed_ghost_uses_current_red_and_blue_rings():
+    f = active_ghost(1064, 640)
+    cv2.ellipse(f.bgr, (545, 652), (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(f.bgr, (545, 652), (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    room = GhostRoom()
+    x, y, duration = room.recenter(f, 1)
+    assert x < 328 and 800 <= y <= 880 and duration < 800
+    assert room.recenter(f, 2) is None
 
 
 def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
