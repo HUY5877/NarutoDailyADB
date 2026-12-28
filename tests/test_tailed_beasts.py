@@ -374,10 +374,10 @@ def test_host_opening_and_stalled_damage_recovers_from_right():
     assert fight.step(frame, 6, (438, 160)) is None
     assert fight.step(frame, 13, (438, 160)) is None
     assert fight.step(frame, 17, None) is None
-    frame.feet = (1336, 460)
+    frame = host_rings((1336, 460))
     assert fight.step(frame, 18, (438, 160))[0] < 328
     assert fight.step(frame, 21, (438, 160)) is None
-    frame.feet = (188, 460)
+    frame = host_rings((188, 460))
     assert fight.step(frame, 28, (438, 160))[0] > 328
 
 
@@ -967,7 +967,6 @@ def test_host_above_normal_field_recovers_after_interrupted_opener(case):
     fight = HostBattle()
     zero = (480, 0)
     assert fight.step(scene('six_hosts'), 1.3, zero)[0] > 328
-    assert fight.side == -1
     f = airborne_host(case)
     x, y, ms = fight.step(f, 16, zero)
     assert x > 500 and 670 < y < 795 and 700 <= ms <= 1050
@@ -1044,7 +1043,6 @@ def test_right_edge_needs_both_colors_lower_player_and_stalled_zero(case):
 def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
     frame = host_rings((own_x, 456))
     battle = HostBattle()
-    battle.side = -side
     assert battle.step(frame, 3, (438, 0)) is None
     assert battle.step(frame, 9, None) is None
     move = battle.step(frame, 10, (438, 0))
@@ -1135,7 +1133,6 @@ def test_host_recovers_down_left_instead_of_reversing_into_top_right_wall():
     z = (480, 0)
     battle.last_move = 10
     battle.opened = True
-    battle.side = 1
     frame = clipped_top_right()
     assert battle.step(frame, 11.5, z) is None
     x, y, ms = battle.step(frame, 14.2, z)
@@ -1154,6 +1151,41 @@ def test_host_wall_correction_ignores_flash_ally_or_unconfirmed_zero(options, wi
     assert battle.step(frame, 4, damage) is None
 
 
+@pytest.mark.parametrize('x, sign', [(512, 1), (928, -1)])
+def test_host_does_not_reverse_outwards_when_skill_dims_own_ring(x, sign):
+    # 老紫战伤害停住，上一段刚向场内走，技能压暗了脚圈。
+    b = HostBattle()
+    b.step(scene('six_hosts'), 4, (433, 119))
+    first = b.step(host_rings((164 if sign > 0 else 1276, 546)), 14, (433, 119))
+    assert (first[0] - 328) * sign > 0
+    f = scene('six_hosts')
+    f.feet = None
+    f.attack_button = True
+    draw_host_stance(f, x, 546)
+    f.bgr[:] = f.bgr * .66
+    move = b.step(f, 24, (433, 119))
+    assert (move[0] - 328) * sign > 0
+    assert b.step(f, 25, (433, 119)) is None
+
+
+@pytest.mark.parametrize('case', ['hidden', 'ally', 'flying', 'middle', 'flash', 'no-bar', 'two'])
+def test_host_after_hit_does_not_search_backwards_without_current_direction(case):
+    b = HostBattle()
+    b.step(scene('six_hosts'), 4, (433, 119))
+    assert b.step(host_rings((164, 546)), 14, (433, 119))[0] > 328
+    f = scene('six_hosts')
+    f.feet = None
+    f.attack_button = True
+    if case != 'hidden':
+        draw_host_stance(f, 720 if case == 'middle' else 512, 546,
+                         flying=case == 'flying', dark=case == 'ally')
+        if case == 'two':
+            draw_host_stance(f, 955, 546)
+        f.bgr[:] = f.bgr * .66
+    f.impact_flash = case == 'flash'
+    assert b.step(f, 24, None if case == 'no-bar' else (433, 119)) is None
+
+
 def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
     # 老紫战首次命中后占比降至 1%，橙条不足五像素。本号和首领相隔一排。
     battle = HostBattle()
@@ -1170,7 +1202,6 @@ def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
 
 def test_stalled_host_tracks_visible_target_before_turning_back():
     battle = HostBattle()
-    battle.side = -1
     frame = host_rings((680, 456), (1016, 444))
     assert battle.step(frame, 3, (438, 0)) is None
     x, y, duration = battle.step(frame, 9, (438, 0))

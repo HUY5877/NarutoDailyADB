@@ -289,6 +289,19 @@ def _host_move(frame, *, opening=False, require_target=False, realign=False):
         return (52 if x > 720 else 604), 843, 965
 
 
+def _dim_host_feet(frame):
+    """技能压暗脚圈时，只用当前唯一的青色完整弧和落地轮廓复核站位。"""
+    if not frame.attack_button:
+        return
+    cyan = cv2.inRange(frame.hsv[298:759], (86, 65, 135), (99, 255, 255))
+    score, x, y = field_circle(cyan, PLAYER_RING)
+    if score < .50 or not _grounded_host(frame, (x, y)):
+        return
+    cyan[:, max(0, x - 120):x + 120] = 0
+    if field_circle(cyan, PLAYER_RING)[0] < .42:
+        return x, y
+
+
 def _right_host_move(frame):
     # 枫贴着右墙时技能键挡住了橙圈左半边。只看按键以外的亮黄中心和上下两道红边。
     strip = frame.hsv[360:595, 1360:]
@@ -404,7 +417,6 @@ class HostBattle:
         self.clipped_host = None
         self.lower_arc = None
         self.can_search = True
-        self.side = 1
         self.pursuit = Pursuit()
 
     def _opening(self, frame, elapsed):
@@ -435,7 +447,6 @@ class HostBattle:
             self.opened = True
             if move:
                 self.last_move = elapsed
-                self.side = -1 if move[0] > 328 else 1
             return move
         # 老紫和尾兽都能打断开场走位。本号仍为零时，允许提前跟随连续出现的方向箭头。
         missed = not self.hit and damage is not None and damage[1] == 0
@@ -497,7 +508,6 @@ class HostBattle:
         if move:
             self.lower_arc = None
             self.can_search = False
-            self.side = 1 if move[0] < 328 else -1
             self.last_move = elapsed
         return move
 
@@ -560,10 +570,10 @@ class HostBattle:
                 if self.can_search and not frame.feet and (not self.opened or elapsed >= 10):
                     return 604, 843, 965
                 return
-            feet = frame.feet
-            if feet and abs(feet[0] - 720) > 220:
-                self.side = 1 if feet[0] < 720 else -1
-            move = (328 + self.side * 276, 843, 965)
+            # 上一次摇杆可能被击飞打断。看不清首领时只从当前所在侧回场，不按上次方向折返。
+            feet = verified_squad_feet(frame) or _dim_host_feet(frame)
+            if feet and abs(feet[0] - 720) > 185:
+                return approach(feet, (720, feet[1]))
         return move
 
 
