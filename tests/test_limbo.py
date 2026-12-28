@@ -82,6 +82,16 @@ def test_find_current_tile_by_outer_ring(phase, position):
     assert current_tile(frame, None) is None
 
 
+def test_second_phase_waits_out_a_bright_teammate_ping():
+    frame = scene()
+    x, y = center((1, 1))
+    cv2.rectangle(frame.bgr, (x-26, y-26), (x+26, y+26), (20, 220, 238), 2)
+    ring(frame, *center((1, 2)))
+    assert current_tile(frame, 2) is None
+    frame.bgr[y+31:y+91] = 0
+    assert current_tile(Frame(frame.bgr), 2) == (1, 1)
+
+
 def test_boss_door_only_exists_in_third_stage():
     frame = scene()
     ring(frame, *center(BOSS_ROOM))
@@ -169,6 +179,35 @@ def test_first_ghost_search_needs_two_current_unambiguous_observations(case):
         plan.step(frame, 2, pos, [], 1)
     known = [(3, 1)] if case == 'target' else []
     assert plan.step(frame, phase, pos, known, 7 if case == 'stale' else 2)[0] == 'right'
+
+
+def test_first_ghost_gathering_two_steps_away_needs_three_views_then_a_fresh_turn():
+    f = search_frame()
+    p = BattlePlan()
+    assert p.step(f, 2, (2, 1), [], 0) == ('waiting', None)
+    assert p.step(f, 2, (2, 1), [], 2)[0] == 'right'
+    assert p.step(f, 2, (2, 1), [], 4)[0] == 'left'
+    assert p.step(f, 2, (1, 1), [], 5) == ('waiting', None)
+    assert p.step(f, 2, (1, 1), [], 7)[0] == 'up'
+    assert not p.cleared and (1, 0) not in p.visited
+
+
+@pytest.mark.parametrize('case', ['uncertain', 'missing', 'stale', 'visited', 'far', 'real-target', 'phase'])
+def test_distant_team_numbers_never_replace_current_map_evidence(case):
+    f = search_frame()
+    p = BattlePlan()
+    if case == 'visited':
+        p.step(f, 2, (1, 0), [], -2)
+    if case == 'far':
+        # 从中格走到右边，正常搜索下一步朝上，跟随左上格的人群才会折返。
+        p.step(search_frame(()), 2, (2, 1), [], -2)
+    pos = (3, 1) if case == 'far' else (2, 1)
+    phase = 3 if case == 'phase' else 2
+    p.step(f, phase, pos, [], 0)
+    p.step(f, phase, None if case == 'uncertain' else pos, [], 1)
+    final = search_frame(()) if case == 'missing' else f
+    known = [(3, 1)] if case == 'real-target' else []
+    assert p.step(final, phase, pos, known, 8 if case == 'stale' else 2)[0] != 'left'
 
 
 def test_search_ignores_conflicting_badges_and_does_not_carry_them_across_rooms():
@@ -1068,6 +1107,51 @@ def test_limbo_middle_row_leaves_the_covered_right_door_upwards(monkeypatch, att
     monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
     monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
     assert travel(frame, 'right', attempt) == expected
+
+
+@pytest.mark.parametrize('tile, feet, gate', [
+    ((1, 1), (1126, 487), (.98, 1248, 462)),
+    ((2, 1), (1022, 476), (.99, 1248, 462)),
+    ((1, 1), (1166, 465), (.94, 1250, 462)),
+    ((2, 1), (1089, 470), (.98, 1250, 461)),
+    ((2, 0), (1061, 604), (.98, 1249, 462)),
+])
+def test_approach_high_gate_at_its_actual_height(monkeypatch, tile, feet, gate):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    ring(frame, *center(tile))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_two')
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    x, y, duration = travel(frame, 'right', 2)
+    assert x > 520 and y <= 826 and 1100 <= duration <= 1750
+    assert y < navigation._horizontal('right', 2, feet, gate, False)[1]
+    if feet[1] >= 600:
+        assert y < 750
+
+
+@pytest.mark.parametrize('case', ['fight', 'far', 'wrong-tile', 'no-tile', 'dim', 'low', 'late', 'wrong-stage'])
+def test_high_door_needs_clear_gate_and_current_position(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    if case != 'no-tile':
+        ring(frame, *center((3, 1) if case == 'wrong-tile' else (2, 1)))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_three' if case == 'wrong-stage' else 'limbo_two')
+    frame.attack_button = case == 'fight'
+    feet = (768 if case == 'far' else 1089, 470)
+    gate = (.75 if case == 'dim' else .98, 1249, 532 if case == 'low' else 461)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    attempt = 5 if case == 'late' else 2
+    assert travel(frame, 'right', attempt) == navigation._horizontal('right', attempt, feet, gate, frame.attack_button)
 
 
 @pytest.mark.parametrize('case', ['top', 'bottom', 'spawn', 'obscured', 'phase', 'active', 'far', 'high',

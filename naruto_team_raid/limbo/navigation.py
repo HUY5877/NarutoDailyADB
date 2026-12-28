@@ -258,6 +258,12 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
     if way not in ('up', 'down', 'left', 'right'):
         return None
     feet, gate = player_ring(frame), portal(frame, way)
+    # 二阶段右门较高，接近入口时再向门心下方走 65 像素，会贴在门下沿。
+    if (way == 'right' and not spawn and not camp and not frame.attack_button and attempt < 4
+            and feet and 900 <= feet[0] < 1200 and 435 <= feet[1] <= 620
+            and gate[0] >= .91 and 1220 <= gate[1] <= 1285 and 445 <= gate[2] <= 480
+            and frame.stage == 2 and (tile := current_tile(frame, 2)) and tile[0] in (1, 2)):
+        return _steer(1920 - feet[0], gate[2] - feet[1], 3100)
     if camp and way == 'right' and feet and not frame.attack_button and attempt < 7:
         # 三阶段营地的右门比普通侧门高。远处看清箭头时对准箭头本身，
         # 角色盖住箭头后只在右墙附近按当前脚圈调高，不把背景亮斑当成入口。

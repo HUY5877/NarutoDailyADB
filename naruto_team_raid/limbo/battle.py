@@ -58,7 +58,7 @@ class BattlePlan:
         self.gathering = None
 
     def _first_room(self, frame, phase, pos, targets, now):
-        """第一只轮墓没有图标。仅在相邻未查房连续看到多人集合时调整搜索顺序。"""
+        """首只轮墓没有图标。相邻房确认两次，隔两步的房间确认三次才跟随队友。"""
         previous, self.gathering = self.gathering, None
         if phase != 2 or not self.searching_first:
             return None
@@ -68,12 +68,16 @@ class BattlePlan:
         if pos not in CELLS:
             return None
         x, y = pos
-        rooms = [cell for cell in CELLS if cell not in self.visited
-                 and abs(cell[0] - x) + abs(cell[1] - y) == 1 and gathered_teammates(frame, cell)]
-        if len(rooms) == 1:
-            self.gathering = pos, rooms[0], now
-            if previous and previous[:2] == (pos, rooms[0]) and 0 < now - previous[2] <= 6:
-                return rooms[0]
+        rooms = [(cell, abs(cell[0] - x) + abs(cell[1] - y)) for cell in CELLS
+                 if cell != pos and cell not in self.visited and gathered_teammates(frame, cell)]
+        if len(rooms) != 1 or rooms[0][1] > 2:
+            return None
+        room, distance = rooms[0]
+        same = previous and previous[:2] == (pos, room) and 0 < now - previous[2] <= 6
+        count = previous[3] + 1 if same else 1
+        self.gathering = pos, room, now, count
+        if count > distance:
+            return room
 
     def _enter(self, phase, pos, now):
         if self.phase != phase:

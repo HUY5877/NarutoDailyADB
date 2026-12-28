@@ -83,6 +83,9 @@ def current_tile(frame, phase):
         scores.append((border, pos))
     scores.sort()
     best, position = scores[-1]
+    # 寻找首只轮墓时，队友标点会短暂出现第二个完整金框。此时不把标点记成已走过的格子。
+    if phase == 2 and scores[-2][0] >= 400:
+        return None
     if best >= 125 and best > 1.2 * scores[-2][0]:
         return position
 
