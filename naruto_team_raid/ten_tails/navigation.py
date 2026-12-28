@@ -327,16 +327,27 @@ def _split_ring(frame, *, right_exit=False):
     scores[max(0, y-32):y+33, max(0, x-90):x+91] = 0
     if scores.max() > score - .04:
         return
+    patch = field[y:y+58, x:x+144]
     part = glow[y:y+58, x:x+144]
     arc = part & _SPLIT_RING
     # 竖直蓝门和大块特效会穿过椭圆。亮色应集中在弧上，且能看到至少两个象限。
-    if cv2.countNonZero(arc) < max(270, .60 * cv2.countNonZero(part)):
+    pixels = cv2.countNonZero(arc)
+    if pixels < 270:
         return
+    if pixels < .60 * cv2.countNonZero(part):
+        # 下方蓝门的白光会连到脚圈上。红门在场时，复查底边脚圈两侧的饱和青色。
+        if (right_exit or y + 509 < 700 or not frame.near_blue_door(x + 72, y + 509)
+                or not frame.split_boss_gate()):
+            return
+        cyan = cv2.inRange(patch, (85, 110, 203), (99, 255, 255))
+        rim = cyan & _SPLIT_RING
+        if (cv2.countNonZero(rim) < max(270, .60 * cv2.countNonZero(cyan))
+                or min(cv2.countNonZero(rim[:, :72]), cv2.countNonZero(rim[:, 72:])) < 100):
+            return
     pieces = [cv2.countNonZero(arc[v:v+29, u:u+72]) for v in (0, 29) for u in (0, 72)]
     if sum(n >= 66 for n in pieces) < (2 if x + 72 >= 1090 else 3):
         return
     # 技能键和右门也有亮弧，要求对角两段同时露出，且亮度集中在椭圆上。
-    patch = field[y:y+58, x:x+144]
     if right_exit and (min(pieces[0], pieces[3]) < 105 or patch[19:40, 52:92, 2].mean() >= 220
                        or cv2.countNonZero(arc) < .70 * cv2.countNonZero(part)):
         return

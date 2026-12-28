@@ -1611,6 +1611,27 @@ def test_split_door_rechecks_the_smaller_ring_when_normal_detectors_miss(point, 
     assert command == steer(tx - x, ty - y if abs(ty - y) >= 23 else 0)
 
 
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('case', ['overlap', 'no-red', 'no-player', 'flash'])
+def test_split_return_gate_does_not_pull_player_back_down(monkeypatch, side, case):
+    image = combat(2, (1, 1)).bgr
+    if case != 'no-red':
+        cv2.ellipse(image, (933, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    if case != 'no-player':
+        _split_circle(image, (410, 730))
+    gate = (410 + side * 74, 723)
+    cv2.ellipse(image, gate, (52, 105), 0, 0, 360, (239, 171, 71), -1)
+    cv2.ellipse(image, gate, (52, 105), 0, 0, 360, (249, 242, 183), 31)
+    frame = Frame(image)
+    frame.feet = None
+    frame.impact_flash = case == 'flash'
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: None)
+    if case == 'overlap':
+        assert travel(frame, 2, (1, 1), None, 'up', 3) == steer(933 - 410, 568 - 730)
+    else:
+        assert navigation._split_ring(frame) is None
+
+
 @pytest.mark.parametrize('case', ['edge', 'no-red', 'no-blue', 'other-room', 'mismatch', 'dim', 'flash',
                                   'one-arc', 'white', 'second', 'empty'])
 def test_split_right_edge_requires_own_arcs_and_both_doors(monkeypatch, case):
