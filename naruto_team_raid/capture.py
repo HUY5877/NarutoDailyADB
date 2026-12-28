@@ -2,18 +2,31 @@
 import logging
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
+from subprocess import TimeoutExpired
 from tempfile import TemporaryFile
 
 import cv2
 import numpy as np
 
-from naruto_daily.common.adb_client import AdbScreenshotInterrupted
-from naruto_daily.common.execution import PhaseDeadlineExceeded, check_execution, execution_phase_scope, stage_timeout
+from naruto_daily.common.adb_client import AdbError, AdbScreenshotInterrupted
+from naruto_daily.common.execution import (PhaseDeadlineExceeded, check_execution, execution_phase_scope,
+                                           retry_observation, stage_timeout)
 from naruto_daily.common.ldplayer_capture import FRAME_SIZE
 from naruto_daily.common.visual import VisualError, decode_frame_once
 
 LOGGER = logging.getLogger('naruto_daily')
 LIVE_DIR = Path('E:/NarutoDailyADB/replays/team-raids-live')
+
+
+def retry_raid_capture(capture):
+    """正式任务只重试读图，保留调用处的战场、领奖行和原截止时间。"""
+    def observe():
+        try:
+            return capture()
+        except (AdbError, TimeoutExpired) as exc:
+            raise VisualError(f'ADB 取图暂时失败（{type(exc).__name__}）') from exc
+
+    return retry_observation(observe, name='团本截图')
 
 
 def native_png(reader, *, size=None):

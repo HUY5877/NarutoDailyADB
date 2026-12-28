@@ -10,10 +10,9 @@ import numpy as np
 
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
-from naruto_daily.common.execution import retry_observation
 from naruto_daily.common.ldplayer_capture import open_frames
 from . import RaidGameExited
-from .capture import read_screen
+from .capture import read_screen, retry_raid_capture
 from .room_names import room_closed_notice
 
 
@@ -219,8 +218,7 @@ def live_frames(raid):
         def read(*, verify_action=False):
             if not getattr(raid, 'formal', False):
                 return read_once(verify_action)
-            # 读图失败只重取当前帧，保留已进入的战场和已点过的领奖行。
-            return retry_observation(lambda: read_once(verify_action), name='团本截图')
+            return retry_raid_capture(lambda: read_once(verify_action))
 
         raid._read_frame = read
         try:

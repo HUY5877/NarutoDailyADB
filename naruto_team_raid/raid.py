@@ -1,6 +1,8 @@
 """团本入口、组队和结算。只在本次进入时允许确认一次挑战。"""
 import logging
+from subprocess import TimeoutExpired
 
+from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import check_execution, execution_scope, execution_sleep, stage_timeout
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from . import TEAM_RAID_TIMEOUT_SECONDS
@@ -121,7 +123,13 @@ class TeamRaid:
 
     def tap(self, x, y, delay=.75):
         check_execution()
-        self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
+        try:
+            self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
+        except (AdbError, TimeoutExpired) as exc:
+            if not self.formal:
+                raise
+            # 命令可能已经送达。保留扣券、领奖等操作的状态，由下一张图决定后续动作。
+            LOGGER.warning('%s点击结果未确认（%s），不重发，等待新画面', self.name, type(exc).__name__)
         self.pause(delay)
 
     def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False,
@@ -794,13 +802,27 @@ class TeamRaid:
                 return self._play(seconds, practice)
             except NonRetryableVisualError:
                 raise
-            except VisualError as error:
+            except (VisualError, AdbError, TimeoutExpired) as error:
                 if not self.formal:
                     raise
                 # 局部识别失败只结束这一轮。重新读当前页面，不重放上一条输入，也不重置任务计时。
                 # 用户中断、游戏退出和总时限异常由外层处理，不能在这里吞掉。
                 LOGGER.warning('%s暂未确认当前界面，3 秒后重新检查，任务剩余 %.0f 秒。%s',
-                               self.name, stage_timeout(TEAM_RAID_TIMEOUT_SECONDS), error)
+                               self.name, stage_timeout(TEAM_RAID_TIMEOUT_SECONDS),
+                               error if isinstance(error, VisualError) else type(error).__name__)
+                self.pause(3)
+
+    def _fight(self):
+        battle = self.battle_type(self)
+        while True:
+            check_execution()
+            try:
+                return battle.run()
+            except (AdbError, TimeoutExpired) as exc:
+                if not self.formal:
+                    raise
+                # 原通道已退出。保留本场和房号，重新打开输入通道后先读图，不从选关页接管旧战场。
+                LOGGER.warning('%s战斗输入中断（%s），3 秒后重新核对当前战场', self.name, type(exc).__name__)
                 self.pause(3)
 
     def _play(self, seconds, practice):
@@ -879,7 +901,7 @@ class TeamRaid:
                 reason = '组队未成功'
             else:
                 if result.page not in ('missions', 'completed') and not result.victory:
-                    result = self.battle_type(self).run()
+                    result = self._fight()
                 if result.victory:
                     return self.finish(practice)
                 ready = result.page == 'completed' or (result.page == 'missions' and result.final_claim)

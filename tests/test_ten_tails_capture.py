@@ -459,7 +459,9 @@ def test_no_native_reader_uses_only_one_adb_capture_per_confirmation(monkeypatch
     assert reads == [None]
 
 
-def test_formal_capture_retries_only_the_observation_and_verifies_native_mission(monkeypatch):
+@pytest.mark.parametrize('error', [visual.VisualError('暂时无法读取当前帧'), AdbError('设备暂时离线'),
+                                   subprocess.TimeoutExpired('screencap', 5)])
+def test_formal_capture_retries_only_the_observation_and_verifies_native_mission(monkeypatch, error):
     native = SimpleNamespace(failed=False, was_black=False)
     client = AdbClient(Path('adb.exe'))
     elapsed = []
@@ -470,7 +472,7 @@ def test_formal_capture_retries_only_the_observation_and_verifies_native_mission
     def capture(client, reader=None):
         reads.append(reader)
         if len(reads) == 1:
-            raise visual.VisualError('暂时无法读取当前帧')
+            raise error
         return SimpleNamespace(page='missions' if reader is native else 'teams')
 
     monkeypatch.setattr(Frame, 'capture', staticmethod(capture))
@@ -479,3 +481,33 @@ def test_formal_capture_retries_only_the_observation_and_verifies_native_mission
         assert read().page == 'teams'
     assert reads == [native, native, None]
     assert elapsed == [1]
+
+
+@pytest.mark.parametrize('recover', [True, False])
+def test_formal_mission_screenshots_survive_multiple_adb_interruptions(live, monkeypatch, recover):
+    from naruto_team_raid.missions import read_missions
+    from test_team_raid_missions import BULK, FIRST, panel
+    from test_ten_tails import lobby, picture as screen
+
+    def full(frame):
+        return 0, png(cv2.resize(frame.bgr, (1920, 1080), interpolation=cv2.INTER_NEAREST_EXACT)), b''
+
+    responses = iter([full(screen('claim_dialog', 'collect')), full(lobby())])
+    reads, elapsed, taps = [], [], []
+
+    def read(command):
+        reads.append(sum(elapsed))
+        if not recover or len(reads) <= 6:
+            return -1, b'', b''
+        return next(responses)
+
+    monkeypatch.setattr(vision, 'open_frames', lambda adb, serial: nullcontext(None))
+    client = AdbClient(Path('adb'), 'test-device', run_binary=read)
+    client.tap = lambda *point: taps.append(point)
+    raid = Raid(client, lambda: sum(elapsed), elapsed.append)
+    raid.formal = True
+    expected = nullcontext() if recover else pytest.raises(DailyDeadlineExceeded)
+    with expected, execution_scope(6, clock=raid.clock, sleep=raid.sleep), vision.live_frames(raid):
+        assert read_missions(raid, panel(1, 2)).page == 'teams'
+    assert taps == ([FIRST, BULK] if recover else [FIRST])
+    assert max(reads) < 6 and raid.clock() == (4 if recover else 6)

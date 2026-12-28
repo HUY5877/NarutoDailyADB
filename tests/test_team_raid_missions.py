@@ -1,8 +1,10 @@
 """团本原挑战的阶段领奖、延迟响应与正式任务总时限。仅用本地模板回放。"""
 import logging
+from subprocess import TimeoutExpired
 
 import pytest
 
+from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
 from naruto_team_raid import RaidGameExited
@@ -13,7 +15,7 @@ from test_limbo import stamp
 from test_limbo_raid import lobby as limbo_lobby, mission, selected
 from test_squad_practice import lobby as squad_lobby, setup_raid
 from test_team_raid_formal import SHURA, active, missions
-from test_ten_tails import (Device, dialog, final_reward, hall, home_screen, lobby, member, menu,
+from test_ten_tails import (Device, combat, dialog, final_reward, hall, home_screen, lobby, member, menu,
                             picture, with_reconnect_prompt)
 
 
@@ -217,3 +219,52 @@ def test_visual_failure_after_click_resumes_on_fresh_frame_without_another_chall
     assert r.run(360, practice=False) == 'claimed'
     assert r.client.taps[:4] == [CHALLENGE, FIRST, MATCH, LAST]
     assert r.client.taps.count(CHALLENGE) == 1
+
+
+@pytest.mark.parametrize('error', [AdbError('连接暂时中断'), TimeoutExpired('adb', 5)])
+def test_lost_tap_receipt_checks_next_frame_without_resubmitting_ticket_or_claim(error):
+    device = Device(menu('two'), dialog('question', 'cost'), panel(1), picture('claim_dialog', 'collect'),
+                    lobby(), panel(3), panel(3), picture('completed'), hall(), home_screen())
+
+    def uncertain(*point):
+        device.taps.append(point)
+        if point in (BULK, FIRST):
+            raise error
+
+    device.tap = uncertain
+    assert device.raid().run(360, practice=False) == 'claimed'
+    # 扣券和一键领取坐标相同，各确认一次。
+    assert device.taps == [CHALLENGE, BULK, FIRST, BULK, MATCH, LAST, (1533, 827), (1857, 51)]
+
+
+def test_battle_interruption_reads_settlement_without_replaying_movement_or_matching():
+    won = picture('victory', 'clear_time', 'back')
+    room = combat(1, (0, 1))
+    r = start(Raid, lobby(), member(), picture('skip'), room, room, won, won, panel(3),
+              picture('completed'), hall(), home_screen())
+
+    def interrupted(*command):
+        r.client.moves.append(command)
+        raise AdbError('移动命令回执丢失')
+
+    r.client.swipe = interrupted
+    assert r.run(360, practice=False) == 'cleared'
+    assert len(r.client.moves) == 1 and not r.client.connected
+    assert r.client.taps == [CHALLENGE, MATCH, (173, 1021), LAST, (1533, 827), (1857, 51)]
+
+
+def test_battle_channel_reopen_cannot_extend_deadline_and_practice_propagates_failure():
+    r = start(Raid, lobby(), member(), picture('skip'))
+    times = []
+
+    def disconnected(points):
+        times.append(r.clock())
+        raise AdbError('触摸设备暂时离线')
+
+    r.client.battle_taps = disconnected
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(19, clock=r.clock, sleep=r.sleep):
+        r.run(360, practice=False, max_retries=0)
+    assert len(times) > 3 and max(times) < r.clock() == 19
+    assert r.client.taps == [CHALLENGE, MATCH]
+    with pytest.raises(AdbError):
+        r._fight()

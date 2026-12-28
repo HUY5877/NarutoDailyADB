@@ -4,6 +4,7 @@ import logging
 import cv2
 import pytest
 
+from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.login_service.log_events import ProtocolLogHandler
 from naruto_team_raid.limbo.raid import LimboRaid
@@ -27,6 +28,44 @@ def completed_card():
     done = cv2.imread(str(ROOT / 'tests/fixtures/reward_cards_completed.png'))
     card[522:740, 956:1256] = done[522:740, 679:979]
     return cv2.imencode('.png', card)[1].tobytes()
+
+
+@pytest.mark.parametrize('before_failure', [0, 1, 2])
+def test_raid_card_recovers_interrupted_reads_without_tapping_home_or_using_a_stale_button(before_failure):
+    device = Device(home_screen(), menu('active'), final_reward(), picture('completed'), hall(), home_screen())
+    before, after = rewards('near'), rewards('moved')
+    reads = []
+
+    def read():
+        reads.append(device.time)
+        if len(reads) <= before_failure:
+            return before
+        if len(reads) <= before_failure + 13:
+            raise AdbError('截图中断')
+        return after
+
+    device.screenshot = read
+    assert device.raid().run(360, practice=False) == 'claimed'
+    assert device.taps[:3] == [(1845, 537), (1132, 657), (1693, 900)]
+    assert device.taps.count((1845, 537)) == 1 and (615, 657) not in device.taps
+
+
+def test_go_now_receipt_lost_after_arriving_at_raid_does_not_replay_card_tap():
+    chosen = menu('active')
+    device = Device(home_screen(), chosen, final_reward(), picture('completed'), hall(), home_screen())
+    card = rewards('moved')
+    selection = cv2.imencode('.png', cv2.resize(chosen.bgr, (1920, 1080)))[1].tobytes()
+
+    def tap(*point):
+        device.taps.append(point)
+        if point == (1132, 657):
+            raise AdbError('立刻前往回执丢失')
+
+    device.tap = tap
+    device.screenshot = lambda: selection if (1132, 657) in device.taps else card
+    assert device.raid().run(360, practice=False) == 'claimed'
+    assert device.taps[:3] == [(1845, 537), (1132, 657), (1693, 900)]
+    assert device.taps.count((1132, 657)) == 1 and not device.moves
 
 
 @pytest.mark.parametrize('name,x', [('near', 615), ('moved', 1132), ('stuck', 1667)])
