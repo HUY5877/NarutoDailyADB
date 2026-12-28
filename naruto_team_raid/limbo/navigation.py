@@ -27,6 +27,9 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
             return 399, 580, 920
         if x > 430:
             return 255, 581, 777
+    # 镜头回摆后站在门右边，沿上沿短推，避免冲过入口。
+    if 450 <= x <= 550 and 480 <= y <= 520 and arrow_x is not None and 90 <= x - arrow_x <= 145:
+        return _steer(arrow_x - x, -24, 340)
     if 590 < x < 770 and 455 < y < 580:
         return 68, 760, 530
     if 900 < x < 1130 and 455 < y < 580:

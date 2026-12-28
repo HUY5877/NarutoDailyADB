@@ -180,6 +180,25 @@ def portal(frame, way):
     return max(candidates)
 
 
+def covered_return_gate(frame, feet):
+    """一阶段下房的上门被聊天栏遮住时，只在本号名牌左下方找露出的金色箭尾。"""
+    if not feet:
+        return
+    x, y = feet
+    if not (450 <= x <= 550 and 480 <= y <= 520):
+        return
+    area = frame.bgr[510:581, x-174:x-57]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    tail = cv2.resize(markers()['limbo_gate_up'] * 8, _GATE_SIZE['up'])[46:, 38:105]
+    _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(light, tail, cv2.TM_CCOEFF_NORMED))
+    if score >= .80:
+        h, w = tail.shape
+        patch = frame.hsv[510+dy:510+dy+h, x-174+dx:x-174+dx+w]
+        amber = cv2.inRange(patch, (10, 60, 111), (32, 255, 255))
+        if np.count_nonzero(amber[tail > 95]) >= 480:
+            return x - 174 + dx + w // 2
+
+
 def covered_camp_gate(frame):
     """队友挡住营地右门尖端时，复核原尺寸箭头的左侧和金色亮边。"""
     area = frame.bgr[368:553, 1180:1332]

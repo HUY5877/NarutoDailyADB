@@ -3,8 +3,8 @@ from ..pursuit import Pursuit
 from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from .vision import (
-    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, crossing_lower_exit, gathered_teammates, player_ring,
-    madara_marker, portal, respawn_feet, watching_offline,
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_return_gate, crossing_lower_exit,
+    gathered_teammates, madara_marker, player_ring, portal, respawn_feet, watching_offline,
 )
 
 WAIT = ('waiting', None)
@@ -120,9 +120,10 @@ class BattlePlan:
         if (self.pos != (0, 1) or elapsed < 1.38
                 or not frame.has('guide', .69) or not frame.has('members', .68)):
             return WAIT
-        feet = respawn_feet(frame, self.member) or frame.feet or player_ring(frame)
+        named = respawn_feet(frame, self.member)
+        feet = named or frame.feet or player_ring(frame)
         score, x, y = portal(frame, 'up')
-        arrow = x if score > .75 and 450 < y < 544 else None
+        arrow = x if score > .75 and 450 < y < 544 else covered_return_gate(frame, named)
         step = return_from_lower_room(1, self.pos, feet, arrow)
         return ('return', step) if step else WAIT
 

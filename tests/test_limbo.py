@@ -6,8 +6,8 @@ import pytest
 from naruto_team_raid.limbo.battle import BattlePlan, MadaraBattle
 from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, gathered_teammates, respawn_feet, player_ring,
-    portal, stage, targets, victory,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, covered_return_gate, current_tile, gathered_teammates,
+    player_ring, portal, respawn_feet, stage, targets, victory,
 )
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.vision import ORIGINS, Frame, markers
@@ -530,6 +530,59 @@ def test_lower_room_right_spawn_ignores_missing_or_unrelated_arrows(gate):
     assert return_from_lower_room(1, (0, 1), (1018, 662), gate) is None
     assert return_from_lower_room(1, (0, 0), (1018, 662), 906) is None
     assert return_from_lower_room(2, (0, 1), (1018, 662), 906) is None
+
+
+def lower_room_with_hidden_gate(x, y, *, gold=True):
+    f, member = respawn_scene(x, y)
+    tail = cv2.resize(markers()['limbo_gate_up'] * 8, (144, 93))[46:, 38:105]
+    patch = f.bgr[525:572, x-151:x-84]
+    patch[:, :, 2] = tail
+    if gold:
+        patch[:, :, 1] = tail * .75
+    stamp(f, 'guide')
+    stamp(f, 'members')
+    return f, member
+
+
+@pytest.mark.parametrize('x', [477, 492, 519])
+def test_lower_room_hidden_gate_rechecks_current_name_and_tail(x):
+    f, member = lower_room_with_hidden_gate(x, 504)
+    assert portal(f, 'up')[0] < .75
+    plan = BattlePlan(member)
+    assert plan.step(f, 1, (0, 1), [], 0) == ('waiting', None)
+    way, (dx, dy, ms) = plan.step(f, 1, (0, 1), [], 2)
+    assert way == 'return' and dx < 200 and 660 < dy < 780 and 230 <= ms <= 340
+    f.bgr[525:572] = 0
+    fresh = Frame(f.bgr)
+    stamp(fresh, 'guide')
+    stamp(fresh, 'members')
+    assert plan.step(fresh, 1, (0, 1), [], 4) == ('waiting', None)
+
+
+@pytest.mark.parametrize('case', ['no-name', 'other-name', 'red', 'low', 'side', 'attacking', 'no-guide'])
+def test_lower_room_hidden_gate_does_not_move_on_unrelated_signals(case):
+    x = 404 if case == 'side' else 477
+    y = 555 if case == 'low' else 504
+    f, member = lower_room_with_hidden_gate(x, y, gold=case != 'red')
+    if case == 'no-name':
+        member = None
+        f.feet = (x, y)
+    if case == 'other-name':
+        member = RaidMember(np.random.default_rng(87).integers(0, 255, (29, 143), dtype=np.uint8))
+    if case == 'no-guide':
+        f.mask[:] = 0
+    if case == 'attacking':
+        f.attack_button = True
+    if case not in ('attacking', 'no-guide'):
+        assert covered_return_gate(f, respawn_feet(f, member)) is None
+    plan = BattlePlan(member)
+    plan.step(f, 1, (0, 1), [], 0)
+    assert plan.step(f, 1, (0, 1), [], 2)[0] != 'return'
+
+
+@pytest.mark.parametrize('gate', [None, 281, 456, 602])
+def test_left_upper_return_ignores_chat_icon_and_opposite_gate(gate):
+    assert return_from_lower_room(1, (0, 1), (477, 504), gate) is None
 
 
 def ghost_combat(x=None, y=614, *, label=True, color=(250, 218, 61), green=152):
