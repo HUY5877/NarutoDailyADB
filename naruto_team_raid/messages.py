@@ -11,7 +11,7 @@ RAID_NAMES = {
 }
 SHURA_MODES = ('shinobi_war', 'tailed_beasts')
 EXISTING_RAID_MESSAGE = '您有正在进行的团本，脚本无法自动完成本次任务。请等待团本结束后再申请。'
-RAID_CARD_COMPLETED_MESSAGE = '今日「消耗团本挑战券」已完成，本次任务已结束，未发起挑战。'
+RAID_CARD_COMPLETED_MESSAGE = '今日「消耗团本挑战券」已完成，本次任务已结束。'
 
 MESSAGES = {
     'running_daily': '登录成功，开始执行团队副本「{name}」',

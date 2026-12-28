@@ -9,8 +9,8 @@ from naruto_team_raid.shinobi_war.raid import WarRaid
 from naruto_team_raid.tailed_beasts.raid import BeastRaid
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 from test_limbo import stamp
-from test_squad_practice import action, lobby, scene, selected, setup_raid, victory
-from test_ten_tails import hall, member, picture
+from test_squad_practice import action, lobby, named_home, scene, selected, setup_raid, victory
+from test_ten_tails import hall, home_screen, member, picture
 
 SHURA = (WarRaid, BeastRaid)
 
@@ -66,15 +66,18 @@ def test_shura_selects_the_right_difficulty_confirms_once_and_collects_once(cls,
     start = cls.frame_type(question(cls, suffix=suffix))
     map_view = scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
     won = victory(cls)
+    home = named_home()
     r = setup_raid(cls, selected(cls, '普通', 'one'), chosen, start, missions(cls), lobby(cls, '修罗'),
                    cls.frame_type(member('twelve').bgr), scene(cls, 'skip'), map_view, action(cls),
-                   won, won, hall(), active(cls), missions(cls, final=True),
-                   scene(cls, 'claim_dialog', 'collect'), scene(cls, 'completed'), hall(), picture('ninja'),
+                   won, won, hall(), home, home, active(cls), missions(cls, final=True),
+                   scene(cls, 'claim_dialog', 'collect'), scene(cls, 'completed'), hall(), home_screen(),
                    mode='修罗')
+    r.member.matches_profile = r.home_member(home).matches_profile
     assert r.run(180, practice=False, max_retries=0) == 'cleared'
     assert r.client.skills > 0 and not r.client.connected
     assert r.client.taps[:3] == [(1608, round(chosen.mode_y * 4 / 3)), (1693, 900), (780, 680)]
     assert r.client.taps.count((1289, 885)) == 1
+    assert r.client.taps.count((1845, 537)) == r.client.taps.count((1132, 657)) == 1
     assert r.client.taps.count((780, 680)) == 2  # 首开与领奖
     assert (1133, 680) not in r.client.taps
 
@@ -92,7 +95,7 @@ def test_wrong_raid_missing_characters_and_unverified_rewards_are_rejected(cls, 
     chosen = selected(cls, '修罗', 'two')
     for prompt in (cls.frame_type(question(other)), scene(cls, 'confirm', 'cancel', 'cost', 'question'),
                    scene(cls, 'confirm', 'cancel', 'no_reward')):
-        r = setup_raid(cls, prompt, chosen, hall(), picture('ninja'), mode='修罗')
+        r = setup_raid(cls, prompt, chosen, hall(), home_screen(), mode='修罗')
         assert r.enter(chosen, False) is None
         assert (780, 680) not in r.client.taps and (1133, 680) in r.client.taps
 
@@ -101,7 +104,7 @@ def test_wrong_raid_missing_characters_and_unverified_rewards_are_rejected(cls, 
 def test_shura_never_spends_a_second_ticket_or_claims_another_difficulty(cls):
     page = active(cls)
     prompt = cls.frame_type(question(cls))
-    r = setup_raid(cls, prompt, page, hall(), picture('ninja'), mode='修罗')
+    r = setup_raid(cls, prompt, page, hall(), home_screen(), mode='修罗')
     assert r.enter(page, False, retry=True) is None
     assert (780, 680) not in r.client.taps
     r = setup_raid(cls, lobby(cls, '修罗'), mode='修罗')
@@ -114,7 +117,7 @@ def test_shura_never_spends_a_second_ticket_or_claims_another_difficulty(cls):
     with pytest.raises(VisualError, match='未确认正在挑战'):
         r.collect(other)
     assert not r.client.taps
-    r = setup_raid(cls, hall(), picture('ninja'), mode='修罗')
+    r = setup_raid(cls, hall(), home_screen(), mode='修罗')
     assert r.enter(selected(cls, '修罗'), False) is None
     assert (1693, 900) not in r.client.taps
 

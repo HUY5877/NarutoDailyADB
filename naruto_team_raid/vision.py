@@ -40,7 +40,7 @@ def stocking_choice(bgr):
 # squad_auto_close 为暗色结算画面的“秒后自动关闭界面”，灰度 > 53，不含变化的秒数。
 # room_captain_flag 取第三队首位的红旗，其他席位按 SquadFrame.captain_at 偏移。
 ORIGINS = {
-    'ninja': (816, 343), 'rewards': (1345, 410), 'hall': (1346, 187),
+    'rewards': (1345, 410), 'hall': (1346, 187),
     'hall_left': (649, 187),
     'hall_detail': (995, 67), 'hall_gear': (1351, 721), 'hall_rank': (661, 263),
     'match_success': (654, 384),
@@ -328,44 +328,6 @@ class Frame:
         return self.has('rewards', .7) and (self.has('home_fixed') or self._home_icon('home_fixed'))
 
     @cached_property
-    def small_ninja(self):
-        """不同主场景的竖牌大小不同，最终章的入口还靠近底栏。只在已确认的主页查找。"""
-        if not self.home_bar:
-            return 0, None
-        return self._small_ninja_in(self.mask[160:685, 30:1390])
-
-    @staticmethod
-    def _small_ninja_in(area):
-        best = 0, None
-        for w, h in ((34, 119), (32, 114), (31, 108)):
-            label = cv2.resize(markers()['ninja'], (w, h), interpolation=cv2.INTER_AREA)
-            scores = cv2.matchTemplate(area, label, cv2.TM_CCOEFF_NORMED)
-            _, score, _, (x, y) = cv2.minMaxLoc(scores)
-            if score > best[0]:
-                best = score, (30 + x + w // 2, 160 + y + h // 2)
-                if score >= .76:
-                    break
-        return best
-
-    @cached_property
-    def ninja(self):
-        score, point = self.locate('ninja', (30, 160, 1390, 600))
-        if score >= .76:
-            return point
-        # 待机动画可能遮住「挑战」两个字。仅在已核实的主页复查同一位置的「忍者」。
-        if score >= .48 and self.home_bar:
-            x, y = point
-            label = markers()['ninja']
-            top = label[:len(label) // 2]
-            x0, y0 = x - label.shape[1] // 2, y - len(top)
-            region = self.mask[y0:y, x0:x0 + label.shape[1]]
-            if cv2.matchTemplate(region, top, cv2.TM_CCOEFF_NORMED)[0, 0] >= .85:
-                return x, y - len(top) // 2
-        score, point = self.small_ninja
-        if score >= .76:
-            return point
-
-    @cached_property
     def hall(self):
         if self.orange_x(1393, 38):
             sign = self.find('hall', (0, 130, 1440, 490), .74)
@@ -578,18 +540,12 @@ class Frame:
                     self.find('hall_detail', (0, 52, 1440, 138), .72)
                     or self.find('hall_rank', (0, 248, 1440, 329), .89))):
                 return 'hall'
-        if self.ninja or self.home_bar:
+        if self.home_bar:
             return 'home'
-        # 节日弹窗下的小竖牌可能被完全挡住，暗下来的货币和奖励同时出现也只表示已返回。
-        if cv2.countNonZero(self.mask) < self.mask.size * .03:
-            if self._home_icon('rewards', dim=True) and self._home_icon('home_fixed', dim=True):
-                return 'covered_home'
-            # 退回主页时节日弹窗可能先于货币栏出现。暗色小竖牌只能确认已返回，不能用于点击。
-            gray = cv2.cvtColor(self.bgr[160:685, 30:1390], cv2.COLOR_BGR2GRAY)
-            dim = np.uint8(gray > 35)
-            score = cv2.matchTemplate(dim, markers()['ninja'], cv2.TM_CCOEFF_NORMED).max()
-            if score >= .83 or (score >= .25 and self._small_ninja_in(dim)[0] >= .76):
-                return 'covered_home'
+        # 弹窗遮住主页时，只以暗下来的货币栏和奖励按钮确认已返回，不允许点击。
+        if (cv2.countNonZero(self.mask) < self.mask.size * .03
+                and self._home_icon('rewards', dim=True) and self._home_icon('home_fixed', dim=True)):
+            return 'covered_home'
 
     @cached_property
     def claim(self):
