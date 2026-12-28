@@ -218,13 +218,38 @@ def _upper_host_ring(frame, x, y):
             and _host_ring_colors(frame, x, y, 800))
 
 
-def _grounded_host_move(frame, *, missed=False):
+def _yagura_opening(frame):
+    """矢仓开场的水镜和技能按钮会遮住大半脚圈。核对绿袍、衣领、身侧水光和左侧红弧。"""
+    green = (20, 40, 60), (40, 175, 185)
+    robe = cv2.inRange(frame.hsv[378:525, 825:1215], *green)
+    for u, v, w, h, size in cv2.connectedComponentsWithStats(robe)[2][1:]:
+        if not (57 <= w <= 90 and 56 <= h <= 84 and 2400 <= size <= 4300):
+            continue
+        x, y = int(825 + u + w // 2 - 22), int(378 + v + h // 2 + 100)
+        collar = frame.hsv[y-232:y-172, x-20:x+45]
+        water = frame.hsv[y-193:y-32, x-128:x-18]
+        edge = frame.hsv[y-28:y+45, x-119:x-15]
+        if (cv2.countNonZero(cv2.inRange(collar, *green)) > 725
+                and cv2.countNonZero(cv2.inRange(water, (80, 60, 164), (108, 255, 255))) > 4800
+                and cv2.countNonZero(cv2.inRange(edge, (0, 87, 152), (17, 255, 255))) > 750):
+            return x, y
+
+
+def _grounded_host_move(frame, *, missed=False, opening=False):
     """核对落地的本号与人柱力的距离。零伤时兼容被部分遮挡的红圈。"""
     feet = verified_squad_feet(frame)
     if not feet or not _grounded_host(frame, feet):
         return
+    if opening:
+        if not (320 <= feet[0] <= 520 and 425 <= feet[1] <= 660):
+            return
+        target = _yagura_opening(frame)
+        if target:
+            return approach(feet, target)
     orange = cv2.inRange(frame.hsv[298:759], (0, 65, 209), (32, 255, 255))
     score, x, y = field_circle(orange, _HOST)
+    if opening and not 790 <= x <= 1170:
+        return
     if missed:
         if not (.50 <= score and 95 <= x <= 1345 and 425 <= y <= 705) or (x > 1180 and y > 515):
             return
@@ -482,6 +507,9 @@ class HostBattle:
         # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且两个脚圈都清晰时斜移。
         if missed_host and self.opened and elapsed < 4 and elapsed - self.last_move >= 1.5:
             move = _host_move(frame, realign=True)
+            # 「开始战斗」还在时首步可能只走了很短一段。从出生点再追一次，不能按上一帧猜方向。
+            if not move and self.can_search and frame.attack_button and self.last_burn is None and not enemy_side(frame):
+                move = _grounded_host_move(frame, missed=True, opening=True)
             if move:
                 self.can_search = False
                 self.last_move = elapsed

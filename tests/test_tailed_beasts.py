@@ -983,6 +983,57 @@ def test_host_above_field_needs_confirmed_zero_and_both_rings(case):
     assert move is None or move[1] >= 826
 
 
+def yagura_start(own=(476, 456), case=''):
+    f = scene('four_beasts' if case == 'other-stage' else 'six_hosts')
+    f.attack_button = case != 'no-attack'
+    f.impact_flash = case == 'flash'
+    f.feet = None
+    draw_host_stance(f, *own, flying=case == 'air', dark=case == 'ally')
+    if case != 'robe':
+        f.hsv[426:486, 1113:1173] = (30, 95, 118)
+    if case != 'collar':
+        f.hsv[335:365, 1108:1158] = (30, 95, 118)
+    if case != 'water':
+        f.hsv[370:505, 1008:1083] = (95, 155, 207)
+    if case != 'rim':
+        f.hsv[557:580, 1012:1072] = (6, 188, 227)
+    return f
+
+
+@pytest.mark.parametrize('own', [(476, 456), (398, 544), (512, 621)])
+def test_yagura_rechecks_the_spawn_after_start_banner_blocked_first_move(own):
+    fight = missed_opener()
+    f = yagura_start(own)
+    assert fight.step(f, 2.25, (433, 0)) is None
+    dx, dy, ms = fight.step(f, 3.05, (433, 0))
+    assert dx > 550 and 800 <= ms <= 1050
+    assert (dy > 826) == (own[1] < 556)
+    assert fight.step(f, 3.91, (433, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['robe', 'collar', 'water', 'rim', 'ally', 'air', 'other-stage', 'flash',
+                                  'no-attack', 'moved', 'hit', 'unknown', 'arrow', 'late'])
+def test_partial_yagura_cues_do_not_interrupt_attacks_or_override_other_directions(case, monkeypatch):
+    fight = missed_opener()
+    f = yagura_start((652, 456) if case == 'moved' else (476, 456), case)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.tailed_beasts.battle.enemy_side', lambda _: 'left')
+    damage = {'hit': (433, 1), 'unknown': None}.get(case, (433, 0))
+    assert fight.step(f, 4.4 if case == 'late' else 3.05, damage) is None
+
+
+@pytest.mark.parametrize('case', ['clear', 'ally', 'air', 'no-rim', 'no-core', 'moved', 'far-left'])
+def test_host_retries_a_short_opening_only_from_spawn_with_current_target(case):
+    fight = missed_opener()
+    f = full_host_scene(case, own=720 if case == 'moved' else 416, target=170 if case == 'far-left' else 914)
+    f.attack_button = True
+    move = fight.step(f, 3.05, (433, 0))
+    if case == 'clear':
+        assert move and move[0] > 550 and move[1] < 826
+    else:
+        assert move is None
+
+
 def test_host_closes_vertical_gap_after_opener_when_enemy_ring_is_dim():
     fight = HostBattle()
     assert fight.step(scene('six_hosts'), 1.2, (386, 0)) == (606, 841, 1150)
