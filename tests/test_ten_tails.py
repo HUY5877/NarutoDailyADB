@@ -1152,6 +1152,33 @@ def test_left_hand_exit_only_nudges_at_the_lit_door_after_the_first_crossing():
     assert travel(edge, 1, pos, None, 'left', 1) == (30, 817, 2200)
 
 
+@pytest.mark.parametrize('case', ['clear', 'ally', 'glare', 'low', 'no-rim', 'one-side', 'other',
+                                  'flash', 'first', 'no-arrow', 'alive'])
+def test_left_hand_exit_can_see_both_sides_of_the_player_ring_behind_the_stick(case):
+    image = left_hand_exit(dead=case != 'alive')
+    center = (251, 626 if case == 'low' else 587)
+    if case != 'no-rim':
+        cv2.ellipse(image, center, (69, 23), 0, 0, 360, (122, 80, 38), -1)
+    color = (153, 82, 41) if case == 'ally' else (188, 184, 95)
+    cv2.ellipse(image, center, (45, 14), 0, 0, 360, color, 7)
+    if case != 'glare':
+        cv2.circle(image, (245, 621), 40, (185, 212, 219), -1)
+    if case == 'one-side':
+        image[545:610, 277:309] = 0
+    if case == 'no-arrow':
+        image[600:655, 83:155] = 0
+    f = Frame(image)
+    if case == 'other':
+        f.feet = (812, 580)
+    if case == 'flash':
+        f.impact_flash = True
+    cmd = travel(f, 1, (2, 1), None, 'left', 0 if case == 'first' else 1)
+    if case == 'clear':
+        assert cmd[0] < 160 and cmd[1] > 875 and 550 <= cmd[2] <= 980
+    else:
+        assert cmd == ((30, 824, 2450) if case == 'first' else (30, 817, 2200))
+
+
 @pytest.mark.parametrize('attempt,x,y', [(2, 984, 587), (3, 717, 613), (4, 605, 654)])
 def test_left_hand_retries_cross_the_field_when_the_gate_appears_late(attempt, x, y):
     image = left_hand_exit()

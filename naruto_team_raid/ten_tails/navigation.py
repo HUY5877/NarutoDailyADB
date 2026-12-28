@@ -219,6 +219,24 @@ def _below_left_gate(frame, *, split=False):
         return bottom
 
 
+def _behind_stick(frame, arrow_y):
+    """摇杆压暗了脚圈。只认摇杆两侧同一条青弧和外侧的蓝边。"""
+    stick = cv2.inRange(frame.hsv[585:645, 213:278], (10, 20, 165), (47, 130, 255))
+    if frame.impact_flash or cv2.countNonZero(stick) < 2700:
+        return
+    glow = cv2.inRange(frame.hsv[525:660, 128:382], (75, 45, 140), (99, 255, 255))
+    _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(glow, _HAND_RING, cv2.TM_CCOEFF_NORMED))
+    x, y = 189 + u, 549 + v
+    if score < .36 or abs(x - 246) > 25 or not 20 <= arrow_y - y <= 62:
+        return
+    arc = glow[v:v+48, u:u+122] & _HAND_RING
+    rim = cv2.inRange(frame.hsv[y-15:y+15, x-70:x+70], (91, 63, 65), (112, 255, 160))
+    if (min(cv2.countNonZero(arc[:, :37]), cv2.countNonZero(arc[:, -37:])) >= 140
+            and min(cv2.countNonZero(rim[:, :22]), cv2.countNonZero(rim[:, -22:])) >= 220):
+        dx, dy, duration = steer(40 - x, arrow_y - y)
+        return dx, dy, 2 * duration
+
+
 def _left_hand_exit(frame, attempt):
     """左手房的出口在聊天框下。高处直走会撞到门的上沿，先看箭头和本号的小亮圈。"""
     if not frame.defeated():
@@ -264,6 +282,9 @@ def _left_hand_exit(frame, attempt):
             dx, dy, duration = steer(40 - x, min(100, arrow_y + 60 - y))
             return dx, dy, min(2450, 2 * duration) if attempt else 2450
     elif attempt == 1 and not frame.feet and score < .25 and cv2.countNonZero(blue) >= 7800:
+        correction = _behind_stick(frame, arrow_y)
+        if correction:
+            return correction
         # 已走过一段，门上方、聊天框下方仍露出一截衣摆，脚圈已被门遮住。
         above = cv2.inRange(frame.hsv[516:547, :45], (105, 22, 70), (133, 132, 175))
         if 580 <= cv2.countNonZero(above) <= 1150:
