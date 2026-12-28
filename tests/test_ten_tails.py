@@ -161,15 +161,12 @@ def test_unknown_ticket_count_and_unrecognized_cost_never_spend():
     assert picture('menu', 'challenge', 'back', cross=(1345, 46)).page == 'menu'
 
 
-def test_low_daily_budget_does_not_open_room_or_push_deadline():
-    device = Device()
-    with execution_scope(200, clock=lambda: device.time, sleep=device.sleep):
-        assert device.raid().run(180, practice=False) == 'skipped'
-        device.time = 199
-        with pytest.raises(DailyDeadlineExceeded):
-            device.raid().pause(2)
-        device.time = 199
-    assert not device.taps
+def test_low_daily_budget_still_matches_until_the_shared_deadline():
+    device = Device(menu('active'), lobby(), *[lobby(queued=True)] * 12)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(5, clock=lambda: device.time, sleep=device.sleep):
+        device.raid().run(360, practice=False)
+    assert device.taps == [(1693, 900), (1289, 885)]
+    assert device.time == 5
 
 
 def member(*extra, code=None):
@@ -466,7 +463,8 @@ def test_slow_ad_read_waits_for_room_identity_then_leaves_only_the_original(monk
     ready = picture('prepare', 'ready')
     confirm = picture('ninja_confirm', 'proceed', 'cancel')
     returning = {'old': [member(code=1), dialog('exit_team'), lobby()],
-                 'changed': [], 'list': [lobby()] * 7}[destination]
+                 'changed': [], 'list': [lobby()] * 6 + [hall(), home_screen(), home_screen(),
+                                                         menu('active'), lobby()]}[destination]
     notice = picture()
     notice.bgr[751:807] = 255
     notice.bgr[769:779, 1385:1395] = 0
@@ -480,10 +478,16 @@ def test_slow_ad_read_waits_for_room_identity_then_leaves_only_the_original(monk
 
     monkeypatch.setattr('naruto_team_raid.room.read_promotion', read)
     raid = device.raid()
-    assert raid.match(180).has('skip')
+    result = raid.match(180)
+    if destination == 'list':
+        assert result is None
+        chosen = raid.select(device.frame())
+        result = raid.match(180, raid.enter(chosen, False, retry=True))
+    assert result.has('skip')
     assert raid.avoided == {old.room_code} and raid.last_room == new.room_code
     switch = {'old': [(1768, 992), (780, 680), (1289, 885)],
-              'changed': [], 'list': [(1289, 885)]}[destination]
+              'changed': [], 'list': [(167, 1021), (1857, 51), (1845, 537), (1132, 657),
+                                      (1693, 900), (1289, 885)]}[destination]
     assert device.taps == [(1289, 885), *switch, (947, 900)]
 
 
@@ -507,10 +511,33 @@ def test_expired_game_queue_restarts_without_pressing_create():
     assert device.taps == [(1289, 885)] * 2
 
 
-def test_match_budget_cancels_an_active_queue_before_returning_home():
-    device = Device(lobby(), lobby(queued=True), lobby(), menu('one'), hall(), home_screen())
+@pytest.mark.parametrize('delayed_frames', [0, 1, 5])
+def test_match_budget_cancels_an_active_queue_before_returning_home(delayed_frames):
+    device = Device(lobby(), *[lobby(queued=True)] * (1 + delayed_frames),
+                    lobby(), menu('one'), hall(), home_screen())
     assert not device.raid().match(1)
     assert device.taps == [(1289, 885), (1116, 72), (167, 1021), (167, 1021), (1857, 51)]
+
+
+def test_pending_queue_cancel_rechecks_kick_before_reward_reentry():
+    expired = timeout_dialog('room_expired')
+    home = home_screen()
+    device = Device(menu('active'), lobby(), lobby(queued=True), lobby(queued=True), expired, expired,
+                    home, home, menu('active'), lobby(), final_reward(), final_reward(),
+                    picture('completed'), hall(), home)
+    assert device.raid().run(1, practice=False) == 'claimed'
+    assert device.taps[:8] == [(1693, 900), (1289, 885), (1116, 72), (960, 679), (1845, 537),
+                               (1132, 657), (1693, 900), (1289, 885)]
+    assert (780, 680) not in device.taps
+
+
+def test_stuck_queue_cancel_keeps_the_task_deadline_and_never_requeues():
+    device = Device(menu('active'), lobby(), *[lobby(queued=True)] * 50)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(18, clock=lambda: device.time, sleep=device.sleep):
+        device.raid().run(1, practice=False)
+    assert device.taps[:2] == [(1693, 900), (1289, 885)]
+    assert device.taps[2:] == [(1116, 72)] * 4
+    assert 18 <= device.time < 18.21
 
 
 def test_promoted_member_never_starts_or_disbands_a_team():
@@ -540,15 +567,19 @@ def test_match_uses_fresh_battle_frame_after_slow_loading():
     assert device.taps == [(1289, 885), (947, 900)]
 
 
-def test_kicked_during_ready_blocks_old_room_and_requeues_once():
+def test_kicked_during_ready_blocks_old_room_across_reward_reentry():
     old = member(code=1)
-    device = Device(lobby(), old, picture('prepare', 'ready'), *[lobby()] * 7,
-                    old, dialog('exit_team'), lobby(), member(code=2), picture('skip'))
+    device = Device(lobby(), old, picture('prepare', 'ready'), *[lobby()] * 7, hall(), home_screen(),
+                    home_screen(), menu('active'), lobby(), old, dialog('exit_team'), lobby(),
+                    member(code=2), picture('skip'))
     raid = device.raid()
-    assert raid.match(180)
+    assert raid.match(180) is None
     assert raid.avoided == {old.room_code}
+    chosen = raid.select(device.frame())
+    assert raid.match(180, raid.enter(chosen, False, retry=True))
     assert raid.last_room == member(code=2).room_code
-    assert device.taps == [(1289, 885), (947, 900), (1289, 885), (1768, 992), (780, 680), (1289, 885)]
+    assert device.taps[-6:] == [(1132, 657), (1693, 900), (1289, 885), (1768, 992), (780, 680), (1289, 885)]
+    assert device.taps[:2] == [(1289, 885), (947, 900)]
 
 
 def test_brief_team_list_after_ready_does_not_drop_room_or_queue_again():
@@ -2642,7 +2673,7 @@ def test_raid_timeout_requires_exact_message_and_center_button():
     assert not failure('squad_damage').failure
 
 
-def test_exit_on_second_battle_preserves_used_retry(monkeypatch):
+def test_exit_on_second_battle_propagates_game_exit_without_retrying_inputs(monkeypatch):
     from naruto_team_raid import RaidGameExited
     lost = timeout_dialog('raid_timeout')
     entry = (menu('one'), dialog('no_reward'), lobby(), member('full', 'six'),
@@ -2658,9 +2689,9 @@ def test_exit_on_second_battle_preserves_used_retry(monkeypatch):
         return result
 
     monkeypatch.setattr(Battle, 'run', play)
-    with pytest.raises(RaidGameExited) as info:
+    with pytest.raises(RaidGameExited, match='游戏进程已退出'):
         device.raid().run(360, practice=True, max_retries=2)
-    assert info.value.battle_retries == 1
+    assert device.taps.count((1289, 885)) == 2
 
 
 def test_raid_timeout_recovers_from_original_room_and_rematches():
@@ -2679,7 +2710,7 @@ def test_raid_timeout_recovers_from_original_room_and_rematches():
     assert (1440, 533) not in device.taps
 
 
-@pytest.mark.parametrize('losses', [1, 2])
+@pytest.mark.parametrize('losses', [1, 2, 5])
 def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
     lost = failure()
     assert lost.failure
@@ -2704,14 +2735,16 @@ def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
 
 
 @pytest.mark.parametrize('retries', [0, 1, 2])
-def test_match_timeout_stops_after_configured_room_count(retries):
+def test_match_timeout_reenters_past_legacy_count_and_can_still_win(retries):
     attempt = [menu('one'), dialog('no_reward'), lobby(), member(), dialog('exit_team'), hall(), home_screen()]
-    device = Device(*attempt, *([home_screen(), *attempt] * retries))
-    with pytest.raises(VisualError, match='重试上限'):
-        device.raid().run(1, practice=True, max_retries=retries)
-    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == retries
-    assert device.taps.count((1289, 885)) == retries + 1
-    assert device.taps.count((1768, 992)) == retries + 1
+    final = picture('victory', 'clear_time', 'back')
+    device = Device(*attempt, *([home_screen(), *attempt] * 3), home_screen(),
+                    menu(), dialog('no_reward'), lobby(), picture('skip'), combat(1, (0, 1)),
+                    final, final, hall(), home_screen())
+    assert device.raid().run(1, practice=True, max_retries=retries) == 'cleared'
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == 4
+    assert device.taps.count((1289, 885)) == 5
+    assert device.taps.count((1768, 992)) == 4
     assert device.taps[-1] == (1857, 51)
 
 
@@ -2753,7 +2786,7 @@ def test_single_raid_action_reports_retry_and_five_steps_to_web(monkeypatch, cap
         handler.handle(record)
     progress = [e for e in events if 'actionIndex' in e]
     assert {e['actionTotal'] for e in progress} == {5}
-    retry = next(i for i, e in enumerate(progress) if '第 1/2 次重试' in e['message'])
+    retry = next(i for i, e in enumerate(progress) if '从奖励卡重新进入，任务剩余' in e['message'])
     assert any(e['actionIndex'] == 1 and '正在匹配' in e['message'] for e in progress[:retry])
     assert progress[retry]['actionIndex'] == 0
     assert [e['actionIndex'] for e in progress if e['actionIndex'] >= 2] == [2, 3, 4, 5]
@@ -2765,21 +2798,24 @@ def test_retry_will_not_start_another_paid_challenge(active):
     next_entry = [menu('active'), dialog('question', 'cost'), menu('one')] if active else [menu('one')]
     device = Device(menu('two'), dialog('question', 'cost'), lobby(), lobby(), member(),
                     dialog('exit_team'), hall(), home_screen(),
-                    home_screen(), *next_entry, hall(), home_screen())
-    with pytest.raises(VisualError, match='重试'):
-        device.raid().run(1, practice=False)
+                    home_screen(), *next_entry, hall(), home_screen(),
+                    home_screen(), menu('active'), final_reward(), picture('completed'), hall(), home_screen())
+    assert device.raid().run(1, practice=False) == 'claimed'
     assert device.taps.count((780, 680)) == 2  # 首次开启和退队
+    assert device.taps.count((1845, 537)) == 2
     assert device.taps.count((1289, 885)) == 1
     assert ((1133, 680) in device.taps) is active
 
 
-def test_retries_stop_before_a_new_match_would_exceed_time_budget():
+def test_new_match_can_start_inside_the_old_battle_reserve():
     device = Device(menu('one'), dialog('no_reward'), lobby(), member(),
-                    dialog('exit_team'), hall(), home_screen())
+                    dialog('exit_team'), hall(), home_screen(), home_screen(),
+                    menu('one'), dialog('no_reward'), lobby(), picture('raid_new_version'))
     with execution_scope(1085, clock=lambda: device.time, sleep=device.sleep):
-        with pytest.raises(VisualError, match='剩余时间不足'):
+        with pytest.raises(VisualError, match='重启更新'):
             device.raid().run(1, practice=True)
-    assert device.taps.count((1289, 885)) == 1
+    assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((1845, 537)) == 1
 
 
 def test_single_failure_frame_cannot_end_battle_or_double_claim():
@@ -2816,12 +2852,15 @@ def test_team_disappears_then_fresh_team_clears_once(where):
     else:
         leaving = (dialog('exit_team'),) if where == 'confirming' else ()
         removed = (member('ad_watch', code=1), *leaving, release, release, lobby())
+    if where != 'loading':
+        removed += (hall(), home, home, menu(), dialog('no_reward'), lobby())
     device = Device(menu(), dialog('no_reward'), lobby(), *removed,
                     member(code=2), picture('skip'), combat(3, (4, 4)), final, final, hall(), home)
     raid = device.raid()
     assert raid.run(180, practice=True, max_retries=1) == 'cleared'
     assert old.room_code in raid.avoided
     assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((1845, 537)) == 1
     assert device.taps.count((960, 679)) == device.taps.count((173, 1021)) == 1
     assert not device.connected
 
@@ -2951,6 +2990,14 @@ def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
     assert device.time >= 24
 
 
+def test_host_auto_release_can_take_longer_than_the_old_reserve():
+    room = host()
+    device = Device(*[room] * 120, home_screen())
+    with execution_scope(1500, clock=lambda: device.time, sleep=device.sleep):
+        assert device.raid().wait_room_closed(room).page == 'home'
+    assert 1440 < device.time < 1500 and not device.taps
+
+
 @pytest.mark.parametrize('saw_host', [True, False])
 def test_short_failure_banner_and_auto_release_can_still_rematch(saw_host):
     entry = (menu('one'), dialog('no_reward'), lobby(), member('six'), picture('skip'), combat(3, (4, 4)))
@@ -3012,11 +3059,11 @@ def test_kick_or_disband_notice_rechecked_before_matching(monkeypatch, message):
 
     monkeypatch.setattr('naruto_team_raid.room_names.read_text', read)
     old = member(code=1)
-    device = Device(lobby(), old, room_notice(), room_notice(), lobby(), member(code=2), picture('skip'))
+    device = Device(lobby(), old, room_notice(), room_notice(), lobby(), hall(), home_screen())
     raid = device.raid()
-    assert raid.match(180)
+    assert raid.match(180) is None
     assert raid.avoided == {old.room_code}
-    assert device.taps == [(1289, 885), (960, 679), (1289, 885)]
+    assert device.taps == [(1289, 885), (960, 679), (167, 1021), (1857, 51)]
     assert reads == [(129, 594)] * 2
 
 
@@ -3061,7 +3108,7 @@ def test_version_prompt_never_triggers_a_retry_tap(name):
 
 
 @pytest.mark.parametrize('walk_out_first', [True, False])
-def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first, caplog):
+def test_alternating_missing_teams_and_lost_fights_continue_until_win(walk_out_first, caplog):
     ready = (menu('one'), dialog('no_reward'), lobby())
     reset = (hall(), home_screen(), home_screen())
     missing = (*ready, member(), dialog('exit_team'), *reset)
@@ -3069,29 +3116,19 @@ def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first, cap
     failed = (*ready, picture('skip'), combat(3, (4, 4)), lost, lost, *reset)
     final = picture('victory', 'clear_time', 'back')
     first, second = (missing, failed) if walk_out_first else (failed, missing)
-    device = Device(*first, *second, *ready, picture('skip'), combat(1, (0, 1)),
+    device = Device(*((first + second) * 3), *ready, picture('skip'), combat(1, (0, 1)),
                     final, final, hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert device.raid().run(1, practice=True, max_retries=1) == 'cleared'
     kinds = ('组队', '战斗') if walk_out_first else ('战斗', '组队')
     notices = [r.getMessage() for r in caplog.records
-               if getattr(r, 'action_index', None) == 0 and '次重试' in r.getMessage()]
-    assert notices == [f'十尾人柱力{kind}第 1/1 次重试，重新匹配进房' for kind in kinds]
-    assert device.taps.count((1289, 885)) == 3
-    assert device.taps.count((1768, 992)) == 1
-    assert device.taps.count((961, 679)) == 1
-
-
-def test_retry_limits_apply_to_whole_run_and_do_not_reset_on_alternating_failures():
-    from naruto_team_raid.room import RetryBudget
-
-    budget = RetryBudget(2)
-    for matched in (True, False, True, False):
-        budget.record(matched)
-        assert budget.available
-    assert budget.lobby == budget.battle == 2
-    budget.record(True)
-    assert not budget.available
+               if getattr(r, 'action_index', None) == 0 and '从奖励卡重新进入' in r.getMessage()]
+    assert len(notices) == 6
+    assert all(note.startswith(f'十尾人柱力{kind}') for note, kind in zip(notices, kinds * 3))
+    assert device.taps.count((1289, 885)) == 7
+    assert device.taps.count((1845, 537)) == 6
+    assert device.taps.count((1768, 992)) == 3
+    assert device.taps.count((961, 679)) == 3
 
 
 def scroll_scene(*, bright=True, paper=True, mirror=False, door=False):

@@ -105,8 +105,7 @@ def test_worker_still_confirms_game_authorization_and_home(
                 raise RaidGameExited('游戏进程已退出')
             return 1
 
-        def reserve_raid_retry(self, deadline, *, battle_retries):
-            assert battle_retries is None
+        def reserve_raid_retry(self, deadline):
             assert deadline == NOW + 3600
             return NOW + 180
 
@@ -187,7 +186,7 @@ def test_practice_flag_does_not_modify_other_runs(tmp_path, monkeypatch):
         payload['tasks']['ten_tails'] = [{'type': 'handle_ten_tails', 'match_wait_seconds': 360}]
 
     calls = []
-    monkeypatch.setattr(TeamRaid, 'run', lambda self, seconds, *, practice, max_retries: calls.append(practice))
+    monkeypatch.setattr(TeamRaid, 'run', lambda self, seconds, *, practice: calls.append(practice))
     session, clock, _ = session_for(tmp_path, change=configure, user_options=OPTIONS)
     session._logged_in = True
     session.local_raid_login = True
@@ -198,10 +197,12 @@ def test_practice_flag_does_not_modify_other_runs(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('local,retries,remaining,allowed', [
-    (True, 2, 3000, True), (True, 1, 1580, True), (True, 0, 3000, False),
-    (False, 2, 3000, False), (True, 2, 1440, False),
+    (True, 2, 3000, True), (True, 1, 1580, True), (True, 0, 3000, True),
+    (False, 2, 3000, False), (True, 2, 1440, True), (True, 0, 90, True),
+    (True, 0, 0, False), (True, 2, -1, False),
 ])
-def test_raid_restart_uses_the_original_time_and_retry_budget(tmp_path, local, retries, remaining, allowed):
+def test_practice_restart_respects_the_original_deadline_and_ignores_legacy_limits(
+        tmp_path, local, retries, remaining, allowed):
     from test_login_service_daily import session_for
 
     def configure(payload):
@@ -213,35 +214,11 @@ def test_raid_restart_uses_the_original_time_and_retry_budget(tmp_path, local, r
     deadline = clock() + remaining
     cutoff = session.reserve_raid_retry(deadline)
     if allowed:
-        assert clock() < cutoff <= min(clock() + 180, deadline - 1440)
+        assert cutoff == min(clock() + 180, deadline)
     else:
         assert cutoff is None
-    assert session._daily_actions[0]['max_retries'] == retries - int(allowed)
-
-
-@pytest.mark.parametrize('remaining,battle_retries,rejoin_only', [
-    (1162, 1, True), (1440, 1, True), (1500, 2, True), (1620, 2, False),
-    (1162, 0, None), (180, 1, None), (1162, None, None),
-])
-def test_local_raid_exit_after_a_battle_distinguishes_rejoin_from_new_match(
-        tmp_path, remaining, battle_retries, rejoin_only):
-    from test_login_service_daily import session_for
-
-    def configure(payload):
-        payload['tasks']['ten_tails'] = [
-            {'type': 'handle_ten_tails', 'match_wait_seconds': 360, 'max_retries': 2}]
-
-    session, clock, _ = session_for(tmp_path, change=configure, user_options=OPTIONS)
-    session.local_raid_login = True
-    cutoff = session.reserve_raid_retry(clock() + remaining, battle_retries=battle_retries)
-    action, = session._daily_actions
-    if rejoin_only is None:
-        assert cutoff is None and action['max_retries'] == 2
-        assert 'rejoin_only' not in action
-    else:
-        assert cutoff == clock() + 180
-        assert action.get('rejoin_only', False) is rejoin_only
-        assert action['max_retries'] == battle_retries - 1
+    assert session._daily_actions == [
+        {'type': 'handle_ten_tails', 'match_wait_seconds': 360, 'max_retries': retries}]
 
 
 def test_no_qr_login_never_asks_the_user_to_scan_in_status_messages():

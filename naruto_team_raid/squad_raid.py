@@ -320,10 +320,10 @@ class SquadRaid(TeamRaid):
             raise VisualError('未确认难度或挑战状态已变化，停止操作')
         return super().enter(frame, practice, retry=retry)
 
-    def run(self, seconds, *, practice=True, max_retries=2):
+    def run(self, seconds, *, practice=True, max_retries=None):
         self._check_mode(practice)
         try:
-            return super().run(seconds, practice=practice, max_retries=max_retries)
+            return super().run(seconds, practice=practice)
         finally:
             # 只在这一轮自动重试之间保留昵称，不带到下次任务。
             self.member = self.confirmed_member = None

@@ -301,8 +301,9 @@ def test_room_closed_over_fight_blocks_skills_and_requeues_only_once(cls):
     won = victory(cls)
     home = home_screen()
     r = setup_raid(cls, *start, notice, notice, notice, teams, hall(), home,
-                   *start, won, won, hall(), home, mode='修罗')
+                   named_home(), named_home(), *start, won, won, hall(), home, mode='修罗')
     assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1845, 537)) == 1
     assert r.client.taps.count((960, 679)) == 1
     assert r.client.taps.count((1289, 885)) == 2
     assert r.client.taps.count((173, 1021)) == 1
@@ -335,8 +336,9 @@ def test_sent_back_to_list_after_loading_requeues_and_stops_after_one_win(cls, m
     won = victory(cls)
     home = home_screen()
     r = setup_raid(cls, *start, teams, teams, hall(), home,
-                   *start, action(cls), won, won, hall(), home, mode=mode)
+                   named_home(), named_home(), *start, action(cls), won, won, hall(), home, mode=mode)
     assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1845, 537)) == 1
     assert r.client.taps.count((1289, 885)) == 2
     assert r.client.taps.count((173, 1021)) == 1
     assert not r.client.connected

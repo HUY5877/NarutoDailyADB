@@ -1,4 +1,5 @@
 """原挑战入口丢点击、换队和迟到弹窗的离线回放。"""
+import logging
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,11 +10,12 @@ from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_team_raid import vision
+from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.ten_tails.raid import Raid
 from test_limbo_raid import lobby as limbo_lobby, raid as limbo_raid, selected as limbo_selected
-from test_squad_practice import lobby as squad_lobby, setup_raid
+from test_squad_practice import lobby as squad_lobby, named_home, setup_raid
 from test_team_raid_formal import SHURA, active
-from test_ten_tails import Device, dialog, hall, home_screen, lobby, member, menu, picture
+from test_ten_tails import Device, dialog, final_reward, hall, home_screen, lobby, member, menu, picture
 
 
 CHALLENGE = (1693, 900)
@@ -72,6 +74,39 @@ def test_slow_recheck_cannot_tap_after_entry_deadline():
     with pytest.raises(VisualError, match='已补点 0 次'):
         raid.enter(chosen, False)
     assert device.taps == [CHALLENGE]
+
+
+@pytest.mark.parametrize('when', ['before_selection', 'paid', 'active', 'notice'])
+def test_returned_before_reaching_teams_can_still_reopen_without_spending_twice(when):
+    home = home_screen()
+    active_raid = menu('active', 'one')
+    entry = {'before_selection': [home], 'paid': [menu('two'), dialog('question', 'cost')],
+             'active': [active_raid], 'notice': [active_raid]}[when]
+    if when == 'notice':
+        expired = picture('phase_ok', 'room_expired')
+        assert expired.page == 'expired_room'
+        dropped = [expired, expired, home]
+    else:
+        dropped = [home] * 7
+    device = Device(*entry, *dropped, home, active_raid, lobby(), final_reward(), final_reward(),
+                    picture('completed'), hall(), home)
+    assert device.raid().run(360, practice=False) == 'claimed'
+    assert device.taps.count((1845, 537)) == 1 + (when == 'before_selection')
+    assert device.taps.count((780, 680)) == (when == 'paid')
+    assert device.taps.count((960, 679)) == (when == 'notice')
+    assert device.taps.count(MATCH) == 1
+
+
+def test_active_entry_stall_only_limits_taps_on_that_screen():
+    chosen = menu('active', 'one')
+    home = home_screen()
+    device = Device(hall(), home, home, chosen, lobby(), final_reward(), final_reward(),
+                    picture('completed'), hall(), home)
+    raid = device.raid()
+    raid.frame = lambda: chosen if device.time < 66 else device.frame()
+    assert raid.run(360, practice=False) == 'claimed'
+    assert device.taps[:8] == [CHALLENGE] * 3 + [(167, 1021), (1857, 51), (1845, 537), (1132, 657), CHALLENGE]
+    assert device.taps.count(MATCH) == 1 and (780, 680) not in device.taps
 
 
 @pytest.mark.parametrize('changed', [
@@ -141,14 +176,15 @@ def test_squad_retries_require_the_same_active_difficulty(cls, same):
 
 
 @pytest.mark.parametrize('destination', ['teams', 'ten', 'menu', 'hall', 'home'])
-def test_kick_requeues_from_list_or_reopens_the_existing_raid_via_rewards(destination):
+def test_kick_reopens_the_existing_raid_via_rewards_from_every_destination(destination):
     old = member(code=1)
     chosen = menu('active', 'one')
     home = home_screen()
     other = picture('menu', 'back', 'challenge', cross=(1345, 46))
     dropped = {'teams': lobby(), 'ten': chosen, 'menu': other, 'hall': hall(), 'home': home}[destination]
-    back = {'teams': [], 'ten': [hall(), home], 'menu': [hall(), home], 'hall': [home], 'home': []}[destination]
-    reentry = [] if destination == 'teams' else [home, *[chosen] * 10, lobby()]
+    back = {'teams': [chosen, hall(), home], 'ten': [hall(), home], 'menu': [hall(), home],
+            'hall': [home], 'home': []}[destination]
+    reentry = [home, *[chosen] * 10, lobby()]
     device = Device(chosen, lobby(), old, *[dropped] * 7, *back, *reentry)
     raid = device.raid()
 
@@ -165,7 +201,61 @@ def test_kick_requeues_from_list_or_reopens_the_existing_raid_via_rewards(destin
         raid.run(360, practice=False, max_retries=1)
     assert old.room_code in raid.avoided
     assert (780, 680) not in device.taps and not device.moves
-    if destination == 'teams':
-        assert device.taps == [CHALLENGE, MATCH, MATCH]
+    assert device.taps[-5:] == [(1845, 537), (1132, 657), CHALLENGE, CHALLENGE, MATCH]
+
+
+@pytest.mark.parametrize('cls', [*SHURA, Raid, LimboRaid])
+def test_repeated_drops_reopen_via_rewards_until_the_original_deadline(cls):
+    if cls in SHURA:
+        chosen, teams = active(cls), squad_lobby(cls, '修罗')
+    elif cls is LimboRaid:
+        chosen, teams = limbo_selected('active'), limbo_lobby()
     else:
-        assert device.taps[-5:] == [(1845, 537), (1132, 657), CHALLENGE, CHALLENGE, MATCH]
+        chosen, teams = menu('active'), lobby()
+    home = named_home()
+    # 首次进本和匹配中每次退回主页都必须先读奖励卡。预留更多画面检查总时限。
+    cycle = (home, home, chosen, teams, *[home] * 7)
+    device = Device(*(cycle * 15))
+    options = {'difficulty': '修罗'} if cls in SHURA else {}
+    raid = cls(device, lambda: device.time, device.sleep, **options)
+    raid.frame = device.frame
+    times = []
+
+    def tap(x, y):
+        device.taps.append((x, y))
+        times.append(device.time)
+
+    device.tap = tap
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(80, clock=raid.clock, sleep=device.sleep):
+        raid.run(360, practice=False, max_retries=0)
+    assert device.taps.count(MATCH) >= 5
+    expected = [(1845, 537), (1132, 657), CHALLENGE, MATCH]
+    assert device.taps == (expected * 15)[:len(device.taps)]
+    assert max(times) < 80 <= device.time < 80.21
+    assert not device.moves and not device.skills
+
+
+def test_nine_match_clicks_over_three_failed_rounds_do_not_stop_the_fourth(caplog):
+    # 三轮依次匹配 1、5、3 次。第二轮排队过期一次，另有四次满员不开团和一次广告房。
+    home, chosen, teams = home_screen(), menu('active', 'one'), lobby()
+    start = (home, chosen, teams)
+    dropped = (*[hall()] * 7, home)
+    full = (*[member('six')] * 23, dialog('exit_team'), teams)
+    ad = (member('ad_watch'), dialog('exit_team'), teams)
+    device = Device(*start, *dropped,
+                    *start, lobby(queued=True), *[teams] * 5, *(full * 3), *dropped,
+                    *start, *ad, *full, *dropped,
+                    *start, final_reward(), final_reward(), picture('completed'), hall(), home)
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert device.raid().run(360, practice=False, max_retries=2) == 'claimed'
+    clicks = []
+    for point in device.taps:
+        if point == (1845, 537):
+            clicks.append(0)
+        elif point == MATCH:
+            clicks[-1] += 1
+    assert clicks == [1, 5, 3, 1]
+    assert caplog.text.count('满员后等了 15 秒仍未开团') == 4
+    assert caplog.text.count('识别到拉客广告') == 1
+    assert device.taps.count((780, 680)) == 5  # 五次退出房间，未出现新开团的用券提示。
+    assert not device.skills
