@@ -1156,7 +1156,7 @@ class StatueBattle:
         self.moves += 1
         return move
 
-    def _mask_corner(self, frame, elapsed, side, previous):
+    def _mask_corner(self, frame, elapsed, side, previous, *, low_share):
         """白面具战下沿会裁掉半个圈。两次清晰定位之间，只接受同一处的淡青弧。"""
         # 特效压暗血条时只能维持观察，开始和结束两帧必须看清白面具名称。
         label = frame.locate('white_mask_bar', (620, 666, 846, 756))[0]
@@ -1175,11 +1175,18 @@ class StatueBattle:
         _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
         h, w = arc.shape
         hits = cv2.countNonZero(player_glow(area[y:y+h, x:x+w]) & arc)
+        # 被击退后，紧接着的一帧可能只剩左下角的半圈。即使伤害占比还高，
+        # 也可用刚看清的亮圈定位。中间隔了特效时仍须走低伤复核。
+        if (previous and start == seen and elapsed - seen <= 1.6 and label >= .76
+                and score >= .40 and hits >= 75 and y + h >= 43
+                and abs(x - px) <= 54 and abs(y - py) <= 18):
+            return True
         if score < .29 or hits < (35 if score >= .32 else 45) or y + h < 47:
-            self.mask_arc = previous
+            if low_share:
+                self.mask_arc = previous
             return False
         strong = side == 'left' and label >= .74 and score >= .38 and hits >= 115
-        if previous and abs(x - px) <= 34 and abs(y - py) <= 14:
+        if low_share and previous and abs(x - px) <= 34 and abs(y - py) <= 14:
             if strong:
                 return True
             self.mask_arc = start, elapsed, px, py
@@ -1348,9 +1355,11 @@ class StatueBattle:
                         and elapsed - self.last_progress >= 3 and (attacking_trunk or trunk_arc)
                         and self._trunk_bottom_return(frame, elapsed, trunk_arc, attacking_trunk)):
                     side = edge = 'left'
-                same_arc = (low_share and not attacking_trunk and elapsed - self.last_progress >= 5
+                same_arc = (not attacking_trunk and elapsed - self.last_progress >= 5
                             and (side == 'left' or mask_arc) and (not feet or feet[0] < 285)
-                            and self._mask_corner(frame, elapsed, side, mask_arc))
+                            and self._mask_corner(frame, elapsed, side, mask_arc, low_share=low_share))
+                if same_arc:
+                    side = 'left'
                 if feet and not attacking_trunk and elapsed - self.last_progress >= 5:
                     move = _mask_chase(frame, feet)
                     if move == 'attack':

@@ -1911,6 +1911,26 @@ def mask_first_contact():
     return b
 
 
+@pytest.mark.parametrize('case', ['same', 'ally', 'far', 'late', 'right', 'flash', 'gain', 'trunk', 'center',
+                                  'faint', 'missing'])
+def test_white_mask_rechecks_a_clipped_arc_immediately_after_a_clear_corner(case):
+    battle = StatueBattle()
+    assert battle.step(scene('masked_man'), 2, (433, 72)) is None
+    start = mask_bottom_arc(x=15, y=772, label='statue_trunk_bar' if case == 'trunk' else 'white_mask_bar')
+    assert battle.step(start, 10, (433, 72)) is None
+    f = mask_bottom_arc(x=76 if case == 'far' else 65, y=756,
+                        width=20 if case == 'faint' else 23, teammate=case == 'ally')
+    if case == 'right':
+        f.hsv[764:775, 1360:1410] = (94, 140, 236)
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'center':
+        cv2.ellipse(f.hsv, (650, 568), (84, 28), 0, 0, 360, (92, 110, 238), 11)
+    damage = {'missing': None, 'gain': (433, 75)}.get(case, (433, 72))
+    move = battle.step(f, 12.8 if case == 'late' else 11.08, damage)
+    assert move == ((566, 665, 1290) if case == 'same' else None)
+
+
 @pytest.mark.parametrize('x,y', [(10, 771), (31, 764), (2, 782)])
 @pytest.mark.parametrize('width', [20, 21, 23])
 def test_mask_rechecks_a_partial_lower_arc_between_clear_observations(x, y, width):
