@@ -1450,6 +1450,43 @@ def test_isobu_hidden_claw_waits_for_the_pan_and_rechecks_the_player(case):
         assert move is None
 
 
+@pytest.mark.parametrize('case', ['landed', 'dim', 'ally', 'one-side', 'other', 'ambiguous', 'glare',
+                                  'air', 'shift', 'late', 'hit', 'arrow', 'no-arm', 'no-face'])
+def test_isobu_pan_rechecks_the_previous_feet_when_only_the_lower_arc_survives(case):
+    b, zero = TailBattle(), (433, 0)
+    first = isobu_landing(910, 580, own=(397, 692), case='claw')
+    first.hsv[225:490, :810] = 0
+    first.hsv[288:455, 267:369] = first.hsv[288:455, 567:669] = (170, 80, 157)
+    if case != 'no-face':
+        first.hsv[288:455, 412:524] = (108, 24, 168)
+    b.step(first, 5.83, zero)
+    f = isobu_landing(783, 580, case='arm' if case == 'no-arm' else None)
+    x = 527 if case == 'shift' else 444
+    if case != 'air':
+        for offset in (-25, 25):
+            cv2.rectangle(f.bgr, (x+offset-10, 608), (x+offset+10, 672), (177, 155, 160), -1)
+    arc = markers()['ring'][27:] > 0
+    for cx in (x, 696) if case == 'ambiguous' else (x,):
+        area = f.hsv[694:721, cx-64:cx+64]
+        area[arc] = (110 if case == 'ally' else 94, 163, 174)
+        if case != 'dim':
+            area[arc & (np.indices(arc.shape)[1] >= 110), 2] = 232
+        if case == 'one-side':
+            area[:, :64] = 0
+    if case == 'other':
+        f.feet = 892, 675
+    if case == 'glare':
+        f.hsv[685:704, x-39:x+39, 2] = 247
+    if case == 'arrow':
+        cv2.fillPoly(f.hsv, [np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])], (14, 237, 250))
+    move = b.step(f, 8.3 if case == 'late' else 6.86, (433, 1) if case == 'hit' else zero)
+    if case == 'landed':
+        dx, dy, ms = move
+        assert dx < 328 and dy < 826 and 420 <= ms <= 550
+    else:
+        assert move is None
+
+
 @pytest.mark.parametrize('x,own', [(686, (492, 695)), (725, (552, 677)), (670, (461, 702))])
 def test_isobu_lands_left_of_the_player_before_the_boss_bar_appears(x, own):
     fight = TailBattle()

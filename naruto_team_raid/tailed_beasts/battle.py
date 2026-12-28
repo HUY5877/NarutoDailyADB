@@ -686,6 +686,28 @@ def _isobu_face(frame):
     return center
 
 
+def _isobu_lower_arc(frame, previous):
+    """三尾落地震屏时，本号下排的亮圈会变暗。只复核上一帧完整脚圈附近的下弧。"""
+    if not previous or previous[1] < 660 or frame.feet or verified_squad_feet(frame):
+        return
+    band = frame.hsv[622:749, 212:819]
+    cyan = cv2.inRange(band, (86, 51, 122), (100, 255, 255))
+    ring = markers()['ring']
+    scores = cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    h, w = ring.shape
+    x, y = 212 + u + w // 2, 622 + v + h // 2
+    if score < .36 or abs(x - previous[0]) > 72 or abs(y - previous[1]) > 20:
+        return
+    scores[max(0, v-38):v+39, max(0, u-97):u+98] = 0
+    arc = (cyan[v:v+h, u:u+w] & ring)[h//2:]
+    if (scores.max() < .30 and cv2.countNonZero(arc) >= 410
+            and cv2.countNonZero(arc & player_glow(band[v+h//2:v+h, u:u+w])) >= 22
+            and min(cv2.countNonZero(arc[:, :w//2]), cv2.countNonZero(arc[:, w//2:])) >= 80
+            and band[v+18:v+36, u+25:u+w-25, 2].mean() < 194 and _grounded_host(frame, (x, y))):
+        return x, y
+
+
 class TailBattle(HostBattle):
     """第二阶段可能从任一侧出生，先朝场内靠近再出招。"""
 
@@ -725,7 +747,7 @@ class TailBattle(HostBattle):
             if not prior_target and feet and 354 <= feet[0] < 660 and 620 <= feet[1] <= 740:
                 face = _isobu_face(frame)
                 if face:
-                    self.landing_target = elapsed, face, 595
+                    self.landing_target = elapsed, face, 595, feet
                     return
             move = self._isobu_landing(frame, elapsed, feet, prior_target)
             if move:
@@ -767,14 +789,21 @@ class TailBattle(HostBattle):
             return
         target = x - 468, y + 14
         if score >= .60:
-            self.landing_target = elapsed, *target
-        if not previous or not feet or not (354 <= feet[0] < 660 and 620 <= feet[1] <= 740):
+            self.landing_target = elapsed, *target, None
+        if not previous:
+            return
+        seen, last_x, last_y, prior_feet = previous
+        if not (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - target[0] <= 310
+                and abs(last_y - target[1]) <= 38):
+            return
+        if not feet and score >= .67:
+            feet = _isobu_lower_arc(frame, prior_feet)
+        if not feet or not (354 <= feet[0] < 660 and 620 <= feet[1] <= 740):
             return
         if feet[1] < 650 and not _grounded_host(frame, feet):
             return
-        seen, last_x, last_y = previous
-        if (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - target[0] <= 310
-                and abs(last_y - target[1]) <= 38 and feet[0] - target[0] >= 165):
+        dx = feet[0] - target[0]
+        if dx >= 165 or (prior_feet and dx >= 115 and feet[1] - target[1] >= 80):
             return approach(feet, target)
 
     def _isobu_guard(self, frame, elapsed, feet, previous):
