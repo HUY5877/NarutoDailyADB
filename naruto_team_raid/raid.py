@@ -48,8 +48,24 @@ def _existing_battle(frame):
         return 'ten_tails'
 
 
+def _active_selection(frame, level):
+    """用高亮副本自己的标题和挑战标记复核，不能套用申请副本的难度位置。"""
+    from .limbo.raid import LimboRaid
+    from .pain.raid import PainPractice
+    from .shinobi_war.raid import WarRaid
+    from .tailed_beasts.raid import BeastRaid
+    from .ten_tails.raid import Raid
+
+    for raid in (PainPractice, WarRaid, BeastRaid, Raid, LimboRaid):
+        if raid.level == level:
+            selected = raid.frame_type(frame.bgr)
+            if selected.page == selected.selected_page and selected.challenge_active:
+                return raid.name
+            break
+
+
 class _ExistingRaid(Exception):
-    """已进入申请之前的战场，原地停手，不退队也不回主页。"""
+    """已确认存在其他挑战或重连旧战场，原地停手，不退队也不回主页。"""
 
 
 class _RaidCardCompleted(Exception):
@@ -117,7 +133,7 @@ class TeamRaid:
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
             if self._checking_entry and frame.page == 'notice' and frame.existing_raid_prompt:
-                # 按「确定」会回到原团。新申请保留弹窗，既不接管也不退出旧局。
+                # 「是否返回」会回到原团，「不可挑战」只作告知。两种情况都保留弹窗。
                 raise _ExistingRaid
             if frame.page in pages:
                 return frame
@@ -193,15 +209,22 @@ class TeamRaid:
         previous = None
         while frame.page == 'menu':
             menu = frame.raid_menu
-            if menu and menu.highest < self.level:
-                if menu == previous:
-                    raise RaidUnavailable(frame, '未在列表中显示')
-            elif menu and menu.selected != self.level:
-                self.tap(*self.selection_point)
-                return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+            active = None
+            if menu and menu.selected != self.level:
+                # 切换后原副本的「正在挑战中」会消失。连续两帧确认后保留原选择。
+                if self._checking_entry:
+                    active = _active_selection(frame, menu.selected)
+                if not active and menu.highest >= self.level:
+                    self.tap(*self.selection_point)
+                    return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+                if (menu, active) == previous:
+                    if not active:
+                        raise RaidUnavailable(frame, '未在列表中显示')
+                    LOGGER.info('已确认%s正在挑战中，停止切换到%s', active, self.name)
+                    raise _ExistingRaid
             if self.clock() >= end:
                 raise VisualError(f'{self.name}未能确认团本列表，停止点击')
-            previous = menu
+            previous = menu, active
             self.pause(.9)
             frame = self.wait('menu', self.frame_type.selected_page, timeout=end - self.clock())
         return frame
