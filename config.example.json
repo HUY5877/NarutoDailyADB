@@ -1355,8 +1355,7 @@
     "ten_tails": [
       {
         "type": "handle_ten_tails",
-        "match_wait_seconds": 360,
-        "max_retries": 2
+        "match_wait_seconds": 360
       }
     ],
     "arena_weekly": [

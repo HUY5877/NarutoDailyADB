@@ -53,7 +53,7 @@ def test_removed_from_team_rechecks_the_reward_card_without_spending_twice(compl
     device.screenshot = lambda: reopened if device.taps.count((1845, 537)) == 2 else first
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         result = device.raid().run(360, practice=False)
-    assert '组队失败 1 次、战斗失败 0 次' in caplog.text
+    assert '组队未成功，从奖励卡重新进入，任务剩余' in caplog.text
     assert device.taps[:7] == [
         (1845, 537), (1132, 657), (1693, 900), (780, 680), (1289, 885), (1857, 51), (1845, 537),
     ]

@@ -171,8 +171,11 @@ def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip():
     with pytest.raises(VisualError, match='未在列表中显示'):
         task.collect(short)
     assert not task.client.taps
-    task = raid(Raid, menu('active'), picture('title', 'queue_button', 'back'), short, short)
+    task = raid(Raid, menu('active'), picture('title', 'queue_button', 'back'),
+                home_screen(), home_screen(), short, short, hall(), home_screen(), home_screen(),
+                menu('active'), picture('raid_new_version'))
     task.match = lambda seconds, frame: None
-    with pytest.raises(VisualError, match='未在列表中显示'):
+    with pytest.raises(VisualError, match='更新'):
         task.run(180, practice=False)
-    assert task.client.taps == [(1693, 900)]
+    assert task.client.taps.count((1845, 537)) == 2
+    assert (780, 680) not in task.client.taps
