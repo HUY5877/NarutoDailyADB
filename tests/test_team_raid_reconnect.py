@@ -13,8 +13,8 @@ from naruto_team_raid.ten_tails.raid import Raid
 from test_limbo import stamp
 from test_limbo_raid import fight as limbo_battle
 from test_limbo_raid import selected as limbo_menu
-from test_squad_practice import selected as squad_menu
-from test_ten_tails import Device, combat, dialog, hall, menu, picture, with_reconnect_prompt
+from test_squad_practice import named_home, selected as squad_menu
+from test_ten_tails import Device, combat, dialog, hall, home_screen, menu, picture, with_reconnect_prompt
 
 
 def squad_battle():
@@ -38,17 +38,16 @@ def old_room():
 @pytest.mark.parametrize('source', [squad_map, squad_battle, lambda: combat(2, (1, 0)), old_room])
 def test_new_raid_stops_at_the_entrance_before_acting_on_any_old_battle(cls, source, caplog):
     frame = cls.frame_type(source().bgr)
-    entrance = hall()
-    dev = Device(entrance, picture(), frame, frame)
+    dev = Device(hall(), named_home(), named_home(), named_home(), picture(), frame, frame)
     options = {'difficulty': '修罗'} if cls in (WarRaid, BeastRaid) else {}
     r = cls(dev, lambda: dev.time, dev.sleep, **options)
     r.frame = dev.frame
-    r.member = object()
+    r.member = r.home_member(named_home())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert r.run(360, practice=False) == 'skipped'
-    assert dev.taps == [tuple(round(c * 4 / 3) for c in entrance.hall)]
+    assert dev.taps == [(1857, 51), (1845, 537), (1132, 657)]
     assert not dev.moves and not dev.skills and not dev.connected
-    assert dev.time < 4
+    assert dev.time < 12
     record, = [e for e in caplog.records if e.getMessage() == EXISTING_RAID_MESSAGE]
     events = []
     ProtocolLogHandler(events.append).emit(record)
@@ -59,10 +58,10 @@ def test_new_raid_stops_at_the_entrance_before_acting_on_any_old_battle(cls, sou
 @pytest.mark.parametrize('start', ['initial', 'entered', 'loading'])
 def test_old_battle_can_also_open_directly_or_after_a_slow_load(start):
     old = squad_battle()
-    initial = {'initial': [], 'entered': [menu('active')], 'loading': [hall()] + [picture()] * 34}
+    initial = {'initial': [], 'entered': [menu('active')], 'loading': [home_screen()] + [picture()] * 34}
     dev = Device(*initial[start], old, old)
     assert dev.raid().run(180, practice=False) == 'skipped'
-    assert len(dev.taps) == int(start != 'initial')
+    assert len(dev.taps) == {'initial': 0, 'entered': 1, 'loading': 2}[start]
     assert not dev.moves and not dev.skills
 
 
@@ -93,7 +92,7 @@ def test_normal_selection_then_challenge_can_reenter_an_old_raid_even_when_out_o
 @pytest.mark.parametrize('prompt', [('question', 'cost'), ('no_reward',)])
 def test_zero_tickets_never_confirms_a_fresh_challenge(prompt, caplog):
     chosen = menu('zero_ticket')
-    dev = Device(chosen, dialog(*prompt), chosen, hall(), picture('ninja'))
+    dev = Device(chosen, dialog(*prompt), chosen, hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert dev.raid().run(360, practice=False) == 'skipped'
     assert dev.taps == [(1693, 900), (1133, 680), (167, 1021), (1857, 51)]
@@ -133,8 +132,8 @@ def test_a_single_flash_a_prompt_or_a_menu_does_not_end_a_normal_request(caplog)
     for frame in (with_reconnect_prompt(squad_battle()), menu('active'), dialog('question', 'cost'),
                   picture('squad_pause', 'squad_clock'), picture('map', 'first', 'revive')):
         assert not _existing_battle(frame)
-    dev = Device(hall(), old, picture(), old, menu('one'), dialog('no_reward'),
-                 menu('one'), hall(), picture('ninja'))
+    dev = Device(home_screen(), old, picture(), old, menu('one'), dialog('no_reward'),
+                 menu('one'), hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert dev.raid().run(180, practice=False) == 'skipped'
     assert (1693, 900) in dev.taps and (1133, 680) in dev.taps

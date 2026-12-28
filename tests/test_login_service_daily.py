@@ -211,15 +211,15 @@ def test_selected_raid_uses_the_same_single_task_and_budget(
     deadline = clock() + 1800
     calls = []
 
-    def run(self, seconds, *, practice, max_retries):
+    def run(self, seconds, *, practice):
         assert self.client is session.client and current_execution().deadline == deadline
-        calls.append((self.name, self.difficulty, seconds, practice, max_retries))
+        calls.append((self.name, self.difficulty, seconds, practice))
         return 'cleared'
 
     monkeypatch.setattr(TeamRaid, 'run', run)
     session._logged_in = True
     assert session.run_daily(deadline, on_arena_started=lambda _: pytest.fail('意外进入周胜')) == 1
-    assert calls == [(name, selected, 260, False, 1)]
+    assert calls == [(name, selected, 260, False)]
     assert not commands
 
 

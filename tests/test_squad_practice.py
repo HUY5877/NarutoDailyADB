@@ -13,7 +13,7 @@ from naruto_team_raid.squad_raid import REVIVE, SquadFight
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.vision import markers
 from test_limbo import stamp
-from test_ten_tails import Device, hall, member, picture, with_reconnect_prompt, with_text_input
+from test_ten_tails import Device, hall, home_screen, member, picture, with_reconnect_prompt, with_text_input
 
 RAIDS = (PainPractice, WarPractice, BeastPractice)
 
@@ -59,7 +59,7 @@ def test_practice_needs_the_right_raid_title_even_with_back_and_clear_time(cls, 
 def test_practice_cancels_a_ticket_cost_even_when_the_raid_name_is_obscured(cls):
     chosen = selected(cls, '修罗')
     prompt = scene(cls, 'cost', 'confirm', 'cancel')
-    r = setup_raid(cls, prompt, chosen, hall(), picture('ninja'), mode='修罗')
+    r = setup_raid(cls, prompt, chosen, hall(), home_screen(), mode='修罗')
     assert r.enter(chosen, True) is None
     assert (1133, 680) in r.client.taps and (780, 680) not in r.client.taps
     assert scene(cls, 'confirm', 'cancel').page is None
@@ -105,7 +105,7 @@ def test_select_then_match_only_the_confirmed_difficulty(cls, mode):
     team = scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
     r = setup_raid(cls, selected(cls, other), target, free, lobby(cls, None), lobby(cls, mode),
                    cls.frame_type(member('twelve').bgr), scene(cls, 'skip'), team, action(cls),
-                   won, won, hall(), picture('ninja'), mode=mode)
+                   won, won, hall(), home_screen(), mode=mode)
     assert r.run(100, max_retries=0) == 'cleared'
     assert r.seat == (3, 2)
     assert r.client.taps == [
@@ -170,7 +170,7 @@ def test_beast_shura_collects_existing_completed_missions_without_opening_anothe
     pending = scene(cls, 'mission', 'beast_shura_mission', 'claim')
     stamp(pending, 'claim', (802, 558))
     r = setup_raid(cls, pending, scene(cls, 'claim_dialog', 'collect'), scene(cls, 'completed'),
-                   hall(), picture('ninja'), mode='修罗')
+                   hall(), home_screen(), mode='修罗')
     r.collect(active)
     assert r.client.taps == [(1693, 900), (1121, 419), (780, 680), (1533, 827), (1857, 51)]
     r = setup_raid(cls, mode='修罗')
@@ -182,7 +182,7 @@ def test_beast_shura_collects_existing_completed_missions_without_opening_anothe
 def test_even_after_mode_switch_a_cost_prompt_is_never_accepted():
     cls = WarPractice
     r = setup_raid(cls, selected(cls, '普通'), scene(cls, 'question', 'cost', 'confirm', 'cancel'),
-                   selected(cls, '普通'), hall(), picture('ninja'))
+                   selected(cls, '普通'), hall(), home_screen())
     assert r.enter(selected(cls, '修罗'), True) is None
     assert (780, 680) not in r.client.taps and (1133, 680) in r.client.taps
 
@@ -312,10 +312,11 @@ def test_room_closed_over_fight_blocks_skills_and_requeues_only_once(cls):
     teams = lobby(cls, '修罗')
     start = [selected(cls, '修罗'), free, teams, scene(cls, 'skip')]
     won = victory(cls)
-    home = picture('ninja')
+    home = home_screen()
     r = setup_raid(cls, *start, notice, notice, notice, teams, hall(), home,
-                   *start, won, won, hall(), home, mode='修罗')
+                   named_home(), named_home(), *start, won, won, hall(), home, mode='修罗')
     assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1845, 537)) == 1
     assert r.client.taps.count((960, 679)) == 1
     assert r.client.taps.count((1289, 885)) == 2
     assert r.client.taps.count((173, 1021)) == 1
@@ -346,10 +347,11 @@ def test_sent_back_to_list_after_loading_requeues_and_stops_after_one_win(cls, m
     start = [selected(cls, mode), free, lobby(cls, mode), scene(cls, 'skip')]
     teams = lobby(cls, mode)
     won = victory(cls)
-    home = picture('ninja')
+    home = home_screen()
     r = setup_raid(cls, *start, teams, teams, hall(), home,
-                   *start, action(cls), won, won, hall(), home, mode=mode)
+                   named_home(), named_home(), *start, action(cls), won, won, hall(), home, mode=mode)
     assert r.run(100, max_retries=1) == 'cleared'
+    assert r.client.taps.count((1845, 537)) == 1
     assert r.client.taps.count((1289, 885)) == 2
     assert r.client.taps.count((173, 1021)) == 1
     assert not r.client.connected
@@ -756,18 +758,19 @@ def test_flag_in_second_seat_overrides_order_even_after_two_loading_frames():
 
 
 def named_home(seed=193, dy=0):
-    home = picture('ninja')
+    home = home_screen()
     strokes = np.random.default_rng(seed).integers(0, 2, size=(19, 104), dtype=np.uint8) * 245
     home.bgr[16+dy:35+dy, 226:330] = strokes[..., None]
     return home
 
 
-def test_retry_waits_for_profile_to_slide_in_before_opening_hall():
-    home = picture('ninja')
+def test_retry_waits_for_profile_to_slide_in_before_opening_rewards():
+    home = home_screen()
     ready = named_home()
-    r = setup_raid(WarPractice, home, ready, named_home(), hall(), selected(WarPractice, '普通'))
+    r = setup_raid(WarPractice, home, ready, named_home(), selected(WarPractice, '普通'))
     assert r.select(home).page == 'war'
-    assert r.member.matches_profile(RaidMember.from_home(ready)) and len(r.client.taps) == 2
+    assert r.member.matches_profile(RaidMember.from_home(ready))
+    assert r.client.taps == [(1845, 537), (1132, 657)]
 
 
 @pytest.mark.parametrize('cls', RAIDS)
@@ -779,7 +782,7 @@ def test_first_entry_outside_home_checks_profile_before_squad_practice(cls, star
     first = {'hall': hall(), 'menu': menu, 'selected': chosen}[start]
     exits = [] if start == 'hall' else [hall()]
     free = scene(cls, 'no_reward', 'cancel', 'confirm')
-    r = setup_raid(cls, *exits, home, home, named_home(), hall(), menu, chosen, free,
+    r = setup_raid(cls, *exits, home, home, named_home(), menu, chosen, free,
                    lobby(cls, '修罗'), mode='修罗')
     r.member = None
     assert r.enter(r.select(first), True).page == 'teams'
@@ -792,18 +795,18 @@ def test_first_entry_outside_home_checks_profile_before_squad_practice(cls, star
 def test_squad_retry_does_not_replace_a_confirmed_name_with_a_sliding_profile(cls, dy):
     moved = named_home(dy=dy)
     assert RaidMember.from_home(moved) is not None
-    r = setup_raid(cls, moved, named_home(dy=1), hall(), selected(cls, '普通'))
+    r = setup_raid(cls, moved, named_home(dy=1), selected(cls, '普通'))
     r.confirmed_member = r.member = RaidMember.from_home(named_home())
     assert r.select(moved).page == cls.frame_type.selected_page
     assert r.member is r.confirmed_member
-    assert len(r.client.taps) == 2
+    assert r.client.taps == [(1845, 537), (1132, 657)]
 
 
 @pytest.mark.parametrize('cls', RAIDS)
 def test_squad_first_profile_needs_two_consecutive_aligned_names(cls):
     home = named_home()
     ready = named_home()
-    r = setup_raid(cls, home, picture('ninja'), home, ready)
+    r = setup_raid(cls, home, home_screen(), home, ready)
     r.member = None
     confirmed, member = r._home_profile(named_home(dy=-4))
     assert confirmed is ready and member.matches_profile(RaidMember.from_home(home))
@@ -850,7 +853,7 @@ def test_squad_retry_can_only_reuse_a_template_that_identified_a_damage_row(dama
 
 def test_squad_new_run_cannot_inherit_a_previous_confirmed_profile():
     r = setup_raid(BeastPractice, scene(BeastPractice, 'mission', 'beast_shura_mission'),
-                   hall(), *[picture('ninja')] * 18)
+                   hall(), *[home_screen()] * 18)
     r.member = r.confirmed_member = RaidMember.from_home(named_home())
     with pytest.raises(VisualError, match='当前任务未完成'):
         r.run(180)
@@ -870,7 +873,7 @@ def test_first_entry_does_not_leave_an_active_squad_challenge():
 
 
 def test_no_profile_returns_without_opening_any_room():
-    home = picture('ninja')
+    home = home_screen()
     r = setup_raid(WarPractice, *[home] * 16)
     with pytest.raises(VisualError, match='昵称'):
         r.select(home)

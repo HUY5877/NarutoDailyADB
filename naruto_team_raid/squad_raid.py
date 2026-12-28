@@ -303,8 +303,8 @@ class SquadRaid(TeamRaid):
             frame = self.wait('home', timeout=3)
 
     def select(self, frame):
-        # 从大厅或选关页接手新任务时，还没有用来定位本号的昵称。
-        if (self.member is None and frame.page in ('hall', 'menu', self.frame_type.selected_page)
+        # 从选关页接手新任务时，还没有用来定位本号的昵称。
+        if (self.member is None and frame.page in ('menu', self.frame_type.selected_page)
                 and (self._checking_entry or not frame.challenge_active)):
             self.return_home(frame)
             frame = self.wait('home')
@@ -336,10 +336,10 @@ class SquadRaid(TeamRaid):
             raise VisualError('未确认难度或挑战状态已变化，停止操作')
         return super().enter(frame, practice, retry=retry)
 
-    def run(self, seconds, *, practice=True, max_retries=2):
+    def run(self, seconds, *, practice=True, max_retries=None):
         self._check_mode(practice)
         try:
-            return super().run(seconds, practice=practice, max_retries=max_retries)
+            return super().run(seconds, practice=practice)
         finally:
             # 只在这一轮自动重试之间保留昵称，不带到下次任务。
             self.member = self.confirmed_member = None

@@ -75,7 +75,7 @@ def test_practice_resumes_an_existing_battle_without_matching_or_confirming_agai
     stamp(ready, 'map', (970, 120))
     ring(ready, 1012, 256)
     victory = screen('limbo_result', 'clear_time', 'back')
-    r = raid(selected(), ready, ready, fight(), fight(), victory, victory, hall(), screen('ninja'))
+    r = raid(selected(), ready, ready, fight(), fight(), victory, victory, hall(), screen('home_fixed', 'rewards'))
     assert r.run(180, practice=True) == 'cleared'
     assert r.client.skills > 0
     assert r.client.taps == [(1693, 900), (173, 1021), (1857, 51)]
@@ -83,7 +83,7 @@ def test_practice_resumes_an_existing_battle_without_matching_or_confirming_agai
 
 def test_resume_needs_consecutive_battle_frames_and_never_bypasses_a_cost_prompt():
     r = raid(selected(), fight(), screen('limbo_question', 'cost', 'confirm', 'cancel'),
-             selected(), hall(), screen('ninja'))
+             selected(), hall(), screen('home_fixed', 'rewards'))
     assert r.run(180, practice=True) == 'skipped'
     assert (1133, 680) in r.client.taps and (780, 680) not in r.client.taps
     assert r.client.skills == 0
@@ -96,11 +96,13 @@ def test_paid_raid_handles_late_panel_and_collects_just_once():
     r = raid(
         LimboFrame(menu().bgr), selected('one'), screen('limbo_question', 'cost', 'confirm', 'cancel'),
         lobby(), lobby(), mission(), mission(), lobby(), member(), screen('skip'), attack, attack, victory, victory,
-        hall(), selected('active'), lobby(), pending, pending, screen('claim_dialog', 'collect'),
-        screen('completed'), hall(), screen('ninja'),
+        hall(), screen('home_fixed', 'rewards'), screen('home_fixed', 'rewards'),
+        selected('active'), lobby(), pending, pending, screen('claim_dialog', 'collect'),
+        screen('completed'), hall(), screen('home_fixed', 'rewards'),
     )
     assert r.run(180, practice=False, max_retries=0) == 'cleared'
     assert r.client.skills > 0 and not r.client.connected
+    assert r.client.taps.count((1845, 537)) == r.client.taps.count((1132, 657)) == 1
     assert r.client.taps.count((780, 680)) == 2  # 一张券，一次一键领取
     assert r.client.taps.count((1513, 580)) == 1
     assert r.client.taps.count((1289, 885)) == 2
@@ -111,7 +113,7 @@ def test_paid_raid_handles_late_panel_and_collects_just_once():
 @pytest.mark.parametrize('reopen', [False, True])
 def test_pending_final_reward_skips_queue_and_ticket_even_with_zero_left(reopen):
     opening = [selected('active')] if reopen else []
-    r = raid(*opening, mission(2), screen('completed'), hall(), screen('ninja'))
+    r = raid(*opening, mission(2), screen('completed'), hall(), screen('home_fixed', 'rewards'))
     assert r.run(60, practice=False) == 'claimed'
     assert (780, 680) not in r.client.taps
     assert (1289, 885) not in r.client.taps
@@ -135,7 +137,7 @@ def test_partial_rewards_do_not_replace_final_stage_or_consume_ticket():
 
 @pytest.mark.parametrize('prompt', [('limbo_question', 'cost'), ('no_reward',)])
 def test_no_second_challenge_after_victory(prompt):
-    r = raid(screen('confirm', 'cancel', *prompt), selected('one'), hall(), screen('ninja'))
+    r = raid(screen('confirm', 'cancel', *prompt), selected('one'), hall(), screen('home_fixed', 'rewards'))
     with pytest.raises(VisualError, match='二次挑战'):
         r.collect(selected('active'))
     assert r.client.taps == [(1693, 900), (1133, 680), (167, 1021), (1857, 51)]
@@ -143,10 +145,10 @@ def test_no_second_challenge_after_victory(prompt):
 
 def test_practice_refuses_ticket_and_retry_requires_active_challenge():
     r = raid(selected('one'), screen('confirm', 'cancel', 'limbo_question', 'cost'),
-             selected('one'), hall(), screen('ninja'))
+             selected('one'), hall(), screen('home_fixed', 'rewards'))
     assert r.run(60, practice=True) == 'skipped'
     assert (780, 680) not in r.client.taps
-    r = raid(hall(), screen('ninja'))
+    r = raid(hall(), screen('home_fixed', 'rewards'))
     with pytest.raises(VisualError, match='仍在挑战中'):
         r.enter(selected('one'), practice=False, retry=True)
     assert (1693, 900) not in r.client.taps

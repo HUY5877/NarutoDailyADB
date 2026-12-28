@@ -190,7 +190,7 @@ class ActionRunner:
                         asset_root=self.asset_root, sleep=self.sleep,
                     )
                 elif action_type == "handle_ten_tails":
-                    # 复用已有配置中的匹配时限和重试次数，旧命令默认十尾人柱力。
+                    # 各档共用单轮匹配时限，旧命令默认十尾人柱力。
                     if mode == 'ten_tails':
                         handle_ten_tails(self.client, action, sleep=self.sleep)
                     else:

@@ -101,7 +101,7 @@ def test_interrupted_raid_settlement_rechecks_screen_without_repeating_input(liv
         return 0, png(cv2.resize(frame.bgr, (1920, 1080), interpolation=cv2.INTER_NEAREST)), b''
 
     responses = iter([full(screen('victory', 'clear_time', 'back')), (exit_code, b'', b''),
-                      full(hall()), full(screen('ninja'))])
+                      full(hall()), full(screen('home_fixed', 'rewards'))])
     events = []
 
     def read(command):

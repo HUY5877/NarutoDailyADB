@@ -20,6 +20,7 @@ from uuid import UUID
 from naruto_daily.common.execution import DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
 from naruto_team_raid import RaidGameExited, RaidLoginChoiceRequired
+from naruto_team_raid.settlement import settlement_reporting
 
 from .log_events import forward_task_logs
 from .user_options import parse_user_options, task_timeout_seconds
@@ -379,6 +380,13 @@ def main(
             _send(output_stream, {"type": "logged_in"})
 
             phase = "daily"
+            if (user_options.get('mainTask') == 'team_raid' and not local_raid
+                    and message.get('notifyRaidSettlement') is True):
+                log_context.enter_context(settlement_reporting(
+                    lambda jpeg: _send(output_stream, {
+                        'type': 'raid_settlement', 'jpeg': base64.b64encode(jpeg).decode('ascii'),
+                    }),
+                ))
             with redirect_stdout(sys.stderr):
                 if user_options.get('mainTask') == 'arena_weekly':
                     def arena_started(battle_deadline):
@@ -389,9 +397,9 @@ def main(
                 elif local_raid:
                     try:
                         action_count = daily_session.run_daily(deadline)
-                    except RaidGameExited as error:
+                    except RaidGameExited:
                         # 仅本机无奖励练习重登一次，不换实例、不续期、不重复上报登录结果。
-                        cutoff = daily_session.reserve_raid_retry(deadline, battle_retries=error.battle_retries)
+                        cutoff = daily_session.reserve_raid_retry(deadline)
                         if cutoff is None:
                             raise
                         local_auth = read_authorization(message.get('captureUserId'), login_type, user_options, clock())

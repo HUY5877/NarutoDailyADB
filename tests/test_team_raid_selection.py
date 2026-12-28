@@ -9,7 +9,7 @@ from naruto_team_raid.shinobi_war.raid import WarPractice
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.vision import ORIGINS, RaidMenu
-from test_ten_tails import Device, dialog, hall, menu, picture
+from test_ten_tails import Device, dialog, hall, home_screen, menu, picture
 
 
 ROWS = {110: 'pain_selected', 130: 'war_selected', 140: 'beast_selected',
@@ -46,7 +46,7 @@ def raid(cls, *frames):
 def test_missing_raid_exits_without_tapping_a_row_or_spending(cls, highest, practice, caplog):
     view = listing(cls, highest)
     assert view.raid_menu == RaidMenu(110, highest)
-    task = raid(cls, view, listing(cls, highest), hall(), picture('ninja'))
+    task = raid(cls, view, listing(cls, highest), hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert task.run(180, practice=practice) == 'skipped'
     assert task.client.taps == BACK
@@ -87,7 +87,7 @@ def test_incomplete_rows_and_popups_do_not_prove_unavailability():
 @pytest.mark.parametrize('selected,reason,point', [(110, '未能选中', (247, 637)), (150, '未能开启挑战', (1693, 900))])
 def test_unchanged_menu_never_confirms_a_ticket_or_repeats_input(selected, reason, point, caplog):
     view = listing(Raid, 160, selected)
-    task = raid(Raid, hall(), picture('ninja'))
+    task = raid(Raid, hall(), home_screen())
     task.frame = lambda: task.client.frame() if BACK[0] in task.client.taps else view
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert task.run(180, practice=False) == 'skipped'
@@ -97,7 +97,7 @@ def test_unchanged_menu_never_confirms_a_ticket_or_repeats_input(selected, reaso
 
 def test_late_ticket_prompt_and_unknown_dialog_are_not_skipped_as_locked():
     selected = listing(Raid, 160, 150)
-    task = raid(Raid, selected, *[selected] * 24, dialog('question', 'cost'), selected, hall(), picture('ninja'))
+    task = raid(Raid, selected, *[selected] * 24, dialog('question', 'cost'), selected, hall(), home_screen())
     assert task.run(180, practice=True) == 'skipped'
     assert task.client.taps == [(1693, 900), (1133, 680), *BACK]
     task = raid(Raid, selected, dialog(), *[selected] * 30)
@@ -116,7 +116,7 @@ def test_short_level_notice_after_one_confirmation_skips_without_matching(cls, c
     prompt = 'limbo_question' if cls is LimboRaid else 'question'
     popup = cls.frame_type(dialog(prompt, 'cost').bgr)
     blocked = selected('level_below', 'system_locked')
-    task = raid(cls, selected(), popup, popup, blocked, selected(), hall(), picture('ninja'))
+    task = raid(cls, selected(), popup, popup, blocked, selected(), hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert task.run(180, practice=False) == 'skipped'
     assert task.client.taps == [(1693, 900), (780, 680), *BACK]
@@ -171,8 +171,11 @@ def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip():
     with pytest.raises(VisualError, match='未在列表中显示'):
         task.collect(short)
     assert not task.client.taps
-    task = raid(Raid, menu('active'), picture('title', 'queue_button', 'back'), short, short)
+    task = raid(Raid, menu('active'), picture('title', 'queue_button', 'back'),
+                home_screen(), home_screen(), short, short, hall(), home_screen(), home_screen(),
+                menu('active'), picture('raid_new_version'))
     task.match = lambda seconds, frame: None
-    with pytest.raises(VisualError, match='未在列表中显示'):
+    with pytest.raises(VisualError, match='更新'):
         task.run(180, practice=False)
-    assert task.client.taps == [(1693, 900)]
+    assert task.client.taps.count((1845, 537)) == 2
+    assert (780, 680) not in task.client.taps
