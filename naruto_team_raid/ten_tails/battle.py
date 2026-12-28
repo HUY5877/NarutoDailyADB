@@ -274,6 +274,10 @@ class Battle(SixPlayerBattle):
             LOGGER.info('十尾人柱力第 %d 阶段，第 %d 行第 %d 列', stage, pos[1] + 1, pos[0] + 1)
             self.raid.pause(.4)
             return
+        # 倒地回营时小地图先切换，画面还在观战。把第一步长推留给真正回营后的本号。
+        if stage == 3 and pos == (3, 3) and self.previous == (4, 4) and frame.attack_button:
+            self.raid.pause(.35)
+            return
         way = direction(frame, stage, pos)
         if way == 'wait':
             # 箭头闪烁时保留上次的移动次数，不能重放出生点的大步移动。

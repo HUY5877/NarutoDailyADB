@@ -1789,6 +1789,21 @@ def test_last_row_keeps_short_step_without_clear_lower_lane(case):
     assert travel(frame, 3, pos, previous, 'right', 1, member)[2] < 1400
 
 
+@pytest.mark.parametrize('name_x, bright, long_step', [(382, True, True), (524, True, False), (382, False, False)])
+def test_last_row_can_cross_when_name_and_real_ring_agree(name_x, bright, long_step):
+    member = RaidMember(np.random.default_rng(47).integers(0, 255, (29, 143), dtype=np.uint8))
+    frame = combat(3, (2, 4), 'guide', fist=False)
+    frame.bgr[324:356, name_x:name_x+157] = member.map_name[:, :, None]
+    if bright:
+        cv2.ellipse(frame.bgr, (427, 668), (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    else:
+        frame.feet = (427, 668)
+    assert frame.feet
+    step = travel(frame, 3, (2, 4), (1, 4), 'right', 1, member)
+    assert (step[2] >= 1900) == long_step
+    assert travel(frame, 3, (2, 4), (1, 4), 'right', 2, member)[2] < 1400
+
+
 def test_last_row_long_crossing_requires_a_lower_left_combat_spawn():
     f = combat(3, (1, 4))
     f.feet = (219, 753)
@@ -4171,6 +4186,18 @@ def test_fire_faint_glow_needs_consecutive_unambiguous_views(case):
               'new_scroll': dict(tx=907), 'other_row': dict(ty=556)}
     battle.fight(faint_fire_glow(case=case, **change.get(case, {})), None)
     assert not device.moves and not device.taps
+
+
+def test_return_from_boss_keeps_camp_opener_until_spectator_view_ends():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    camp = (3, 3)
+    for _ in range(3):
+        battle.step(combat(3, camp), 3, camp, None)
+    assert not device.moves and not device.taps
+    battle.step(combat(3, camp, 'members', fist=False), 3, camp, None)
+    assert device.moves == [(328, 826, 603, 945, 2402)]
 
 
 def test_already_covered_at_start_never_chases_another_scroll():
