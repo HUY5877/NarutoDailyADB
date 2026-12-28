@@ -377,6 +377,30 @@ def _split_ring(frame, *, right_exit=False):
         return x + 72, y + 509
 
 
+def _split_up_from_lower_gate(frame):
+    """分裂体房镜头横移时，上门可能被小地图挡住。这个房间的上门在下门右侧约 635 像素。"""
+    if frame.impact_flash:
+        return
+    green = cv2.inRange(frame.hsv[550:618, 364:716], (35, 70, 143), (84, 255, 255))
+    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((4, 4), np.uint8))
+    arrows = [364 + int(x + w // 2) for x, y, w, h, size in cv2.connectedComponentsWithStats(green)[2][1:]
+              if 19 <= w <= 28 and 23 <= h <= 34 and 195 <= size <= 410]
+    if len(arrows) != 1:
+        return
+    x = arrows[0]
+    gate = cv2.inRange(frame.hsv[623:807, x-70:x+70], (90, 50, 170), (115, 255, 255))
+    left, _, width, height = cv2.boundingRect(gate)
+    if not (100 <= width <= 130 and height >= 156 and abs(left + width // 2 - 70) <= 9
+            and cv2.countNonZero(gate) >= 7800):
+        return
+    target = x + 635
+    if not 1008 <= target <= 1210 and not frame.near_blue_door(target, 568):
+        return
+    feet = verified_squad_feet(frame)
+    if feet and 45 <= target - feet[0] <= 390 and 570 <= feet[1] <= 710:
+        return steer(target - feet[0], 568 - feet[1])
+
+
 def _camp_right_gate(frame):
     """二阶段出生在营地右半边时，侧门和它左边的绿箭头会一起出现在画面中间。"""
     blue = cv2.inRange(frame.hsv[405:716], (90, 50, 170), (115, 255, 255))
@@ -513,6 +537,10 @@ def travel(frame, stage, pos, previous, way, attempt, member=None):
         if not attempt and not feet:
             return 605, 963, 1070
     if stage == 2 and pos in ((1, 2), (1, 1)) and way == 'up' and frame.attack_button:
+        if not target and pos == (1, 2) and attempt:
+            correction = _split_up_from_lower_gate(frame)
+            if correction:
+                return correction
         # 分裂体打完后仍是远景。站在门边时常规脚圈认不出，按本号的小亮圈微调。
         if not target and pos == (1, 1):
             target = frame.split_boss_gate()

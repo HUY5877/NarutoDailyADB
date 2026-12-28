@@ -1594,6 +1594,36 @@ def _split_circle(image, center, *, left_hidden=False):
         image[y-31:y+32, x-77:x+8] = 0
 
 
+@pytest.mark.parametrize('case', ['covered', 'far', 'no-door', 'no-arrow', 'too-small', 'two-doors',
+                                  'flash', 'other-room', 'ally', 'visible', 'first', 'no-upper'])
+def test_split_up_exit_uses_the_lower_gate_after_the_camera_moves(case):
+    pos = (1, 1) if case == 'other-room' else (1, 2)
+    image = combat(2, pos).bgr
+    x = 625 if case in ('far', 'no-upper') else 505
+    for center in ([415, 625] if case == 'two-doors' else [x]):
+        if case != 'no-arrow':
+            arrow = np.array([(center - 11, 570), (center + 11, 570), (center, 597)])
+            cv2.fillConvexPoly(image, arrow, (30, 240, 30))
+        if case != 'no-door':
+            axes = (40, 40) if case == 'too-small' else (58, 104)
+            cv2.ellipse(image, (center, 721), axes, 0, 0, 360, (234, 158, 62), -1)
+    if case == 'visible':
+        image[319:349, 867:889] = (30, 240, 30)
+    if case == 'far':
+        cv2.ellipse(image, (1260, 470), (53, 99), 0, 0, 360, (234, 158, 62), -1)
+    if case != 'ally':
+        _split_circle(image, (1034, 608))
+    f = Frame(image)
+    f.feet = None if case == 'far' else (1034, 608)
+    if case == 'flash':
+        f.impact_flash = True
+    cmd = travel(f, 2, pos, None, 'up', 0 if case == 'first' else 5)
+    if case in ('covered', 'far'):
+        assert cmd[0] > 328 and cmd[1] < 826 and 150 <= cmd[2] <= 460
+    else:
+        assert cmd[0] < 328
+
+
 @pytest.mark.parametrize('arrow_y, feet', [(331, (484, 636)), (351, (635, 580)), (351, (979, 562))])
 def test_split_blue_door_prefers_the_unique_bright_ring_over_light_at_the_gate(monkeypatch, arrow_y, feet):
     image = combat(2, (1, 2)).bgr
