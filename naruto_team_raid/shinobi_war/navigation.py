@@ -50,9 +50,63 @@ def _attempts_exhausted(frame):
             and int(one.sum(axis=0).max()) >= 10)
 
 
+def _covered_fuguki(frame):
+    """队员称号常挡住西瓜山名牌中部。用再不斩校对位置，仍需本牌文字和两侧金边。"""
+    anchor = plate(frame, 'war_zabuza', .70)
+    if not anchor:
+        return
+    score, (x, y) = plate_score(frame, 'war_fuguki')
+    # 两块名牌等宽，同一张地图上中心相距 237 像素，高差 8 像素。
+    if (score < .30 or abs(anchor[0] - x - 237) > 2 or abs(anchor[1] - y - 8) > 2
+            or not 145 <= x <= 1305 or abs(y - 221) > 5):
+        return
+    label = markers()['war_fuguki']
+    h, w = label.shape
+    top, left = y - h//2, x - w//2
+    box = frame.mask[top:top+h, left:left+w]
+    head = cv2.matchTemplate(box[:43], label[:43], cv2.TM_CCOEFF_NORMED)[0, 0]
+    if head < .78:
+        tail = cv2.matchTemplate(box[-54:-8], label[-54:-8], cv2.TM_CCOEFF_NORMED)[0, 0]
+        if head < .55 or tail < .68:
+            return
+    edges = cv2.inRange(frame.hsv[top:top+h, x-29:x+30], (11, 82, 70), (36, 255, 245))
+    columns = (edges > 0).sum(axis=0)
+    sides = columns[:12].max(), columns[-12:].max()
+    if min(sides) >= 50 and max(sides) >= 85:
+        return x, y
+
+
+def _full_swordsman(frame, squad):
+    """只剩西瓜山、鬼灯满月时，两支友队正在挑战同一人就已满员。"""
+    rows = cv2.inRange(frame.hsv[52:218, 140:322], (12, 112, 111), (36, 255, 255))
+    seen = {}
+    for i in range(4):
+        if i + 1 == squad:
+            continue
+        line = rows[44*i:44*i + 34]
+        # 「挑战」加三或四个字。残缺行、右侧混入地图文字时不判满。
+        ink = [cv2.countNonZero(line[:, x:x+25]) for x in range(12, 162, 25)]
+        if min(ink[:5]) < 165 or cv2.countNonZero(line[:, 163:171]) >= 63:
+            continue
+        if 106 <= ink[5] < 165:
+            continue
+        target = 2 if ink[5] < 106 else 3
+        end = 137 if target == 2 else 162
+        # 只比对目标名字，排除每行都有的「挑战」，允许上下左右少许偏移。
+        for other in seen.setdefault(target, []):
+            if cv2.matchTemplate(line[:, 55:end+5], other, cv2.TM_CCOEFF_NORMED).max() >= .81:
+                return target
+        seen[target].append(line[3:31, 61:end])
+
+
 def _swordsmen(frame, squad, attempt):
     # 顶部尚未变暗的头像是可以选择的忍者。不同队伍从不同目标开始找。
     alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]
+    full = None
+    if not any(alive[:2]) and any(alive[2:]):
+        full = _full_swordsman(frame, squad)
+        if full is not None:
+            alive[full] = False
     if not any(alive):
         return None
     for offset in range(4):
@@ -65,6 +119,12 @@ def _swordsmen(frame, squad, attempt):
                     # 名牌下端容易被称号挡住，仅识别上方两个字。
                     point = point[0], point[1] + 47
                 return name, point
+    if alive[2]:
+        point = _covered_fuguki(frame)
+        if point:
+            return '西瓜山', point
+        if full == 3 and plate(frame, 'war_mangetsu', .65):
+            return '找西瓜山', (44, 826, 1150)
     if alive[-1] and not alive[1] and attempt % 3 != 2:
         return '找鬼灯', (610, 826, 1130)
     return '找忍刀七人众', (600 if attempt % 2 == 0 else 44, 826, 1150)

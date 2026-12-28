@@ -229,6 +229,14 @@ class RaidMember:
         columns = heights >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            # 奥义大字也可能从条尾一直盖到百分号，露出的橙条看似连续。
+            # 同时看到大片黑白笔画且百分号消失时，等下一帧，避免把恢复满条当成新伤害。
+            if width < 180 and frame.attack_button:
+                end = frame.bgr[y-7:y+46, 32+width:96+width]
+                if (cv2.countNonZero(cv2.inRange(end, (220, 220, 220), (255, 255, 255))) >= 650
+                        and cv2.countNonZero(cv2.inRange(end, (0, 0, 0), (27, 27, 27))) >= 340
+                        and _match(digits[:, 37:], markers()['zero_damage'][:, 37:])[0] < .65):
+                    return None
             # 奥义文字会遮住橙条中间一段。允许边缘有少量杂点，明显断开的条等下一帧。
             if columns[width + 3:].any():
                 if not teammate or not frame.attack_button:
@@ -267,7 +275,7 @@ class RaidMember:
 
 
 class LowDamageWatch:
-    """按同帧三条橙条的总长估算本号占比。持续偏低只触发复查，不能据此认定打空。"""
+    """按同帧排行橙条的总长估算本号占比。持续偏低只触发复查，不能据此认定打空。"""
 
     def __init__(self):
         self.share = None
@@ -292,6 +300,35 @@ class LowDamageWatch:
         return not (_orange_heights(tail) >= 4).any()
 
     @staticmethod
+    def _last_row_negligible(frame, row):
+        """只供第二名计算占比上界，不能据此把末名判为零伤。"""
+        area = frame.bgr[row+25:row+35, 32:221].astype(np.int16)
+        heights = _orange_heights(area)
+        if (heights[1:] >= 4).any():
+            return False
+        if cv2.countNonZero(frame.mask[row:row+21, 174:217]) < 40:
+            return heights[0] < 4
+        # 末名占比降到百分之一左右时，数字还在，橙条只剩首列或已短到不显示。
+        # 要求看清百分号和数字区域，整条消失时还要确认开头的“0.”。
+        digits = frame.mask[row-4:row+26, 161:229]
+        zero = markers()['zero_damage']
+        score, x, y = _match(digits[:, 37:], zero[:, 37:])
+        if score < .86 or abs(x - 8) > 2 or abs(y - 6) > 2:
+            return False
+        if 200 <= cv2.countNonZero(digits) <= 450:
+            if heights[0] >= 6:
+                return True
+            if heights[0] < 4 and _match(digits[y:y+zero.shape[0], x:x+16], zero[:, :16])[0] >= .85:
+                return True
+        # 末名显示 0.51% 等窄数字时，百分号不动，“0.”向右移四像素。
+        # 场景中的亮色会透过数字周围，只在橙条完全消失时复核文字黑边内的笔画。
+        if heights[0] >= 4 or score < .89:
+            return False
+        body = digits[y+1:y+17, x:x+zero.shape[1]]
+        return (210 <= cv2.countNonZero(body) <= 390
+                and any(_match(body[:, dx:dx+16], zero[1:17, :16])[0] >= .84 for dx in (0, 4)))
+
+    @staticmethod
     def _share(frame, damage):
         if not damage or damage[0] not in _DAMAGE_ROWS[1:] or not 0 < damage[1] < 96:
             # 第一名的橙条总是满格。零伤由开场逻辑单独处理。
@@ -300,6 +337,13 @@ class LowDamageWatch:
         for row in _DAMAGE_ROWS:
             bar = damage if damage[0] == row else RaidMember._bar_at(frame, row, teammate=True)
             if not bar:
+                # 队员离开或末名橙条过短时，前两条给出占比上界。
+                # 上界也低于两成才计入低伤观察，第一行或本号缺失仍然中断。
+                if (row == _DAMAGE_ROWS[2] and damage[0] == _DAMAGE_ROWS[1]
+                        and widths[0] >= 180 and 4 * damage[1] < widths[0]
+                        and frame.attack_button and not frame.impact_flash
+                        and LowDamageWatch._last_row_negligible(frame, row)):
+                    return damage[1] / sum(widths)
                 return
             widths.append(bar[1])
         # 加载占位、排名切换和特效遮挡时不估算。

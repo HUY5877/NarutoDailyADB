@@ -10,7 +10,7 @@ from .member import player_defeated
 from .raid import TeamRaid
 from .squad import waiting_for_result
 from .squad_battle import SquadBattle
-from .tailed_beasts.battle import boss_notice, can_revive, revive_window
+from .tailed_beasts.battle import boss_notice, can_revive, final_stage, revive_window, second_stage
 from .vision import live_frames
 
 LOGGER = logging.getLogger('naruto_daily')
@@ -38,16 +38,25 @@ class SquadFight(Combat):
         self.battle = None
         self.dead = self.reported_damage = False
 
+    def _set_phase(self, phase):
+        if not phase or phase == self.phase or phase + 1 >= self.raid.final_step:
+            return
+        if self.level == 140 and self.phase:
+            # 队长可直接开下一阶段的小战。过场残留的旧地图不能让进度回退。
+            if phase < self.phase:
+                return
+            if self.dead or (self.battle and self.battle.strategy is not None):
+                self._reset_battle()
+        self.phase = phase
+        self.raid.progress(phase + 1, '%s进入第 %d 阶段', self.raid.name, phase)
+
     def map_step(self, frame):
         # 别队先击退目标时，小战可能直接回图，没有本队结算页。
         if self.battle and not self.reported_damage and not self.zero_at_stop and self.zero_since is not None:
             LOGGER.info('%s·%s返回地图，最后一次读到本号伤害为 0.00%%，未确认结算',
                         self.raid.name, self.battle.target)
         self._reset_battle()
-        phase = map_phase(frame)
-        if phase and phase != self.phase and phase + 1 < self.raid.final_step:
-            self.phase = phase
-            self.raid.progress(phase + 1, '%s进入第 %d 阶段', self.raid.name, phase)
+        self._set_phase(map_phase(frame))
         flag, squad = self.raid.member.map_role(frame)
         action = self.captain.step(frame, self.clock(), flag, squad)
         if not action:
@@ -114,9 +123,14 @@ class SquadFight(Combat):
             self.zero_at_stop = True
 
     def fight(self, frame, tap):
-        if self.phase is None:  # 开局可能直接进小战，之后才首次显示地图。
-            self.phase = 1
-            self.raid.progress(2, '%s进入第 1 阶段', self.raid.name)
+        # 没看到选关地图时，用尾兽战场的任务栏纠正进度，阵亡提示也应属于当前阶段。
+        phase = self.phase or 1
+        if self.level == 140 and phase < 3:
+            if second_stage(frame):
+                phase = 2
+            elif final_stage(frame):
+                phase = 3
+        self._set_phase(phase)
         self.captain.battle()
         # 左上角是自己。底部红叉也会在击败敌人时出现，不能据此锁死下一轮。
         if not self.dead and player_defeated(frame):
@@ -137,8 +151,9 @@ class SquadFight(Combat):
                 LOGGER.info('%s·%s，开场 %.1f 秒走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
                             self.raid.name, self.battle.target, now - self.started, *move)
             elif self.battle.damage_watch.active:
-                LOGGER.info('%s·%s，本号伤害占比估计 %.1f%%，复查后走位，摇杆终点 (%d, %d)，持续 %d 毫秒',
-                            self.raid.name, self.battle.target, self.battle.damage_watch.share * 100, *move)
+                LOGGER.info('%s·%s，本号伤害占比估计 %.1f%%，%s，摇杆终点 (%d, %d)，持续 %d 毫秒',
+                            self.raid.name, self.battle.target, self.battle.damage_watch.share * 100,
+                            self.battle.mechanic_move or '复查后走位', *move)
             self.raid.pause(.22)
         else:
             self.attack(tap)
@@ -164,7 +179,7 @@ class SquadFight(Combat):
     def run(self):
         last_seen = self.clock()
         with live_frames(self.raid) as read, self.client.battle_taps(SKILLS) as tap:
-            while self.clock() - last_seen < 126:
+            while self.observing_battle(last_seen, 126):
                 frame = read()
                 if self.wait_for_network(frame):
                     continue
@@ -196,7 +211,8 @@ class SquadFight(Combat):
                         self.settling = False
                 if frame.stage and frame.page != 'notice':
                     last_seen = self.clock()
-                    self.reconnecting = False
+                    self.network_notice = None
+                    self.raid.fought = True
                     if frame.stage == 'map':
                         self.map_step(frame)
                     else:

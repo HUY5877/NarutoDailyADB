@@ -10,6 +10,13 @@ LOGGER = logging.getLogger('naruto_daily')
 SKILLS = ((1500, 960), (1535, 750), (1725, 650), (1715, 885))
 
 
+def boss_health_bar(frame):
+    bar = frame.bgr[749:757, 269:810]
+    colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
+    if cv2.countNonZero(colored) >= colored.size * .88:
+        return bar
+
+
 class HealthWatch:
     """按首领血条颜色判断是否连续打空，只保存均值。"""
 
@@ -18,9 +25,8 @@ class HealthWatch:
         self.since = self.seen = 0
 
     def stalled(self, frame, elapsed):
-        bar = frame.bgr[749:757, 269:810]
-        colored = cv2.inRange(bar, (0, 18, 170), (110, 227, 255))
-        if cv2.countNonZero(colored) < colored.size * .88:
+        bar = boss_health_bar(frame)
+        if bar is None:
             self.value = None
             return False
         # 血条在红、橙、黄之间逐层变化，绿色通道可以区分这三种颜色。
@@ -36,21 +42,32 @@ class Combat:
         self.raid = raid
         self.client = raid.client
         self.clock = raid.clock
-        self.reconnecting = False
+        self.network_notice = None
+
+    def observing_battle(self, last_seen, local_timeout):
+        # 正式任务保留战斗上下文等转场和网络恢复，不能因局部静默时间到期而退出旧战场。
+        check_execution()
+        return self.raid.formal or self.clock() - last_seen < local_timeout
 
     def wait_for_network(self, frame):
-        if frame.page != 'notice' or not frame.reconnect_prompt:
+        if frame.page != 'notice':
             return False
-        if not self.reconnecting:
-            LOGGER.warning('%s检测到游戏网络重连提示，暂停操作，等待恢复', self.raid.name)
-            self.reconnecting = True
-        # 保留战斗原有的无操作时限。弹窗背后可能仍有小地图、技能或结算按钮。
+        if frame.reconnect_prompt:
+            notice = '网络重连提示'
+        elif frame.server_timeout:
+            notice = '服务器响应超时提示'
+        else:
+            return False
+        if self.network_notice != notice:
+            LOGGER.warning('%s检测到游戏%s，暂停操作，等待恢复', self.raid.name, notice)
+            self.network_notice = notice
+        # 弹窗背后可能仍有小地图、技能或结算按钮，等待它自行消失。
         self.raid.pause(.8)
         return True
 
     def check_network_timeout(self):
-        if self.reconnecting:
-            raise VisualError(f'{self.raid.name}出现网络重连提示后未恢复战斗，未确认通关')
+        if self.network_notice:
+            raise VisualError(f'{self.raid.name}出现{self.network_notice}后未恢复战斗，未确认通关')
 
     def attack(self, tap):
         # 小段攻击后重新截图，避免跨过换房或结算。通道不可用时走普通 ADB。

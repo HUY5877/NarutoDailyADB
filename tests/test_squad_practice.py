@@ -278,6 +278,19 @@ def test_reconnect_over_squad_fight_stops_skills_and_reports_network_timeout(cls
     assert not r.client.taps and not r.client.skills and not r.client.moves
 
 
+@pytest.mark.parametrize('cls', [WarPractice, BeastPractice])
+def test_server_timeout_stops_squad_fight_without_accepting_exit(cls, caplog):
+    popup = scene(cls, 'squad_pause', 'squad_clock', 'server_timeout', 'timeout_exit')
+    popup.attack_button = True
+    assert popup.stage == 'battle' and popup.page == 'notice'
+    r = setup_raid(cls, *([popup] * 130))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗.*未确认通关'):
+        SquadFight(r).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert 126 <= r.client.time < 128 and not r.client.connected
+    assert not r.client.taps and not r.client.skills and not r.client.moves
+
+
 @pytest.mark.parametrize('first', ['prompt', 'room_closed', 'hall'])
 def test_reconnect_blocks_a_pending_squad_confirmation(first, caplog):
     start = {'prompt': scene(WarPractice, 'phase_done', 'phase_ok'),
@@ -386,6 +399,52 @@ def test_war_phase_four_survives_obscured_map_before_final_settlement(caplog):
         fight.map_step(scene(WarPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time'))
     assert fight.phase == 4
     assert [(r.action_index, r.action_total) for r in caplog.records if hasattr(r, 'action_index')] == [(5, 6)]
+
+
+@pytest.mark.parametrize('label, phase, target', [
+    ('six_hosts', 1, '人柱力'), ('four_beasts', 2, '尾兽'), ('masked_man', 3, '魔像'),
+])
+def test_beast_direct_entry_reads_the_battle_objective_once(label, phase, target, caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    f = scene(BeastPractice, 'squad_pause', 'squad_clock', label)
+    f.attack_button = True
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        fight.fight(f, tap)
+        previous = fight.battle
+        fight.fight(f, tap)
+        fight.fight(action(BeastPractice), tap)
+    assert fight.phase == phase and fight.battle is previous and previous.target == target
+    assert [r.action_index for r in caplog.records if hasattr(r, 'action_index')] == [phase+1]
+
+
+def test_beast_advances_without_a_map_and_discards_the_previous_strategy(caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for label, target in [('six_hosts', '人柱力'), ('four_beasts', '尾兽'), ('masked_man', '魔像')]:
+            f = scene(BeastPractice, 'squad_pause', 'squad_clock', label)
+            f.attack_button = True
+            raid.client.time += 10
+            fight.fight(f, tap)
+            assert fight.battle.target == target
+        fight.map_step(scene(BeastPractice, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_2'))
+    assert fight.phase == 3
+    assert [r.action_index for r in caplog.records if hasattr(r, 'action_index')] == [2, 3, 4]
+
+
+def test_beast_death_uses_the_current_objective_when_the_map_was_skipped(caplog):
+    raid = setup_raid(BeastPractice)
+    fight = SquadFight(raid)
+    fight.phase = 1
+    down = scene(BeastPractice, 'squad_pause', 'squad_clock', 'four_beasts')
+    cross = cv2.resize(markers()['red_cross'], (56, 56))
+    down.bgr[26:82, 37:93][cross > 0] = (0, 70, 237)
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        fight.fight(down, tap)
+        fight.fight(down, tap)
+    assert caplog.text.count('第 2 阶段，本号已阵亡') == 1
+    assert not raid.client.skills and not raid.client.moves
 
 
 def test_return_to_map_starts_a_new_battle_and_resets_the_death_flag():
@@ -578,6 +637,26 @@ def test_reviving_does_not_report_cumulative_damage_as_a_second_first_hit(caplog
         assert fight.run() is done
     assert fight.revived and fight.battle is not previous
     assert caplog.text.count('本号伤害条已出现') == 1
+
+
+def test_war_low_share_gourd_dodge_is_not_logged_as_a_direction_correction(caplog, monkeypatch):
+    from naruto_team_raid.member import LowDamageWatch
+
+    raid = setup_raid(WarPractice)
+    raid.member.damage_bar = lambda f: (480, 19)
+    fight = SquadFight(raid)
+    fight.phase = 3
+    monkeypatch.setattr(LowDamageWatch, '_share', lambda self, frame, damage: .055)
+    first = scene(WarPractice, 'squad_pause', 'squad_clock', 'ginkaku')
+    danger = scene(WarPractice, 'squad_pause', 'squad_clock', 'ginkaku', 'war_gourd')
+    first.attack_button = danger.attack_button = True
+    with caplog.at_level('INFO', logger='naruto_daily'), raid.client.battle_taps(()) as tap:
+        for t, frame in [(0, first), (3.2, danger), (4, danger)]:
+            raid.client.time = t
+            fight.fight(frame, tap)
+    assert raid.client.moves == [(328, 826, 328, 555, 840)]
+    assert '本号伤害占比估计 5.5%，躲避红葫芦，摇杆终点 (328, 555)，持续 840 毫秒' in caplog.text
+    assert '复查后走位' not in caplog.text
 
 
 def test_war_zetsu_direct_entry_logs_only_moves_before_first_hit(caplog):

@@ -2,7 +2,10 @@
 from ..pursuit import Pursuit
 from ..six_player import fallen_before_return
 from .navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
-from .vision import BOSS_ROOM, CAMP, cannot_leave_camp, player_ring, portal, respawn_feet, watching_offline
+from .vision import (
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_return_gate, crossing_lower_exit,
+    edge_hits, gathered_teammates, madara_marker, player_ring, portal, respawn_feet, watching_offline,
+)
 
 WAIT = ('waiting', None)
 
@@ -11,19 +14,23 @@ class MadaraBattle:
     """斑瞬移到屏内另一侧时没有箭头。脚圈持续贴墙才向场中走。"""
 
     def __init__(self):
-        self.chase = Pursuit(confirm_dim=True)
+        # 斑瞬移时箭头会间歇消失。血条不变且同侧清晰箭头在原处重现才追击。
+        self.chase = Pursuit(confirm_dim=True, confirm_blink=True)
         self.edge = None
         self.since = self.last = self.next_move = 0
 
-    def move(self, frame, now):
-        step = self.chase.follow(frame, now)
+    def move(self, frame, now, *, avoid_lower_exit=False):
+        step = self.chase.follow_boss(frame, now, marker=madara_marker if avoid_lower_exit else None)
         if step or self.chase.side or now < self.next_move:
             self.edge = None
             if step:
                 self.next_move = now + 4
+                if avoid_lower_exit and step[1] >= 826 and crossing_lower_exit(frame, moving_right=step[0] > 328):
+                    # 沿下沿横追容易进入下方房间。保留箭头的左右方向和时长，稍往上走。
+                    return step[0], 738, step[2]
             return step
         feet = player_ring(frame)
-        if not feet or 115 <= feet[0] <= 1330:
+        if not feet or 115 <= feet[0] <= 1330 or edge_hits(frame, feet):
             self.edge = None
             return None
         side = 'left' if feet[0] < 115 else 'right'
@@ -47,6 +54,30 @@ class BattlePlan:
         self.visited = set()
         self.cleared = set()
         self.hold = False
+        self.searching_first = True
+        self.gathering = None
+
+    def _first_room(self, frame, phase, pos, targets, now):
+        """首只轮墓没有图标。相邻房确认两次，隔两步的房间确认三次才跟随队友。"""
+        previous, self.gathering = self.gathering, None
+        if phase != 2 or not self.searching_first:
+            return None
+        if targets or self.cleared or (pos in CELLS and frame.attack_button):
+            self.searching_first = False
+            return None
+        if pos not in CELLS:
+            return None
+        x, y = pos
+        rooms = [(cell, abs(cell[0] - x) + abs(cell[1] - y)) for cell in CELLS
+                 if cell != pos and cell not in self.visited and gathered_teammates(frame, cell)]
+        if len(rooms) != 1 or rooms[0][1] > 2:
+            return None
+        room, distance = rooms[0]
+        same = previous and previous[:2] == (pos, room) and 0 < now - previous[2] <= 6
+        count = previous[3] + 1 if same else 1
+        self.gathering = pos, room, now, count
+        if count > distance:
+            return room
 
     def _enter(self, phase, pos, now):
         if self.phase != phase:
@@ -79,11 +110,13 @@ class BattlePlan:
     def _fight(self, frame, now):
         move = None
         if self.phase == 1 or (self.phase == 3 and self.pos == BOSS_ROOM):
-            move = self.boss.move(frame, now)
+            move = self.boss.move(frame, now, avoid_lower_exit=self.phase == 1 and self.pos == (0, 0))
         elif self.way != 'fight':
             feet = player_ring(frame)
             if feet and (feet[0] < 392 or feet[0] > 997):
                 move = (629 if feet[0] < 392 else 26), 833, 893
+        elif self.phase == 2 and self.pos in CELLS:
+            move = self.ghost.recenter(frame, now)
         self.way = 'fight'
         return ('adjust', move) if move else ('fight', None)
 
@@ -91,13 +124,17 @@ class BattlePlan:
         if (self.pos != (0, 1) or elapsed < 1.38
                 or not frame.has('guide', .69) or not frame.has('members', .68)):
             return WAIT
-        feet = respawn_feet(frame, self.member) or frame.feet or player_ring(frame)
+        named = respawn_feet(frame, self.member)
+        feet = named or frame.feet or player_ring(frame)
         score, x, y = portal(frame, 'up')
-        arrow = x if score > .75 and 450 < y < 544 else None
+        arrow = x if score > .75 and 450 < y < 544 else covered_return_gate(frame, named)
         step = return_from_lower_room(1, self.pos, feet, arrow)
         return ('return', step) if step else WAIT
 
     def step(self, frame, phase, pos, targets, now):
+        first_room = self._first_room(frame, phase, pos, targets, now)
+        if self.phase == 2 and (phase != 2 or pos is None or not frame.attack_button):
+            self.ghost.reset_recovery()
         if phase not in (1, 2, 3) or pos is None or (self.phase and phase < self.phase):
             return WAIT
         if frame.defeated():
@@ -129,7 +166,7 @@ class BattlePlan:
                 return WAIT
         elif elapsed < 1.22 or not (frame.has('guide', .65) or frame.has('members', .65)):
             return WAIT
-        way = direction(phase, pos, targets, visited=self.visited, cleared=self.cleared,
+        way = direction(phase, pos, [first_room] if first_room else targets, visited=self.visited, cleared=self.cleared,
                         head_to_boss=phase == 3)
         if not way:
             return WAIT

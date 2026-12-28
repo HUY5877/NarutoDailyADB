@@ -6,8 +6,8 @@ import pytest
 from naruto_team_raid.limbo.battle import BattlePlan, MadaraBattle
 from naruto_team_raid.limbo.navigation import GhostRoom, direction, return_from_camp, return_from_lower_room, travel
 from naruto_team_raid.limbo.vision import (
-    BOSS_ROOM, CAMP, cannot_leave_camp, center, current_tile, respawn_feet, player_ring, portal, stage, targets,
-    victory,
+    BOSS_ROOM, CAMP, cannot_leave_camp, center, covered_return_gate, current_tile, gathered_teammates,
+    player_ring, portal, respawn_feet, stage, targets, victory,
 )
 from naruto_team_raid.member import RaidMember
 from naruto_team_raid.vision import ORIGINS, Frame, markers
@@ -82,6 +82,16 @@ def test_find_current_tile_by_outer_ring(phase, position):
     assert current_tile(frame, None) is None
 
 
+def test_second_phase_waits_out_a_bright_teammate_ping():
+    frame = scene()
+    x, y = center((1, 1))
+    cv2.rectangle(frame.bgr, (x-26, y-26), (x+26, y+26), (20, 220, 238), 2)
+    ring(frame, *center((1, 2)))
+    assert current_tile(frame, 2) is None
+    frame.bgr[y+31:y+91] = 0
+    assert current_tile(Frame(frame.bgr), 2) == (1, 1)
+
+
 def test_boss_door_only_exists_in_third_stage():
     frame = scene()
     ring(frame, *center(BOSS_ROOM))
@@ -125,6 +135,93 @@ def test_recognize_partly_visible_ghost_under_team_numbers(badges, offset):
     assert direction(2, (2, 2), targets(frame, 2)) == 'left'
     assert targets(frame, 3) == []
     assert targets(badged_room(False, offset, badges), 2) == []
+
+
+def search_frame(badges=(1, 2, 5, 6)):
+    frame = badged_room(False, badges=badges)
+    stamp(frame, 'guide')
+    return frame
+
+
+@pytest.mark.parametrize('badges', [(1, 2, 5, 6), (1, 2, 4, 5, 6), (2, 3, 4, 5)])
+def test_search_prefers_an_adjacent_gathering_without_inventing_a_ghost(badges):
+    frame = search_frame(badges)
+    assert gathered_teammates(frame, (1, 0))
+    assert not targets(frame, 2)
+    plan = BattlePlan()
+    assert plan.step(frame, 2, (1, 1), [], 0) == ('waiting', None)
+    assert plan.step(frame, 2, (1, 1), [], 1.4)[0] == 'up'
+    assert plan.step(frame, 2, (1, 1), [], 6.4)[0] == 'up'
+    assert not plan.cleared
+    assert plan.step(search_frame(()), 2, (1, 1), [], 7)[0] == 'right'
+
+
+@pytest.mark.parametrize('case', ['few', 'no_digits', 'one_frame', 'missing_pos', 'stale', 'visited',
+                                  'diagonal', 'target', 'seen_before', 'fought', 'cleared', 'third'])
+def test_first_ghost_search_needs_two_current_unambiguous_observations(case):
+    plan = BattlePlan()
+    phase = 3 if case == 'third' else 2
+    pos = (2, 1) if case == 'diagonal' else (1, 1)
+    frame = search_frame((1, 2, 5)) if case == 'few' else search_frame()
+    if case == 'no_digits':
+        frame.bgr[frame.bgr[:, :, 0] == 255] = 0
+    if case == 'visited':
+        plan.step(frame, 2, (1, 0), [], -2)
+    if case == 'cleared':
+        plan.cleared.add((3, 2))
+    first = search_frame(()) if case == 'one_frame' else frame
+    if case == 'fought':
+        first = ghost_combat()
+    plan.step(first, phase, pos, [(3, 1)] if case == 'seen_before' else [], 0)
+    if case == 'missing_pos':
+        plan.step(frame, 2, None, [], 1)
+    if case == 'fought':
+        plan.step(frame, 2, pos, [], 1)
+    known = [(3, 1)] if case == 'target' else []
+    assert plan.step(frame, phase, pos, known, 7 if case == 'stale' else 2)[0] == 'right'
+
+
+def test_first_ghost_gathering_two_steps_away_needs_three_views_then_a_fresh_turn():
+    f = search_frame()
+    p = BattlePlan()
+    assert p.step(f, 2, (2, 1), [], 0) == ('waiting', None)
+    assert p.step(f, 2, (2, 1), [], 2)[0] == 'right'
+    assert p.step(f, 2, (2, 1), [], 4)[0] == 'left'
+    assert p.step(f, 2, (1, 1), [], 5) == ('waiting', None)
+    assert p.step(f, 2, (1, 1), [], 7)[0] == 'up'
+    assert not p.cleared and (1, 0) not in p.visited
+
+
+@pytest.mark.parametrize('case', ['uncertain', 'missing', 'stale', 'visited', 'far', 'real-target', 'phase'])
+def test_distant_team_numbers_never_replace_current_map_evidence(case):
+    f = search_frame()
+    p = BattlePlan()
+    if case == 'visited':
+        p.step(f, 2, (1, 0), [], -2)
+    if case == 'far':
+        # 从中格走到右边，正常搜索下一步朝上，跟随左上格的人群才会折返。
+        p.step(search_frame(()), 2, (2, 1), [], -2)
+    pos = (3, 1) if case == 'far' else (2, 1)
+    phase = 3 if case == 'phase' else 2
+    p.step(f, phase, pos, [], 0)
+    p.step(f, phase, None if case == 'uncertain' else pos, [], 1)
+    final = search_frame(()) if case == 'missing' else f
+    known = [(3, 1)] if case == 'real-target' else []
+    assert p.step(final, phase, pos, known, 8 if case == 'stale' else 2)[0] != 'left'
+
+
+def test_search_ignores_conflicting_badges_and_does_not_carry_them_across_rooms():
+    frame = search_frame()
+    x, y = center((1, 0))
+    xx, yy = center((1, 2))
+    frame.bgr[yy-18:yy+18, xx-26:xx+26] = frame.bgr[y-18:y+18, x-26:x+26]
+    assert gathered_teammates(frame, (1, 2))
+    plan = BattlePlan()
+    plan.step(frame, 2, (1, 1), [], 0)
+    assert plan.step(frame, 2, (1, 1), [], 2)[0] == 'right'
+    plan.step(search_frame(), 2, (2, 0), [], 3)
+    plan.step(search_frame(), 2, (1, 1), [], 4)
+    assert plan.step(search_frame(), 2, (1, 1), [], 6)[0] == 'up'
 
 
 def test_ghost_needs_matching_outline_beside_badges():
@@ -241,6 +338,22 @@ def test_camp_aligns_to_visible_arrow_then_stops_adjusting_on_arrival(monkeypatc
     assert plan.step(f, 3, BOSS_ROOM, [], 11) == ('fight', None)
 
 
+@pytest.mark.parametrize('feet', [(1278, 497), (1268, 502), (1281, 486)])
+def test_high_right_wall_in_camp_adjusts_down_before_repeating_flat_move(monkeypatch, feet):
+    from naruto_team_raid.limbo import navigation
+
+    f = scene()
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.73, 1058, 465))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    x, y, ms = travel(f, 'right', 1, camp=True)
+    assert x > 328 and y > 950 and 195 <= ms < 400
+    assert travel(f, 'right', 1) != (x, y, ms)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: (1278, 540))
+    assert travel(f, 'right', 2, camp=True) == (626, 818, 890)
+    f.attack_button = True
+    assert travel(f, 'right', 1, camp=True) == travel(f, 'right', 1)
+
+
 def respawn_scene(x, y):
     player = RaidMember(np.random.default_rng(71).integers(0, 255, (29, 143), dtype=np.uint8))
     f = scene()
@@ -248,7 +361,17 @@ def respawn_scene(x, y):
     return f, player
 
 
-@pytest.mark.parametrize('x,y', [(337, 472), (425, 472), (444, 450), (696, 502)])
+@pytest.mark.parametrize('x,y', [(310, 455), (337, 472), (365, 490)])
+def test_camp_leftmost_spawn_uses_proven_diagonal_first_but_does_not_repeat(x, y):
+    f, player = respawn_scene(x, y)
+    assert return_from_camp(f, player) == (628, 858, 1730)
+    dx, dy, ms = return_from_camp(f, player, attempt=1)
+    assert 328 < dx < 515 and dy > 998 and 300 <= ms <= 630
+    assert return_from_camp(f, player, attempt=2) is None
+    assert return_from_camp(f, player, attempt=3) == (628, 858, 1730)
+
+
+@pytest.mark.parametrize('x,y', [(337, 494), (425, 472), (444, 450), (696, 502)])
 def test_return_from_upper_camp_leaves_the_up_door_lane_before_crossing(x, y):
     f, player = respawn_scene(x, y)
     assert respawn_feet(f, player) == (x, y)
@@ -256,6 +379,48 @@ def test_return_from_upper_camp_leaves_the_up_door_lane_before_crossing(x, y):
         dx, dy, ms = return_from_camp(f, player, attempt=attempt)
         assert 328 < dx < 515 and dy > 998 and 300 <= ms <= 630
     assert return_from_camp(f, player, attempt=2) is None
+
+
+@pytest.mark.parametrize('x,y', [(337, 472), (424, 472)])
+def test_camp_retry_from_left_spawn_avoids_second_push_into_upper_wall(x, y):
+    f, player = respawn_scene(x, y)
+    assert return_from_camp(f, player, attempt=3) == (628, 858, 1730)
+    assert not return_from_camp(f, player, attempt=4)
+    assert not return_from_camp(f, player, attempt=8)
+
+
+@pytest.mark.parametrize('case', ['near', 'far', 'dim', 'high', 'unknown', 'wrong-side', 'ring', 'blocked',
+                                  'combat', 'expired'])
+def test_camp_crosses_above_lower_gate_only_at_confirmed_own_position(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(690 if case == 'wrong-side' else 424, 538)
+    gate = {'far': (.93, 948, 757), 'dim': (.69, 407, 757), 'high': (.95, 407, 676)}.get(case, (.90, 407, 757))
+    monkeypatch.setattr(navigation, 'portal', lambda _, side: gate if side == 'down' else (0, 0, 0))
+    if case == 'unknown':
+        player = None
+    if case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (337, 470))
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'combat'
+    move = return_from_camp(f, player, attempt=5 if case == 'expired' else 4)
+    assert move == ((584, 826, 2408) if case == 'near' else None)
+
+
+@pytest.mark.parametrize('case', ['far', 'above', 'below', 'unknown', 'ring', 'blocked', 'combat'])
+def test_camp_retry_does_not_treat_other_positions_as_left_spawn(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(896 if case == 'far' else 337, {'above': 430, 'below': 505}.get(case, 472))
+    if case == 'unknown':
+        player = None
+    if case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (337, 470))
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'combat'
+    assert not return_from_camp(f, player, attempt=3)
 
 
 @pytest.mark.parametrize('x,y', [(424, 540), (424, 564), (966, 589)])
@@ -283,14 +448,90 @@ def test_hidden_camp_ring_requires_unique_own_name_and_permission(problem):
     assert return_from_camp(f, player) is None
 
 
+@pytest.mark.parametrize('attempt,x,y,gate', [(2, 519, 540, (.99, 1253, 462)),
+                                               (3, 561, 538, (.95, 1256, 461)),
+                                               (4, 540, 538, (.97, 1254, 462)),
+                                               (6, 1135, 556, (.97, 1248, 462)),
+                                               (6, 1177, 557, (.79, 1253, 460))])
+def test_camp_retry_aims_at_visible_right_gate_by_own_name(monkeypatch, attempt, x, y, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(x, y)
+    monkeypatch.setattr(navigation, 'portal', lambda _, side: gate if side == 'right' else (0, 0, 0))
+    move = return_from_camp(f, player, attempt=attempt)
+    assert move is not None
+    dx, dy, ms = move
+    assert dx > 470 and dy < 800
+    assert (1100 < ms <= 1700) if x < 1000 else (360 <= ms < 900)
+
+
+@pytest.mark.parametrize('gate', [(.70, 1254, 462), (.94, 1070, 452), (.93, 1250, 396),
+                                  (.93, 1250, 592), (.93, 1250, 542)])
+def test_camp_retry_requires_a_clear_high_gate_beyond_the_player(monkeypatch, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(1135, 556)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    assert return_from_camp(f, player, attempt=5) is None
+
+
+@pytest.mark.parametrize('case', ['no_name', 'ring', 'attack', 'empty', 'upper', 'spent', 'blocked'])
+def test_camp_visible_gate_keeps_existing_safeguards(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    monkeypatch.setattr(navigation, 'portal', lambda *_: (.96, 1250, 462))
+    f, player = respawn_scene(1135, 460 if case == 'upper' else 556)
+    if case == 'no_name':
+        player = None
+    elif case == 'ring':
+        monkeypatch.setattr(navigation, 'player_ring', lambda _: (720, 563))
+    elif case == 'attack':
+        f.attack_button = True
+    elif case in ('empty', 'blocked'):
+        stamp(f, 'limbo_' + case)
+    assert return_from_camp(f, player, attempt=7 if case == 'spent' else 5) is None
+
+
+@pytest.mark.parametrize('case', ['covered', 'guide', 'gray', 'dim', 'shifted', 'fragment', 'bright', 'clear-elsewhere',
+                                  'other-name', 'active', 'blocked', 'spent'])
+def test_camp_retry_checks_the_visible_half_of_a_gate_behind_a_teammate(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f, player = respawn_scene(540, 540)
+    gate = cv2.resize(markers()['limbo_gate_right'] * 8, (87, 141))[:, :60]
+    gate = cv2.convertScaleAbs(gate, alpha=1 if case == 'dim' else 1.3)
+    y = 369 if case == 'shifted' else 392
+    if case == 'bright':
+        gate[:] = 255
+    if case == 'fragment':
+        gate[:90] = 0
+    # 只露出箭尾，右侧被遮挡。灰白或偏红的字效不能替代门的金色亮边。
+    f.bgr[y:y+141, 1206:1266, 2] = gate
+    f.bgr[y:y+141, 1206:1266, 1] = gate if case == 'gray' else gate * .75
+    if case == 'gray':
+        f.bgr[y:y+141, 1206:1266, 0] = gate
+    if case == 'guide':
+        f.bgr[y:y+141, 1206:1266, 1] = 0
+    if case == 'blocked':
+        stamp(f, 'limbo_blocked')
+    f.attack_button = case == 'active'
+    full = (.94, 1251, 544) if case == 'clear-elsewhere' else (.72, 1063, 464)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: full)
+    move = return_from_camp(f, None if case == 'other-name' else player, attempt=7 if case == 'spent' else 4)
+    if case == 'covered':
+        assert move and move[0] > 500 and move[1] < 800 and 1100 < move[2] <= 1700
+    else:
+        assert move is None
+
+
 def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     f, player = respawn_scene(337, 472)
     plan = BattlePlan(player)
     for t in (0, 1.9):
         assert plan.step(f, 3, CAMP, [], t) == ('waiting', None)
-    for t in (2.2, 4):
-        way, move = plan.step(f, 3, CAMP, [], t)
-        assert way == 'return' and move[1] > 998
+    assert plan.step(f, 3, CAMP, [], 2.2) == ('return', (628, 858, 1730))
+    way, move = plan.step(f, 3, CAMP, [], 4)
+    assert way == 'return' and move[1] > 998
     assert plan.step(f, 3, CAMP, [], 6) == ('right', travel(f, 'right', 2, camp=True))
     lane, _ = respawn_scene(424, 540)
     assert plan.step(lane, 3, CAMP, [], 9)[1][1] == 826
@@ -298,7 +539,7 @@ def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     assert plan.step(wall, 3, CAMP, [], 13) == ('return', (485, 612, 540))
     assert plan.step(f, 3, BOSS_ROOM, [], 16) == ('waiting', None)
     assert plan.step(f, 3, CAMP, [], 18) == ('waiting', None)
-    assert plan.step(f, 3, CAMP, [], 21)[0] == 'return'
+    assert plan.step(f, 3, CAMP, [], 21) == ('return', (628, 858, 1730))
 
 
 def test_second_stage_or_non_camp_room_does_not_use_camp_name_correction():
@@ -327,6 +568,263 @@ def test_lower_room_return_requires_current_phase_and_location():
     for phase, pos, feet in [(2, (0, 1), (504, 687)), (1, (0, 0), (504, 687)),
                              (1, (0, 1), None), (1, None, (1009, 522)), (1, (0, 1), (780, 581))]:
         assert return_from_lower_room(phase, pos, feet) is None
+
+
+@pytest.mark.parametrize('x,y,gate', [(1018, 662, 906), (983, 667, 907), (1040, 670, 897)])
+def test_lower_room_right_spawn_moves_to_visible_upper_left_gate(x, y, gate):
+    dx, dy, ms = return_from_lower_room(1, (0, 1), (x, y), gate)
+    assert 185 <= dx < 328 and 550 <= dy < 661 and 620 <= ms <= 965
+
+
+@pytest.mark.parametrize('gate', [None, 284, 1152, 1026, 699])
+def test_lower_room_right_spawn_ignores_missing_or_unrelated_arrows(gate):
+    assert return_from_lower_room(1, (0, 1), (1018, 662), gate) is None
+    assert return_from_lower_room(1, (0, 0), (1018, 662), 906) is None
+    assert return_from_lower_room(2, (0, 1), (1018, 662), 906) is None
+
+
+def lower_room_with_hidden_gate(x, y, *, gold=True):
+    f, member = respawn_scene(x, y)
+    tail = cv2.resize(markers()['limbo_gate_up'] * 8, (144, 93))[46:, 38:105]
+    patch = f.bgr[525:572, x-151:x-84]
+    patch[:, :, 2] = tail
+    if gold:
+        patch[:, :, 1] = tail * .75
+    stamp(f, 'guide')
+    stamp(f, 'members')
+    return f, member
+
+
+@pytest.mark.parametrize('x', [477, 492, 519])
+def test_lower_room_hidden_gate_rechecks_current_name_and_tail(x):
+    f, member = lower_room_with_hidden_gate(x, 504)
+    assert portal(f, 'up')[0] < .75
+    plan = BattlePlan(member)
+    assert plan.step(f, 1, (0, 1), [], 0) == ('waiting', None)
+    way, (dx, dy, ms) = plan.step(f, 1, (0, 1), [], 2)
+    assert way == 'return' and dx < 200 and 660 < dy < 780 and 230 <= ms <= 340
+    f.bgr[525:572] = 0
+    fresh = Frame(f.bgr)
+    stamp(fresh, 'guide')
+    stamp(fresh, 'members')
+    assert plan.step(fresh, 1, (0, 1), [], 4) == ('waiting', None)
+
+
+@pytest.mark.parametrize('case', ['no-name', 'other-name', 'red', 'low', 'side', 'attacking', 'no-guide'])
+def test_lower_room_hidden_gate_does_not_move_on_unrelated_signals(case):
+    x = 404 if case == 'side' else 477
+    y = 555 if case == 'low' else 504
+    f, member = lower_room_with_hidden_gate(x, y, gold=case != 'red')
+    if case == 'no-name':
+        member = None
+        f.feet = (x, y)
+    if case == 'other-name':
+        member = RaidMember(np.random.default_rng(87).integers(0, 255, (29, 143), dtype=np.uint8))
+    if case == 'no-guide':
+        f.mask[:] = 0
+    if case == 'attacking':
+        f.attack_button = True
+    if case not in ('attacking', 'no-guide'):
+        assert covered_return_gate(f, respawn_feet(f, member)) is None
+    plan = BattlePlan(member)
+    plan.step(f, 1, (0, 1), [], 0)
+    assert plan.step(f, 1, (0, 1), [], 2)[0] != 'return'
+
+
+@pytest.mark.parametrize('gate', [None, 281, 456, 602])
+def test_left_upper_return_ignores_chat_icon_and_opposite_gate(gate):
+    assert return_from_lower_room(1, (0, 1), (477, 504), gate) is None
+
+
+def ghost_combat(x=None, y=614, *, label=True, color=(250, 218, 61), green=152):
+    f = scene('limbo_ghost_health') if label else scene()
+    f.attack_button = True
+    f.bgr[749:757, 269:810] = 15, green, 233
+    if x is not None:
+        cv2.ellipse(f.bgr, (x, y), (64, 23), 0, 0, 360, color, 5)
+    return f
+
+
+def stalled_ghost():
+    p = BattlePlan()
+    for now in range(10):
+        result = p.step(ghost_combat(), 2, (1, 1), [(1, 1)], now)
+        assert result == ('fight' if now else 'waiting', None)
+    return p
+
+
+@pytest.mark.parametrize('x,y,expected', [(68, 611, 608), (1390, 510, 48)])
+def test_ghost_returns_once_after_stall_and_two_confirmed_edge_rings(x, y, expected):
+    p = stalled_ghost()
+
+    def act(now, green=152):
+        return p.step(ghost_combat(x, y, green=green), 2, (1, 1), [(1, 1)], now)
+
+    assert act(10) == ('fight', None)
+    assert act(11) == ('adjust', (expected, 825, 680))
+    assert all(act(t) == ('fight', None) for t in range(12, 19))
+    assert all(act(t, 106) == ('fight', None) for t in range(19, 28))
+    assert act(28, 106) == ('adjust', (expected, 825, 680))
+
+
+@pytest.mark.parametrize('case', ['other_edge', 'center', 'dark', 'missing', 'skill', 'flash',
+                                  'new_hp', 'no_hp', 'no_label', 'gap', 'new_room', 'high', 'vertical'])
+def test_ghost_edge_confirmation_excludes_uncertain_frames(case):
+    p = stalled_ghost()
+    assert p.step(ghost_combat(68), 2, (1, 1), [(1, 1)], 10) == ('fight', None)
+    f = ghost_combat(68)
+    cell, now = (1, 1), 11
+    if case == 'other_edge':
+        f = ghost_combat(1390)
+    elif case == 'center':
+        f = ghost_combat(568)
+    elif case == 'dark':
+        f = ghost_combat(68, color=(185, 110, 28))
+    elif case == 'missing':
+        f = ghost_combat()
+    elif case == 'skill':
+        f = ghost_combat(68, color=(185, 110, 28))
+        cv2.rectangle(f.bgr, (1212, 460), (1355, 580), (250, 218, 61), -1)
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'new_hp':
+        f = ghost_combat(68, green=119)
+    elif case == 'no_hp':
+        f.bgr[749:757, 269:810] = 0
+    elif case == 'no_label':
+        f = ghost_combat(68, label=False)
+    elif case == 'gap':
+        now = 14
+    elif case == 'new_room':
+        cell = (2, 1)
+    elif case == 'high':
+        f = ghost_combat(68, 438)
+    elif case == 'vertical':
+        f = ghost_combat(68, 512)
+    assert p.step(f, 2, cell, [cell], now)[1] is None
+    if case != 'new_room':
+        assert p.step(ghost_combat(68), 2, cell, [cell], now + 1)[1] is None
+
+
+@pytest.mark.parametrize('case', ['map', 'button', 'fallen', 'offline', 'effect'])
+def test_interrupted_ghost_fight_forgets_pending_edge(case):
+    p = stalled_ghost()
+    cell = (1, 1)
+    assert p.step(ghost_combat(68), 2, cell, [cell], 10)[1] is None
+    f = ghost_combat(68)
+    if case == 'map':
+        cell = None
+    elif case == 'button':
+        f.attack_button = False
+    elif case == 'effect':
+        f.bgr[540:665, :148] = (250, 218, 61)
+    else:
+        portrait = limbo_portrait(offline=case == 'offline', empty=case == 'fallen')
+        f.bgr[:108] = portrait.bgr[:108]
+    assert p.step(f, 2, cell, [(1, 1)], 11)[1] is None
+    assert p.step(ghost_combat(68), 2, (1, 1), [(1, 1)], 12)[1] is None
+
+
+@pytest.mark.parametrize('phase,cell', [(2, (1, 1)), (2, (0, 1)), (3, (1, 1))])
+def test_ghost_keeps_attacking_with_progress_or_in_other_rooms(phase, cell):
+    p = BattlePlan()
+    for t in range(16):
+        value = 185 - t * 4 if cell == (1, 1) and phase == 2 else 152
+        frame = ghost_combat(68 if t >= 3 else None, green=value)
+        assert p.step(frame, phase, cell, [cell], t)[1] is None
+
+
+def active_ghost(x, y, **options):
+    f = ghost_combat(x, y, **options)
+    f.bgr[:96] = limbo_portrait().bgr[:96]
+    return f
+
+
+@pytest.mark.parametrize('x,sign', [(1391, -1), (54, 1)])
+def test_ghost_recovers_once_from_bottom_corner_even_when_teammates_hit(x, sign):
+    room = GhostRoom()
+
+    def step(t):
+        return room.recenter(active_ghost(x, 790, green=190 - t * 4), t)
+
+    assert step(0) is None
+    assert room.recenter(active_ghost(None, 790), 1) is None
+    assert step(2) is None
+    dx, dy, duration = step(4)
+    assert np.sign(dx - 328) == sign and dy < 745 and 550 <= duration <= 950
+    assert all(step(t) is None for t in range(5, 15))
+
+
+@pytest.mark.parametrize('problem', ['short', 'gap', 'other', 'center', 'offline', 'fallen',
+                                     'flash', 'dim', 'flat', 'no_hp', 'no_hud', 'map'])
+def test_ghost_corner_needs_recent_matching_bright_arcs(problem):
+    room = GhostRoom()
+    for t in (0, 2):
+        assert room.recenter(active_ghost(1391, 790), t) is None
+    f = active_ghost(1391, 790)
+    if problem == 'other':
+        f = active_ghost(58, 790)
+    if problem == 'center':
+        f = active_ghost(760, 790)
+    if problem == 'flash':
+        f.impact_flash = True
+    if problem in ('offline', 'fallen'):
+        f.bgr[:96] = limbo_portrait(offline=problem == 'offline', empty=problem == 'fallen').bgr[:96]
+    if problem == 'dim':
+        f = active_ghost(1391, 790, color=(181, 114, 33))
+    if problem == 'flat':
+        f.bgr[746:, 1362:] = (250, 218, 61)
+    if problem == 'no_hp':
+        f = active_ghost(1391, 790, label=False)
+    if problem == 'no_hud':
+        f.bgr[:96] = 0
+    if problem == 'map':
+        room.reset_recovery()
+    assert room.recenter(f, {'short': 2.1, 'gap': 7}.get(problem, 4)) is None
+
+
+@pytest.mark.parametrize('case', ['clear', 'bright-wall', 'spill', 'dim', 'other-feet', 'outside',
+                                  'no-hp', 'flash', 'short', 'expired', 'reset', 'corner', 'no-hud'])
+def test_ghost_left_wall_requires_three_consistent_lower_arcs(case):
+    room = GhostRoom()
+    for t in (0, 1.1):
+        assert room.recenter(active_ghost(68, 715, green=175 - int(t * 10)), t) is None
+    if case == 'reset':
+        room.reset_recovery()
+    f = active_ghost(68, {'corner': 790, 'outside': 635}.get(case, 717), label=case != 'no-hp',
+                     color=(181, 114, 33) if case == 'dim' else (250, 218, 61))
+    if case == 'bright-wall':
+        f.bgr[592:684, :20] = 190
+    if case == 'spill':
+        f.bgr[755:770, :125] = (250, 218, 61)
+    if case == 'other-feet':
+        f.feet = (800, 682)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'no-hud':
+        f.bgr[:96] = 0
+    move = room.recenter(f, {'short': 2.1, 'expired': 6}.get(case, 3.25))
+    if case == 'clear':
+        assert move and move[0] > 550 and 800 <= move[1] <= 826 and 600 <= move[2] <= 950
+        assert all(room.recenter(active_ghost(68, 715, green=180 - t), t) is None for t in range(4, 13))
+    else:
+        assert move is None
+
+
+def test_ghost_forgets_corner_after_returning_to_open_ground():
+    room = GhostRoom()
+    for t, x, y in [(0, 1391, 790), (1, 1391, 790), (2, 610, 608), (3, 1391, 790)]:
+        assert room.recenter(active_ghost(x, y), t) is None
+
+
+def test_revealed_ghost_uses_current_red_and_blue_rings():
+    f = active_ghost(1064, 640)
+    cv2.ellipse(f.bgr, (545, 652), (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(f.bgr, (545, 652), (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    room = GhostRoom()
+    x, y, duration = room.recenter(f, 1)
+    assert x < 328 and 800 <= y <= 880 and duration < 800
+    assert room.recenter(f, 2) is None
 
 
 def test_ghost_room_is_empty_only_with_other_targets_and_no_health_bar():
@@ -416,6 +914,45 @@ def test_side_arrow_does_not_send_player_back_and_real_upper_door_still_works(mo
     assert travel(frame, 'up', 0)[0] < 328
 
 
+@pytest.mark.parametrize('feet,gate,side_score', [
+    ((1057, 439), (.78, 1157, 427), .70),
+    ((1047, 434), (.84, 1168, 427), .72),
+    ((1018, 425), (.77, 1168, 426), .72),
+    ((1020, 445), (.98, 1244, 432), .72),
+    ((420, 445), (.98, 196, 432), .72),
+])
+def test_empty_room_up_retry_aligns_with_upper_arrow_near_the_wall(monkeypatch, feet, gate, side_score):
+    from naruto_team_raid.limbo import navigation
+
+    frame = left_battle_exit()
+    frame.attack_button = False
+    ring(frame, *center((1, 1)))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda _, way: gate if way == 'up' else (side_score, 0, 0))
+    x, y, ms = travel(frame, 'up', 2)
+    assert (x - 328) * (gate[1] - feet[0]) > 0 and y < 826 and 195 <= ms <= 520
+
+
+@pytest.mark.parametrize('case', ['first', 'phase', 'room', 'attack', 'missing', 'below', 'weak',
+                                  'horizontal', 'aligned', 'far', 'other_arrow', 'clipped'])
+def test_upper_arrow_retry_keeps_side_door_safeguards(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    frame = left_battle_exit(3 if case == 'phase' else 2)
+    frame.attack_button = case == 'attack'
+    ring(frame, *center((1, 2) if case == 'room' else (1, 1)))
+    feet = {'missing': None, 'below': (1020, 486), 'aligned': (1190, 435),
+            'far': (964, 445)}.get(case, (1020, 445))
+    gate = {'weak': (.87, 1244, 432), 'horizontal': (.98, 1244, 473),
+            'clipped': (.98, 1307, 432)}.get(case, (.98, 1244, 432))
+    side = .96 if case == 'other_arrow' else .72
+    attempt = 0 if case == 'first' else 2
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda _, way: gate if way == 'up' else (side, 0, 0))
+    expected = navigation._vertical('up', attempt, feet, gate, frame.attack_button)
+    assert travel(frame, 'up', attempt) == expected
+
+
 def test_walk_invisible_horizontal_door_and_avoid_skills_at_right_edge(monkeypatch):
     from naruto_team_raid.limbo import navigation
 
@@ -479,6 +1016,40 @@ def left_battle_exit(phase=2):
     stamp(frame, 'limbo_two' if phase == 2 else 'limbo_three')
     frame.attack_button = True
     return frame
+
+
+@pytest.mark.parametrize('feet,gate', [
+    ((449, 773), (.85, 540, 753)), ((458, 784), (.89, 531, 756)),
+    ((450, 785), (.87, 533, 755)), ((434, 771), (.87, 534, 755)),
+    ((451, 787), (.80, 538, 758)), ((997, 777), (.86, 895, 754)),
+])
+def test_empty_room_bottom_exit_steers_towards_arrow_on_second_phase_retry(monkeypatch, feet, gate):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit()
+    f.attack_button = False
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    x, y, duration = travel(f, 'down', 2)
+    assert (x - 328) * (gate[1] - feet[0]) > 0
+    assert 826 < y < 1069 and 195 <= duration <= 345
+
+
+@pytest.mark.parametrize('case', ['first', 'other_phase', 'no_ring', 'aligned', 'not_at_wall',
+                                  'attack', 'weak', 'high', 'side', 'far'])
+def test_bottom_exit_short_correction_requires_confirmed_offset(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+
+    f = left_battle_exit(3 if case == 'other_phase' else 2)
+    f.attack_button = case == 'attack'
+    feet = {'no_ring': None, 'aligned': (481, 775), 'not_at_wall': (449, 715),
+            'side': (109, 777), 'far': (363, 775)}.get(case, (449, 773))
+    gate = {'weak': (.75, 540, 753), 'high': (.89, 540, 695),
+            'side': (.89, 200, 753)}.get(case, (.89, 540, 753))
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    attempt = 0 if case == 'first' else 2
+    assert travel(f, 'down', attempt) == navigation._vertical('down', attempt, feet, gate, f.attack_button)
 
 
 @pytest.mark.parametrize('attempt,feet,duration', [
@@ -555,6 +1126,95 @@ def test_cleared_ghost_rechecks_covered_left_gate_instead_of_repeating_down():
         assert plan.step(f, 2, cell, [last], now) == ('left', (30, 548, min(1100, (y - 540) * 5)))
     assert plan.step(f, 2, (2, 0), [last], 19) == ('waiting', None)
     assert plan.attempt == 0
+
+
+@pytest.mark.parametrize('attempt, tile, feet, gate, expected', [
+    (2, (2, 1), (1262, 573), (.73, 1247, 463), (626, 548, 573)),
+    (4, (2, 1), (1290, 549), (.71, 1057, 464), (626, 670, 640)),
+    (5, (1, 1), (1312, 558), (.77, 1056, 466), (626, 670, 640)),
+    (5, (1, 1), (1265, 566), (.75, 1247, 462), (440, 596, 284)),
+])
+def test_limbo_middle_row_leaves_the_covered_right_door_upwards(monkeypatch, attempt, tile, feet, gate, expected):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    ring(frame, *center(tile))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_two')
+    frame.attack_button = False
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    assert travel(frame, 'right', attempt) == expected
+
+
+@pytest.mark.parametrize('tile, feet, gate', [
+    ((1, 1), (1126, 487), (.98, 1248, 462)),
+    ((2, 1), (1022, 476), (.99, 1248, 462)),
+    ((1, 1), (1166, 465), (.94, 1250, 462)),
+    ((2, 1), (1089, 470), (.98, 1250, 461)),
+    ((2, 0), (1061, 604), (.98, 1249, 462)),
+])
+def test_approach_high_gate_at_its_actual_height(monkeypatch, tile, feet, gate):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    ring(frame, *center(tile))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_two')
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    x, y, duration = travel(frame, 'right', 2)
+    assert x > 520 and y <= 826 and 1100 <= duration <= 1750
+    assert y < navigation._horizontal('right', 2, feet, gate, False)[1]
+    if feet[1] >= 600:
+        assert y < 750
+
+
+@pytest.mark.parametrize('case', ['fight', 'far', 'wrong-tile', 'no-tile', 'dim', 'low', 'late', 'wrong-stage'])
+def test_high_door_needs_clear_gate_and_current_position(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    frame = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    if case != 'no-tile':
+        ring(frame, *center((3, 1) if case == 'wrong-tile' else (2, 1)))
+    stamp(frame, 'map', (970, 120))
+    stamp(frame, 'revive')
+    stamp(frame, 'limbo_three' if case == 'wrong-stage' else 'limbo_two')
+    frame.attack_button = case == 'fight'
+    feet = (768 if case == 'far' else 1089, 470)
+    gate = (.75 if case == 'dim' else .98, 1249, 532 if case == 'low' else 461)
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    attempt = 5 if case == 'late' else 2
+    assert travel(frame, 'right', attempt) == navigation._horizontal('right', attempt, feet, gate, frame.attack_button)
+
+
+@pytest.mark.parametrize('case', ['top', 'bottom', 'spawn', 'obscured', 'phase', 'active', 'far', 'high',
+                                  'low', 'clear', 'weak', 'other-height', 'other-side', 'later', 'left'])
+def test_limbo_right_door_correction_requires_an_empty_middle_room(monkeypatch, case):
+    from naruto_team_raid.limbo import navigation
+    from naruto_team_raid.limbo.vision import LimboFrame
+
+    f = LimboFrame(np.zeros((810, 1440, 3), np.uint8))
+    if case != 'obscured':
+        tile = {'top': (1, 0), 'bottom': (2, 2), 'spawn': (0, 1)}.get(case, (2, 1))
+        ring(f, *center(tile))
+    stamp(f, 'map', (970, 120))
+    stamp(f, 'revive')
+    stamp(f, 'limbo_three' if case == 'phase' else 'limbo_two')
+    f.attack_button = case == 'active'
+    feet = {'far': (780, 550), 'high': (1260, 490), 'low': (1260, 660)}.get(case, (1260, 550))
+    gate = {'clear': (.91, 1250, 456), 'weak': (.49, 1240, 465), 'other-side': (.72, 860, 463),
+            'other-height': (.72, 1050, 536)}.get(case, (.72, 1240, 463))
+    monkeypatch.setattr(navigation, 'portal', lambda *_: gate)
+    monkeypatch.setattr(navigation, 'player_ring', lambda _: feet)
+    way, attempt = ('left' if case == 'left' else 'right'), (7 if case == 'later' else 2)
+    assert travel(f, way, attempt) == navigation._horizontal(way, attempt, feet, gate, f.attack_button)
 
 
 def test_second_phase_corrects_covered_spawn_exit_without_changing_other_rooms(monkeypatch):
@@ -740,6 +1400,34 @@ def test_madara_recovers_from_a_persistent_edge_only(monkeypatch, x, sign):
     assert boss.move(f, 13) is None
 
 
+@pytest.mark.parametrize('x', [42, 1391])
+@pytest.mark.parametrize('case', ['near', 'far', 'fire', 'single', 'small', 'unoutlined'])
+def test_madara_does_not_walk_away_from_nearby_critical_hits(monkeypatch, x, case):
+    from naruto_team_raid.limbo import battle
+
+    monkeypatch.setattr(battle, 'player_ring', lambda _: (x, 524))
+    boss = MadaraBattle()
+    assert boss.move(scene(), 0) is None
+    assert boss.move(scene(), 1) is None
+    f = scene()
+    left = 15 if (x < 115) != (case == 'far') else 1205
+    if case == 'fire':
+        f.bgr[172:350, left:left+200] = (25, 205, 254)
+    else:
+        if case == 'unoutlined':
+            f.bgr[156:440, left-5:left+221] = 150
+        cv2.putText(f.bgr, '8' if case == 'single' else '83296', (left, 282),
+                    cv2.FONT_HERSHEY_SIMPLEX, .55 if case == 'small' else 2, (25, 205, 254), 5, cv2.LINE_AA)
+    move = boss.move(f, 2.1)
+    if case == 'near':
+        assert move is None
+        assert boss.move(scene(), 3) is None
+        assert boss.move(scene(), 4) is None
+        assert boss.move(scene(), 5.2) is not None
+    else:
+        assert move and (move[0] > 328) == (x < 115)
+
+
 def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monkeypatch):
     from naruto_team_raid.limbo import battle
 
@@ -760,6 +1448,69 @@ def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monke
     assert act(9) == act(10) == act(11) == ('fight', None)
 
 
+@pytest.mark.parametrize('player, target, side', [
+    ((446, 749), (882, 574), 1), ((1015, 749), (98, 573), -1), ((400, 750), (410, 529), 0),
+    ((428, 750), (674, 467), 1), ((410, 750), (1140, 481), 1),
+])
+def test_madara_moves_up_from_health_bar_towards_visible_boss(player, target, side):
+    frame = scene()
+    frame.attack_button = True
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    cv2.ellipse(frame.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(frame.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    boss = MadaraBattle()
+    move = boss.move(frame, 1, avoid_lower_exit=True)
+    assert move and move[1] < 826 and np.sign(move[0] - 328) == side
+    assert boss.move(frame, 2, avoid_lower_exit=True) is None
+
+
+@pytest.mark.parametrize('y, target', [(525, (325, 565)), (528, (407, 564))])
+def test_last_madara_crosses_to_left_while_player_ring_is_cut_off(y, target):
+    f = scene()
+    f.attack_button = True
+    cv2.ellipse(f.bgr, (1450, y), (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    cv2.ellipse(f.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(f.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    plan = BattlePlan()
+    assert plan.step(f, 3, BOSS_ROOM, [], 0) == ('waiting', None)
+    way, (dx, dy, duration) = plan.step(f, 3, BOSS_ROOM, [], 1)
+    assert way == 'adjust' and dx < 100 and 826 < dy < 875 and duration <= 1050
+    assert plan.step(f, 3, BOSS_ROOM, [], 2) == ('fight', None)
+
+
+def _madara_mark(image, x, y, case):
+    if case != 'no_red':
+        cv2.ellipse(image, (x, y), (20, 15), 0, 0, 360, (20, 28, 180), -1)
+    cv2.circle(image, (x - 9, y), 5, (45, 184, 249), -1)
+    if case != 'single':
+        cv2.circle(image, (x + 9, y + (7 if case == 'tilted' else 0)), 5, (45, 184, 249), -1)
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'high', 'single', 'no_red', 'two', 'tilted',
+                                  'flash', 'teammate', 'arrow', 'near', 'other_room'])
+def test_first_madara_rechecks_head_mark_when_skills_hide_the_red_ring(case):
+    left = case == 'left'
+    frame = scene()
+    frame.attack_button = True
+    player = (1020 if left else 410, 750)
+    color = (165, 77, 43) if case == 'teammate' else (246, 223, 85)
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
+    x = 127 if left else 591 if case == 'near' else 1080
+    _madara_mark(frame.bgr, x, 156 if case == 'high' else 355, case)
+    if case == 'two':
+        _madara_mark(frame.bgr, 175, 263, case)
+    if case == 'flash':
+        frame.impact_flash = True
+    if case == 'arrow':
+        frame = arrow_frame('left', frame=frame)
+        frame.attack_button = True
+    move = MadaraBattle().move(frame, 5, avoid_lower_exit=case != 'other_room')
+    if case in ('left', 'right', 'high'):
+        assert move and (move[0] < 328) == left and move[1] < 826
+    else:
+        assert move is None
+
+
 def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
     frame = frame or scene()
     points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
@@ -770,6 +1521,34 @@ def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
         x = 42 if side == 'left' else 1230
         frame.bgr[400:427, x:x+62] = 0
     return frame
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+@pytest.mark.parametrize('case', ['crossing', 'outward', 'far', 'higher', 'middle', 'only-bottom',
+                                  'only-top', 'teammate', 'flash', 'pillar', 'unknown', 'lower', 'final'])
+def test_first_madara_steers_above_lower_exit_only_on_confirmed_inward_chase(side, x, case):
+    phase, pos = (3, BOSS_ROOM) if case == 'final' else (1, (0, int(case == 'lower')))
+    frame = arrow_frame(side)
+    frame.attack_button = True
+    fx = {'outward': 1010, 'far': 109, 'middle': 710}.get(case, 420)
+    if side == 'left':
+        fx = 1440 - fx
+    fy = 655 if case == 'higher' else 751
+    frame.feet = None if case == 'unknown' else (fx, fy)
+    frame.impact_flash = case == 'flash'
+    color = (176, 114, 39) if case == 'teammate' else (249, 238, 66)
+    if case != 'only-bottom':
+        cv2.ellipse(frame.bgr, (fx, fy), (69, 23), 0, 230, 310, color, 5)
+    if case != 'only-top':
+        cv2.ellipse(frame.bgr, (fx, fy), (69, 26), 0, 40, 140, color, 5)
+    if case == 'pillar':
+        frame.bgr[fy-33:fy+34, fx-10:fx+10] = color
+    plan = BattlePlan()
+    assert plan.step(frame, phase, pos, [], 0) == ('waiting', None)
+    assert plan.step(frame, phase, pos, [], 1) == ('fight', None)
+    assert plan.step(frame, phase, pos, [], 2.1) == ('adjust', (x, 738 if case == 'crossing' else 849, 920))
+    assert plan.step(frame, phase, pos, [], 3.2) == ('fight', None)
+    assert plan.step(frame, phase, pos, [], 4.3) == ('fight', None)
 
 
 @pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
@@ -805,6 +1584,43 @@ def test_madara_ignores_ambiguous_or_expired_dark_arrows(case):
         f.impact_flash = True
     assert b.move(f, {'stale': 15.2, 'negative-time': 11}.get(case, 13.1)) is None
     assert b.move(arrow_frame('left', dim), 14) is None
+
+
+def madara_arrow(side=None, green=164):
+    f = arrow_frame(side) if side else scene()
+    f.bgr[749:757, 269:810] = (21, green, 241)
+    return f
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+@pytest.mark.parametrize('gaps', [1, 2])
+def test_madara_rechecks_blinking_arrow_only_on_the_next_clear_sighting(side, x, gaps):
+    b = MadaraBattle()
+    assert b.move(madara_arrow(side), 12) is None
+    for i in range(gaps):
+        assert b.move(madara_arrow(), 13.1 + 1.08 * i) is None
+    assert b.move(madara_arrow(side), 13.1 + 1.08 * gaps) == (x, 849, 920)
+    assert b.move(madara_arrow(side), 17) is None
+
+
+@pytest.mark.parametrize('case', ['damage', 'blank', 'flash', 'opposite', 'dim', 'expired', 'double'])
+def test_madara_blink_needs_same_side_and_continuous_unchanged_health(case):
+    b = MadaraBattle()
+    first = madara_arrow('left')
+    middle = madara_arrow(green=131 if case == 'damage' else 164)
+    if case == 'flash':
+        middle.impact_flash = True
+    if case == 'blank':
+        middle.bgr[749:757] = 0
+    if case == 'double':
+        arrow_frame('right', frame=middle)
+        arrow_frame('left', frame=middle)
+    last = madara_arrow('right' if case == 'opposite' else 'left')
+    if case == 'dim':
+        last.bgr[355:466] = last.bgr[355:466] * .38
+    assert b.move(first, 12) is None
+    assert b.move(middle, 13.1) is None
+    assert b.move(last, 16 if case == 'expired' else 14.2) is None
 
 
 def test_dark_arrow_confirmation_does_not_apply_to_other_raids():

@@ -4,10 +4,10 @@ from .member import LowDamageWatch
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
-    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_recovery, asuma_short_return, asuma_wall_return,
-    brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_recovery, swords_score,
-    transformed, upper_wall_ring, war_feet, war_opening,
+    FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
+    asuma_wall_return, brothers, brothers_banner, brothers_recovery,
+    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_lane_step,
+    swords_recovery, swords_score, swords_turnaround, transformed, upper_wall_ring, war_feet, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
@@ -31,6 +31,7 @@ class SquadBattle:
         self.health = HealthWatch() if level == 130 else None
         self.chase = Pursuit()
         self.damage_watch = LowDamageWatch()
+        self.mechanic_move = None
         self.opened = False
         self.hit = False
         self.zeroes = 0
@@ -46,6 +47,9 @@ class SquadBattle:
         self.low_ring = None
         self.wall_ring = None
         self.support_pair = None
+        self.sword_feet = None
+        self.sword_lane = None
+        self.support_return = False
         self.short_support = None
 
     def _identify(self, frame):
@@ -140,6 +144,8 @@ class SquadBattle:
 
     def step(self, frame, elapsed, damage):
         """仅在本号存活且已确认战斗时调用。None 表示正常出招，'wait' 表示不按键。"""
+        # 占比偏低时也可能触发机制。只记录本帧实际采用的走位，避免复盘时误判成追击。
+        self.mechanic_move = None
         low = self.damage_watch.observe(frame, elapsed, damage)
         if self.strategy is None:
             self._identify(frame)
@@ -150,6 +156,8 @@ class SquadBattle:
             return action
         previous_wall, self.wall_ring = self.wall_ring, None
         previous_pair, self.support_pair = self.support_pair, None
+        sword_feet, self.sword_feet = self.sword_feet, None
+        returned, self.support_return = self.support_return, False
         previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
             # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
@@ -158,6 +166,7 @@ class SquadBattle:
             if fresh:
                 self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
+                self.mechanic_move = '躲避红葫芦'
                 return gourd_dodge(frame)
             return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
@@ -170,6 +179,7 @@ class SquadBattle:
             if dodge:
                 self.last_fireball = self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
+                self.mechanic_move = '躲避追踪火球'
                 return dodge
         if (self.target == '金银角' and elapsed - self.last_fireball >= 2
                 and (self.last_move is None or elapsed - self.last_move > 1.3)):
@@ -179,6 +189,7 @@ class SquadBattle:
                 self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
                 self.chase.side = self.wall_ring = None
+                self.mechanic_move = '应对五行偶忍'
                 return action
         stuck = False
         if self.target == '金银角':
@@ -190,18 +201,21 @@ class SquadBattle:
         if self._war_skirmish:
             stuck = self.health.stalled(frame, elapsed)
             action = self.charge.step(frame, elapsed)
+            if action and action != 'wait':
+                self.mechanic_move = '躲避西瓜山冲撞'
             if (not action and self.war_swords and self.target == '小战' and not self.hit
                     and self.health.value is None and not frame.impact_flash and (damage is None or not damage[1])):
                 action = swords_entry(frame, elapsed, self.last_move)
             if (not action and elapsed < 1.8 and self.last_move is None and not self.hit and not frame.impact_flash
                     and (damage is None or damage[1] == 0)):
-                action = war_opening(frame, elapsed, zetsu=self.target == '白绝')
+                action = war_opening(frame, elapsed, zetsu=self.target == '白绝', support=self.war_third)
             if action:
                 if action != 'wait':
                     self.last_move = self.last_progress = elapsed
                     self.zeroes = 0
                 return action
         feet = None
+        previous_width = self.last_width
         if damage is None:
             self.zeroes = 0
             self.low_ring = None
@@ -231,7 +245,10 @@ class SquadBattle:
         if support and damage is not None and elapsed > 3.3 and (self.zeroes >= 2 or stalled):
             # 摇杆冷却时也观察脚圈，但仍由下面的冷却和箭头判断决定是否走位。
             recent = previous_pair and not self.chase.side and 0 < elapsed - previous_pair[0] <= 2.5
-            pair, correction = asuma_recovery(frame, previous_pair[1] if recent else None, low=low)
+            # 第二名尚未触发低占比时，连续缩短的本号橙条也能提示贴墙空打。
+            falling = stalled and damage[0] == 433 and 0 < damage[1] <= previous_width - 2
+            pair, correction = asuma_recovery(frame, previous_pair[1] if recent else None,
+                                              low=low, falling=falling)
             if pair:
                 self.support_pair = elapsed, pair
         if (self.target == '金银角' and elapsed > 3.3 and damage is not None
@@ -249,7 +266,7 @@ class SquadBattle:
                 return
 
         # 第三阶段支援阿斯玛也从左侧出生。先靠近再出招，避免被队友的奥义挡住视野后一直打空。
-        # 如果已经按左下脚圈斜走过，不能再补一次横移。
+        # 如果已经按左下脚圈走过，不能再补一次横移。
         opening = self.target == '金银角' or (self.war_third and self.last_move is None)
         if opening and not self.opened and not self.hit and elapsed < 4:
             if elapsed < 1.12 or (self.target == '金银角' and brothers_banner(frame)):
@@ -258,7 +275,16 @@ class SquadBattle:
             move = 602, 806, 860
         elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
-            return
+            if (self.sword_lane and self.sword_lane[0] == self.last_move and self.war_swords
+                    and self.target == '小战' and self.zeroes >= 3 and not self.chase.side
+                    and elapsed - self.last_move >= 3):
+                move = swords_turnaround(frame, self.sword_lane[1])
+            elif (support and returned and self.zeroes == 1 and not self.chase.side
+                  and elapsed - self.last_move >= 1.5):
+                # 零伤贴边回场后可能短暂看见阿斯玛落在下排。只补一次有明确落点的纵向步。
+                move = asuma_portrait_step(frame, war_feet(frame))
+            else:
+                return
         elif recovery and (recent_fire or self.zeroes >= 2 or stalled):
             move = recovery
             self.last_ground_fire = -10
@@ -280,9 +306,19 @@ class SquadBattle:
                         chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
                         move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
                                                chased=chased)
+                        if not move and zero and not chased and not frame.has('war_charge', .78):
+                            feet = verified_squad_feet(frame)
+                            if feet:
+                                self.sword_feet = elapsed, feet
+                            elif sword_feet and 0 < elapsed - sword_feet[0] <= 1.8:
+                                move = swords_lane_step(frame, sword_feet[1])
+                                if move:
+                                    self.sword_lane = elapsed, move[0]
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction
+                        self.support_return = bool(self.zeroes >= 3 and move and abs(move[1] - 826) < 20
+                                                   and move[2] >= 700)
                     # 第一名的条一直全满。只有首领也停伤、左右两端分别看清目标与本号才回身。
                     full = stuck and damage[0] == 386 and damage[1] >= 180 and elapsed - self.last_progress > 7.5
                     if not move and ((low and stalled) or full):

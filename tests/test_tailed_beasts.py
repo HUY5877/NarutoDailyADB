@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from naruto_team_raid.tailed_beasts.battle import (
-    HostBattle, StatueBattle, TailBattle, boss_notice, can_revive, final_stage, first_stage, second_stage,
+    HostBattle, StatueBattle, TailBattle, _back_target, boss_notice, can_revive, final_stage, first_stage, second_stage,
 )
 from naruto_team_raid.tailed_beasts.navigation import select
 from naruto_team_raid.tailed_beasts.raid import BeastFrame
@@ -41,6 +41,24 @@ def test_white_mask_notice_and_live_fight_are_distinct(shift):
     for absent in labels:
         assert not boss_notice(scene(*(t for t in labels if t != absent), dark=True))
     assert not boss_notice(scene(*labels, 'cancel', dark=True))
+
+
+@pytest.mark.parametrize('case', [None, 'battle_notice', 'battle_notice_ok', 'gameplay_tab',
+                                  'send_message', 'bright', 'mixed', 'confirm', 'cancel'])
+def test_white_mask_notice_can_cover_chat_only_with_both_dim_controls(case):
+    labels = [k for k in ('battle_notice', 'battle_notice_ok') if k != case]
+    if case in ('confirm', 'cancel'):
+        labels.append(case)
+    image = scene(*labels).bgr
+    for key in ('gameplay_tab', 'send_message'):
+        if case == key:
+            continue
+        x, y = ORIGINS[key]
+        m = markers()[key]
+        h, w = m.shape
+        value = 220 if case == 'bright' or (case == 'mixed' and key == 'send_message') else 56
+        image[y:y+h, x:x+w] = m[..., None] * value
+    assert bool(boss_notice(Frame(image))) == (case is None)
 
 
 @pytest.mark.parametrize('count', ['squad_full_lives', 'squad_five_of_five', 'squad_four_of_five'])
@@ -356,10 +374,10 @@ def test_host_opening_and_stalled_damage_recovers_from_right():
     assert fight.step(frame, 6, (438, 160)) is None
     assert fight.step(frame, 13, (438, 160)) is None
     assert fight.step(frame, 17, None) is None
-    frame.feet = (1336, 460)
+    frame = host_rings((1336, 460))
     assert fight.step(frame, 18, (438, 160))[0] < 328
     assert fight.step(frame, 21, (438, 160)) is None
-    frame.feet = (188, 460)
+    frame = host_rings((188, 460))
     assert fight.step(frame, 28, (438, 160))[0] > 328
 
 
@@ -532,6 +550,29 @@ def test_four_tails_steps_off_visible_fire_once_or_heads_to_confirmed_water():
     assert x > 400 and y < 826 and ms <= 1050
 
 
+@pytest.mark.parametrize('case', ['near', 'no_warning', 'one_edge', 'solid', 'far', 'blocked'])
+def test_four_tails_recognizes_large_clipped_flame_only_with_two_red_edges(case):
+    f = ground_fire_scene(fire=None, warning=case != 'no_warning')
+    x = 780 if case == 'far' else 474
+    # 黄焰贯穿血条下方，面积超过普通小火圈。两边都应露出红边。
+    f.bgr[767:, x-60:x+60] = (32, 95, 248)
+    f.bgr[767:, x-40:x+40] = (25, 190, 249)
+    f.bgr[767:770, x-60:x+60] = (25, 190, 249)
+    if case == 'one_edge':
+        f.bgr[770:, x-60:x-50] = (40, 36, 46)
+        f.bgr[770:, x-50:x+30] = (25, 190, 249)
+        f.bgr[770:, x+30:x+60] = (32, 95, 248)
+    elif case == 'solid':
+        f.bgr[767:, x-52:x+52] = (25, 190, 249)
+    elif case == 'blocked':
+        f.bgr[600:680, 310:405] = (30, 160, 249)
+    move = TailBattle().step(f, 17, (433, 160))
+    if case == 'near':
+        assert move and move[0] == 328 and move[1] < 650 and 400 < move[2] < 750
+    else:
+        assert move is None
+
+
 @pytest.mark.parametrize('case', ['no-notice', 'another-player', 'no-fire', 'no-ring', 'blocked',
                                   'wrong-stage', 'all-orange', 'no-red', 'ally'])
 def test_fire_notice_never_guesses_water_or_steers_on_teammate_or_skill_effects(case):
@@ -549,6 +590,49 @@ def test_fire_notice_never_guesses_water_or_steers_on_teammate_or_skill_effects(
     if case == 'ally':
         f.bgr[780:, 280:420] = (160, 104, 40)
     assert TailBattle().step(f, 17, (386, 189)) is None
+
+
+def fire_at_one_side(side=1, case=None):
+    f = ground_fire_scene(fire=349+side*113, water=case == 'water', warning=case != 'no-notice')
+    f.attack_button = case != 'busy'
+    f.impact_flash = case == 'flash'
+    edge = 349 + side * 40
+    if case != 'no-flame':
+        f.bgr[629:656, edge-12:edge+12] = (25, 190, 249)
+    else:
+        f.bgr[629:656, 343:355] = (25, 190, 249)
+    if case == 'blocked':
+        f.bgr[620:660, 215:249] = (25, 190, 249)
+    if case == 'both':
+        f.bgr[770:, 179:293] = (32, 95, 248)
+        f.bgr[777:797, 193:279] = (25, 190, 249)
+    return f
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+def test_four_tails_still_at_zero_can_step_diagonally_off_one_sided_ground_fire(side):
+    fight = TailBattle()
+    frame = fire_at_one_side(side)
+    x, y, ms = fight.step(frame, 26, (480, 0))
+    assert (x - 328) * side < 0 and y < 620 and 430 < ms < 760
+    assert fight.step(frame, 31, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['blocked', 'both', 'busy', 'flash', 'no-flame', 'no-notice',
+                                  'hit', 'missing', 'water', 'after-hit'])
+def test_four_tails_never_force_a_diagonal_without_a_clear_corridor_and_missed_hits(case):
+    fight = TailBattle()
+    if case == 'after-hit':
+        fight.step(scene('four_beasts'), 20, (433, 57))
+    frame = fire_at_one_side(case=case)
+    damage = {'hit': (433, 10), 'missing': None}.get(case, (480, 0))
+    move = fight.step(frame, 26, damage)
+    if case == 'water':
+        assert move and move[0] > 400
+    elif case == 'no-notice':
+        assert move is None or move[0] > 328
+    else:
+        assert move is None
 
 
 def test_four_tails_waits_for_a_current_ring_after_the_ground_fire_warning():
@@ -593,6 +677,46 @@ def test_host_obscured_opener_still_searches_within_ten_seconds():
     assert fight.step(f, 4, (438, 0)) is None
     assert fight.step(f, 9.5, (438, 0)) is None
     assert fight.step(f, 10, (438, 0)) is not None
+
+
+def joined_host(case='right'):
+    f = host_rings((410, 546)) if case == 'other' else scene('six_hosts')
+    f.attack_button = case != 'blocked'
+    f.impact_flash = case == 'flash'
+    if case != 'bar_hidden':
+        f.bgr[749:757, 269:810] = (23, 116, 251)
+    if case != 'hidden':
+        f.bgr[440:458, 1370:1393] = (254, 217, 22)
+    if case == 'arrow':
+        arrow = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+        cv2.fillPoly(f.bgr, [arrow], (11, 121, 250))
+    return f
+
+
+def test_late_host_recovers_left_after_two_right_wall_sightings():
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('hidden'), 0, zero) == 'wait'
+    assert b.step(joined_host(), .41, zero) == 'wait'
+    assert b.step(joined_host('hidden'), .83, zero) == 'wait'
+    x, y, ms = b.step(joined_host('bar_hidden'), 1.23, zero)
+    assert x < 328 and y > 826 and ms <= 1100
+    assert b.step(joined_host(), 2.8, zero) is None
+
+
+@pytest.mark.parametrize('case', ['single', 'hidden', 'other', 'blocked', 'flash', 'unknown', 'arrow', 'stale', 'hit'])
+def test_late_host_never_assumes_left_spawn_or_trusts_uncertain_wall(case):
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('hidden' if case == 'single' else 'right'), .2, zero) == 'wait'
+    bar = None if case == 'unknown' else (480, 13) if case == 'hit' else zero
+    assert b.step(joined_host(case), 2 if case == 'stale' else 1.23, bar) is None
+    assert b.step(joined_host('hidden'), 12, bar) is None
+
+
+def test_late_host_follows_confirmed_arrow_before_any_wall_move():
+    b, zero = HostBattle(), (480, 0)
+    assert b.step(joined_host('arrow'), .41, zero) == 'wait'
+    assert b.step(joined_host('arrow'), .81, zero)[0] > 328
+    assert b.step(joined_host(), 1.23, zero) is None
 
 
 def water_wall_scene(case='', *, y=621, target=370):
@@ -883,7 +1007,6 @@ def test_host_above_normal_field_recovers_after_interrupted_opener(case):
     fight = HostBattle()
     zero = (480, 0)
     assert fight.step(scene('six_hosts'), 1.3, zero)[0] > 328
-    assert fight.side == -1
     f = airborne_host(case)
     x, y, ms = fight.step(f, 16, zero)
     assert x > 500 and 670 < y < 795 and 700 <= ms <= 1050
@@ -898,6 +1021,57 @@ def test_host_above_field_needs_confirmed_zero_and_both_rings(case):
     bar = {'hit': (433, 21), 'unknown': None}.get(case, (480, 0))
     move = fight.step(airborne_host(case), 16, bar)
     assert move is None or move[1] >= 826
+
+
+def yagura_start(own=(476, 456), case=''):
+    f = scene('four_beasts' if case == 'other-stage' else 'six_hosts')
+    f.attack_button = case != 'no-attack'
+    f.impact_flash = case == 'flash'
+    f.feet = None
+    draw_host_stance(f, *own, flying=case == 'air', dark=case == 'ally')
+    if case != 'robe':
+        f.hsv[426:486, 1113:1173] = (30, 95, 118)
+    if case != 'collar':
+        f.hsv[335:365, 1108:1158] = (30, 95, 118)
+    if case != 'water':
+        f.hsv[370:505, 1008:1083] = (95, 155, 207)
+    if case != 'rim':
+        f.hsv[557:580, 1012:1072] = (6, 188, 227)
+    return f
+
+
+@pytest.mark.parametrize('own', [(476, 456), (398, 544), (512, 621)])
+def test_yagura_rechecks_the_spawn_after_start_banner_blocked_first_move(own):
+    fight = missed_opener()
+    f = yagura_start(own)
+    assert fight.step(f, 2.25, (433, 0)) is None
+    dx, dy, ms = fight.step(f, 3.05, (433, 0))
+    assert dx > 550 and 800 <= ms <= 1050
+    assert (dy > 826) == (own[1] < 556)
+    assert fight.step(f, 3.91, (433, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['robe', 'collar', 'water', 'rim', 'ally', 'air', 'other-stage', 'flash',
+                                  'no-attack', 'moved', 'hit', 'unknown', 'arrow', 'late'])
+def test_partial_yagura_cues_do_not_interrupt_attacks_or_override_other_directions(case, monkeypatch):
+    fight = missed_opener()
+    f = yagura_start((652, 456) if case == 'moved' else (476, 456), case)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.tailed_beasts.battle.enemy_side', lambda _: 'left')
+    damage = {'hit': (433, 1), 'unknown': None}.get(case, (433, 0))
+    assert fight.step(f, 4.4 if case == 'late' else 3.05, damage) is None
+
+
+@pytest.mark.parametrize('case', ['clear', 'ally', 'air', 'no-rim', 'no-core', 'moved', 'far-left'])
+def test_host_retries_a_short_opening_only_from_spawn_with_current_target(case):
+    fight = missed_opener()
+    f = full_host_scene(case, own=720 if case == 'moved' else 416, target=170 if case == 'far-left' else 914)
+    f.attack_button = True
+    move = fight.step(f, 3.05, (433, 0))
+    if case == 'clear':
+        assert move and move[0] > 550 and move[1] < 826
+    else:
+        assert move is None
 
 
 def test_host_closes_vertical_gap_after_opener_when_enemy_ring_is_dim():
@@ -960,7 +1134,6 @@ def test_right_edge_needs_both_colors_lower_player_and_stalled_zero(case):
 def test_stalled_host_uses_bright_ring_to_turn_from_edge(own_x, side):
     frame = host_rings((own_x, 456))
     battle = HostBattle()
-    battle.side = -side
     assert battle.step(frame, 3, (438, 0)) is None
     assert battle.step(frame, 9, None) is None
     move = battle.step(frame, 10, (438, 0))
@@ -985,6 +1158,44 @@ def test_one_ring_or_wrong_side_cannot_skip_the_host_wait(own, enemy):
     fight = HostBattle()
     assert fight.step(f, 0, None) == 'wait'
     assert fight.step(f, 1.3, None) == (606, 841, 1150)
+
+
+def dim_tail_scene(x=353, y=723, *, dark=False, double=False, solid=False):
+    f = scene('four_beasts')
+    f.attack_button = True
+    f.feet = None
+    for cx in (x, 806) if double else (x,):
+        patch = np.zeros((66, 158, 3), np.uint8)
+        cv2.ellipse(patch, (79, 33), (63, 21), 0, 0, 360, (101, 198, 179), -1 if solid else 6)
+        if not dark:
+            cv2.ellipse(patch, (79, 33), (63, 21), 0, -57, 54, (99, 208, 221), 6)
+        f.bgr[y-33:y+33, cx-79:cx+79] = cv2.cvtColor(patch, cv2.COLOR_HSV2BGR)
+    return f
+
+
+@pytest.mark.parametrize('x,sign', [(353, 1), (982, -1)])
+def test_dim_tail_lower_ring_requires_two_fresh_low_share_frames(x, sign):
+    fight = TailBattle()
+    damage = (433, 22)
+    assert fight.step(dim_tail_scene(x), 22.3, damage, low_share=True) is None
+    move = fight.step(dim_tail_scene(x+9, 731), 23.55, damage, low_share=True)
+    assert (move[0] - 328) * sign > 0 and move[1] < 720
+    assert fight.step(dim_tail_scene(x), 24.7, damage, low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['dark', 'double', 'solid', 'moved', 'higher', 'normal', 'missing',
+                                  'zero', 'flash', 'stale', 'no_attack', 'different_feet'])
+def test_dim_tail_lower_ring_does_not_override_ambiguous_evidence(case):
+    fight = TailBattle()
+    assert fight.step(dim_tail_scene(), 22, (433, 22), low_share=True) is None
+    f = dim_tail_scene(548 if case == 'moved' else 353, 671 if case == 'higher' else 723,
+                       dark=case == 'dark', double=case == 'double', solid=case == 'solid')
+    f.attack_button = case != 'no_attack'
+    f.impact_flash = case == 'flash'
+    if case == 'different_feet':
+        f.feet = (948, 512)
+    damage = {'missing': None, 'zero': (433, 0)}.get(case, (433, 22))
+    assert fight.step(f, 25 if case == 'stale' else 23, damage, low_share=case != 'normal') is None
 
 
 def test_tail_zero_damage_at_lower_edge_returns_toward_center():
@@ -1013,7 +1224,6 @@ def test_host_recovers_down_left_instead_of_reversing_into_top_right_wall():
     z = (480, 0)
     battle.last_move = 10
     battle.opened = True
-    battle.side = 1
     frame = clipped_top_right()
     assert battle.step(frame, 11.5, z) is None
     x, y, ms = battle.step(frame, 14.2, z)
@@ -1032,6 +1242,41 @@ def test_host_wall_correction_ignores_flash_ally_or_unconfirmed_zero(options, wi
     assert battle.step(frame, 4, damage) is None
 
 
+@pytest.mark.parametrize('x, sign', [(512, 1), (928, -1)])
+def test_host_does_not_reverse_outwards_when_skill_dims_own_ring(x, sign):
+    # 老紫战伤害停住，上一段刚向场内走，技能压暗了脚圈。
+    b = HostBattle()
+    b.step(scene('six_hosts'), 4, (433, 119))
+    first = b.step(host_rings((164 if sign > 0 else 1276, 546)), 14, (433, 119))
+    assert (first[0] - 328) * sign > 0
+    f = scene('six_hosts')
+    f.feet = None
+    f.attack_button = True
+    draw_host_stance(f, x, 546)
+    f.bgr[:] = f.bgr * .66
+    move = b.step(f, 24, (433, 119))
+    assert (move[0] - 328) * sign > 0
+    assert b.step(f, 25, (433, 119)) is None
+
+
+@pytest.mark.parametrize('case', ['hidden', 'ally', 'flying', 'middle', 'flash', 'no-bar', 'two'])
+def test_host_after_hit_does_not_search_backwards_without_current_direction(case):
+    b = HostBattle()
+    b.step(scene('six_hosts'), 4, (433, 119))
+    assert b.step(host_rings((164, 546)), 14, (433, 119))[0] > 328
+    f = scene('six_hosts')
+    f.feet = None
+    f.attack_button = True
+    if case != 'hidden':
+        draw_host_stance(f, 720 if case == 'middle' else 512, 546,
+                         flying=case == 'flying', dark=case == 'ally')
+        if case == 'two':
+            draw_host_stance(f, 955, 546)
+        f.bgr[:] = f.bgr * .66
+    f.impact_flash = case == 'flash'
+    assert b.step(f, 24, None if case == 'no-bar' else (433, 119)) is None
+
+
 def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
     # 老紫战首次命中后占比降至 1%，橙条不足五像素。本号和首领相隔一排。
     battle = HostBattle()
@@ -1048,7 +1293,6 @@ def test_host_short_bar_keeps_tracking_only_when_both_rings_are_visible():
 
 def test_stalled_host_tracks_visible_target_before_turning_back():
     battle = HostBattle()
-    battle.side = -1
     frame = host_rings((680, 456), (1016, 444))
     assert battle.step(frame, 3, (438, 0)) is None
     x, y, duration = battle.step(frame, 9, (438, 0))
@@ -1056,6 +1300,51 @@ def test_stalled_host_tracks_visible_target_before_turning_back():
     frame = host_rings((558, 398), (574, 676))
     x, y, duration = battle.step(frame, 15, (438, 0))
     assert abs(x - 328) < 35 and 990 < y < 1080
+
+
+def grounded_duel(own=(878, 456), enemy=(503, 665), *, flying=False, rim=True):
+    f = scene('six_hosts')
+    f.attack_button = True
+    draw_host_stance(f, *own, flying=flying)
+    if enemy:
+        if rim:
+            cv2.ellipse(f.bgr, enemy, (96, 35), 0, 0, 360, (31, 38, 198), -1)
+        cv2.ellipse(f.bgr, enemy, (56, 21), 0, 0, 360, (76, 166, 249), -1)
+    return f
+
+
+@pytest.mark.parametrize('own,enemy,signs', [
+    ((878, 456), (503, 665), (-1, 1)), ((944, 532), (829, 611), (-1, 1)),
+    ((506, 534), (253, 477), (-1, -1)), ((462, 640), (920, 454), (1, -1)),
+])
+def test_missed_host_realigns_to_current_colored_target_before_stall(own, enemy, signs):
+    battle = missed_opener()
+    battle.last_move = 6
+    f = grounded_duel(own, enemy)
+    assert battle.step(f, 7, (433, 0)) is None
+    x, y, ms = battle.step(f, 7.5, (433, 0))
+    assert (np.sign(x - 328), np.sign(y - 826)) == signs and 360 <= ms <= 1050
+    assert battle.step(f, 8.6, (433, 0)) is None
+
+
+@pytest.mark.parametrize('problem', ['air', 'lost', 'aligned', 'flash', 'no_rim', 'no_bar', 'hit', 'skill'])
+def test_early_realignment_requires_grounded_player_miss_and_boss_ring(problem):
+    battle = missed_opener()
+    battle.last_move = 6
+    f = grounded_duel(enemy={'lost': None, 'aligned': (907, 492), 'skill': (1279, 679)}.get(problem, (503, 665)),
+                      flying=problem == 'air', rim=problem != 'no_rim')
+    f.impact_flash = problem == 'flash'
+    damage = {'no_bar': None, 'hit': (480, 19)}.get(problem, (480, 0))
+    assert battle.step(f, 7.5, damage) is None
+
+
+def test_unchanged_bright_circle_without_grounded_character_does_not_reverse():
+    battle = missed_opener()
+    f = grounded_duel((980, 533), None, flying=True)
+    assert battle.step(f, 12, (433, 0)) is None
+    assert battle.step(f, 13, (433, 0)) is None
+    landed = grounded_duel((980, 533), (1150, 600))
+    assert battle.step(landed, 14, (433, 0))[0] > 328
 
 
 def test_in_reach_stalled_host_attacks_in_place_then_rechecks():
@@ -1112,6 +1401,154 @@ def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(cent
     fight = StatueBattle()
     assert fight.step(f, 3, (438, 80)) is None
     assert fight.step(f, 8, (438, 80)) == expected
+
+
+def isobu_landing(x, y, *, own=None, case=None, stance=False):
+    frame = scene('six_hosts' if case == 'stage' else 'four_beasts')
+    frame.attack_button = case != 'no-attack'
+    frame.impact_flash = case == 'flash'
+    frame.feet = own
+    if stance:
+        draw_host_stance(frame, *own, flying=case == 'airborne')
+    elif own:
+        cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    if case != 'claw':
+        mark = markers()['isobu_claw']
+        h, w = mark.shape
+        frame.mask[y-h//2:y-h//2+h, x-w//2:x-w//2+w] = mark
+    if case != 'arm':
+        frame.hsv[y-173:y-37, x-86:x+19] = (108, 24, 168)
+    if case != 'shell':
+        frame.hsv[y-292:y-190, x-378:x-244] = (170, 80, 157)
+    return frame
+
+
+@pytest.mark.parametrize('case', ['landed', 'missing-left', 'missing-right', 'no-face', 'airborne',
+                                  'expired', 'no-claw', 'no-arm', 'no-shell', 'hit', 'still', 'no-attack'])
+def test_isobu_hidden_claw_waits_for_the_pan_and_rechecks_the_player(case):
+    fight = TailBattle()
+    first = isobu_landing(910, 580, own=(398, 689), case='claw')
+    first.hsv[225:490, :810] = 0
+    if case != 'missing-left':
+        first.hsv[288:455, 267:369] = (170, 80, 157)
+    if case != 'missing-right':
+        first.hsv[288:455, 567:669] = (170, 80, 157)
+    if case != 'no-face':
+        first.hsv[288:455, 412:524] = (108, 24, 168)
+    move = fight.step(first, 5.70, (433, 0))
+    if case in ('missing-left', 'missing-right', 'no-face'):
+        assert move and move[0] > 328
+        return
+    assert move is None
+    second = isobu_landing(935 if case == 'still' else 705, 581, own=(470, 632), stance=True,
+                            case=case.removeprefix('no-'))
+    second.attack_button = case != 'no-attack'
+    move = fight.step(second, 8.1 if case == 'expired' else 6.91, (433, 4 if case == 'hit' else 0))
+    if case == 'landed':
+        assert move and move[0] < 200 and move[1] < 826
+    else:
+        assert move is None
+
+
+@pytest.mark.parametrize('case', ['landed', 'dim', 'ally', 'one-side', 'other', 'ambiguous', 'glare',
+                                  'air', 'shift', 'late', 'hit', 'arrow', 'no-arm', 'no-face'])
+def test_isobu_pan_rechecks_the_previous_feet_when_only_the_lower_arc_survives(case):
+    b, zero = TailBattle(), (433, 0)
+    first = isobu_landing(910, 580, own=(397, 692), case='claw')
+    first.hsv[225:490, :810] = 0
+    first.hsv[288:455, 267:369] = first.hsv[288:455, 567:669] = (170, 80, 157)
+    if case != 'no-face':
+        first.hsv[288:455, 412:524] = (108, 24, 168)
+    b.step(first, 5.83, zero)
+    f = isobu_landing(783, 580, case='arm' if case == 'no-arm' else None)
+    x = 527 if case == 'shift' else 444
+    if case != 'air':
+        for offset in (-25, 25):
+            cv2.rectangle(f.bgr, (x+offset-10, 608), (x+offset+10, 672), (177, 155, 160), -1)
+    arc = markers()['ring'][27:] > 0
+    for cx in (x, 696) if case == 'ambiguous' else (x,):
+        area = f.hsv[694:721, cx-64:cx+64]
+        area[arc] = (110 if case == 'ally' else 94, 163, 174)
+        if case != 'dim':
+            area[arc & (np.indices(arc.shape)[1] >= 110), 2] = 232
+        if case == 'one-side':
+            area[:, :64] = 0
+    if case == 'other':
+        f.feet = 892, 675
+    if case == 'glare':
+        f.hsv[685:704, x-39:x+39, 2] = 247
+    if case == 'arrow':
+        cv2.fillPoly(f.hsv, [np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])], (14, 237, 250))
+    move = b.step(f, 8.3 if case == 'late' else 6.86, (433, 1) if case == 'hit' else zero)
+    if case == 'landed':
+        dx, dy, ms = move
+        assert dx < 328 and dy < 826 and 420 <= ms <= 550
+    else:
+        assert move is None
+
+
+@pytest.mark.parametrize('x,own', [(686, (492, 695)), (725, (552, 677)), (670, (461, 702))])
+def test_isobu_lands_left_of_the_player_before_the_boss_bar_appears(x, own):
+    fight = TailBattle()
+    assert fight.step(isobu_landing(875, 581), 6.84, (433, 0)) is None
+    dx, dy, ms = fight.step(isobu_landing(x, 594, own=own), 8.03, (433, 0))
+    assert dx < 200 and 575 < dy < 826 and 380 <= ms <= 745
+    assert fight.step(isobu_landing(x, 594, own=own), 9.4, (433, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['one', 'stage', 'no-attack', 'flash', 'claw', 'arm', 'shell',
+                                  'earlier-arm', 'earlier-claw', 'earlier-shell', 'late', 'expired', 'above',
+                                  'not-moving', 'away', 'missing', 'hit', 'already-left', 'no-ring', 'moved'])
+def test_isobu_landing_does_not_override_normal_rejoin_from_uncertain_frames(case):
+    fight = TailBattle()
+    t = 19 if case == 'late' else 8
+    if case != 'one':
+        prev = isobu_landing({'not-moving': 688, 'away': 610}.get(case, 875), 581,
+                             case=case.removeprefix('earlier-') if case.startswith('earlier-') else None)
+        assert fight.step(prev, t - (2.9 if case == 'expired' else 1.2), (433, 0)) is None
+    if case == 'moved':
+        fight.last_move = t - .8
+    own = {'already-left': (166, 695), 'no-ring': None}.get(case, (492, 695))
+    frame = isobu_landing(686, 535 if case == 'above' else 594, own=own, case=case)
+    move = fight.step(frame, t, {'missing': None, 'hit': (433, 43)}.get(case, (433, 0)))
+    assert move is None or move[0] > 328
+
+
+def defended_isobu(case=None):
+    labels = ['four_beasts' if case != 'stage' else 'six_hosts']
+    if case != 'hint':
+        labels.append('isobu_guard')
+    f = scene(*labels)
+    f.attack_button = case != 'button'
+    f.impact_flash = case == 'flash'
+    if case != 'tip':
+        x = 285 if case == 'moved' else 213
+        pattern = cv2.resize(markers()['isobu_tail_tip'], (120, 141))
+        f.bgr[51:192, x:x+120] = (pattern // 4 + 92)[..., None]
+    x = 321 if case == 'near' else 399
+    f.feet = x, 594
+    color = (160, 83, 36) if case == 'ally' else (254, 217, 22)
+    cv2.ellipse(f.bgr, f.feet, (84, 28), 0, 0, 360, color, 10)
+    if case != 'air':
+        for i in (-1, 1):
+            cv2.rectangle(f.bgr, (x+i*9, 497), (x+i*25, 596), (87, 143, 217), -1)
+    return f
+
+
+@pytest.mark.parametrize('case', ['landed', 'hint', 'stage', 'button', 'flash', 'air', 'ally', 'tip',
+                                  'moved', 'near', 'expired', 'one', 'damage', 'missing'])
+def test_isobu_defense_turns_left_after_landing_only_with_the_same_visible_tail(case):
+    fight = TailBattle()
+    if case != 'one':
+        assert fight.step(defended_isobu('air'), 14.11, (433, 0)) is None
+    damage = {'damage': (433, 6), 'missing': None}.get(case, (433, 0))
+    move = fight.step(defended_isobu(case), 17 if case == 'expired' else 15.17, damage)
+    if case == 'landed':
+        dx, dy, ms = move
+        assert dx < 150 and abs(dy - 826) < 18 and 330 <= ms <= 520
+        assert fight.step(defended_isobu(), 16.2, damage) is None
+    else:
+        assert move is None
 
 
 def isobu_view(x, *, bright=False, y=610, claw=True, stage=True, shell=False, other=False, glow=False):
@@ -1332,6 +1769,104 @@ def test_share_alone_never_triggers_a_trunk_turn(case):
         f.feet = (710, 578)
     bar = None if case == 'unreadable' else (480, width)
     assert fight.step(f, 12, bar) is None
+
+
+def covered_trunk_ring(*, y=547, green=127, case=None):
+    f = trunk_scene(green=green, title=case != 'mask')
+    f.attack_button = case != 'hidden'
+    f.impact_flash = case == 'flash'
+    ring = markers()['ring']
+    h, w = ring.shape
+    color = (151, 129, 54) if case == 'dim' else (242, 216, 51)
+    f.bgr[y-h//2:y+h//2, 1356-w//2:1356+w//2][ring > 0] = color
+    f.bgr[455:598, 1200:1330] = 0
+    # 右边的特效会扩大整片蓝色的外接框，必须单独核对技能键右下方的弧。
+    f.bgr[493:498, 1380:1390] = color
+    if case == 'center':
+        f.feet = (680, 526)
+    if case == 'glare':
+        f.bgr[508:574, 1350:] = color
+    if case == 'bottom':
+        clipped_ring(f, 800)
+    if case == 'button':
+        f.bgr[498:598, 1330:] = 0
+        cv2.circle(f.bgr, (1292, 485), 52, color, -1)
+    return f
+
+
+def test_trunk_rechecks_the_arc_beside_the_ultimate_before_returning_horizontally():
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 1, (480, 43)) is None
+    assert fight.step(covered_trunk_ring(), 8, (480, 34), low_share=True) is None
+    move = fight.step(covered_trunk_ring(y=538), 9.2, (480, 34), low_share=True)
+    assert move and move[0] < 100 and 780 <= move[1] <= 826 and 850 <= move[2] <= 1050
+    assert fight.step(covered_trunk_ring(), 10, (480, 30), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['dim', 'button', 'center', 'bottom', 'hidden', 'flash', 'glare',
+                                  'mask', 'shifted', 'late', 'still', 'gaining', 'ordinary', 'missing'])
+def test_trunk_ultimate_arc_needs_two_consistent_sightings_and_stalled_damage(case):
+    fight = StatueBattle()
+    fight.step(trunk_scene(), 1, (480, 43))
+    green = 80 if case == 'still' else 127
+    assert fight.step(covered_trunk_ring(green=green), 8, (480, 34), low_share=True) is None
+    f = covered_trunk_ring(y=525 if case == 'shifted' else 545, green=green, case=case)
+    bar = None if case == 'missing' else (480, 39 if case == 'gaining' else 33)
+    assert fight.step(f, 12 if case == 'late' else 9.2, bar, low_share=case != 'ordinary') is None
+
+
+def lower_trunk(x, y=662, *, case=None, green=142):
+    f = trunk_scene(green=green, title=case != 'mask')
+    f.attack_button = case != 'hidden'
+    f.impact_flash = case == 'flash'
+    if y >= 770:
+        clipped_ring(f, x-64, bright=case != 'dark')
+        if case == 'other':
+            clipped_ring(f, 380)
+    else:
+        ring = markers()['ring']
+        h, w = ring.shape
+        color = (185, 121, 52) if case == 'dark' else (245, 215, 47)
+        f.bgr[y-h//2:y+h//2, x-w//2:x+w//2][ring > 0] = color
+        f.feet = x, y
+        if case == 'other':
+            f.bgr[473:473+h, 668:668+w][ring > 0] = color
+    return f
+
+
+@pytest.mark.parametrize('x', [466, 974])
+def test_trunk_rechecks_a_low_lane_after_leaving_the_wall(x):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    dx, dy, ms = fight.step(lower_trunk(x), 10, (433, 14), low_share=True)
+    assert (dx - 328) * (720 - x) > 0 and dy < 675 and 465 < ms < 795
+    assert fight.step(lower_trunk(x), 12.3, (433, 12), low_share=True) is None
+
+
+@pytest.mark.parametrize('case', ['mask', 'hidden', 'flash', 'dark', 'other', 'middle', 'high', 'recent',
+                                  'no_change', 'good', 'unknown', 'rising'])
+def test_trunk_lane_rejoin_does_not_follow_damage_share_alone(case):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    f = lower_trunk(721 if case == 'middle' else 466, 512 if case == 'high' else 662,
+                    case=case, green=80 if case == 'no_change' else 142)
+    damage = {'unknown': None, 'rising': (433, 58)}.get(case, (433, 14))
+    assert fight.step(f, 7 if case == 'recent' else 10, damage, low_share=case != 'good') is None
+
+
+@pytest.mark.parametrize('case', [None, 'flash', 'dark', 'other', 'mask', 'shift', 'stale', 'good',
+                                  'hidden', 'unknown', 'rising'])
+def test_trunk_clipped_feet_need_matching_positions_and_an_active_trunk(case):
+    fight = StatueBattle()
+    assert fight.step(trunk_scene(), 2, (433, 41)) is None
+    assert fight.step(lower_trunk(1048, 798), 10, (433, 24), low_share=True) is None
+    f = lower_trunk(896 if case == 'shift' else 1040, 799, case=case, green=160)
+    damage = {'unknown': None, 'rising': (433, 29)}.get(case, (433, 23))
+    move = fight.step(f, 13.7 if case == 'stale' else 11.3, damage, low_share=case != 'good')
+    if case is None:
+        assert move[:2] == (328, 566) and 775 <= move[2] <= 965
+    else:
+        assert move is None
 
 
 def split_trunk_feet(x=255, *, green=127, case=None):
@@ -1568,6 +2103,26 @@ def mask_first_contact():
     assert b.step(mask_bottom_arc(), 10, (433, 36), low_share=True) is None
     assert b.mask_arc
     return b
+
+
+@pytest.mark.parametrize('case', ['same', 'ally', 'far', 'late', 'right', 'flash', 'gain', 'trunk', 'center',
+                                  'faint', 'missing'])
+def test_white_mask_rechecks_a_clipped_arc_immediately_after_a_clear_corner(case):
+    battle = StatueBattle()
+    assert battle.step(scene('masked_man'), 2, (433, 72)) is None
+    start = mask_bottom_arc(x=15, y=772, label='statue_trunk_bar' if case == 'trunk' else 'white_mask_bar')
+    assert battle.step(start, 10, (433, 72)) is None
+    f = mask_bottom_arc(x=76 if case == 'far' else 65, y=756,
+                        width=20 if case == 'faint' else 23, teammate=case == 'ally')
+    if case == 'right':
+        f.hsv[764:775, 1360:1410] = (94, 140, 236)
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'center':
+        cv2.ellipse(f.hsv, (650, 568), (84, 28), 0, 0, 360, (92, 110, 238), 11)
+    damage = {'missing': None, 'gain': (433, 75)}.get(case, (433, 72))
+    move = battle.step(f, 12.8 if case == 'late' else 11.08, damage)
+    assert move == ((566, 665, 1290) if case == 'same' else None)
 
 
 @pytest.mark.parametrize('x,y', [(10, 771), (31, 764), (2, 782)])
@@ -1822,6 +2377,85 @@ def back_scene(target='left', *, ring='bright', bar=True, stage='masked_man', sh
     return f
 
 
+def opening_back(target='left', x=399, *, ally=False):
+    f = back_scene(target, ring=None, bar=False)
+    if x is not None:
+        color = (176, 90, 20) if ally else (255, 225, 74)
+        cv2.ellipse(f.bgr, (x, 523), (84, 28), 0, 0, 360, color, 10)
+    return f
+
+
+@pytest.mark.parametrize('target,x,direction', [('left', 399, -1), ('right', 1020, 1), ('center', 1027, -1),
+                                                ('center', 395, 1), ('left', 306, 0), ('center', 727, 0)])
+def test_back_before_first_hit_checks_countdown_even_during_cooldown(target, x, direction):
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 1.2, zero) == (336, 557, 685)
+    assert b.step(opening_back(None), 3.3, zero) is None
+    assert b.step(opening_back(target, None), 4.4, zero) is None
+    move = b.step(opening_back(target, x), 5.4, zero)
+    if direction:
+        assert np.sign(move[0] - 328) == direction and move[1] == 826
+        assert 360 <= move[2] <= 1050
+    else:
+        assert move is None
+    # 短暂遮住提示时不套用通用试探步，也不重放之前的方向。
+    for t in (6.8, 7.8, 8.8, 9.8, 11.6, 16):
+        assert b.step(opening_back(None, 410), t, zero) is None
+    assert b.step(opening_back('center', 1027), 17, zero) is None
+    assert b.step(opening_back('center', 1027), 18, zero)[0] < 100
+
+
+@pytest.mark.parametrize('case', ['clear', 'no-spawn', 'covered', 'one-side', 'late', 'dark', 'other'])
+def test_back_opening_requires_current_bright_arcs_at_the_confirmed_spawn(case):
+    from naruto_team_raid.tailed_beasts.battle import _back_feet
+
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 1.2, zero)
+    assert b.step(opening_back(None, None if case == 'no-spawn' else 400), 2.5, zero) is None
+    assert b.step(opening_back(None, None), 3.5, zero) is None
+    assert b.step(opening_back('left', None), 4.6, zero) is None
+    f = opening_back('left', None)
+    f.feet = (674, 520) if case == 'other' else None
+    color = (176, 90, 20) if case == 'dark' else (255, 222, 53)
+    f.bgr[508:519, 441:455] = color
+    if case != 'one-side':
+        f.bgr[529:540, 348:361] = color
+    f.bgr[539:543, 382:436] = color
+    if case == 'covered':
+        f.bgr[520:531, 390:405] = color
+    assert _back_feet(f) is None
+    step = b.step(f, 6.8 if case == 'late' else 5.6, zero)
+    if case == 'clear':
+        assert step == (68, 826, 360)
+    else:
+        assert step is None
+
+
+@pytest.mark.parametrize('case', ['missing', 'ally', 'change', 'late', 'unreadable', 'flash', 'buttons'])
+def test_back_zero_never_chases_from_stale_or_incomplete_evidence(case):
+    b = StatueBattle()
+    zero = (386, 0)
+    assert b.step(opening_back(None), 4, zero) is None
+    f = opening_back('right' if case == 'change' else 'left')
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'buttons':
+        f.attack_button = False
+    assert b.step(f, 5, None if case == 'unreadable' else zero) is None
+    g = opening_back('left', None if case == 'missing' else 399, ally=case == 'ally')
+    assert b.step(g, 8 if case == 'late' else 6, zero) is None
+
+
+def test_back_zero_hint_cannot_complete_a_pair_after_first_hit():
+    b = StatueBattle()
+    assert b.step(opening_back(None), 4, (386, 0)) is None
+    assert b.step(opening_back('left'), 5, (386, 0)) is None
+    assert b.step(back_scene('left'), 6, (386, 189)) is None
+    assert b.step(back_scene('left'), 7, (386, 189))[0] < 100
+
+
 @pytest.mark.parametrize('target,shift', [('left', 0), ('left', 42), ('center', 5)])
 def test_back_switch_checks_target_twice_at_high_share_and_moves_only_once(target, shift):
     b = StatueBattle()
@@ -1871,6 +2505,32 @@ def test_back_switch_discards_unconfirmed_task_or_missing_current_feet(gap):
         assert b.step(card, 48, d) is None
     f = back_scene(ring=None if gap == 'lost-ring' else 'bright')
     assert b.step(f, {'zero-time':47, 'long':52}.get(gap, 49), d) is None
+
+
+@pytest.mark.parametrize('shift', [0, 5, 42])
+@pytest.mark.parametrize('width', [1440, 960, 720])
+def test_last_right_back_keeps_its_direction_when_the_suffix_matches_left(shift, width):
+    # 最后一个目标不再显示倒计时。实战中“侧后背”的笔画更接近左侧模板。
+    f = back_scene('left', shift=shift)
+    x, y = ORIGINS['statue_back_left']
+    first = markers()['statue_back_right'][:, 11:37]
+    f.bgr[y:y+32, x+shift+5:x+shift+31] = first[..., None] * 255
+    small = cv2.resize(f.bgr, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+    view = Frame(cv2.resize(small, (1440, 810), interpolation=cv2.INTER_AREA))
+    view.attack_button = True
+    assert _back_target(view) == 'right'
+    b = StatueBattle()
+    for t in (34, 35.2, 36.4):
+        assert b.step(view, t, (433, 129)) is None
+
+
+@pytest.mark.parametrize('side,start', [('left', 5), ('center', 5), ('right', 11)])
+def test_back_cannot_guess_the_direction_from_the_other_three_characters(side, start):
+    f = back_scene(side)
+    x, y = ORIGINS['statue_back_' + side]
+    assert _back_target(f) == side
+    f.mask[y:y+32, x+start:x+start+26] = 0
+    assert _back_target(f) is None
 
 
 def test_back_switch_rearms_for_center_and_left_with_two_confirmations_each():
@@ -1944,18 +2604,78 @@ def test_host_retry_cycles_visible_names_without_counting_search(squad):
     assert select(frame, squad, 1)[0] == '汉'
 
 
-def test_last_utakata_retry_alternates_only_with_visible_robe_and_belt():
+def red_armour_scene(*, missing=None, more=False):
+    f = (target_map(1, 'beast_han', 'beast_yagura', alive=(761, 810))
+         if more else target_map(1, 'beast_han', alive=(761,)))
+    x, y = 436, 237
+    red = (169, 175, 148)
+    if missing != 'hat':
+        f.hsv[y-88:y-70, x+65:x+117] = red
+    if missing != 'arms':
+        f.hsv[y-12:y+15, x+62:x+117] = red
+    if missing != 'belt':
+        f.hsv[y+54:y+85, x+60:x+116] = (118, 27, 89)
+    if missing == 'title':
+        f.hsv[y-50:y-30, x+57:x+119] = (15, 177, 239)
+    return f
+
+
+def test_han_prefers_verified_armour_before_retrying_its_nameplate():
+    f = red_armour_scene()
+    label, body = ('汉', (436, 237)), ('汉', (526, 237))
+    assert [select(f, 4, t) for t in range(4)] == [body, label, body, label]
+    f = red_armour_scene(more=True)
+    assert select(f, 4, 0) == body
+    assert select(f, 4, 1)[0] == '矢仓'
+    assert select(f, 4, 2)[0] == '找人柱力'
+    assert select(f, 4, 3) == label
+    assert select(f, 4, 4)[0] == '矢仓'
+    assert select(f, 4, 6) == body
+
+
+def test_han_repeated_visible_host_skips_search_swipes_when_counting_taps():
+    f = red_armour_scene()
+    f.hsv[18:58, 994:1022] = (22, 163, 156)
+    assert select(f, 4, 10) == ('汉', (436, 237))
+    assert select(f, 4, 12) == ('汉', (526, 237))
+    f.hsv[18:58, 746:776] = 0
+    assert select(f, 4, 10)[0] != '汉'
+
+
+@pytest.mark.parametrize('problem', ['hat', 'arms', 'belt', 'title'])
+def test_han_retry_avoids_covered_or_unclear_armour(problem):
+    assert select(red_armour_scene(missing=problem), 4, 0) == ('汉', (436, 237))
+
+
+def test_utakata_uses_visible_robe_and_belt_even_with_other_targets():
     frame = target_map(1, 'beast_utakata', alive=(1008,))
     label = ('羽高', (509, 176))
     body = ('羽高', (405, 222))
-    assert select(frame, 3, 1) == label
+    assert select(frame, 3, 0) == label
     patch = frame.hsv[198:249, 379:431]
     patch[:] = (102, 73, 205)
-    assert select(frame, 3, 1) == label
+    assert select(frame, 3, 0) == label
     patch[10:21] = (13, 146, 180)
-    assert [select(frame, 3, n) for n in range(4)] == [label, body, label, body]
+    assert [select(frame, 3, n) for n in range(4)] == [body, label, body, label]
     frame.hsv[18:58, 846:876, 1] = 150
+    assert select(frame, 3, 0) == body
     assert select(frame, 3, 1) == label
+
+
+@pytest.mark.parametrize('missing', [None, 'hair', 'coat', 'sash', 'defeated'])
+def test_fu_body_requires_hair_white_top_and_red_sash(missing):
+    f = target_map(1, 'beast_fu', alive=() if missing == 'defeated' else (964,))
+    if missing != 'hair':
+        f.hsv[161:185, 827:861] = (85, 66, 182)
+    if missing != 'coat':
+        f.hsv[204:224, 819:846] = (53, 19, 178)
+    if missing != 'sash':
+        f.hsv[200:223, 847:871] = (179, 149, 168)
+    if missing == 'defeated':
+        assert select(f, 3, 0) is None
+    else:
+        assert select(f, 3, 0) == ('枫', (739, 264) if missing else (847, 222))
+        assert select(f, 3, 1) == ('枫', (739, 264))
 
 
 def test_mask_support_then_remaining_beasts_only():

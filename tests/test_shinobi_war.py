@@ -49,9 +49,11 @@ def test_tracked_fireball_overrides_attack_and_moves_inward(x, y, sign):
     f = fire_scene(x, y, feet=(x + 5, y + 345))
     fight = SquadBattle(130)
     move = fight.step(f, 16, (433, 78))
+    assert fight.mechanic_move == '躲避追踪火球'
     assert (move[0] - 328) * sign > 0
     assert (move[1] > 826) == (y < 185)
     assert fight.step(f, 17, (433, 78)) is None
+    assert fight.mechanic_move is None
     assert fight.step(f, 18.5, (433, 78)) == move
 
 
@@ -69,6 +71,52 @@ def test_both_arcs_confirm_obscured_fireball_target_only_in_war():
     assert SquadBattle(130).step(f, 16, (433, 63))[0] < 328
     for level in (110, 140):
         assert SquadBattle(level).step(f, 16, (433, 63)) is None
+
+
+def covered_fire_sign(x=498, case=None):
+    f = fire_scene(x, 219, sign=False, notice=case != 'no_notice')
+    f.attack_button = case != 'no_button'
+    f.impact_flash = case == 'flash'
+    glyph = markers()['war_fire_sign']
+    for center in ([x, 936] if case == 'two_signs' else [x]):
+        area = f.hsv[187:252, center-29:center+29]
+        if case != 'tail_only':
+            area[21:45][glyph[21:45] > 0] = (17, 208, 53)
+        if case != 'dim_only':
+            area[45:][glyph[45:] > 0] = (17, 203, 226)
+    pos = (x+315, 564) if case == 'other' else (x+6, 564)
+    if case in ('normal', 'other', 'blocked'):
+        f.feet = pos
+        cv2.ellipse(f.hsv, pos, (84, 28), 0, 0, 360, (92, 126, 243), 10)
+    elif case != 'no_ring':
+        # 转身的白光只留下右上侧一小段亮弧。火焰在左，右侧可以撤离。
+        cv2.ellipse(f.hsv, pos, (84, 28), 0, 283, 354, (101, 125, 173), 10)
+        if case != 'ally':
+            cv2.ellipse(f.hsv, pos, (84, 28), 0, 306, 335, (92, 130, 238), 10)
+    if case == 'another':
+        cv2.ellipse(f.hsv, (900, 512), (84, 28), 0, 0, 360, (92, 120, 243), 10)
+    if case == 'filled':
+        f.hsv[557:572, x-30:x+30] = (92, 140, 244)
+    if case not in ('no_fire', 'normal'):
+        f.hsv[513:596, 268:346] = (21, 204, 218)
+    f.hsv[460:640, 622:936] = (20, 210, 222) if case == 'blocked' else (17, 82, 126)
+    return f
+
+
+@pytest.mark.parametrize('x,case', [(498, None), (508, 'normal'), (943, 'normal')])
+def test_gold_dodges_when_fireball_notice_dims_the_top_of_own_sign(x, case):
+    fight = SquadBattle(130, phase=3)
+    f = covered_fire_sign(x, case)
+    dx, dy, ms = fight.step(f, 14, (433, 139))
+    assert (dx - 328) * (x - 720) < 0 and dy < 826 and 750 < ms <= 1400
+    assert fight.step(f, 15, (433, 139)) is None
+
+
+@pytest.mark.parametrize('case', ['no_notice', 'no_button', 'flash', 'two_signs', 'tail_only', 'dim_only',
+                                  'other', 'blocked', 'no_ring', 'ally', 'another', 'filled', 'no_fire'])
+def test_covered_fireball_sign_does_not_trigger_on_ambiguous_players_or_escape(case):
+    f = covered_fire_sign(case=case)
+    assert SquadBattle(130, phase=3).step(f, 14, (433, 139)) is None
 
 
 def ring_warning(*, x=660, y=542, fire='left', case=None):
@@ -295,7 +343,9 @@ def test_silver_gourd_overrides_horizontal_pursuit_and_dodges_once(y, goal):
     fight = SquadBattle(130)
     fight.last_move = 38
     assert fight.step(frame, 39, (386, 189)) == (328, goal, 840)
+    assert fight.mechanic_move == '躲避红葫芦'
     assert fight.step(frame, 40, (386, 189)) == 'wait'
+    assert fight.mechanic_move is None
     for t in (41, 43, 45, 47, 49, 51):
         assert fight.step(frame, t, (433, 40)) is None
     assert fight.step(frame, 75, (433, 40)) == (328, goal, 840)
@@ -382,6 +432,55 @@ def gold_scene(feet=None, target=None, *, missing=None, fire=False):
         hue = 109 if missing == 'own' else 92
         cv2.ellipse(frame.hsv, feet, (84, 28), 0, 0, 360, (hue, 140, 244), 10)
     return frame
+
+
+@pytest.mark.parametrize('x,y,row', [(424, 664, 433), (462, 658, 386), (514, 664, 480)])
+def test_asuma_bottom_spawn_stays_in_the_summon_lane_before_first_skill(x, y, row):
+    f = Frame(screen())
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (91, 120, 245), 10)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(f, .5, None) == 'wait'
+    dx, dy, ms = fight.step(f, .86, (row, 0))
+    # 阿斯玛召唤在下排，不能像忍刀开场一样沿右上方向穿到中排。
+    assert dx > 560 and 780 <= dy <= 826 and 650 < ms < 1000
+    assert fight.step(f, 1.36, (480, 0)) is None
+    assert fight.step(f, 2.6, (480, 0)) is None
+    assert SquadBattle(130, phase=3).step(f, .86, (row, 17)) is None
+    assert SquadBattle(130, phase=2).step(f, .86, (row, 0))[1] < 730
+
+
+def asuma_middle_spawn(x=410, y=560, *, case=None):
+    f = Frame(screen())
+    hue = 110 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (hue, 120, 235), 10)
+    if case != 'missing':
+        bottom = 443 if case == 'short' else 585
+        f.hsv[330:bottom, 1140:1250] = (112, 144, 245)
+    if case == 'other':
+        cv2.ellipse(f.hsv, (747, 626), (84, 28), 0, 0, 360, (92, 125, 237), 9)
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(400, 562), (426, 564), (414, 560), (440, 558)])
+def test_asuma_middle_spawn_moves_down_once_after_banner(x, y):
+    f = asuma_middle_spawn(x, y)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(f, .85, (386, 0)) == 'wait'
+    dx, dy, ms = fight.step(f, 1.43, (386, 0))
+    assert 550 <= dx < 600 and 895 < dy < 950 and 815 <= ms <= 980
+    assert fight.step(f, 1.71, (386, 0)) is None
+    assert fight.step(f, 2.71, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['ally', 'missing', 'short', 'other', 'high', 'hit', 'swords'])
+def test_ambiguous_middle_spawn_preserves_normal_opening(case):
+    f = asuma_middle_spawn(y=538 if case == 'high' else 560, case=case)
+    fight = SquadBattle(130, phase=2 if case == 'swords' else 3)
+    action = fight.step(f, 1.42, (386, 40 if case == 'hit' else 0))
+    if case in ('hit', 'swords'):
+        assert action is None
+    else:
+        assert action == (602, 806, 860)
 
 
 def support_pair(x=975, y=520, rim=622, *, hue=102, bright=True):
@@ -481,6 +580,51 @@ def test_asuma_overexposed_edge_requires_two_arcs_and_one_complete_enemy(x, targ
         assert (move[0] - 328) * (target - x) > 0 and move[1] > 826 and move[2] <= 1050
 
 
+def attack_button_arc(lower=False, *, case=None, raised=False):
+    f = Frame(screen())
+    f.feet = None
+    f.bgr[749:757, 269:810] = (21, 111, 242)
+    for row, width in ((386, 189), (433, 16), (480, 6)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    hue = 109 if case == 'ally' else 92
+    angles = (8, 60) if lower else (-55, 6)
+    center = (1310, 642 if case == 'shift' else 622 - 10 * raised)
+    if raised and lower:
+        # 脚挡住了右弧中段，上面仍露出一小段亮边。
+        for start, end in [(-47, -38), (0, 55)]:
+            cv2.ellipse(f.hsv, center, (84, 28), 0, start, end, (hue, 125, 242), 8)
+    else:
+        cv2.ellipse(f.hsv, center, (84, 28), 0, *angles, (hue, 125, 242), 9)
+    if case == 'filled':
+        f.hsv[602:638, 1340:1388] = (92, 110, 229)
+    if case == 'second':
+        cv2.ellipse(f.hsv, (654, 602), (84, 28), 0, 0, 360, (92, 125, 242), 12)
+    if case == 'near':
+        f.hsv[575:622, 1120:1190] = (3, 185, 219)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', [None, 'gap', 'upper_only', 'lower_only', 'shift', 'second', 'filled',
+                                  'near', 'flash', 'ally', 'progress', 'unknown'])
+@pytest.mark.parametrize('raised', [False, True])
+def test_asuma_rechecks_the_other_half_of_the_arc_behind_attack_button(case, raised):
+    battle = SquadBattle(130, phase=3)
+    upper = attack_button_arc(case == 'lower_only', raised=raised)
+    for t in (4, 5.3, 6.9, 7.2):
+        assert battle.step(upper, t, (433, 16)) is None
+    lower = attack_button_arc(case != 'upper_only', case=case, raised=raised)
+    damage = {'progress': (433, 51), 'unknown': None}.get(case, (433, 16))
+    move = battle.step(lower, 10.5 if case == 'gap' else 8.4, damage)
+    if case is None:
+        assert battle.damage_watch.active and move
+        assert move[0] < 328 and move[1] < 826 and move[2] <= 1050
+        assert battle.step(lower, 9.5, damage) is None
+    else:
+        assert move is None
+
+
 def support_at_wall(x=1310, y=612, *, joystick=False, green=111, missing=None):
     f = Frame(screen())
     f.feet = None
@@ -550,6 +694,68 @@ def test_asuma_first_place_needs_a_stalled_health_bar_and_an_uncovered_target(ca
             assert action is None
 
 
+def portrait_lane(x=1036, y=522, case=None):
+    f = Frame(screen())
+    f.feet = None
+    if case != 'missing':
+        hue = 111 if case == 'ally' else 92
+        cv2.ellipse(f.hsv, (x, y), (81, 26), 0, 0, 360, (hue, 145, 238), 11)
+    for cx in ([775, 458] if case == 'two' else [775]):
+        if case != 'upper':
+            f.hsv[627:642, cx-38:cx+38] = (3, 165, 193)
+        if case != 'lower':
+            f.hsv[686:695, cx-24:cx+24] = (3, 165, 193)
+        if case != 'core':
+            f.hsv[642:686, cx-38:cx+38] = (17, 148, 239)
+    if case == 'fire':
+        f.hsv[626:697, 680:819] = (4, 168, 203)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('width', [0, 12, 189])
+def test_asuma_portrait_lane_is_checked_after_stalling_but_not_while_leading(width):
+    fight = SquadBattle(130, phase=3)
+    f = portrait_lane()
+    row = 386 if width == 189 else 480
+    for t in (5, 6.2):
+        assert fight.step(f, t, (row, width)) is None
+    step = fight.step(f, 13.5, (row, width))
+    if width == 189:
+        assert step is None
+    else:
+        assert step and step[0] < 328 and step[1] > 990
+
+
+@pytest.mark.parametrize('x', [1036, 976, 568])
+def test_asuma_corrects_lane_on_first_clear_frame_after_zero_damage_return(x):
+    fight = SquadBattle(130, phase=3)
+    for t in (36, 37.2):
+        assert fight.step(Frame(screen()), t, (480, 0)) is None
+    step = fight.step(portrait_lane(1310, 526, 'core'), 39.65, (480, 0))
+    assert step and step[0] < 120 and abs(step[1] - 826) < 15
+    dx, dy, ms = fight.step(portrait_lane(x), 41.32, (480, 0))
+    assert (dx - 328) * (775 - x) > 0 and dy > 990 and 480 <= ms <= 765
+    assert fight.step(portrait_lane(x), 43.2, (480, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['core', 'upper', 'lower', 'fire', 'two', 'missing', 'ally', 'flash',
+                                  'same_lane', 'hit', 'unknown', 'too_soon', 'arrow', 'gap'])
+def test_asuma_early_lane_correction_needs_visible_rings_and_unbroken_zero(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    for t in (36, 37.2, 39.65):
+        fight.step(portrait_lane(1310, 526, 'core'), t, (480, 0))
+    assert fight.last_move == 39.65
+    if case == 'gap':
+        assert fight.step(Frame(screen()), 40.7, None) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    frame = portrait_lane(y=635 if case == 'same_lane' else 522, case=case)
+    damage = {'hit': (480, 7), 'unknown': None}.get(case, (480, 0))
+    assert fight.step(frame, 40.6 if case == 'too_soon' else 41.32, damage) is None
+
+
 def support_buttons(x=1312, y=526, target=(1214, 642), case=None):
     f = Frame(screen())
     f.feet = None
@@ -599,6 +805,116 @@ def test_asuma_near_button_adjustment_requires_two_separate_rings(case):
     target = {'aligned': (1214, 584), 'far': (1060, 646)}.get(case, (1214, 642))
     feet = (250, 520) if case == 'elsewhere' else None
     assert _support_below_buttons(support_buttons(target=target, case=case), feet) is None
+
+
+def hidden_wall(x=1312, case=None):
+    f = support_buttons(x=x, case=case)
+    f.hsv[566:, 1040:] = 0
+    if case == 'near':
+        f.hsv[622:657, 1100:1160] = (4, 145, 163)
+    return f
+
+
+def test_asuma_rechecks_a_stationary_wall_ring_under_the_ultimate_when_low():
+    fight = SquadBattle(130, phase=3)
+    for t in (23, 24.4, 25.6, 26.5):
+        assert fight.step(hidden_wall(), t, (480, 12)) is None
+    dx, dy, ms = fight.step(hidden_wall(1310), 27.7, (480, 12))
+    assert fight.damage_watch.active and dx < 100 and 785 < dy < 865 and 695 <= ms <= 975
+    assert fight.step(hidden_wall(), 29, (480, 12)) is None
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'ally', 'filled', 'flash', 'near', 'other',
+                                  'missing', 'progress', 'late', 'zero', 'arrow', 'shifted', 'once'])
+def test_asuma_cannot_use_a_stale_or_ambiguous_ring_under_the_ultimate(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    damage = (480, 0 if case == 'zero' else 12)
+    for t in (23, 24.4, 25.6):
+        assert fight.step(hidden_wall(), t, damage) is None
+    first = Frame(screen()) if case == 'once' else hidden_wall()
+    assert fight.step(first, 26.5, damage) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    last = hidden_wall(1278 if case == 'shifted' else 1312, case)
+    assert fight.step(last, 30 if case == 'late' else 27.7,
+                      {'missing': None, 'progress': (480, 23)}.get(case, damage)) is None
+
+
+def asuma_dust_frame(case=None):
+    f = Frame(screen())
+    cv2.ellipse(f.hsv, (304, 568), (84, 28), 0, 0, 360, (92, 128, 234), 12)
+    for x in ([528, 784] if case == 'two' else [528]):
+        if case != 'dust':
+            f.hsv[625:650, x-105:x+105] = (17, 23, 226)
+        if case != 'left':
+            f.hsv[650:679, x-103:x-72] = (4, 148, 196)
+        if case != 'right':
+            f.hsv[650:679, x+72:x+103] = (4, 148, 196)
+        if case != 'core':
+            f.hsv[650:670, x-72:x+72] = (19, 118, 235)
+    if case == 'fire':
+        f.hsv[626:685, 411:651] = (16, 188, 242)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+def test_asuma_after_knockback_aims_below_dust_instead_of_up_towards_center():
+    fight = SquadBattle(130, phase=3)
+    fight.last_move = 1.4
+    for t in (2.5, 4):
+        assert fight.step(Frame(screen()), t, (386, 0)) is None
+    dx, dy, ms = fight.step(asuma_dust_frame(), 5.6, (386, 0))
+    assert 480 <= dx <= 550 and dy >= 958 and 415 < ms < 636
+    assert fight.step(asuma_dust_frame(), 6.8, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['left', 'right', 'core', 'dust', 'fire', 'two', 'flash', 'far', 'same_row'])
+def test_asuma_dust_requires_unique_half_ring_below_own_feet(case):
+    from naruto_team_raid.shinobi_war.battle import _asuma_dust_step
+    feet = {'far': (912, 565), 'same_row': (299, 644)}.get(case, (304, 568))
+    assert _asuma_dust_step(asuma_dust_frame(case), feet) is None
+
+
+def dim_button_frame(x=1312, *, bright=False, case=None):
+    f = Frame(screen())
+    f.feet = None
+    hue = 112 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (x, 562), (84, 28), 0, 0, 360, (hue, 128, 173), 11)
+    f.hsv[525:590, x-43:x+39] = 0
+    if bright:
+        f.hsv[571:604, x-95:x-48, 2] = 231
+    if case == 'near':
+        f.hsv[543:576, 1108:1169] = (4, 141, 230)
+    if case == 'other':
+        cv2.ellipse(f.hsv, (608, 514), (84, 28), 0, 0, 360, (92, 128, 173), 11)
+    if case == 'filled':
+        f.hsv[538:587, x+19:x+65] = (92, 128, 173)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', [None, 'flat', 'rebound', 'missing', 'first', 'ally', 'near', 'other',
+                                  'filled', 'flash', 'late', 'dark', 'shifted', 'once', 'arrow'])
+def test_asuma_uses_falling_second_row_only_with_two_stable_arcs(case, monkeypatch):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(Frame(screen()), 6, (433, 145)) is None
+    first = Frame(screen()) if case == 'once' else dim_button_frame()
+    assert fight.step(first, 14, (433, 106)) is None
+    last = dim_button_frame(1282 if case == 'shifted' else 1310, bright=case != 'dark', case=case)
+    damage = {'flat': (433, 106), 'rebound': (433, 120), 'missing': None,
+              'first': (386, 101)}.get(case, (433, 101))
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: 'right')
+    move = fight.step(last, 17.5 if case == 'late' else 15.2, damage)
+    assert not fight.damage_watch.active
+    if case is None:
+        dx, dy, ms = move
+        assert dx < 100 and 765 <= dy <= 805 and 800 < ms < 1000
+        assert fight.step(last, 16.3, (433, 93)) is None
+    else:
+        assert move is None
 
 
 def test_asuma_near_skill_buttons_does_not_chase_from_occlusion_without_low_damage():
@@ -813,6 +1129,71 @@ def test_brothers_low_share_rechecks_gold_even_after_early_hit():
     move = fight.step(frame, 9.5, (480, 40))
     assert fight.damage_watch.active and move[0] > 328 and move[1] < 826
     assert fight.step(frame, 11, (480, 40)) is None
+
+
+def gold_by_skill_button(case=None, *, short_upper=False):
+    f = gold_scene(target=(1060, 536) if case == 'near' else None,
+                   missing='gold' if case == 'silver' else None, fire=case == 'fire')
+    f.attack_button = case != 'no_button'
+    f.impact_flash = case == 'flash'
+    x = 1118 if case != 'middle' else 814
+    ring = np.zeros(f.hsv.shape[:2], np.uint8)
+    cv2.ellipse(ring, (x, 538), (84, 28), 0, 0, 360, 1, 10)
+    ring[546:, x-49:x+50] = 0
+    f.hsv[ring > 0] = (102, 110, 172)
+    if case != 'ally':
+        # 上弧被脚挡住时，左侧转角仍可见上下两段。
+        parts = ((np.s_[497:521, x-9:x+9], np.s_[509:568, x-98:x-57]) if short_upper else
+                 (np.s_[497:521, x-18:x+18], np.s_[528:552, x-98:x-57]))
+        for part in parts:
+            f.hsv[part][ring[part] > 0] = (92, 136, 242)
+    if case == 'weak_left':
+        f.hsv[539:570, x-98:x-57] = (102, 110, 172)
+    if case == 'no_top':
+        f.hsv[497:521, x-17:x+18] = (102, 110, 172)
+    if case == 'filled':
+        f.hsv[531:545, x-37:x+38] = (92, 136, 242)
+    if case == 'another':
+        cv2.ellipse(f.hsv, (619, 571), (84, 28), 0, 0, 360, (91, 143, 246), 10)
+    if case == 'other_feet':
+        f.feet = (457, 554)
+    for start in ([264, 1015] if case == 'both' else [264]):
+        if case != 'no_hits':
+            cv2.putText(f.hsv, '32' if case == 'few' else '31695', (start, 192),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 0, 242), 3)
+    for row, width in ((386, 189), (433, 130), (480, 38)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    return f
+
+
+@pytest.mark.parametrize('short_upper', [False, True])
+def test_gold_returns_from_button_when_damage_stalls_and_hits_are_across_field(short_upper):
+    fight = SquadBattle(130, phase=3)
+    f = gold_by_skill_button(short_upper=short_upper)
+    for now in (5, 7, 8.2):
+        assert fight.step(f, now, (480, 38)) is None
+    dx, dy, ms = fight.step(f, 10.5, (480, 38))
+    assert dx < 110 and 795 <= dy <= 856 and 500 < ms < 820
+    assert fight.step(f, 11.8, (480, 38)) is None
+
+
+@pytest.mark.parametrize('case', ['near', 'silver', 'fire', 'no_button', 'flash', 'middle', 'ally',
+                                  'filled', 'another', 'other_feet', 'both', 'no_hits', 'few', 'arrow',
+                                  'puppets', 'not_low', 'after_fire'])
+@pytest.mark.parametrize('short_upper', [False, True])
+def test_gold_button_does_not_override_uncertain_or_conflicting_evidence(case, monkeypatch, short_upper):
+    f = gold_by_skill_button(case, short_upper=short_upper)
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
+    elif case == 'puppets':
+        monkeypatch.setattr(f, 'has', lambda name, *_: name == 'war_puppet_hint')
+    move = brothers_recovery(f, low_share=case != 'not_low', after_fire=case == 'after_fire')
+    assert move in (None, 'blocked', 'attack')
+
+
+@pytest.mark.parametrize('case', ['weak_left', 'no_top'])
+def test_gold_short_upper_arc_needs_the_full_left_bend(case):
+    assert brothers_recovery(gold_by_skill_button(case, short_upper=True), low_share=True) is None
 
 
 @pytest.mark.parametrize('gold,hit', [(True, False), (True, True), (False, False), (False, True)])
@@ -1433,6 +1814,60 @@ def test_swords_shifted_first_row_does_not_assume_unknown_or_nonzero_is_zero(cas
     assert swords_entry(f, 1.8 if case == 'late' else 1.36, 1.16 if case == 'previous' else None) is None
 
 
+@pytest.mark.parametrize('case', [
+    None, 'first_missing', 'second_missing', 'last_missing', 'hit', 'other_hit', 'strong', 'late', 'repeat',
+])
+def test_swords_crossing_names_and_a_dim_teammate_near_the_summon(case, monkeypatch):
+    from naruto_team_raid.shinobi_war import battle
+    f = summons_at(1020, bottom=633, feet=(406, 620))
+    f.mask[360:515, 161:229] = 0
+    for name, row in zip(('first', 'second', 'last'), (400, 418, 480)):
+        if case != name + '_missing':
+            f.mask[row:row+19, 166:217] = markers()['zero_damage']
+    if case in ('hit', 'other_hit'):
+        row = 418 if case == 'hit' else 433
+        f.bgr[row+25:row+35, 32:221] = (17, 91, 223)
+    # 蓝色冲击波擦过队友脚圈，常规定位落在队友身上。本号小圈仍然清晰。
+    f.hsv[621:631, 701:718] = (92, 170, 243)
+    if case == 'strong':
+        cv2.ellipse(f.hsv, (663, 639), (62, 20), 0, 0, 360, (92, 170, 243), 9)
+    monkeypatch.setattr(battle, 'verified_squad_feet', lambda _: (663, 639))
+    move = battle.swords_entry(f, 1.9 if case == 'late' else 1.59, 1.2 if case == 'repeat' else None)
+    if case is None:
+        assert move and move[0] > 570 and abs(move[1]-826) < 15 and move[2] > 900
+    else:
+        assert move is None
+
+
+@pytest.mark.parametrize('case', [None, 'flat', 'split', 'side', 'too_wide', 'short', 'dull'])
+def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
+    from naruto_team_raid.shinobi_war.battle import _swords_summon
+    f = summons_at(feet=(404, 618), case='empty')
+    image = f.hsv
+    x, bottom = 972, 694
+    half = 254 if case == 'too_wide' else 237
+    start = 399 if case == 'short' else 306
+    blue, bright = (108, 162, 247), (114, 50, 253)
+    image[bottom-57:bottom, x-half:x+half] = blue
+    if case == 'flat':
+        image[start:start+20, x-half:x+half] = blue
+    left = x-196 if case == 'side' else x-25
+    image[start:bottom, left:left+120] = blue
+    if case != 'dull':
+        image[start+18:bottom-38, left+15:left+100] = bright
+    if case == 'split':
+        image[start:start+100, x-167:x-133] = blue
+        image[start+99:start+104, x-167:x] = blue
+    if case is None:
+        assert _swords_summon(f, allow_wide=True) == (1007, 650)
+        fight = SquadBattle(130, phase=2)
+        dx, dy, ms = fight.step(f, 1.52, (433, 0))
+        assert dx > 570 and 826 < dy < 880 and ms > 875
+        assert fight.step(f, 3.1, (433, 0)) is None
+    else:
+        assert _swords_summon(f, allow_wide=True) is None
+
+
 def test_swords_entry_approaches_current_summon_before_casting():
     from naruto_team_raid.shinobi_war.battle import _swords_summon
 
@@ -1485,6 +1920,59 @@ def zero_in_swords(frame, phase=2):
     for at in (4, 5.1):
         assert fight.step(frame, at, (480, 0)) is None
     return fight, fight.step(frame, 6.2, (480, 0))
+
+
+def partial_sword_ring(target=(857, 587), *, case='clear'):
+    f = sword_scene((400, 578), target, teammate=case == 'teammate', mark=case != 'hidden')
+    f.attack_button = case != 'buttons'
+    f.feet = None
+    # 远景青圈的上半和下弧中央被盖，只剩左右两段。
+    f.bgr[520:590, 300:500] = 0
+    f.bgr[540:610, 374:426] = 0
+    if case == 'side':
+        f.bgr[520:610, 440:500] = 0
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', ['clear', 'teammate', 'side', 'hidden', 'buttons', 'flash', 'late',
+                                  'different', 'gap', 'near', 'below', 'hit', 'missing'])
+def test_swordsmen_partial_ring_needs_consecutive_feet_and_clear_same_lane_enemy(case):
+    from naruto_team_raid.pursuit import verified_squad_feet
+
+    fight, step = zero_in_swords(sword_scene((520 if case == 'different' else 396, 576)))
+    assert step is None
+    if case == 'gap':
+        assert fight.step(sword_scene(), 6.7, (480, 0)) is None
+    target = {'near': (566, 578), 'below': (857, 686), 'missing': None}.get(case, (857, 587))
+    frame = partial_sword_ring(target, case=case)
+    assert verified_squad_feet(frame) is None
+    step = fight.step(frame, 8.4 if case == 'late' else 7.45, (480, 3 if case == 'hit' else 0))
+    if case == 'clear':
+        assert step[0] > 520 and abs(step[1] - 826) < 30
+    else:
+        assert step is None
+
+
+@pytest.mark.parametrize('case', ['crossed', 'ahead', 'early', 'vanished', 'hit', 'gap', 'charge', 'ally'])
+def test_swordsmen_only_turn_early_for_reconfirmed_crossing_after_three_more_zeroes(case):
+    fight, step = zero_in_swords(sword_scene((396, 576)))
+    assert step is None
+    assert fight.step(partial_sword_ring(), 7.45, (480, 0))[0] > 520
+    assert fight.step(sword_scene(), 8.5, (480, 0)) is None
+    assert fight.step(sword_scene(), 9.5, None if case == 'gap' else (480, 0)) is None
+    target = {'ahead': (868, 586), 'vanished': None}.get(case, (425, 683))
+    f = sword_scene((406 if case == 'ahead' else 859, 534), target,
+                    teammate=case == 'ally', warning=case == 'charge')
+    f.attack_button = True
+    move = fight.step(f, 10 if case == 'early' else 11.21, (480, 7 if case == 'hit' else 0))
+    if case == 'crossed':
+        assert move[0] < 200 and move[1] > 900
+    elif case == 'charge':
+        assert fight.charge.warned == 11.21 and move == 'wait'
+    else:
+        assert move is None
 
 
 @pytest.mark.parametrize('x,y', [(406, 538), (429, 508), (449, 550)])
@@ -1650,7 +2138,9 @@ def test_charge_waits_for_two_red_edges_then_dodges_once(start, goal):
     assert fight.step(charge(start), 13, (386, 140)) == 'wait'
     band = charge(start, start + 116)
     assert fight.step(band, 15, (386, 140)) == (328, goal, 840)
+    assert fight.mechanic_move == '躲避西瓜山冲撞'
     assert fight.step(band, 16, (386, 140)) == 'wait'
+    assert fight.mechanic_move is None
     assert fight.step(charge(warning=False), 17, (386, 140)) is None
     assert fight.step(band, 17.5, (386, 140)) is None
     assert fight.step(band, 38, (386, 140)) == (328, goal, 840)
@@ -2063,6 +2553,50 @@ def select_map(phase, *labels):
     return screen('phase_time', 'phase_' + str(phase), *labels)
 
 
+def swords_map(*rows, west=True, east=True, earlier=False, west_plate=True):
+    labels = ['war_swords', 'war_mangetsu']
+    if west_plate:
+        labels.append('war_fuguki')
+    image = select_map(2, *labels)
+    if earlier:
+        image[5:56, 729:765] = 178
+    if west:
+        image[5:56, 860:896] = 172
+    if east:
+        image[5:56, 921:957] = 198
+    f = Frame(image)
+    for team, length, seed in rows:
+        y, x = 57 + 44*(team-1), 152 + team % 3
+        ink = np.random.default_rng(seed).random((23, 25*length)) > .50
+        f.hsv[y:y+23, x:x+25*length][ink] = (20, 200, 220)
+    return f
+
+
+@pytest.mark.parametrize('size, target', [(6, '西瓜山'), (5, '鬼灯')])
+def test_swordsmen_skip_only_a_full_target(size, target):
+    f = swords_map((1, size, 7), (4, size, 7))
+    assert {select(f, 3, i)[0] for i in range(6)} == {target}
+
+
+def test_swordsmen_wait_for_last_full_target_and_resume_immediately():
+    full = (1, 6, 7), (2, 6, 7)
+    assert select(swords_map(*full, west=False), 3, 0) is None
+    assert select(swords_map(*full[:1], west=False), 3, 0)[0] == '鬼灯'
+    assert select(swords_map(*full, west_plate=False), 3, 0) == ('找西瓜山', (44, 826, 1150))
+    assert select(swords_map((1, 5, 3), (4, 5, 3), east=False), 3, 0) is None
+
+
+@pytest.mark.parametrize('other', [(2, 6, 9), (2, 5, 7), (3, 6, 7), (4, 4, 7)])
+def test_swordsmen_do_not_count_different_partial_or_own_rows(other):
+    f = swords_map((1, 6, 7), other, west=False)
+    assert select(f, 3, 0)[0] == '鬼灯'
+
+
+def test_swordsmen_long_names_are_ambiguous_while_earlier_boss_is_alive():
+    f = swords_map((1, 6, 7), (2, 6, 7), earlier=True, west=False)
+    assert select(f, 3, 0)[0] == '鬼灯'
+
+
 def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     image = select_map(2, 'war_swords', 'war_mangetsu', 'war_zabuza')
     image[5:56, 921:957] = 198
@@ -2071,6 +2605,42 @@ def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     assert select(Frame(image), 1, 0) is None
     image[5:56, 729:765] = 178
     assert select(Frame(image), 2, 0)[0] == '再不斩'
+
+
+def covered_fuguki(x=882, case=None):
+    image = select_map(2, 'war_swords')
+    if case != 'dead':
+        image[5:56, 860:896] = 172
+    if case != 'no_anchor':
+        zabuza = markers()['war_zabuza']
+        left = x + (252 if case == 'shifted' else 237) - zabuza.shape[1] // 2
+        image[150:150+len(zabuza), left:left+zabuza.shape[1]] = zabuza[..., None] * 255
+    plate = markers()['war_fuguki']
+    top = 132
+    left = x - plate.shape[1] // 2
+    label = image[top:top+len(plate), left:left+plate.shape[1]]
+    label[:] = plate[..., None] * 255
+    label[45:-20] = 182
+    if case == 'no_letters':
+        label[:45] = 0
+    if case != 'no_border':
+        for dx in (-26, 24):
+            image[top:top+115, x+dx:x+dx+3] = (9, 148, 197)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [267, 882, 1045])
+def test_fuguki_recovers_covered_plate_using_zabuza_and_visible_top(x):
+    from naruto_team_raid.squad import plate_score
+    f = covered_fuguki(x)
+    assert plate_score(f, 'war_fuguki')[0] < .57
+    assert select(f, 2, 1) == ('西瓜山', (x, 221))
+
+
+@pytest.mark.parametrize('case', ['dead', 'no_anchor', 'shifted', 'no_letters', 'no_border'])
+def test_covered_fuguki_does_not_use_an_offset_alone(case):
+    action = select(covered_fuguki(case=case), 2, 1)
+    assert action is None or len(action[1]) == 3
 
 
 def covered_asuma(x=1183, y=176, *, missing=None, strong=True):

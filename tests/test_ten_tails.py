@@ -553,6 +553,54 @@ def test_removed_member_recovers_only_after_hall_is_stable():
     assert device.taps == [(1289, 885), (1857, 51)]
 
 
+@pytest.mark.parametrize('ad', [False, True])
+def test_practice_retry_can_return_to_member_room_after_delayed_queue(ad):
+    delayed = member('ad_watch', code=1) if ad else member(code=1)
+    new = member(code=2)
+    # 迟到的普通队员页持续超过入口的 16 秒等待期，但未超过进队后 30 秒的正常等待期。
+    change = [dialog('exit_team'), lobby(), new] if ad else [delayed] * 28
+    won = picture('victory', 'clear_time', 'back')
+    device = Device(menu(), dialog('no_reward'), lobby(), *[hall()] * 6, home_screen(),
+                    home_screen(), menu(), delayed, delayed, *change, picture('prepare', 'ready'), picture('skip'),
+                    *[combat(1, (0, 1))] * 6, won, won, hall(), home_screen())
+    raid = device.raid()
+    assert raid.run(180, practice=True, max_retries=1) == 'cleared'
+    assert raid.last_room == (new if ad else delayed).room_code
+    assert device.taps.count((1289, 885)) == 1 + int(ad)
+    assert device.taps.count((1768, 992)) == int(ad)
+    assert device.taps.count((947, 900)) == 1
+    assert device.taps.count((780, 680)) == 1 + int(ad)
+
+
+@pytest.mark.parametrize('case', ['host', 'different', 'unknown', 'first-unknown', 'list'])
+def test_practice_retry_rejects_unverified_delayed_room(case):
+    room = member(code=1)
+    second = {'host': host(), 'different': member(code=2), 'unknown': member(), 'list': lobby()}.get(case, room)
+    device = Device(menu(), dialog('no_reward'), lobby(), *[hall()] * 6, home_screen(),
+                    home_screen(), menu(), member() if case == 'first-unknown' else room, second, *[picture()] * 35)
+    with pytest.raises(VisualError):
+        device.raid().run(180, practice=True, max_retries=1)
+    assert device.taps == [(1693, 900), (780, 680), (1289, 885), (1857, 51),
+                           (1845, 537), (1132, 657), (1693, 900)]
+
+
+@pytest.mark.parametrize('case', ['fresh', 'retry', 'paid', 'joined', 'ready'])
+def test_unknown_member_room_is_never_an_invitation_to_requeue(case):
+    room = member(code=1)
+    prior = [lobby(), room, *([picture('prepare', 'ready')] if case == 'ready' else []),
+             *[hall()] * 6, home_screen()] if case in ('joined', 'ready') else []
+    device = Device(*prior, *[room] * 36)
+    raid = device.raid()
+    if prior:
+        assert raid.match(180) is None
+    if case == 'paid':
+        raid.pending_queue = True
+    start = len(device.taps)
+    with pytest.raises(VisualError):
+        raid.enter(menu('active') if case == 'paid' else menu(), case != 'paid', retry=case != 'fresh')
+    assert device.taps[start:] == [(1693, 900)]
+
+
 def test_match_uses_fresh_battle_frame_after_slow_loading():
     device = Device(lobby(), member(code=1), picture('prepare', 'ready'), combat(1, (0, 1)))
     raid = device.raid()
@@ -795,6 +843,44 @@ def test_hall_with_both_name_and_player_in_front_of_sign():
     assert not Frame(image).hall
 
 
+def last_hall_character(shift=-501, missing=None):
+    image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
+    x, y = ORIGINS['hall']
+    image[y:y+84, x:x+41] = 0
+    gold = (18, 111, 176)
+    if missing != 'left':
+        image[y+84:y+119, x-3:x] = gold
+    if missing != 'right':
+        image[y+84:y+119, x+41:x+43] = gold
+    if missing != 'bottom':
+        image[y+116:y+119, x-3:x+43] = gold
+    if missing == 'character':
+        image[y+87:y+103, x:x+41] = 0
+    if missing == 'board':
+        image[52:138] = 0
+    if missing == 'gear':
+        image[713:] = 0
+    if missing == 'cross':
+        image[:63, 1360:] = 0
+    image[64:320] = np.roll(image[64:320], shift, axis=1)
+    return Frame(image)
+
+
+def test_last_hall_character_allows_returning_to_rewards_without_using_the_sign():
+    start = last_hall_character(-461)
+    end = last_hall_character()
+    assert start.hall == (905, 286) and end.hall == (865, 286)
+    device = Device(home_screen(), home_screen(), menu('one'))
+    assert device.raid().select(start).page == 'ten'
+    assert device.taps == [(1857, 51), (1845, 537), (1132, 657)] and not device.moves
+
+
+@pytest.mark.parametrize('missing', ['character', 'left', 'right', 'bottom', 'board', 'gear', 'cross'])
+def test_last_hall_character_is_not_enough_without_anchors_and_trim(missing):
+    frame = last_hall_character(missing=missing)
+    assert frame.hall is None
+
+
 def test_hall_with_clipped_board_can_still_be_closed():
     image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
     image[213:310, 1320:] = 0
@@ -946,8 +1032,11 @@ def test_only_known_pages_receive_input_and_unknown_battle_times_out():
     raid = device.raid()
     unknown = picture()
     raid.frame = lambda: unknown
-    with pytest.raises(VisualError, match='预期界面'):
+    with pytest.raises(DailyDeadlineExceeded, match='总时限'), execution_scope(
+        39, clock=raid.clock, sleep=raid.sleep,
+    ):
         raid.run(180, practice=False)
+    assert device.time == 39
     with pytest.raises(VisualError, match='未确认通关'):
         Battle(raid).run()
     assert not device.connected and not device.moves and not device.taps and not device.skills
@@ -1105,6 +1194,67 @@ def test_left_hand_exit_only_nudges_at_the_lit_door_after_the_first_crossing():
     assert travel(edge, 1, pos, None, 'left', 2) != (171, 995, 640)
     edge.feet = (370, 577)
     assert travel(edge, 1, pos, None, 'left', 1) == (30, 817, 2200)
+
+
+@pytest.mark.parametrize('case', ['clear', 'ally', 'glare', 'low', 'no-rim', 'one-side', 'other',
+                                  'flash', 'first', 'no-arrow', 'alive'])
+def test_left_hand_exit_can_see_both_sides_of_the_player_ring_behind_the_stick(case):
+    image = left_hand_exit(dead=case != 'alive')
+    center = (251, 626 if case == 'low' else 587)
+    if case != 'no-rim':
+        cv2.ellipse(image, center, (69, 23), 0, 0, 360, (122, 80, 38), -1)
+    color = (153, 82, 41) if case == 'ally' else (188, 184, 95)
+    cv2.ellipse(image, center, (45, 14), 0, 0, 360, color, 7)
+    if case != 'glare':
+        cv2.circle(image, (245, 621), 40, (185, 212, 219), -1)
+    if case == 'one-side':
+        image[545:610, 277:309] = 0
+    if case == 'no-arrow':
+        image[600:655, 83:155] = 0
+    f = Frame(image)
+    if case == 'other':
+        f.feet = (812, 580)
+    if case == 'flash':
+        f.impact_flash = True
+    cmd = travel(f, 1, (2, 1), None, 'left', 0 if case == 'first' else 1)
+    if case == 'clear':
+        assert cmd[0] < 160 and cmd[1] > 875 and 550 <= cmd[2] <= 980
+    else:
+        assert cmd == ((30, 824, 2450) if case == 'first' else (30, 817, 2200))
+
+
+@pytest.mark.parametrize('attempt,x,y', [(2, 984, 587), (3, 717, 613), (4, 605, 654)])
+def test_left_hand_retries_cross_the_field_when_the_gate_appears_late(attempt, x, y):
+    image = left_hand_exit()
+    cv2.ellipse(image, (x, y), (45, 14), 0, 0, 360, (246, 223, 85), 7)
+    dx, dy, ms = travel(Frame(image), 1, (2, 1), None, 'left', attempt)
+    assert dx < 115 and abs(dy-826) < 45 and (dy > 826) == (y < 624)
+    assert 1500 <= ms <= 2450
+
+
+@pytest.mark.parametrize('case', ['close', 'low', 'high', 'flash', 'ambiguous', 'dark', 'covered', 'missing',
+                                  'no-door', 'alive', 'wrong-row', 'wrong-side', 'late'])
+def test_left_hand_midfield_return_requires_a_clear_ring_and_exit_in_the_same_lane(case):
+    image = left_hand_exit(dead=case != 'alive')
+    x = 389 if case == 'close' else 721
+    y = {'low': 695, 'high': 555}.get(case, 611)
+    color = (158, 87, 33) if case == 'dark' else (246, 223, 85)
+    cv2.ellipse(image, (x, y), (45, 14), 0, 0, 360, color, 7)
+    if case == 'ambiguous':
+        cv2.ellipse(image, (502, 624), (45, 14), 0, 0, 360, color, 7)
+    if case == 'covered':
+        image[601:622, 694:748] = 255
+    if case == 'missing':
+        image[600:655, 83:155] = 0
+    if case == 'no-door':
+        image[530:728, :92] = 0
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    if case in ('wrong-row', 'wrong-side'):
+        f.feet = (721, 714) if case == 'wrong-row' else (325, 611)
+    move = travel(f, 1, (2, 1), None, 'left', 5 if case == 'late' else 2)
+    assert move == (106, 894, 710)
 
 
 def test_left_hand_exit_reduces_the_second_diagonal_when_already_close():
@@ -1425,6 +1575,37 @@ def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
     assert r.member and len(device.taps) == 2
 
 
+@pytest.mark.parametrize('case', ['clear', 'high', 'low', 'no-top', 'no-bottom', 'dark', 'partial',
+                                  'glare', 'flash', 'other-room', 'other-feet', 'no-combat', 'first'])
+def test_second_stage_left_gate_with_arrow_covered_by_split_enemies(case):
+    pos = (2, 2) if case == 'other-room' else (2, 1)
+    image = combat(2, pos).bgr
+    if case != 'no-top':
+        image[518:572, :59] = (198, 147, 42)
+    if case != 'no-bottom':
+        image[600:685, :73] = (198, 147, 42)
+    y = {'high': 740, 'low': 792}.get(case, 755)
+    _split_circle(image, (38, y))
+    if case == 'dark':
+        image[710:, :120] //= 2
+    elif case == 'partial':
+        image[y:, :120] = 0
+    elif case == 'glare':
+        image[729:791, :101] = (248, 220, 83)
+    frame = Frame(image)
+    frame.feet = (507, 577) if case == 'other-feet' else None
+    frame.attack_button = case != 'no-combat'
+    frame.impact_flash = case == 'flash'
+    assert 'left' not in frame.doors(2)
+    move = travel(frame, 2, pos, (1, 1), 'left', 0 if case == 'first' else 3)
+    if case in ('clear', 'high', 'low'):
+        assert move[0] == 328 and move[1] < 650 and 340 <= move[2] <= 560
+    elif case == 'first':
+        assert move == (30, 824, 2450)
+    else:
+        assert move == (64, 915, 620)
+
+
 def test_second_stage_follows_small_ring_to_boss_door_with_hidden_arrow():
     pos = (1, 1)
     image = combat(2, pos).bgr
@@ -1449,12 +1630,125 @@ def test_second_stage_small_ring_adjusts_to_blue_door_without_following_teammate
     assert travel(frame, 2, pos, None, 'up', 2) == steer(gate - 1038, 0)
 
 
+def split_right_wall_scene(case='edge'):
+    image = combat(2, (1, 2)).bgr
+    green, blue = (30, 240, 30), (234, 158, 62)
+    if case != 'no-up':
+        cv2.ellipse(image, (838, 330), (10, 14), 0, 0, 360, green, -1)
+    if case != 'no-right':
+        cv2.ellipse(image, (1060 if case == 'offset' else 1240, 581), (13, 10), 0, 0, 360, green, -1)
+    if case != 'no-upper-blue':
+        cv2.ellipse(image, (838, 473), (58, 110), 0, 0, 360, blue, -1)
+    if case != 'no-side-blue':
+        cv2.ellipse(image, (1344, 580), (52, 100), 0, 0, 360, blue, -1)
+    if case != 'empty':
+        x = 1090 if case == 'first-seat' else 1104
+        image[280:296, x:x+15] = (60, 160, 215)
+    if case == 'teammate':
+        image[260:276, 1104:1119] = (40, 65, 180)
+    if case not in ('no-player', 'skill-only'):
+        x, y = (1291, 365) if case in ('shoulders', 'first-seat') else (1436, 339)
+        if case == 'cloak':
+            x, y = 1392, 456
+        cv2.ellipse(image, (x, y), (17, 18), 0, 0, 360, (145, 166, 181), -1)
+        cv2.line(image, (x-16, y+10), (x+14, y-10), (20, 20, 20), 4)
+    if case == 'skill-only':
+        cv2.circle(image, (1295, 484), 54, (240, 221, 92), 6)
+    if case == 'wide':
+        image[291:348, 1220:1435] = 255
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', ['shoulders', 'edge', 'cloak', 'first-seat'])
+def test_split_right_wall_breaks_all_three_blind_moves_with_one_return_toward_upper_gate(case):
+    f = split_right_wall_scene(case)
+    assert f.tile(2) == (1, 2) and direction(f, 2, (1, 2)) == 'up'
+    assert not f.feet and not navigation._split_ring(f)
+    for attempt in (1, 2, 3, 55):
+        x, y, duration = travel(f, 2, (1, 2), (1, 3), 'up', attempt)
+        assert x < 140 and 780 < y < 826 and 630 < duration < 935
+    # 回到门口要按新画面的脚圈微调，不能再向左拉。
+    f.feet = (839, 568)
+    assert travel(f, 2, (1, 2), None, 'up', 56) == (328, 577, 135)
+
+
+@pytest.mark.parametrize('case', ['no-up', 'no-right', 'offset', 'no-upper-blue', 'no-side-blue',
+                                  'empty', 'teammate', 'no-player', 'skill-only', 'wide', 'flash',
+                                  'other-room', 'first'])
+def test_split_right_wall_requires_single_player_visible_outline_and_both_verified_gates(case):
+    f = split_right_wall_scene(case)
+    pos = (1, 1) if case == 'other-room' else (1, 2)
+    attempt = 0 if case == 'first' else 5
+    assert travel(f, 2, pos, None, 'up', attempt)[0] > 328
+
+
 def _split_circle(image, center, *, left_hidden=False):
     x, y = center
     cv2.ellipse(image, center, (72, 27), 0, 0, 360, (150, 87, 35), -1)
     cv2.ellipse(image, center, (54, 17), 0, 0, 360, (246, 223, 85), 8)
     if left_hidden:
         image[y-31:y+32, x-77:x+8] = 0
+
+
+@pytest.mark.parametrize('case', ['covered', 'far', 'no-door', 'no-arrow', 'too-small', 'two-doors',
+                                  'flash', 'other-room', 'ally', 'visible', 'first', 'no-upper'])
+def test_split_up_exit_uses_the_lower_gate_after_the_camera_moves(case):
+    pos = (1, 1) if case == 'other-room' else (1, 2)
+    image = combat(2, pos).bgr
+    x = 625 if case in ('far', 'no-upper') else 505
+    for center in ([415, 625] if case == 'two-doors' else [x]):
+        if case != 'no-arrow':
+            arrow = np.array([(center - 11, 570), (center + 11, 570), (center, 597)])
+            cv2.fillConvexPoly(image, arrow, (30, 240, 30))
+        if case != 'no-door':
+            axes = (40, 40) if case == 'too-small' else (58, 104)
+            cv2.ellipse(image, (center, 721), axes, 0, 0, 360, (234, 158, 62), -1)
+    if case == 'visible':
+        image[319:349, 867:889] = (30, 240, 30)
+    if case == 'far':
+        cv2.ellipse(image, (1260, 470), (53, 99), 0, 0, 360, (234, 158, 62), -1)
+    if case != 'ally':
+        _split_circle(image, (1034, 608))
+    f = Frame(image)
+    f.feet = None if case == 'far' else (1034, 608)
+    if case == 'flash':
+        f.impact_flash = True
+    cmd = travel(f, 2, pos, None, 'up', 0 if case == 'first' else 5)
+    if case in ('covered', 'far'):
+        assert cmd[0] > 328 and cmd[1] < 826 and 150 <= cmd[2] <= 460
+    else:
+        assert cmd[0] < 328
+
+
+@pytest.mark.parametrize('arrow_y, feet', [(331, (484, 636)), (351, (635, 580)), (351, (979, 562))])
+def test_split_blue_door_prefers_the_unique_bright_ring_over_light_at_the_gate(monkeypatch, arrow_y, feet):
+    image = combat(2, (1, 2)).bgr
+    cv2.ellipse(image, (844, arrow_y), (8, 12), 0, 0, 360, (30, 240, 30), -1)
+    cv2.ellipse(image, (844, 470), (46, 83), 0, 0, 360, (234, 158, 62), -1)
+    _split_circle(image, feet)
+    f = Frame(image)
+    f.feet = None
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: (970, 592) if feet[0] < 844 else None)
+    goal = f.doors(2)['up']
+    assert abs(goal[0]-844) <= 2 and goal[1] == 568
+    dx, dy, ms = travel(f, 2, (1, 2), None, 'up', 2)
+    assert (dx > 328) == (feet[0] < 844) and dy <= 826 and ms > 150
+
+
+@pytest.mark.parametrize('case', ['no-blue', 'other-stage', 'no-fight', 'too-low', 'wide', 'map'])
+def test_split_low_arrow_requires_a_blue_gate_and_fighting_layout(case):
+    image = combat(2, (1, 2)).bgr
+    x = 1120 if case == 'map' else 844
+    y = 371 if case == 'too-low' else 351
+    cv2.ellipse(image, (x, y), (18 if case == 'wide' else 8, 12), 0, 0, 360, (30, 240, 30), -1)
+    if case != 'no-blue':
+        cv2.ellipse(image, (x, 470), (46, 83), 0, 0, 360, (234, 158, 62), -1)
+    f = Frame(image)
+    f.attack_button = case != 'no-fight'
+    assert 'up' not in f.doors(3 if case == 'other-stage' else 2)
 
 
 @pytest.mark.parametrize('point,obscured', [((1039, 536), False), ((1096, 620), False),
@@ -1471,6 +1765,67 @@ def test_split_door_rechecks_the_smaller_ring_when_normal_detectors_miss(point, 
     tx, ty = frame.split_boss_gate()
     command = travel(frame, 2, (1, 1), None, 'up', 2)
     assert command == steer(tx - x, ty - y if abs(ty - y) >= 23 else 0)
+
+
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('case', ['overlap', 'no-red', 'no-player', 'flash'])
+def test_split_return_gate_does_not_pull_player_back_down(monkeypatch, side, case):
+    image = combat(2, (1, 1)).bgr
+    if case != 'no-red':
+        cv2.ellipse(image, (933, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    if case != 'no-player':
+        _split_circle(image, (410, 730))
+    gate = (410 + side * 74, 723)
+    cv2.ellipse(image, gate, (52, 105), 0, 0, 360, (239, 171, 71), -1)
+    cv2.ellipse(image, gate, (52, 105), 0, 0, 360, (249, 242, 183), 31)
+    frame = Frame(image)
+    frame.feet = None
+    frame.impact_flash = case == 'flash'
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: None)
+    if case == 'overlap':
+        assert travel(frame, 2, (1, 1), None, 'up', 3) == steer(933 - 410, 568 - 730)
+    else:
+        assert navigation._split_ring(frame) is None
+
+
+@pytest.mark.parametrize('case', ['edge', 'no-red', 'no-blue', 'other-room', 'mismatch', 'dim', 'flash',
+                                  'one-arc', 'white', 'second', 'empty'])
+def test_split_right_edge_requires_own_arcs_and_both_doors(monkeypatch, case):
+    pos = (1, 2) if case == 'other-room' else (1, 1)
+    image = combat(2, pos).bgr
+    if case != 'no-red':
+        cv2.ellipse(image, (835, 470), (58, 103), 0, 0, 360, (10, 10, 220), -1)
+    if case != 'no-blue':
+        cv2.ellipse(image, (1354, 557), (44, 112), 0, 0, 360, (212, 149, 62), -1)
+    if case in ('no-red', 'other-room', 'mismatch'):
+        x = 640 if case == 'mismatch' else 835
+        image[319:349, x-11:x+11] = (30, 240, 30)
+    if case != 'empty':
+        _split_circle(image, (1403, 673))
+        image[674:701, 1328:1398] = 0
+        image[644:672, 1409:] = 0
+    if case == 'dim':
+        image[642:710, 1328:] //= 2
+    if case == 'one-arc':
+        image[674:704, 1328:] = 0
+    if case == 'white':
+        image[662:685, 1381:1426] = 255
+    if case == 'second':
+        _split_circle(image, (602, 584))
+    f = Frame(image)
+    f.feet = None
+    f.impact_flash = case == 'flash'
+    monkeypatch.setattr(navigation, 'small_player_feet', lambda _: None)
+    if case == 'second':
+        assert navigation._split_ring(f, right_exit=True) is None
+        assert travel(f, 2, pos, None, 'up', 2)[0] > 328
+    elif case == 'edge':
+        assert navigation._split_ring(f) is None
+        x, y = navigation._split_ring(f, right_exit=True)
+        assert abs(x - 1403) <= 4 and abs(y - 673) <= 3
+        assert travel(f, 2, pos, None, 'up', 2) == steer(835 - x, 568 - y)
+    else:
+        assert travel(f, 2, pos, None, 'up', 2) == (558, 895, 425)
 
 
 @pytest.mark.parametrize('right,point,active', [(1238, (1323, 706), True), (None, (1323, 706), False),
@@ -1557,6 +1912,54 @@ def test_last_row_uses_own_name_instead_of_a_false_ring_on_the_left_door():
     assert travel(f, 3, pos, (2, 4), 'right', 0, member) == travel(f, 3, pos, (2, 4), 'right', 0)
 
 
+@pytest.mark.parametrize('col', [1, 2, 3])
+def test_last_row_crosses_empty_lower_lane_once_after_leaving_left_door(col):
+    member = RaidMember(np.random.default_rng(137).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos, previous = (col, 4), (col - 1, 4)
+    frame = combat(3, pos, 'guide', fist=False)
+    frame.bgr[324:356, 382:539] = member.map_name[:, :, None]
+    frame.feet = None
+    assert member.six_feet(frame, 344) == (427, 668)
+    x, y, ms = travel(frame, 3, pos, previous, 'right', 1, member)
+    assert x > 520 and 804 <= y <= 834 and 1900 <= ms <= 2200
+    for attempt in (0, 2, 3):
+        assert travel(frame, 3, pos, previous, 'right', attempt, member)[2] < 1400
+
+
+@pytest.mark.parametrize('case', ['from_camp', 'unknown', 'combat', 'no_name', 'gate', 'upper', 'low',
+                                  'right_half', 'ring'])
+def test_last_row_keeps_short_step_without_clear_lower_lane(case):
+    member = RaidMember(np.random.default_rng(138).integers(0, 255, (29, 143), dtype=np.uint8))
+    pos = (3, 4)
+    previous = {'from_camp': (3, 3), 'unknown': None}.get(case, (2, 4))
+    frame = combat(3, pos, 'guide', fist=False)
+    x = 830 if case == 'right_half' else 382
+    y = {'upper': 240, 'low': 405}.get(case, 324)
+    if case != 'no_name':
+        frame.bgr[y:y+32, x:x+157] = member.map_name[:, :, None]
+    if case == 'gate':
+        frame.bgr[562:585, 1091:1113] = (30, 240, 30)
+        assert 'right' in frame.doors(3)
+    frame.attack_button = case == 'combat'
+    frame.feet = (440, 662) if case == 'ring' else None
+    assert travel(frame, 3, pos, previous, 'right', 1, member)[2] < 1400
+
+
+@pytest.mark.parametrize('name_x, bright, long_step', [(382, True, True), (524, True, False), (382, False, False)])
+def test_last_row_can_cross_when_name_and_real_ring_agree(name_x, bright, long_step):
+    member = RaidMember(np.random.default_rng(47).integers(0, 255, (29, 143), dtype=np.uint8))
+    frame = combat(3, (2, 4), 'guide', fist=False)
+    frame.bgr[324:356, name_x:name_x+157] = member.map_name[:, :, None]
+    if bright:
+        cv2.ellipse(frame.bgr, (427, 668), (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    else:
+        frame.feet = (427, 668)
+    assert frame.feet
+    step = travel(frame, 3, (2, 4), (1, 4), 'right', 1, member)
+    assert (step[2] >= 1900) == long_step
+    assert travel(frame, 3, (2, 4), (1, 4), 'right', 2, member)[2] < 1400
+
+
 def test_last_row_long_crossing_requires_a_lower_left_combat_spawn():
     f = combat(3, (1, 4))
     f.feet = (219, 753)
@@ -1578,6 +1981,38 @@ def test_last_row_bottom_ring_prevents_pushing_down_or_back_again(attempt):
     near.feet = (330, 746)
     gate = near.doors(3)['right']
     assert travel(near, 3, pos, (0, 4), 'right', attempt + 1) == steer(gate[0] - 412 - 28, gate[1] - 786)
+
+
+def combat_at_right_gate(x=1198, *, arrow=True, blue=True, bright=True):
+    f = combat(3, (1, 4))
+    if arrow:
+        f.bgr[570:600, 1228:1263] = (30, 240, 30)
+    if blue:
+        f.bgr[515:665, 1345:1425] = (240, 180, 60)
+    color = (246, 223, 85) if bright else (150, 86, 42)
+    cv2.ellipse(f.bgr, (x, 784), (84, 28), 0, 0, 360, color, 10)
+    f.feet = None
+    return f
+
+
+@pytest.mark.parametrize('x,attempt', [(1198, 6), (1190, 7)])
+def test_bottom_ring_below_attack_button_returns_to_right_gate(x, attempt):
+    f = combat_at_right_gate(x)
+    gate = f.doors(3)['right']
+    assert gate[0] >= 1310 and f.near_blue_door(*gate)
+    dx, dy, duration = travel(f, 3, (1, 4), (0, 4), 'right', attempt)
+    assert dx > 328 and dy < 740 and 320 <= duration <= 700
+
+
+@pytest.mark.parametrize('case', ['arrow', 'blue', 'flash', 'dark', 'first', 'ambiguous'])
+def test_right_gate_ring_extension_needs_clear_door_and_both_sides(case):
+    f = combat_at_right_gate(arrow=case != 'arrow', blue=case != 'blue', bright=case != 'dark')
+    if case == 'ambiguous':
+        cv2.ellipse(f.bgr, (740, 784), (84, 28), 0, 0, 360, (246, 223, 85), 10)
+    f.impact_flash = case == 'flash'
+    attempt = 0 if case == 'first' else 6
+    cmd = travel(f, 3, (1, 4), (0, 4), 'right', attempt)
+    assert cmd == ((605, 963, 1070) if case == 'first' else (328, 1053, 177))
 
 
 @pytest.mark.parametrize('case', ['dark', 'half', 'flash', 'second', 'empty', 'effect', 'high'])
@@ -1685,6 +2120,56 @@ def test_camp_lower_portal_visible_to_left_without_ring(gate):
     assert x == 328 and y > 826
 
 
+def third_start_door(case='', *, x=494, gate=341):
+    member = RaidMember(np.random.default_rng(83).integers(0, 255, (29, 143), dtype=np.uint8))
+    image = combat(3, (0, 0)).bgr if case == 'combat' else combat(3, (0, 0), 'guide', fist=False).bgr
+    y = 435 if case == 'low' else 284
+    if case != 'name':
+        image[y:y+32, x-45:x+112] = member.map_name[:, :, None]
+    if case == 'twin':
+        image[327:359, 852:1009] = member.map_name[:, :, None]
+    if case != 'arrow':
+        image[525:550, gate-11:gate+11] = (30, 240, 30)
+    if case != 'door':
+        gx = gate + 350 if case == 'displaced' else gate
+        cv2.ellipse(image, (gx, 698), (55, 87), 0, 0, 360, (250, 146, 50), 16)
+    f = Frame(image)
+    if case == 'ring':
+        f.feet = (820, 674)
+    assert f.attack_button == (case == 'combat')
+    return f, member
+
+
+@pytest.mark.parametrize('x,gate', [(494, 341), (633, 242), (585, 470)])
+def test_third_stage_start_checks_visible_lower_door_before_long_right_swipe(x, gate):
+    f, member = third_start_door(x=x, gate=gate)
+    assert f.feet is None
+    assert member.six_feet(f, 344) == (x, 628)
+    goal = f.doors(3)['down']
+    assert f.near_blue_door(*goal)
+    actual = travel(f, 3, (0, 0), None, 'down', 0, member)
+    assert actual == steer(goal[0] - x, 784 - 628)
+    assert actual[0] < 328 and actual[1] > 826 and actual[2] < 900
+
+
+@pytest.mark.parametrize('case', ['name', 'twin', 'missing_member', 'arrow', 'door', 'displaced',
+                                  'combat', 'ring', 'low', 'right', 'previous'])
+def test_third_stage_start_keeps_default_if_lower_door_or_identity_is_unclear(case):
+    f, member = third_start_door(case, gate=752 if case == 'right' else 341)
+    previous = (0, 1) if case == 'previous' else None
+    if case == 'missing_member':
+        member = None
+    assert travel(f, 3, (0, 0), previous, 'down', 0, member) == (602, 950, 1860)
+
+
+def test_third_stage_start_does_not_replace_other_spawns_or_later_steps():
+    f, member = third_start_door()
+    assert travel(f, 3, (0, 1), None, 'down', 0, member) == (427, 1062, 765)
+    assert travel(f, 3, (3, 3), None, 'down', 0, member) == (603, 945, 2402)
+    f.feet = (315, 668)
+    assert travel(f, 3, (0, 0), None, 'down', 1, member) == steer(0, 116)
+
+
 @pytest.mark.parametrize('x,gate,side', [(370, 591, 1), (973, 391, -1)])
 def test_ten_tails_lower_door_uses_current_name_when_feet_hidden(x, gate, side):
     player = RaidMember(np.random.default_rng(7).integers(0, 255, (29, 143), dtype=np.uint8))
@@ -1742,6 +2227,84 @@ def boss_arrow(side=None, *, green=115):
         f = with_arrow(f, side)
     f.bgr[749:757, 269:810] = (10, green, 250)
     return Frame(f.bgr)
+
+
+def visible_boss(player, boss, *, case=None):
+    frame = boss_arrow('left' if case == 'arrow' else None)
+    color = (164, 78, 42) if case == 'teammate' else (246, 223, 85)
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
+    for target in [boss, (728, 626)] if case == 'two' else [boss]:
+        if case != 'fire':
+            cv2.ellipse(frame.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+        if case != 'empty':
+            cv2.ellipse(frame.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    if case == 'flash':
+        frame.impact_flash = True
+    return frame
+
+
+@pytest.mark.parametrize('x, tx', [(402, 1138), (928, 100)])
+def test_ten_tails_turns_to_visible_boss_without_waiting_for_an_arrow(x, tx):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    frame = visible_boss((x, 598), (tx, 640))
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and not device.taps and not battle.attacked_boss
+    _, _, dx, dy, ms = device.moves[0]
+    assert (dx - 328) * (tx - x) > 0 and dy > 826 and 360 <= ms <= 1050
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps and battle.attacked_boss
+
+
+@pytest.mark.parametrize('case', ['near', 'teammate', 'two', 'empty', 'fire', 'flash', 'arrow', 'cover'])
+def test_ten_tails_skips_visible_chase_on_unclear_or_conflicting_targets(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    frame = visible_boss((402, 598), (610 if case == 'near' else 1140, 639), case=case)
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    assert not device.moves
+    assert bool(device.taps) == (case != 'cover')
+
+
+@pytest.mark.parametrize('case', ['clear', 'top-only', 'bottom-only', 'teammate', 'filled', 'column',
+                                  'not-at-wall', 'high', 'near', 'two', 'flash', 'arrow', 'cover'])
+def test_six_player_turns_from_clipped_right_ring_only_towards_clear_distant_boss(case):
+    from naruto_team_raid.pursuit import verified_squad_feet
+
+    y = 469 if case == 'high' else 525
+    target = (1090, 565) if case == 'near' else (325, 565)
+    frame = visible_boss((1450, y), target, case=case)
+    if case == 'top-only':
+        frame.bgr[y:, 1360:] = 0
+    if case == 'bottom-only':
+        frame.bgr[:y, 1360:] = 0
+    if case == 'not-at-wall':
+        frame.bgr[:, 1422:] = 0
+    if case == 'filled':
+        frame.bgr[y-9:y+9, 1395:] = (246, 223, 85)
+    if case == 'column':
+        frame.bgr[420:740, 1360:1375] = (246, 223, 85)
+    assert not verified_squad_feet(frame)
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    if case != 'clear':
+        assert not device.moves
+        return
+    assert len(device.moves) == 1 and not device.taps
+    _, _, x, dy, duration = device.moves[0]
+    assert x < 100 and 826 < dy < 875 and 800 <= duration <= 1050
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps
 
 
 def fallen_arrow(side, case):
@@ -2023,6 +2586,81 @@ def test_network_prompt_suspends_six_player_battle_without_extending_timeout(und
     assert not device.moves and not device.taps and not device.skills
 
 
+@pytest.mark.parametrize('names', [('server_timeout',), ('timeout_exit',), ('server_timeout', 'confirm')])
+def test_server_timeout_needs_both_body_and_exit_label(names):
+    assert not picture(*names).server_timeout
+
+
+@pytest.mark.parametrize('under', [('victory', 'clear_time', 'back'), ('skip',), ('revive', 'map', 'first')])
+def test_server_timeout_blocks_six_player_actions_and_preserves_deadline(under, caplog):
+    popup = picture(*under, 'server_timeout', 'timeout_exit')
+    assert popup.page == 'notice' and not popup.reconnect_prompt
+    device = Device(*([popup] * 100))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗.*未确认通关'):
+        Battle(device.raid()).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert 90 <= device.time < 92 and not device.connected
+    assert not device.moves and not device.taps and not device.skills
+
+
+ROOM_LOAD_POPUP = ('room_load_title', 'room_load_failed', 'room_load_exit')
+
+
+@pytest.mark.parametrize('missing', ROOM_LOAD_POPUP)
+def test_room_load_failure_requires_full_message_and_single_exit(missing):
+    assert not picture(*(name for name in ROOM_LOAD_POPUP if name != missing)).room_load_failed
+    assert not picture('server_timeout', 'timeout_exit').room_load_failed
+
+
+@pytest.mark.parametrize('conflict', ['map', 'confirm', 'cancel', 'attack'])
+def test_room_load_failure_ignores_combat_and_confirmation_buttons(conflict):
+    f = picture(*ROOM_LOAD_POPUP, conflict) if conflict != 'attack' else picture(*ROOM_LOAD_POPUP)
+    if conflict == 'attack':
+        f.attack_button = True
+    assert not f.room_load_failed
+
+
+def test_failed_room_load_exits_once_until_map_returns():
+    room = combat(3, (4, 4))
+    popup = picture(*ROOM_LOAD_POPUP)
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(room, popup, popup, popup, picture(), popup, popup, room, popup, popup, finish)
+    assert Battle(device.raid()).run() is finish
+    assert device.taps == [(953, 675), (953, 675)]
+    assert len(device.moves) == 1 and not device.skills
+
+
+def test_failed_room_load_needs_a_live_stage_and_two_consecutive_frames():
+    popup = picture(*ROOM_LOAD_POPUP)
+    finish = picture('victory', 'clear_time', 'back')
+    device = Device(popup, popup, combat(3, (4, 4)), popup, picture(), popup, finish)
+    assert Battle(device.raid()).run() is finish
+    assert not device.taps and not device.moves and not device.skills
+
+
+def test_stuck_room_load_error_does_not_reset_battle_timeout():
+    popup = picture(*ROOM_LOAD_POPUP)
+    device = Device(combat(3, (4, 4)), *([popup] * 150))
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        Battle(device.raid()).run()
+    assert device.taps == [(953, 675)] and not device.moves and not device.skills
+    assert 90 <= device.time < 92
+
+
+def test_server_timeout_replaces_network_notice_and_clears_on_recovery(caplog):
+    old = with_reconnect_prompt(picture())
+    popup = picture('server_timeout', 'timeout_exit')
+    device = Device(old, *([popup] * 100))
+    with pytest.raises(VisualError, match='服务器响应超时提示后未恢复战斗'):
+        Battle(device.raid()).run()
+    assert caplog.text.count('检测到游戏服务器响应超时提示') == 1
+    assert caplog.text.count('检测到游戏网络重连提示') == 1
+    assert not device.moves and not device.taps and not device.skills
+    device = Device(popup, combat(3, (4, 4)), *([picture()] * 170))
+    with pytest.raises(VisualError, match='长时间没有可操作'):
+        Battle(device.raid()).run()
+
+
 def test_network_prompt_can_clear_without_retrying_or_mislabeling_a_later_failure(caplog):
     battle = combat(3, (4, 4))
     popup = with_reconnect_prompt(battle)
@@ -2115,6 +2753,41 @@ def test_home_scenes_enter_rewards_without_panning(filename):
     assert not device.moves
 
 
+def profile_home(seed=74):
+    frame = picture('home_fixed', 'rewards')
+    name = np.random.default_rng(seed).integers(0, 2, size=(19, 104), dtype=np.uint8)
+    frame.bgr[16:35, 226:330] = name[..., None] * 240
+    return frame
+
+
+@pytest.mark.parametrize('slow', [True, False])
+def test_six_player_retry_rereads_a_sliding_name_before_opening_rewards(slow):
+    home = profile_home()
+    early = profile_home()
+    early.bgr[11:40, 222:402] = np.roll(early.bgr[11:40, 222:402], -8, axis=0)
+    stable = profile_home()
+    first = RaidMember.from_home(home)
+    cropped = RaidMember.from_home(early)
+    assert cropped and not first.matches_profile(cropped)
+    missing = picture('home_fixed', 'rewards')
+    device = Device(*([missing] if slow else []), stable, menu('one'))
+    raid = device.raid()
+    raid.member = first
+    assert raid.select(early).page == 'ten'
+    assert first.matches_profile(raid.member)
+    assert device.taps == [(1845, 537), (1132, 657)] and not device.moves
+
+
+def test_six_player_retry_never_uses_a_different_profile_for_the_next_team():
+    other = profile_home(seed=61)
+    device = Device(*[other] * 12)
+    raid = device.raid()
+    raid.member = RaidMember.from_home(profile_home())
+    with pytest.raises(VisualError, match='核实本号昵称'):
+        raid.select(other)
+    assert not device.taps and not device.moves
+
+
 @pytest.mark.parametrize('col, target_x', [(0, 30), (2, 636)])
 def test_first_camp_waits_for_hand_room_controls_to_disappear(col, target_x):
     pos = (1, 1)
@@ -2182,6 +2855,41 @@ def test_boss_entry_moves_away_from_the_door_then_attacks(origin, dx, caplog):
     assert device.moves == [(328, 826, dx, 797, 1270)]
     assert device.skills > 0
     assert '队伍已胜利，本号' not in caplog.text
+
+
+@pytest.mark.parametrize('pos', [(4, 3), (3, 3)])
+def test_fire_warning_keeps_boss_room_state_when_map_moves_first(pos):
+    device = Device()
+    battle = Battle(device.raid())
+    boss = (4, 4)
+    warning = combat(3, boss, 'warning')
+    battle.step(warning, 3, boss, None)
+    battle.step(warning, 3, boss, None)
+    battle.attempt = 1
+    deadline = battle.cover_until
+    assert deadline > 0
+    for _ in range(3):
+        battle.step(combat(3, pos, 'warning'), 3, pos, None)
+    assert battle.pos == boss and battle.attempt == 1 and battle.cover_until == deadline
+    battle.step(combat(3, boss), 3, boss, None)
+    assert not device.moves and not device.taps and not battle.attacked_boss
+    device.time = deadline + .5
+    battle.step(combat(3, boss), 3, boss, None)
+    assert not device.moves and len(device.taps) == 4 and battle.attacked_boss
+
+
+@pytest.mark.parametrize('label,fist', [((), True), (('warning',), False)])
+def test_real_room_change_after_fire_can_resume_navigation(label, fist):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.cover_until = 15
+    pos = (4, 3)
+    room = combat(3, pos, *label, fist=fist)
+    battle.step(room, 3, pos, None)
+    assert battle.pos == pos and not battle.cover_until
+    battle.step(room, 3, pos, None)
+    assert len(device.moves) == 1 and not device.taps
 
 
 def test_continuous_warning_does_not_start_another_long_pause():
@@ -2287,6 +2995,61 @@ def test_hand_rechecks_defeat_before_second_step(col):
     assert not device.taps
 
 
+def fighting_hand(col):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.attack = lambda _: device.taps.append('attack')
+    for _ in range(4):
+        battle.step(combat(1, (col, 1)), 1, (col, 1), None)
+    assert len(device.moves) == 2 and device.taps == ['attack']
+    return device, battle
+
+
+@pytest.mark.parametrize('col', [0, 2])
+def test_single_opposite_hand_highlight_does_not_restart_entry_moves(col):
+    device, battle = fighting_hand(col)
+    start, other = (col, 1), (2 - col, 1)
+    health = battle.first_health
+    for cell in (other, start, other, start):
+        battle.step(combat(1, cell), 1, cell, None)
+        assert battle.pos == start and battle.attempt == 2
+        assert battle.first_health is health
+    assert len(device.moves) == 2 and device.taps == ['attack'] * 3
+
+
+@pytest.mark.parametrize('col', [0, 2])
+def test_opposite_hand_can_be_confirmed_on_the_next_fresh_frame(col):
+    device, battle = fighting_hand(col)
+    start, other = (col, 1), (2 - col, 1)
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == start and len(device.moves) == 2
+    device.sleep(4)
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == start
+    battle.step(combat(1, other), 1, other, None)
+    assert battle.pos == other and battle.previous == start and len(device.moves) == 2
+    battle.step(combat(1, other), 1, other, None)
+    assert device.moves[-1] == (328, 826, 328, 550, 1050) and len(device.moves) == 3
+
+
+@pytest.mark.parametrize('stage,pos', [(1, (1, 1)), (1, (1, 0)), (2, (2, 1)), (3, (4, 4))])
+def test_opposite_hand_recheck_never_hides_camp_front_or_stage_change(stage, pos):
+    device, battle = fighting_hand(0)
+    battle.step(combat(1, (2, 1)), 1, (2, 1), None)
+    battle.step(combat(stage, pos), stage, pos, None)
+    assert (battle.stage, battle.pos) == (stage, pos)
+    assert battle.previous == ((0, 1) if stage == 1 else None)
+    assert len(device.moves) == 2
+
+
+def test_opposite_hand_entry_after_camp_is_not_delayed():
+    device, battle = fighting_hand(0)
+    for pos in ((1, 1), (2, 1), (2, 1)):
+        battle.step(combat(1, pos), 1, pos, None)
+    assert battle.pos == (2, 1) and battle.previous == (1, 1)
+    assert device.moves[-1] == (328, 826, 328, 550, 1050) and len(device.moves) == 3
+
+
 def hand_position(col, x, *, glow=True, halo=True, door=False, y=674):
     image = combat(1, (col, 1)).bgr
     if halo:
@@ -2297,6 +3060,70 @@ def hand_position(col, x, *, glow=True, halo=True, door=False, y=674):
         dx = 1380 if col == 0 else 80
         image[520:620, dx-32:dx+32] = (255, 173, 40)
     return image
+
+
+def hand_burst(col, *, health=100, digits='83296', case=None):
+    aligned = 420 if col == 2 else 1020
+    image = hand_position(col, aligned, y=580, glow=case == 'ring', halo=case == 'ring', door=case == 'gate')
+    if health is not None:
+        image[749:757, 269:810] = (17, health, 255)
+    side = 15 if (col == 2) != (case == 'opposite') else 1205
+    for left in ((15, 1205) if case == 'both' else (side,)):
+        if case == 'fire':
+            image[180:351, left:left+200] = (25, 205, 254)
+        else:
+            if case == 'pale':
+                image[156:440, left-5:left+221] = 150
+            cv2.putText(image, digits, (left, 282), cv2.FONT_HERSHEY_SIMPLEX, 2,
+                        (25, 205, 254), 5, cv2.LINE_AA)
+    f = Frame(image)
+    if case == 'defeated':
+        f.defeated = lambda: True
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('col,dx', [(0, 602), (2, 54)])
+def test_hand_hidden_behind_buttons_turns_on_two_changing_bursts(col, dx):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 1, (col, 1), 'fight', 2
+    battle.step(hand_burst(col), 1, (col, 1), None)
+    assert device.taps and not device.moves
+    device.time = 1.38
+    battle.step(hand_burst(col, health=176, digits='8329'), 1, (col, 1), None)
+    assert device.moves == [(328, 826, dx, 780, 510)]
+    for now, digits in [(2, '83296'), (3.4, '8329')]:
+        assert battle.first_move(hand_burst(col, health=int(now*40), digits=digits), now) is None
+
+
+@pytest.mark.parametrize('case', ['same_hits', 'same_hp', 'late', 'missing_hp', 'both', 'opposite',
+                                  'gate', 'ring', 'flash', 'defeated', 'fire', 'pale'])
+def test_hand_rejects_stale_or_ambiguous_hit_positions(case):
+    battle = Battle(Device().raid())
+    battle.pos, battle.attempt = (2, 1), 2
+    assert battle.first_move(hand_burst(2), 1) is None
+    health = None if case == 'missing_hp' else 100 if case == 'same_hp' else 168
+    f = hand_burst(2, health=health, digits='83296' if case == 'same_hits' else '8329', case=case)
+    assert battle.first_move(f, 4 if case == 'late' else 2) is None
+    if case == 'same_hits':
+        # 第二帧数字没变不能回身，第三帧数字和血条都变化后可以重新判断。
+        assert battle.first_move(hand_burst(2, health=180, digits='8329'), 3) == (54, 780, 510)
+    elif case not in ('same_hp', 'late'):
+        assert battle.first_move(hand_burst(2, health=180, digits='83296'), 3) is None
+
+
+@pytest.mark.parametrize('gap', ['controls', 'map'])
+def test_hand_forgets_digits_when_map_or_controls_interrupt_combat(gap):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 1, (2, 1), 'fight', 2
+    battle.step(hand_burst(2), 1, (2, 1), None)
+    pos = (0, 1) if gap == 'map' else (2, 1)
+    battle.step(combat(1, pos, fist=gap == 'map'), 1, pos, None)
+    battle.step(hand_burst(2, health=176, digits='8329'), 1, (2, 1), None)
+    assert not device.moves
 
 
 @pytest.mark.parametrize('col,x', [(0, 400), (2, 724), (2, 1045), (2, 1439), (0, 0)])
@@ -2915,6 +3742,50 @@ def test_night_home_needs_both_currency_and_rewards():
     assert Frame(image // 4).page is None
 
 
+def timed_result(*, nonzero=None, missing=None):
+    frame = picture('victory', 'clear_time', 'back')
+    yellow = (0, 211, 245)
+    for index, x in enumerate((759, 778, 806, 825, 853, 872)):
+        if index == missing:
+            continue
+        cv2.ellipse(frame.bgr, (x, 152), (6, 10), 0, 0, 360, yellow, 3)
+        if index == nonzero:
+            cv2.line(frame.bgr, (x - 5, 152), (x + 5, 152), yellow, 3)
+    for x in (791, 838):
+        for y in (151, 161):
+            cv2.circle(frame.bgr, (x, y), 2, yellow, -1)
+    return frame
+
+
+@pytest.mark.parametrize('practice', [True, False])
+def test_server_timeout_with_zero_clear_time_never_confirms_or_collects(practice):
+    zero = timed_result()
+    device = Device(*([zero] * 15))
+    with pytest.raises(VisualError, match='通关时间为零'):
+        device.raid().finish(practice=practice)
+    assert not device.taps and not device.moves
+    assert 8 <= device.time < 10
+
+
+@pytest.mark.parametrize('position', range(6))
+def test_zero_result_must_refresh_before_success_even_when_the_title_is_visible(position):
+    result = timed_result(nonzero=position)
+    incomplete = timed_result(missing=position)
+    assert incomplete.zero_clear_time is None
+    assert result.zero_clear_time is False
+    device = Device(timed_result(), incomplete, result, hall(), home_screen())
+    assert device.raid().finish(practice=True) == 'cleared'
+    assert device.taps == [(173, 1021), (1857, 51)]
+
+
+def test_zero_time_cannot_be_cleared_by_hidden_digits():
+    incomplete = timed_result(missing=3)
+    device = Device(timed_result(), *([incomplete] * 14))
+    with pytest.raises(VisualError, match='通关时间为零'):
+        device.raid().finish(practice=True)
+    assert not device.taps
+
+
 def test_wait_for_the_fading_announcement_to_reveal_the_final_title():
     covered = picture('clear_time', 'back')
     title = picture('victory', 'clear_time', 'back')
@@ -2982,6 +3853,72 @@ def test_invalid_retry_count_rejected(tmp_path, setting):
         load_settings(path)
 
 
+def promoted_host(code=1):
+    image = host().bgr
+    image[23:42, 152 + code:249:3] = 255
+    return Frame(image)
+
+
+def host_prompt(room, text='disband'):
+    image = room.bgr // 4
+    image[312:541, 510:925] = dialog(text).bgr[312:541, 510:925]
+    return Frame(image)
+
+
+def test_promoted_after_defeat_disbands_original_room_and_retries():
+    entry = (menu('one'), dialog('no_reward'), lobby(), member('six', code=1), picture('skip'), combat(3, (4, 4)))
+    promoted = promoted_host()
+    confirm = host_prompt(promoted)
+    final = picture('victory', 'clear_time', 'back')
+    device = Device(*entry, picture('raid_defeat', 'raid_expired'), *[picture()] * 3,
+                    promoted, promoted, promoted, confirm, confirm, hall(), home_screen(),
+                    home_screen(), *entry[:3], member('six', code=2), *entry[4:],
+                    final, final, hall(), home_screen())
+    assert device.raid().run(240, practice=True, max_retries=1) == 'cleared'
+    assert device.taps.count((1289, 885)) == 2
+    assert device.taps.count((1832, 51)) == 1
+    assert device.taps.count((780, 680)) == 3  # 两次无奖励和一次解散
+    assert (1768, 992) not in device.taps
+
+
+def failed_raid(device):
+    raid = device.raid()
+    raid.last_room = member(code=1).room_code
+    raid.fought = True
+    return raid
+
+
+@pytest.mark.parametrize('changed', ['room', 'role', 'exit', 'cost', 'blank', 'stale', 'second'])
+def test_disband_requires_two_matching_confirmations_over_original_host(changed):
+    room = promoted_host()
+    prompt = host_prompt(room)
+    other = {'room': host_prompt(promoted_host(2)), 'role': host_prompt(member(code=1)),
+             'exit': host_prompt(room, 'exit_team'), 'cost': dialog('question', 'cost'),
+             'blank': dialog('disband'), 'stale': picture('prepare', 'ready'),
+             'second': host_prompt(promoted_host(2))}[changed]
+    device = Device(room, prompt if changed == 'second' else other, other)
+    with pytest.raises(VisualError):
+        failed_raid(device).recover(room)
+    assert device.taps == [(1832, 51)]
+
+
+def test_no_disband_if_leader_changed_before_opening_menu():
+    device = Device(member(code=1), member(code=1), dialog('exit_team'), hall(), home_screen())
+    failed_raid(device).recover(promoted_host())
+    assert device.taps == [(1768, 992), (780, 680), (1857, 51)]
+
+
+def test_no_disband_without_actual_battle_or_recorded_room():
+    room = promoted_host()
+    expired = timeout_dialog('room_expired')
+    for fought, code in ((False, room.room_code), (True, None)):
+        device = Device(room, expired, expired, hall(), home_screen())
+        raid = device.raid()
+        raid.fought, raid.last_room = fought, code
+        raid.recover(room)
+        assert device.taps == [(960, 679), (1857, 51)]
+
+
 def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
     released = timeout_dialog('room_expired')
     device = Device(host(), host(), released, released, hall(), home_screen())
@@ -3013,6 +3950,48 @@ def test_short_failure_banner_and_auto_release_can_still_rematch(saw_host):
     assert device.taps.count((960, 679)) == 1
     assert (1768, 992) not in device.taps
     assert not device.connected
+
+
+@pytest.mark.parametrize('prepare_first', [True, False])
+def test_system_handoff_after_failure_confirms_same_room_twice_before_leaving(prepare_first):
+    origin = member(code=2).room_code
+    promoted = host()
+    promoted.room_code = origin
+    ready = picture('prepare', 'ready')
+    transition = [ready, ready] if prepare_first else [member(code=2), ready]
+    device = Device(*transition, member(code=2), member(code=2), dialog('exit_team'), hall(), home_screen())
+    raid = device.raid()
+    raid.last_room = origin
+    raid.recover(promoted)
+    assert device.taps == [(1768, 992), (780, 680), (1857, 51)]
+
+
+def test_new_host_can_start_preparation_before_member_room_is_seen():
+    device = Device(picture('prepare', 'ready'), picture('prepare', 'ready'), hall(), home_screen())
+    device.raid().recover(host())
+    assert device.taps == [(1857, 51)]
+
+
+def test_handoff_lost_on_return_to_host_never_taps_member_exit():
+    promoted = host()
+    promoted.room_code = member(code=1).room_code
+    expired = timeout_dialog('room_expired')
+    device = Device(member(code=1), promoted, member(code=1), expired, expired, hall(), home_screen())
+    device.raid().recover(promoted)
+    assert device.taps == [(960, 679), (1857, 51)]
+
+
+@pytest.mark.parametrize('case', ['missing', 'unknown_host', 'different', 'changed', 'dialog', 'disband'])
+def test_host_handoff_needs_verified_unchanged_room_and_no_dialog(case):
+    promoted = host()
+    promoted.room_code = None if case == 'unknown_host' else member(code=1).room_code
+    first = member(code=2 if case == 'different' else 1)
+    second = {'dialog': dialog('exit_team'), 'disband': dialog('disband'),
+              'missing': member()}.get(case, member(code=2))
+    device = Device(first, second)
+    with pytest.raises(VisualError):
+        device.raid().recover(promoted)
+    assert not device.taps
 
 
 def test_recovered_host_in_different_room_never_triggers_a_confirmation():
@@ -3291,6 +4270,86 @@ def test_teammate_shield_effect_or_partial_arc_cannot_cancel_cover(changes):
         assert cover(view) is not None
 
 
+def faint_fire_glow(x=1032, y=578, tx=844, ty=488, *, mirror=False, case=''):
+    image = combat(3, (4, 4), 'warning').bgr
+    mask = markers()['glow'].copy()
+    h, w = mask.shape
+    if mirror:
+        x, tx = 1440-x, 1440-tx
+    # 只剩断续亮弧，队友的暗圈反而更完整。
+    mask[::2] = mask[:, ::2] = mask[:, 2::3] = 0
+    if case == 'bottom':
+        mask[:h//2] = 0
+    for cx in ([x, x-240] if case == 'double' else [x]):
+        part = image[y-h//2:y+h//2, cx-w//2:cx+w//2]
+        part[mask != 0] = (190, 131, 30) if case == 'dark' else (247, 228, 54)
+    ring = markers()['ring']
+    left = 242 if mirror else 1070
+    image[606:660, left:left+128][ring != 0] = (190, 131, 30)
+    if case == 'shield':
+        cv2.circle(image, (x, y-93), 181, (244, 245, 242), 5)
+    if case == 'flash':
+        image[y-12:y+12, x-35:x+35] = (247, 228, 54)
+    if case == 'door':
+        image[ty-63:ty-21, tx-27:tx+27] = (217, 130, 14)
+    f = Frame(image)
+    scrolls = {'gone': [], 'two': [(tx, ty), (667, 550)]}
+    f.scrolls = lambda: scrolls.get(case, [(tx, ty)])
+    assert f.cover_feet() is None
+    return f
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+def test_fire_rechecks_faint_player_glow_and_upper_scroll_before_one_short_move(mirror):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(faint_fire_glow(1022, 573, 822, 495, mirror=mirror), None)
+    assert not device.moves
+    device.time = 1.5
+    battle.fight(faint_fire_glow(mirror=mirror), None)
+    device.time = 3
+    battle.fight(faint_fire_glow(mirror=mirror), None)
+    assert len(device.moves) == battle.cover_moves == 1 and not device.taps
+    _, _, x, y, ms = device.moves[0]
+    assert (x > 328) == mirror and y < 826 and ms < 530
+
+
+@pytest.mark.parametrize('case', [
+    'dark', 'bottom', 'double', 'two', 'shield', 'flash', 'door', 'gone', 'stale', 'changed',
+    'far', 'new_scroll', 'other_room', 'late', 'interrupted', 'other_row', 'new_warning',
+])
+def test_fire_faint_glow_needs_consecutive_unambiguous_views(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(faint_fire_glow(1022, 573, 822, 495), None)
+    if case == 'interrupted':
+        device.time = .8
+        battle.fight(faint_fire_glow(case='gone'), None)
+    if case == 'other_room':
+        battle.pos = (3, 3)
+    if case == 'late':
+        battle.cover_start = -7
+    device.time = {'stale': 3.1, 'new_warning': 24}.get(case, 1.5)
+    change = {'changed': dict(x=973), 'far': dict(tx=721),
+              'new_scroll': dict(tx=907), 'other_row': dict(ty=556)}
+    battle.fight(faint_fire_glow(case=case, **change.get(case, {})), None)
+    assert not device.moves and not device.taps
+
+
+def test_return_from_boss_keeps_camp_opener_until_spectator_view_ends():
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    camp = (3, 3)
+    for _ in range(3):
+        battle.step(combat(3, camp), 3, camp, None)
+    assert not device.moves and not device.taps
+    battle.step(combat(3, camp, 'members', fist=False), 3, camp, None)
+    assert device.moves == [(328, 826, 603, 945, 2402)]
+
+
 def test_already_covered_at_start_never_chases_another_scroll():
     device = Device()
     battle = Battle(device.raid())
@@ -3432,6 +4491,43 @@ def test_fire_rejects_old_or_uncertain_scroll_under_a_shield(case):
     battle.fight(veiled_scroll_scene(case), None)
     assert len(device.moves) == int(case == 'after_move')
     assert not device.taps
+
+
+@pytest.mark.parametrize('case', ['same', 'gone', 'old', 'far', 'other-side', 'shift', 'other-room',
+                                  'no-paper', 'no-gold', 'blue', 'ally', 'flash', 'shield', 'no-history'])
+def test_fire_rechecks_a_lower_scroll_on_landing_after_two_moves(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    for second in (1.1, 3.2):
+        device.time = second
+        battle.fight(fire_warning((398, 576), [(484, 611)]), None)
+    assert battle.cover_moves == 2
+    if case == 'other-room':
+        battle.pos = (3, 4)
+    device.time = 5.3
+    seen = [] if case == 'no-history' else [(310 if case == 'shift' else 274, 722)]
+    battle.fight(fire_warning((429, 597), seen, partial=True), None)
+    feet = (815 if case == 'far' else 396, 591)
+    image = fire_warning(feet, [], dark=case == 'ally').bgr
+    x, y = (825 if case == 'other-side' else 266), 729
+    if case not in ('gone', 'no-gold'):
+        image[y-51:y+9, x-24:x+25] = (22, 155, 244)
+    if case not in ('gone', 'no-paper'):
+        paper = markers()['scroll_paper']
+        image[y-50:y-15, x-19:x+20][paper != 0] = (183, 199, 213)
+    if case == 'blue':
+        image[y-148:y-98, x-34:x+34] = (217, 130, 14)
+    frame = covered_player() if case == 'shield' else Frame(image)
+    if case == 'flash':
+        frame.impact_flash = True
+    device.time = 7.5 if case == 'old' else 6.0
+    battle.fight(frame, None)
+    assert len(device.moves) == (3 if case == 'same' else 2)
+    if case == 'same':
+        _, _, dx, dy, ms = device.moves[-1]
+        assert dx < 328 and dy > 940 and 480 < ms < 700
 
 
 def approach_third_scroll_step(sign=1, *, last=7.81, feet=(701, 605), target=(951, 610), unclear=None):

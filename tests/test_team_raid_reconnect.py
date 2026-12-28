@@ -42,7 +42,7 @@ def test_new_raid_stops_at_the_entrance_before_acting_on_any_old_battle(cls, sou
     options = {'difficulty': '修罗'} if cls in (WarRaid, BeastRaid) else {}
     r = cls(dev, lambda: dev.time, dev.sleep, **options)
     r.frame = dev.frame
-    r.member = object()
+    r.member = r.home_member(named_home())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert r.run(360, practice=False) == 'skipped'
     assert dev.taps == [(1857, 51), (1845, 537), (1132, 657)]

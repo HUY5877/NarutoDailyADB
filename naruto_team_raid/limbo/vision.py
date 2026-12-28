@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 
+from ..pursuit import edge_hit_pixels, player_glow
 from ..six_player import active_hud
 from ..vision import Frame, markers
 
@@ -82,8 +83,30 @@ def current_tile(frame, phase):
         scores.append((border, pos))
     scores.sort()
     best, position = scores[-1]
+    # 寻找首只轮墓时，队友标点会短暂出现第二个完整金框。此时不把标点记成已走过的格子。
+    if phase == 2 and scores[-2][0] >= 400:
+        return None
     if best >= 125 and best > 1.2 * scores[-2][0]:
         return position
+
+
+def gathered_teammates(frame, tile):
+    """六个固定队号位中至少四个同时有金边和浅色数字。队号只供选路。"""
+    x, y = center(tile)
+    cell = frame.hsv[y-17:y+18, x-25:x+26]
+    gold = cv2.inRange(cell, (14, 96, 110), (39, 255, 255))
+    if cv2.countNonZero(gold) < 4 * 65:
+        return False
+    white = cv2.inRange(cell, (0, 0, 155), (179, 100, 255))
+    count = 0
+    for row in (0, 17):
+        for col in (0, 17, 34):
+            badge = gold[row:row+17, col:col+17]
+            rim = cv2.countNonZero(badge) - cv2.countNonZero(badge[4:-4, 4:-4])
+            digits = cv2.countNonZero(white[row+3:row+14, col+3:col+14])
+            if rim >= 65 and 5 <= digits <= 48:
+                count += 1
+    return count >= 4
 
 
 def _ghost_behind_badges(frame, x, y):
@@ -160,6 +183,41 @@ def portal(frame, way):
     return max(candidates)
 
 
+def covered_return_gate(frame, feet):
+    """一阶段下房的上门被聊天栏遮住时，只在本号名牌左下方找露出的金色箭尾。"""
+    if not feet:
+        return
+    x, y = feet
+    if not (450 <= x <= 550 and 480 <= y <= 520):
+        return
+    area = frame.bgr[510:581, x-174:x-57]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    tail = cv2.resize(markers()['limbo_gate_up'] * 8, _GATE_SIZE['up'])[46:, 38:105]
+    _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(light, tail, cv2.TM_CCOEFF_NORMED))
+    if score >= .80:
+        h, w = tail.shape
+        patch = frame.hsv[510+dy:510+dy+h, x-174+dx:x-174+dx+w]
+        amber = cv2.inRange(patch, (10, 60, 111), (32, 255, 255))
+        if np.count_nonzero(amber[tail > 95]) >= 480:
+            return x - 174 + dx + w // 2
+
+
+def covered_camp_gate(frame):
+    """队友挡住营地右门尖端时，复核原尺寸箭头的左侧和金色亮边。"""
+    area = frame.bgr[368:553, 1180:1332]
+    light = cv2.subtract(area[:, :, 2], area[:, :, 0])
+    gate = cv2.resize(markers()['limbo_gate_right'] * 8, _GATE_SIZE['right'])
+    part = gate[:, :60]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(light, part, cv2.TM_CCOEFF_NORMED))
+    gx, gy = 1180 + x + gate.shape[1]//2, 368 + y + gate.shape[0]//2
+    if score < .87 or not (1230 <= gx <= 1270 and 450 <= gy <= 476):
+        return
+    h, w = part.shape
+    amber = cv2.inRange(frame.hsv[368+y:368+y+h, 1180+x:1180+x+w], (10, 75, 136), (29, 255, 255))
+    if np.count_nonzero(amber[part > 120]) >= .7 * np.count_nonzero(part > 120):
+        return gx, gy
+
+
 def left_exit_arc(frame):
     """清房后贴左门时，本号可能只露出青圈右弧。仅在没有完整脚圈的寻门重试中调用。"""
     blue = cv2.inRange(frame.hsv[551:, :195], (86, 62, 169), (105, 255, 255))
@@ -175,6 +233,30 @@ def left_exit_arc(frame):
             return None
         feet = int(x + w // 2), int(551 + y + h // 2)
     return feet
+
+
+def madara_marker(frame):
+    """首房斑的脚圈常被技能键盖住。用头顶红色标记里的两只亮眼复核位置。"""
+    yellow = cv2.inRange(frame.hsv[98:432], (12, 95, 206), (37, 255, 255))
+    eyes = [(int(x + w//2), int(y + h//2 + 98))
+            for x, y, w, h, size in cv2.connectedComponentsWithStats(yellow)[2][1:]
+            if 8 <= w <= 15 and 7 <= h <= 15 and 48 <= size <= 136]
+    found = None
+    for x, y in eyes:
+        for right, row in eyes:
+            if not (15 <= right - x <= 21 and abs(y - row) <= 3):
+                continue
+            cx, cy = (x + right)//2, (y + row)//2
+            if not 23 <= cx <= 1417:
+                continue
+            red = cv2.inRange(frame.hsv[cy-21:cy+19, cx-23:cx+23], (0, 99, 99), (11, 255, 255))
+            if not 425 < cv2.countNonZero(red) < 1000 or cv2.countNonZero(red[19:36, 11:34]) < 160:
+                continue
+            if found:
+                return
+            # 标记会随动作上下浮动，只估算脚下所在的一排，不追到屏幕下沿。
+            found = cx, min(710, cy + 335)
+    return found
 
 
 def player_ring(frame):
@@ -193,3 +275,69 @@ def player_ring(frame):
         if 68 <= w <= 284 and 15 <= h <= 125 and area >= 540:
             rings.append((area, (int(x + w // 2), int(410 + y + h // 2))))
     return max(rings)[1] if rings else frame.feet
+
+
+def edge_hits(frame, feet):
+    """贴墙处仍有成串的黄字暴击时，首领也可能就在墙边。只用于阻止无目标回场。"""
+    x, y = feet
+    return y >= 410 and edge_hit_pixels(frame, left=x < 115, y=y) > 0
+
+
+def crossing_lower_exit(frame, *, moving_right):
+    """一阶段首领房靠近下门时，血条会挡住脚圈中部。只认向场中移动的本号亮圈。"""
+    if frame.impact_flash or not frame.feet:
+        return False
+    x, y = frame.feet
+    distance = 720 - x if moving_right else x - 720
+    if not (80 <= distance <= 460 and 735 <= y <= 765):
+        return False
+    glow = player_glow(frame.hsv[y-35:y+36, x-76:x+77])
+    if cv2.countNonZero(glow[26:45]) > 50:
+        return False
+    # 排除队友暗圈、血条下方单独的蓝光和竖直贯穿的技能光柱。
+    for arc in (glow[:25], glow[-25:]):
+        left, _, width, height = cv2.boundingRect(arc)
+        if not (left < 76 < left + width and width >= 48 and height <= 20
+                and cv2.countNonZero(arc) >= 150):
+            return False
+    return True
+
+
+def ghost_corner(frame, feet):
+    """贴底时亮圈只剩一段弧，右侧只看技能键外面的窄条。"""
+    if feet[0] < 110 and 690 <= feet[1] <= 748:
+        # 左侧岩壁会盖住脚圈左端。起身时上弧被挡，仍可核实下弧和下方的暗带。
+        if frame.feet and frame.feet[0] >= 115:
+            return
+        wall = frame.hsv[592:684, :20, 2]
+        glow = player_glow(frame.hsv[727:777, :155])
+        arc = glow[:26]
+        x, _, width, height = cv2.boundingRect(arc)
+        if (np.count_nonzero(wall <= 66) >= 1660 and x < 36 and 65 <= width <= 145
+                and 7 <= height <= 22 and 280 <= cv2.countNonZero(arc) <= 980
+                and cv2.countNonZero(glow[26:]) < 60):
+            return 'left-wall'
+        return
+    if feet[1] < 762 or 115 <= feet[0] <= 1330:
+        return
+    left = feet[0] < 115
+    strip = frame.hsv[750:, :148] if left else frame.hsv[750:, 1362:]
+    glow = player_glow(strip)
+    _, _, width, height = cv2.boundingRect(glow)
+    if (110 <= cv2.countNonZero(glow) < glow.size * .45 and width >= 12 and 12 <= height <= 52):
+        return 'left' if left else 'right'
+
+
+def ghost_edge(frame):
+    """第二阶段只认贴墙的亮青脚圈，右侧排除技能按钮覆盖的部分。"""
+    feet = player_ring(frame)
+    if not feet:
+        return
+    x, y = feet
+    if 115 <= x <= 1330 or not 460 <= y <= 723:
+        return
+    left = x < 115
+    start = max(0, x - 78) if left else 1362
+    glow = player_glow(frame.hsv[y-44:y+45, start:x+79])
+    if (300 if left else 150) <= cv2.countNonZero(glow) < glow.size * .55:
+        return left, y

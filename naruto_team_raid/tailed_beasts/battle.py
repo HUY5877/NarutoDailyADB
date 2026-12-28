@@ -4,9 +4,11 @@ from math import hypot
 import cv2
 import numpy as np
 
-from ..combat import HealthWatch
-from ..pursuit import PLAYER_RING, Pursuit, approach, field_circle, player_glow, squad_feet, verified_squad_feet
-from ..vision import markers
+from ..combat import HealthWatch, boss_health_bar
+from ..pursuit import (
+    PLAYER_RING, Pursuit, approach, enemy_side, field_circle, player_glow, squad_feet, verified_squad_feet,
+)
+from ..vision import ORIGINS, markers
 from .legs import StatueLegs
 
 
@@ -48,12 +50,28 @@ def _dark_header(frame):
     return cv2.matchTemplate(mask, markers()['masked_man'], cv2.TM_CCOEFF_NORMED).max() > .80
 
 
+def _dark_chat(frame):
+    """聊天面板遮住目标栏时，玩法标签与发送键必须同时在弹窗下方变暗。"""
+    for key in ('gameplay_tab', 'send_message'):
+        x, y = ORIGINS[key]
+        marker = markers()[key]
+        h, w = marker.shape
+        area = cv2.cvtColor(frame.bgr[y-5:y+h+5, x-5:x+w+5], cv2.COLOR_BGR2GRAY)
+        if area.max() > 83:
+            return False
+        mask = cv2.inRange(area, 34, 255)
+        if cv2.matchTemplate(mask, marker, cv2.TM_CCOEFF_NORMED).max() < .90:
+            return False
+    return True
+
+
 def boss_notice(frame):
     """只处理白面具挑战说明或「挑战白面具失败，第三阶段重置」。"""
     if not frame.has('battle_notice_ok', .92) or frame.has('cancel') or frame.has('confirm'):
         return False
     # 重置提示也会覆盖小战加载页，此时没有地图上的白面具目标栏。
-    return frame.has('mask_reset', .92) or (frame.has('battle_notice', .90) and _dark_header(frame))
+    return frame.has('mask_reset', .92) or (frame.has('battle_notice', .90)
+                                           and (_dark_header(frame) or _dark_chat(frame)))
 
 
 def revive_window(frame):
@@ -77,23 +95,32 @@ _HOST = cv2.ellipse(np.zeros((55, 127), np.uint8), (63, 27), (47, 17), 0, 0, 360
 _MASK_RING = cv2.ellipse(np.zeros((49, 107), np.uint8), (53, 24), (38, 14), 0, 0, 360, 255, -1)
 
 
-def _near_ground_fire(frame, feet):
+def _nearby_fires(frame, feet):
     """四尾地火贴底时只看血条下方的黄焰和红边，排除技能按钮和全屏火光。"""
     x, y = feet
     if not (95 <= x <= 1135 and y >= 750):
-        return False
+        return []
     floor = frame.hsv[767:, :1140]
+    centers = []
     yellow = cv2.inRange(floor, (13, 115, 230), (36, 255, 255))
     flames = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((5, 7), np.uint8))
     for left, top, w, h, area in cv2.connectedComponentsWithStats(flames)[2][1:]:
-        if not (65 <= w <= 135 and h >= 19 and 550 <= area <= 3300):
+        if not (65 <= w <= 135 and h >= 19 and area >= 550):
             continue
         if abs(left + w // 2 - x) > 170 or abs(767 + top + h // 2 - y) > 44:
             continue
         rim = cv2.inRange(floor[:, left:left+w], (3, 131, 180), (12, 255, 255))
-        if cv2.countNonZero(rim) >= 500:
-            return True
-    return False
+        red = cv2.countNonZero(rim)
+        if red < 500:
+            continue
+        if area > 3300:
+            # 贴底的地火可能贯穿血条下整条可见区域。大块黄光需同时露出两侧红边。
+            edge = w // 4
+            if (h < 38 or top + h < len(floor) - 1 or area > .78 * w * h or red < 1000
+                    or cv2.countNonZero(rim[:, :edge]) < 180 or cv2.countNonZero(rim[:, -edge:]) < 180):
+                continue
+        centers.append(left + w // 2)
+    return centers
 
 
 def _grounded_host(frame, feet):
@@ -122,10 +149,10 @@ def _burning_host(frame):
         return feet
 
 
-def _clear_burn(frame, ground_fire, *, recent_burn=False):
+def _clear_burn(frame, ground_fire, *, recent_burn=False, missed_tail=False):
     """老紫的个人灼烧和四尾的全队地火提示分开判断。"""
     burning = frame.has('roshi_burn', .84)
-    hazard = False
+    fires = []
     delayed = recent_burn and not burning
     if (burning or delayed) and first_stage(frame):
         if not frame.find('roshi_recovery', (308, 175, 750, 250), .83):
@@ -137,8 +164,8 @@ def _clear_burn(frame, ground_fire, *, recent_burn=False):
         feet = verified_squad_feet(frame)
         if not feet and not frame.feet:
             feet = _tail_lower_feet(frame)
-        hazard = feet and _near_ground_fire(frame, feet)
-        if not burning and not hazard:
+        fires = feet and _nearby_fires(frame, feet)
+        if not burning and not fires:
             return
     else:
         return
@@ -153,21 +180,36 @@ def _clear_burn(frame, ground_fire, *, recent_burn=False):
         if abs(feet[0] - x) < 130 and abs(feet[1] - y) < 52:
             return
         return approach(feet, (x, y))
-    if hazard:
+    if fires:
         # 水元素未入镜时不猜左右。在上方地面没有火光的情况下短移出贴底的火圈。
         x, y = feet
         above = frame.hsv[y-210:y-76, x-60:x+60]
-        if cv2.countNonZero(cv2.inRange(above, (7, 146, 220), (36, 255, 255))) < 120:
+        flames = cv2.inRange(above, (7, 146, 220), (36, 255, 255))
+        if cv2.countNonZero(flames) < 120:
             return approach(feet, (x, y - 145))
+        # 一侧火焰挡住正上方时，已读到零伤且脚下只有这一处地火才考虑斜退。
+        if (missed_tail and frame.attack_button and not frame.impact_flash and len(fires) == 1
+                and 270 <= x <= 953 and 60 <= abs(fires[0] - x) <= 125):
+            away = -1 if fires[0] > x else 1
+            hot = flames[:, -40:] if away < 0 else flames[:, :40]
+            start, end = sorted((x + away * 20, x + away * 155))
+            exit_lane = frame.hsv[y-210:y-76, start:end]
+            if (cv2.countNonZero(hot) >= 460 and cv2.countNonZero(flames) - cv2.countNonZero(hot) <= 180
+                    and cv2.countNonZero(cv2.inRange(exit_lane, (7, 146, 220), (36, 255, 255))) < 55):
+                return approach(feet, (x + away * 110, y - 145))
 
 
-def _host_ring_colors(frame, x, y, minimum):
+def _host_ring_colors(frame, x, y, minimum, *, clipped=False):
     """检查首领脚圈两侧的红边和亮黄中心，排除火光及普通小怪。"""
     ring = frame.hsv[y-36:y+37, x-85:x+86]
     rim = cv2.inRange(ring, (0, 120, 135), (12, 255, 255))
     center = cv2.inRange(ring[18:54, 50:-50], (8, 68, 222), (31, 244, 255))
-    return (min(cv2.countNonZero(rim[:, :45]), cv2.countNonZero(rim[:, -45:])) > minimum
-            and cv2.countNonZero(center) > 1100)
+    edges = cv2.countNonZero(rim[:, :45]), cv2.countNonZero(rim[:, -45:])
+    if clipped:
+        # 汉的腿和飞石会压住一侧。另一侧、上下两段红弧和橙色中心必须同时清晰。
+        return (min(edges) > minimum and max(edges) > 820 and cv2.countNonZero(center) > 1480
+                and min(cv2.countNonZero(rim[:20]), cv2.countNonZero(rim[-20:])) > 300)
+    return min(edges) > minimum and cv2.countNonZero(center) > 1100
 
 
 def _upper_host_ring(frame, x, y):
@@ -176,14 +218,44 @@ def _upper_host_ring(frame, x, y):
             and _host_ring_colors(frame, x, y, 800))
 
 
-def _full_bar_move(frame):
-    """第一名始终是满条，首领血条连续不动时才复核距离。"""
+def _yagura_opening(frame):
+    """矢仓开场的水镜和技能按钮会遮住大半脚圈。核对绿袍、衣领、身侧水光和左侧红弧。"""
+    green = (20, 40, 60), (40, 175, 185)
+    robe = cv2.inRange(frame.hsv[378:525, 825:1215], *green)
+    for u, v, w, h, size in cv2.connectedComponentsWithStats(robe)[2][1:]:
+        if not (57 <= w <= 90 and 56 <= h <= 84 and 2400 <= size <= 4300):
+            continue
+        x, y = int(825 + u + w // 2 - 22), int(378 + v + h // 2 + 100)
+        collar = frame.hsv[y-232:y-172, x-20:x+45]
+        water = frame.hsv[y-193:y-32, x-128:x-18]
+        edge = frame.hsv[y-28:y+45, x-119:x-15]
+        if (cv2.countNonZero(cv2.inRange(collar, *green)) > 725
+                and cv2.countNonZero(cv2.inRange(water, (80, 60, 164), (108, 255, 255))) > 4800
+                and cv2.countNonZero(cv2.inRange(edge, (0, 87, 152), (17, 255, 255))) > 750):
+            return x, y
+
+
+def _grounded_host_move(frame, *, missed=False, opening=False):
+    """核对落地的本号与人柱力的距离。零伤时兼容被部分遮挡的红圈。"""
     feet = verified_squad_feet(frame)
     if not feet or not _grounded_host(frame, feet):
         return
+    if opening:
+        if not (320 <= feet[0] <= 520 and 425 <= feet[1] <= 660):
+            return
+        target = _yagura_opening(frame)
+        if target:
+            return approach(feet, target)
     orange = cv2.inRange(frame.hsv[298:759], (0, 65, 209), (32, 255, 255))
     score, x, y = field_circle(orange, _HOST)
-    if score < .63 or not _host_ring_colors(frame, x, y, 500):
+    if opening and not 790 <= x <= 1170:
+        return
+    if missed:
+        if not (.50 <= score and 95 <= x <= 1345 and 425 <= y <= 705) or (x > 1180 and y > 515):
+            return
+        if not _host_ring_colors(frame, x, y, 180, clipped=True):
+            return
+    elif score < .63 or not _host_ring_colors(frame, x, y, 500):
         return
     if abs(feet[0] - x) >= 160 or abs(feet[1] - y) >= 65:
         return approach(feet, (x, y))
@@ -251,6 +323,19 @@ def _host_move(frame, *, opening=False, require_target=False, realign=False):
                 round(min(1100, max(280, distance * 1.58))))
     if not opening and not require_target and abs(x - 720) > 220:
         return (52 if x > 720 else 604), 843, 965
+
+
+def _dim_host_feet(frame):
+    """技能压暗脚圈时，只用当前唯一的青色完整弧和落地轮廓复核站位。"""
+    if not frame.attack_button:
+        return
+    cyan = cv2.inRange(frame.hsv[298:759], (86, 65, 135), (99, 255, 255))
+    score, x, y = field_circle(cyan, PLAYER_RING)
+    if score < .50 or not _grounded_host(frame, (x, y)):
+        return
+    cyan[:, max(0, x - 120):x + 120] = 0
+    if field_circle(cyan, PLAYER_RING)[0] < .42:
+        return x, y
 
 
 def _right_host_move(frame):
@@ -368,10 +453,11 @@ class HostBattle:
         self.clipped_host = None
         self.lower_arc = None
         self.can_search = True
-        self.side = 1
         self.pursuit = Pursuit()
 
-    def _opening(self, frame, elapsed):
+    def _opening(self, frame, elapsed, damage):
+        if not self.can_search or (damage is not None and first_stage(frame) and boss_health_bar(frame) is not None):
+            return self._join_host(frame, elapsed, damage)
         # 若加载结束时敌人已经落地，直接按敌我脚圈调整纵向距离。
         move = _host_move(frame, opening=True)
         if move:
@@ -379,6 +465,31 @@ class HostBattle:
         if elapsed < 1.15:
             return 'wait'
         return 606, 841, 1150
+
+    def _join_host(self, frame, elapsed, damage):
+        # 首帧就有血条时战斗已经开始，可能早已被击退，不能再假定本号从左边出生。
+        self.can_search = False
+        if damage is None or not frame.attack_button or frame.impact_flash or not first_stage(frame):
+            self.right_ring = None
+            self.pursuit.side = None
+            return
+        move = self.pursuit.follow(frame, elapsed)
+        if move:
+            return move
+        if self.pursuit.side:
+            self.right_ring = None
+        elif verified_squad_feet(frame):
+            self.right_ring = None
+            move = _grounded_host_move(frame, missed=True)
+            if move:
+                return move
+        elif _upper_right_ring(frame):
+            # 允许特效短暂遮挡中间一帧，出手这一帧必须重新看见右墙亮弧。
+            if self.right_ring is not None and 0 < elapsed - self.right_ring <= 1.3:
+                return approach((1306, 456), (690, 560))
+            self.right_ring = elapsed
+        if elapsed < 1.15:
+            return 'wait'
 
     def step(self, frame, elapsed, damage, *, low_share=False):
         previous_host, self.clipped_host = self.clipped_host, None
@@ -393,13 +504,12 @@ class HostBattle:
                 self.width = width
                 self.last_progress = elapsed
         if not self.opened and not self.hit and elapsed < 3:
-            move = self._opening(frame, elapsed)
+            move = self._opening(frame, elapsed, damage)
             if move == 'wait':
                 return move
             self.opened = True
             if move:
                 self.last_move = elapsed
-                self.side = -1 if move[0] > 328 else 1
             return move
         # 老紫和尾兽都能打断开场走位。本号仍为零时，允许提前跟随连续出现的方向箭头。
         missed = not self.hit and damage is not None and damage[1] == 0
@@ -424,7 +534,20 @@ class HostBattle:
         # 枫会迎面跑过来，开场直走后可能上下错开。仅在零伤且两个脚圈都清晰时斜移。
         if missed_host and self.opened and elapsed < 4 and elapsed - self.last_move >= 1.5:
             move = _host_move(frame, realign=True)
+            # 「开始战斗」还在时首步可能只走了很短一段。从出生点再追一次，不能按上一帧猜方向。
+            if not move and self.can_search and frame.attack_button and self.last_burn is None and not enemy_side(frame):
+                move = _grounded_host_move(frame, missed=True, opening=True)
             if move:
+                self.can_search = False
+                self.last_move = elapsed
+                return move
+        # 连续零伤时不必再等五秒。只有当前双方都能定位且没有屏外箭头，才提前调整上下排。
+        if (missed_host and frame.attack_button and self.last_burn is None and elapsed >= 4
+                and elapsed - self.last_move >= 1.4 and elapsed >= self.pursuit.next_move):
+            move = _grounded_host_move(frame, missed=True)
+            if move and not enemy_side(frame):
+                self.pursuit.side = None
+                self.pursuit.next_move = elapsed + 3
                 self.can_search = False
                 self.last_move = elapsed
                 return move
@@ -432,7 +555,8 @@ class HostBattle:
             self.pursuit.observe(frame, elapsed)
             return
         if elapsed - self.last_recovery > 9:
-            recovery = _clear_burn(frame, ground_fire, recent_burn=self.last_burn is not None)
+            recovery = _clear_burn(frame, ground_fire, recent_burn=self.last_burn is not None,
+                                   missed_tail=missed_tail)
             if recovery:
                 self.can_search = False
                 self.last_burn = None
@@ -460,7 +584,6 @@ class HostBattle:
         if move:
             self.lower_arc = None
             self.can_search = False
-            self.side = 1 if move[0] < 328 else -1
             self.last_move = elapsed
         return move
 
@@ -490,7 +613,7 @@ class HostBattle:
             if self.health is None:
                 self.health = HealthWatch()
             if self.health.stalled(frame, elapsed) and elapsed - self.last_move > 7.5:
-                return _full_bar_move(frame)
+                return _grounded_host_move(frame)
             return
         if missed:
             # 被击退或封印后，不能假定上次摇杆已把本号带到了另一侧。
@@ -498,7 +621,9 @@ class HostBattle:
             feet = verified_squad_feet(frame)
             if feet:
                 self.can_search = False
-                if self.last_burn is not None and feet[1] >= 525 and not _grounded_host(frame, feet):
+                # 被击飞时仍有完整蓝圈。场内看不到落地轮廓，不能仅凭蓝圈左右位置反向推杆。
+                in_field = frame.attack_button and 245 <= feet[0] <= 1080 and 425 <= feet[1] <= 700
+                if (in_field or self.last_burn is not None and feet[1] >= 525) and not _grounded_host(frame, feet):
                     return
         if low_share:
             # 占比仍在下降时条长每帧都可能改变。只有能定位首领才提前纠正，不靠条长猜方向。
@@ -523,10 +648,10 @@ class HostBattle:
                 if self.can_search and not frame.feet and (not self.opened or elapsed >= 10):
                     return 604, 843, 965
                 return
-            feet = frame.feet
-            if feet and abs(feet[0] - 720) > 220:
-                self.side = 1 if feet[0] < 720 else -1
-            move = (328 + self.side * 276, 843, 965)
+            # 上一次摇杆可能被击飞打断。看不清首领时只从当前所在侧回场，不按上次方向折返。
+            feet = verified_squad_feet(frame) or _dim_host_feet(frame)
+            if feet and abs(feet[0] - 720) > 185:
+                return approach(feet, (720, feet[1]))
         return move
 
 
@@ -544,6 +669,45 @@ def _spawn_side(frame):
         return -1
 
 
+def _isobu_face(frame):
+    """落地第一帧前爪可能被队友遮住，灰色头部两侧仍各有一片粉色内壳。"""
+    band = frame.hsv[288:455, :810]
+    pink = cv2.inRange(band, (156, 55, 85), (179, 188, 235))
+    gray = cv2.inRange(band, (81, 3, 126), (132, 57, 231))
+    if cv2.countNonZero(pink) < 20000:
+        return
+    best, center = 8800, None
+    for x in range(348, 576, 12):
+        score = min(cv2.countNonZero(pink[:, x-201:x-99]),
+                    cv2.countNonZero(pink[:, x+99:x+201]),
+                    cv2.countNonZero(gray[:, x-56:x+56]))
+        if score > best:
+            best, center = score, x
+    return center
+
+
+def _isobu_lower_arc(frame, previous):
+    """三尾落地震屏时，本号下排的亮圈会变暗。只复核上一帧完整脚圈附近的下弧。"""
+    if not previous or previous[1] < 660 or frame.feet or verified_squad_feet(frame):
+        return
+    band = frame.hsv[622:749, 212:819]
+    cyan = cv2.inRange(band, (86, 51, 122), (100, 255, 255))
+    ring = markers()['ring']
+    scores = cv2.matchTemplate(cyan, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    h, w = ring.shape
+    x, y = 212 + u + w // 2, 622 + v + h // 2
+    if score < .36 or abs(x - previous[0]) > 72 or abs(y - previous[1]) > 20:
+        return
+    scores[max(0, v-38):v+39, max(0, u-97):u+98] = 0
+    arc = (cyan[v:v+h, u:u+w] & ring)[h//2:]
+    if (scores.max() < .30 and cv2.countNonZero(arc) >= 410
+            and cv2.countNonZero(arc & player_glow(band[v+h//2:v+h, u:u+w])) >= 22
+            and min(cv2.countNonZero(arc[:, :w//2]), cv2.countNonZero(arc[:, w//2:])) >= 80
+            and band[v+18:v+36, u+25:u+w-25, 2].mean() < 194 and _grounded_host(frame, (x, y))):
+        return x, y
+
+
 class TailBattle(HostBattle):
     """第二阶段可能从任一侧出生，先朝场内靠近再出招。"""
 
@@ -551,8 +715,11 @@ class TailBattle(HostBattle):
         super().__init__()
         self.direction = None
         self.knockback = None
+        self.landing_target = None
+        self.guard_tip = None
+        self.lower_ring = None
 
-    def _opening(self, frame, elapsed):
+    def _opening(self, frame, elapsed, damage):
         if self.direction is None:
             self.direction = _spawn_side(frame)
         if elapsed < 1.1:
@@ -562,16 +729,44 @@ class TailBattle(HostBattle):
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         previous, self.knockback = self.knockback, None
+        prior_target, self.landing_target = self.landing_target, None
+        prior_tip, self.guard_tip = self.guard_tip, None
+        prior_ring, self.lower_ring = self.lower_ring, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
         if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
             return
         if not second_stage(frame):
             return
         feet = _tail_feet(frame, allow_lower=damage is not None)
+        if missed and frame.attack_button and not frame.impact_flash and frame.has('isobu_guard', .82):
+            move = self._isobu_guard(frame, elapsed, feet, prior_tip)
+            if move:
+                return move
+        if missed and 4 <= elapsed <= 14 and frame.attack_button and not frame.impact_flash:
+            # 正脸只作第一帧参照。先留在原位出招，下一帧必须用前爪复核实际落点。
+            if not prior_target and feet and 354 <= feet[0] < 660 and 620 <= feet[1] <= 740:
+                face = _isobu_face(frame)
+                if face:
+                    self.landing_target = elapsed, face, 595, feet
+                    return
+            move = self._isobu_landing(frame, elapsed, feet, prior_target)
+            if move:
+                return move
         if stalled and damage is not None and damage[1] >= 180 and frame.attack_button and not frame.impact_flash:
             move = self._isobu_push(frame, elapsed, feet, previous)
             if move:
                 return move
+        if (not feet and low_share and damage and 0 < damage[1] < 96
+                and frame.attack_button and not frame.impact_flash and not frame.feet):
+            # 特效会压暗脚圈。只在连续两帧看到本号仍在下沿同一位置时向内回场。
+            ring = _dim_lower_ring(frame)
+            if ring:
+                self.lower_ring = elapsed, ring
+                if prior_ring:
+                    seen, (px, py) = prior_ring
+                    if (self.last_move < seen < elapsed <= seen + 2.5
+                            and abs(px - ring[0]) <= 60 and abs(py - ring[1]) <= 25):
+                        return approach(ring, (724, 560))
         if not feet:
             return
         x, y = feet
@@ -580,6 +775,52 @@ class TailBattle(HostBattle):
         # 本号橙条缩至一像素以下仍能复核贴墙位置。不能直接采信可能属于队友的暗圈。
         if abs(x - 720) > 570:
             return (604 if x < 720 else 52), 843, 965
+
+    def _isobu_landing(self, frame, elapsed, feet, previous):
+        # 三尾落地时镜头向左推，贴底角色按场中回位会从首领右侧走远。
+        # 震屏让爪子出现重影，爪子左上方还得有粉色内壳和灰色前臂。
+        score, (x, y) = frame.locate('isobu_claw', (480, 492, 1090, 668))
+        if score < .52 or not (610 <= x <= 972 and 555 <= y <= 622):
+            return
+        shell = frame.hsv[y-292:y-190, x-378:x-244]
+        arm = frame.hsv[y-173:y-37, x-86:x+19]
+        if (cv2.countNonZero(cv2.inRange(shell, (156, 55, 85), (179, 188, 235))) < 4900
+                or cv2.countNonZero(cv2.inRange(arm, (81, 3, 126), (132, 57, 231))) < 5100):
+            return
+        target = x - 468, y + 14
+        if score >= .60:
+            self.landing_target = elapsed, *target, None
+        if not previous:
+            return
+        seen, last_x, last_y, prior_feet = previous
+        if not (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - target[0] <= 310
+                and abs(last_y - target[1]) <= 38):
+            return
+        if not feet and score >= .67:
+            feet = _isobu_lower_arc(frame, prior_feet)
+        if not feet or not (354 <= feet[0] < 660 and 620 <= feet[1] <= 740):
+            return
+        if feet[1] < 650 and not _grounded_host(frame, feet):
+            return
+        dx = feet[0] - target[0]
+        if dx >= 165 or (prior_feet and dx >= 115 and feet[1] - target[1] >= 80):
+            return approach(feet, target)
+
+    def _isobu_guard(self, frame, elapsed, feet, previous):
+        # 防御时爪子缩回壳中，左上方仍露出带折纹的尾尖。用灰度轮廓应对队友的火光。
+        area = cv2.cvtColor(frame.bgr[:264, 108:561], cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(area, (151, 88), interpolation=cv2.INTER_AREA)
+        scores = cv2.matchTemplate(small, markers()['isobu_tail_tip'], cv2.TM_CCOEFF_NORMED)
+        _, score, _, (u, v) = cv2.minMaxLoc(scores)
+        x, y = 168 + 3 * u, 70 + 3 * v
+        if score >= .80:
+            self.guard_tip = elapsed, x, y
+        if not previous or score < .62 or not feet:
+            return
+        seen, px, py = previous
+        if (self.last_move < seen < elapsed <= seen + 2 and abs(x - px) <= 36 and abs(y - py) <= 28
+                and 90 <= feet[0] - x <= 355 and 540 <= feet[1] <= 640 and _grounded_host(frame, feet)):
+            return approach(feet, (x - 65, feet[1]))
 
     def _isobu_push(self, frame, elapsed, feet, previous):
         # 三尾破壳结束后恢复橙色血条。占比接近满条时，用首领血条排除仍在命中的情况。
@@ -626,6 +867,29 @@ def _fading_ring(frame):
     if scores.max() >= score - .06:
         return
     return x + 764 + w // 2, y + 547 + h // 2
+
+
+def _dim_lower_ring(frame):
+    """二阶段近景脚圈的边缘发蓝，只在弧上仍有足够亮青色时采用。"""
+    band = frame.hsv[620:807, :1176]
+    blue = cv2.inRange(band, (96, 145, 148), (103, 255, 255))
+    mask_tail_bar(frame, blue, 620)
+    joined = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, np.ones((5, 15), np.uint8))
+    candidate = None
+    for x, y, w, h, _ in cv2.connectedComponentsWithStats(joined)[2][1:]:
+        if not (123 <= w <= 144 and 45 <= h <= 58 and y + h // 2 >= 68):
+            continue
+        ring = blue[y:y+h, x:x+w]
+        glow = player_glow(band[y:y+h, x:x+w])
+        if (not 1250 <= cv2.countNonZero(ring) <= 2120 or cv2.countNonZero(ring & glow) < 240
+                or min(cv2.countNonZero(ring[:, :25]), cv2.countNonZero(ring[:, -25:])) < 90
+                or cv2.countNonZero(ring[:10, 20:-20]) < 120 or cv2.countNonZero(ring[-15:, 20:-20]) < 360
+                or cv2.countNonZero(ring[h//2-6:h//2+6, 35:-35]) > 145):
+            continue
+        if candidate:
+            return
+        candidate = int(x + w // 2), int(620 + y + h // 2)
+    return candidate
 
 
 def _tail_feet(frame, *, allow_lower):
@@ -820,6 +1084,44 @@ def _trunk_right_ring(frame):
     return False
 
 
+def _trunk_skill_arc(frame):
+    """躯干把本号击退到奥义键右侧时，脚圈只剩下弧和右半圈。"""
+    area = frame.hsv[498:598, 1330:]
+    cyan = cv2.inRange(area, (85, 35, 92), (103, 255, 255))
+    if cv2.countNonZero(cyan) > 1800:
+        return
+    ring = markers()['ring']
+    # 避开按钮本体，仅保留中心左侧的 18 像素用于定位下弧。
+    arc = ring[:, ring.shape[1]//2 - 18:]
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(cyan, arc, cv2.TM_CCOEFF_NORMED))
+    if score < .38:
+        return
+    h, w = arc.shape
+    right = arc[:, 18:] & cyan[y:y+h, x+18:x+w]
+    glow = player_glow(area[y:y+h, x+18:x+w])
+    if cv2.countNonZero(right) >= 250 and cv2.countNonZero(right & glow) >= 145:
+        return 1330 + x + 18, 498 + y + h//2
+
+
+def _trunk_lower_lane(frame, feet):
+    """离开墙角后仍可能在躯干下排打空。核对完整青圈两侧，排除同场其他亮圈。"""
+    x, y = feet
+    if not (315 <= x <= 1125 and abs(x-720) >= 185 and 640 <= y <= 688):
+        return
+    blue = player_glow(frame.hsv[430:718, 170:1210])
+    ring = markers()['ring']
+    scores = cv2.matchTemplate(blue, ring, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (u, v) = cv2.minMaxLoc(scores)
+    h, w = ring.shape
+    if score < .40 or abs(u + w//2 + 170 - x) > 20 or abs(v + h//2 + 430 - y) > 12:
+        return
+    arc = blue[v:v+h, u:u+w] & ring
+    scores[max(0, v-48):v+49, max(0, u-90):u+91] = 0
+    if (min(cv2.countNonZero(arc[:, :w//2]), cv2.countNonZero(arc[:, w//2:])) >= 150
+            and scores.max() < .34):
+        return approach(feet, (650 if x < 720 else 790, 525))
+
+
 def _trunk_edge(frame):
     if frame.feet and 285 <= frame.feet[0] <= 1155:
         return
@@ -862,18 +1164,34 @@ def _mask_chase(frame, feet):
     return approach(feet, (tx + (100 if tx < x else -100), ty))
 
 
+_BACK_X = {'left': 308, 'center': 720, 'right': 1132}
+
+
 def _back_target(frame):
     """以雷球熄灭提示为准，右上角的血条在换边后仍可能显示上一个目标。"""
     if frame.impact_flash or not frame.attack_button:
         return
     # 计时从两位变一位，或只剩最后一块后背时，整行提示会向右移。
     field = (488, 174, 700, 218)
-    scores = sorted((frame.locate('statue_back_' + side, field)[0], side)
-                    for side in ('left', 'center', 'right'))
-    score, side = scores[-1]
-    # 缩小再还原的截图会损失细笔画。分数较低时，方向之间必须拉开更大的差距。
-    if score >= .75 and score - scores[-2][0] >= (.07 if score >= .84 else .12):
-        return side
+    # “左侧后背”和“右侧后背”有三个字相同，字重变化时整句最高分会选反。
+    # 先定位完整词组，再对照首字。右侧模板左边比另两张多留了 6 像素。
+    target = None
+    for side, start in (('left', 5), ('center', 5), ('right', 11)):
+        key = 'statue_back_' + side
+        score, (x, y) = frame.locate(key, field)
+        if score < .69:
+            continue
+        mark = markers()[key]
+        h, w = mark.shape
+        x, y = x - w // 2 + start, y - h // 2
+        first = mark[2:-1, start:start+26]
+        area = frame.mask[y:y+h, x-2:x+28]
+        if cv2.matchTemplate(area, first, cv2.TM_CCOEFF_NORMED).max() < .72:
+            continue
+        if target:
+            return
+        target = side
+    return target
 
 
 def _back_feet(frame):
@@ -897,6 +1215,24 @@ def _back_feet(frame):
         return feet
 
 
+def _back_spawn_arc(frame, spawn):
+    """开场原地出招会盖住上弧。只在刚定位过的出生位复核本帧左右亮边和下弧。"""
+    if not spawn or frame.feet:
+        return
+    x, y = spawn
+    ring = player_glow(frame.hsv[y-30:y+31, x-80:x+81])
+    if (cv2.countNonZero(ring[24:37, 52:109]) > 14 or cv2.countNonZero(ring[:4]) > 15
+            or cv2.countNonZero(ring[-4:]) > 15 or cv2.countNonZero(ring[:24]) < 80
+            or cv2.countNonZero(ring[37:]) < 180):
+        return
+    left = np.nonzero(ring[:, :44])[1]
+    right = np.nonzero(ring[:, 117:])[1]
+    if min(len(left), len(right)) >= 90:
+        center = (left.mean() + right.mean() + 117) / 2
+        if abs(center - 80) <= 10:
+            return x + round(center) - 80, y
+
+
 class StatueBattle:
     """进场先向上贴近。用本号连续零伤害判断是否需要继续调整。"""
 
@@ -912,21 +1248,27 @@ class StatueBattle:
         self.corner = self.obscured = None
         self.mask_arc = None
         self.trunk_arc = None
+        self.trunk_floor = None
         self.pursuit = Pursuit()
         self.trunk_bar = None
         self.trunk_changed = -10
         self.back_hint = self.back_moved = None
+        self.back_room = False
+        self.back_spawn = None
         self.legs = StatueLegs()
 
-    def _follow_back(self, frame, elapsed, previous):
-        # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
+    def _confirm_back(self, frame, elapsed, previous):
         target = _back_target(frame)
         if not target:
             return
         self.back_hint = target, elapsed
-        if not previous or previous[0] != target or not 0 < elapsed - previous[1] < 2.8:
-            return
-        if self.back_moved == target:
+        if previous and previous[0] == target and 0 < elapsed - previous[1] < 2.8:
+            return target
+
+    def _follow_back(self, frame, elapsed, previous):
+        # 后背是三个不同的攻击点。即使本号仍排第一，也要复核雷球换边。
+        target = self._confirm_back(frame, elapsed, previous)
+        if not target or self.back_moved == target:
             return
         self.back_moved = None
         feet = _back_feet(frame)
@@ -935,9 +1277,31 @@ class StatueBattle:
         x, y = feet
         if (x < 360 and target != 'left') or (x > 1080 and target != 'right'):
             self.back_moved = target
-            return approach(feet, ({'left': 308, 'center': 720, 'right': 1132}[target], y))
+            return approach(feet, (_BACK_X[target], y))
 
-    def _mask_corner(self, frame, elapsed, side, previous):
+    def _zero_step(self, frame, elapsed, back_target):
+        if self.back_hint or self.back_room:
+            # 后背的攻击点不会固定在中间。提示被遮住时继续出招，不按旧方向走，也不盲走回场中。
+            if not back_target:
+                return
+            feet = _back_feet(frame)
+            if not feet and elapsed < 6.5 and back_target == 'left':
+                feet = _back_spawn_arc(frame, self.back_spawn)
+            if feet:
+                return approach(feet, (_BACK_X[back_target], feet[1]))
+            return
+        feet = frame.feet
+        if (feet and feet[1] > 680) or self.moves % 3 == 2:
+            move = (336, 557, 636)
+        else:
+            if feet and abs(feet[0] - 724) > 145:
+                self.side = 1 if feet[0] < 724 else -1
+            move = (328 + self.side * 268, 771, 810 if self.moves % 2 == 0 else 1220)
+            self.side = -self.side
+        self.moves += 1
+        return move
+
+    def _mask_corner(self, frame, elapsed, side, previous, *, low_share):
         """白面具战下沿会裁掉半个圈。两次清晰定位之间，只接受同一处的淡青弧。"""
         # 特效压暗血条时只能维持观察，开始和结束两帧必须看清白面具名称。
         label = frame.locate('white_mask_bar', (620, 666, 846, 756))[0]
@@ -956,11 +1320,18 @@ class StatueBattle:
         _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(blue, arc, cv2.TM_CCOEFF_NORMED))
         h, w = arc.shape
         hits = cv2.countNonZero(player_glow(area[y:y+h, x:x+w]) & arc)
+        # 被击退后，紧接着的一帧可能只剩左下角的半圈。即使伤害占比还高，
+        # 也可用刚看清的亮圈定位。中间隔了特效时仍须走低伤复核。
+        if (previous and start == seen and elapsed - seen <= 1.6 and label >= .76
+                and score >= .40 and hits >= 75 and y + h >= 43
+                and abs(x - px) <= 54 and abs(y - py) <= 18):
+            return True
         if score < .29 or hits < (35 if score >= .32 else 45) or y + h < 47:
-            self.mask_arc = previous
+            if low_share:
+                self.mask_arc = previous
             return False
         strong = side == 'left' and label >= .74 and score >= .38 and hits >= 115
-        if previous and abs(x - px) <= 34 and abs(y - py) <= 14:
+        if low_share and previous and abs(x - px) <= 34 and abs(y - py) <= 14:
             if strong:
                 return True
             self.mask_arc = start, elapsed, px, py
@@ -991,6 +1362,31 @@ class StatueBattle:
                     self.trunk_arc = x, elapsed
         return False
 
+    def _trunk_rejoin(self, frame, elapsed, feet, previous):
+        stalled = elapsed - self.last_progress
+        if frame.impact_flash or not frame.attack_button or stalled < 5:
+            return
+        if feet and feet[0] < 1290:
+            if stalled >= 7.5:
+                return _trunk_lower_lane(frame, feet)
+            return
+        if (frame.feet and frame.feet[0] < 1290) or frame.find('white_mask_bar', (620, 666, 846, 756), .76):
+            return
+        floor = _tail_lower_feet(frame)
+        # 下沿和右墙都要两次看清同一处。已有下沿脚圈时不能跟着技能键旁的蓝光走。
+        if floor and not (stalled >= 7.5 and 325 <= floor[0] <= 1090 and floor[1] >= 770):
+            return
+        position = floor or _trunk_skill_arc(frame)
+        if not position:
+            return
+        x, y = position
+        if any(pt and (abs(pt[0]-x) > 44 or abs(pt[1]-y) > 16) for pt in (feet, frame.feet)):
+            return
+        if (previous and 0 < elapsed - previous[0] <= 3 and abs(previous[1] - x) <= 44
+                and abs(previous[2] - y) <= 16 and stalled >= 7.5):
+            return approach(position, (x, 552) if floor else (750, 525))
+        self.trunk_floor = elapsed, x, y
+
     def _trunk_progress(self, frame, elapsed):
         # 白面具和魔像躯干共用顶部任务栏。只在躯干自身的血条仍有变化时追加回场判断。
         label = frame.find('statue_trunk_bar', (570, 672, 833, 754), .72)
@@ -1014,6 +1410,7 @@ class StatueBattle:
         self.corner = self.obscured = None
         mask_arc, self.mask_arc = self.mask_arc, None
         trunk_arc, self.trunk_arc = self.trunk_arc, None
+        floor, self.trunk_floor = self.trunk_floor, None
         back, self.back_hint = self.back_hint, None
         if frame.has('statue_exhausted', .80) and final_stage(frame):
             # 魔像暂时无法战斗，切换白面具前不追旧箭头、不沿用上个目标的血条变化。
@@ -1021,14 +1418,19 @@ class StatueBattle:
             self.trunk_bar = None
             self.trunk_changed = -10
             self.back_moved = None
+            self.back_room = False
+            self.back_spawn = None
             self.legs = StatueLegs()
             self.last_progress = elapsed
             self.zeros = 0
             return 'wait'
         if damage is None:
             self.zeros = 0
+            self.back_spawn = None
         elif damage[1] > 0:
             # 低占比时条长常在相邻两个像素间跳动。保留基准，让连续两次各涨一格仍计作进展。
+            if not self.hit:
+                back = None
             if not self.hit or damage[1] >= self.last_width + (2 if low_share else 1):
                 self.last_progress = elapsed
                 self.last_width = damage[1]
@@ -1039,6 +1441,16 @@ class StatueBattle:
         elif not self.hit:
             self.zeros += 1
         attacking_trunk = self._trunk_progress(frame, elapsed) if self.hit else False
+        # 首伤前还没有后背血条。摇杆冷却期间也读雷球倒计时，不能看见左侧目标却按通用逻辑向右试探。
+        back_target = None
+        if self.zeros and self.opened and elapsed < 3.5 and final_stage(frame):
+            feet = _back_feet(frame)
+            if feet and 380 <= feet[0] <= 445 and 505 <= feet[1] <= 545:
+                self.back_spawn = feet
+        if self.zeros >= 2 and final_stage(frame):
+            back_target = self._confirm_back(frame, elapsed, back)
+            if back_target:
+                self.back_room = True
         if elapsed < self.next_move:
             self.pursuit.observe(frame, elapsed)
             return
@@ -1078,13 +1490,21 @@ class StatueBattle:
                 feet = verified_squad_feet(frame) if low_share else None
                 if side and feet and (feet[0] >= 285 if side == 'left' else feet[0] <= 1155):
                     return
+                if low_share and attacking_trunk and not side:
+                    move = self._trunk_rejoin(frame, elapsed, feet, floor)
+                    if move:
+                        self.next_move = elapsed + 3.85
+                        self.last_progress = elapsed
+                        return move
                 if (low_share and not feet and not edge and side != 'right'
                         and elapsed - self.last_progress >= 3 and (attacking_trunk or trunk_arc)
                         and self._trunk_bottom_return(frame, elapsed, trunk_arc, attacking_trunk)):
                     side = edge = 'left'
-                same_arc = (low_share and not attacking_trunk and elapsed - self.last_progress >= 5
+                same_arc = (not attacking_trunk and elapsed - self.last_progress >= 5
                             and (side == 'left' or mask_arc) and (not feet or feet[0] < 285)
-                            and self._mask_corner(frame, elapsed, side, mask_arc))
+                            and self._mask_corner(frame, elapsed, side, mask_arc, low_share=low_share))
+                if same_arc:
+                    side = 'left'
                 if feet and not attacking_trunk and elapsed - self.last_progress >= 5:
                     move = _mask_chase(frame, feet)
                     if move == 'attack':
@@ -1105,16 +1525,9 @@ class StatueBattle:
                     if not feet or (feet[0] < 285 if previous[0] == 'left' else feet[0] > 1155):
                         self.obscured = previous
             if not move and self.zeros >= 3 and elapsed > 3.3:
-                feet = frame.feet
-                if (feet and feet[1] > 680) or self.moves % 3 == 2:
-                    move = (336, 557, 636)
-                else:
-                    if feet and abs(feet[0] - 724) > 145:
-                        self.side = 1 if feet[0] < 724 else -1
-                    move = (328 + self.side * 268, 771, 810 if self.moves % 2 == 0 else 1220)
-                    self.side = -self.side
-                self.moves += 1
+                move = self._zero_step(frame, elapsed, back_target)
         if move:
             self.zeros = 0
+            self.back_spawn = None
             self.next_move = elapsed + 3.85
         return move

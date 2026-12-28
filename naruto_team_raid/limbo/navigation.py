@@ -1,7 +1,13 @@
 """轮墓边狱的房间选择。只计算下一次移动，过门后必须再看地图。"""
 from math import hypot
 
-from .vision import BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, left_exit_arc, player_ring, portal, respawn_feet
+from ..combat import HealthWatch
+from ..pursuit import Pursuit
+from ..six_player import active_hud, fallen_before_return
+from .vision import (
+    BOSS_ROOM, CAMP, CELLS, cannot_leave_camp, covered_camp_gate, current_tile, ghost_corner, ghost_edge, left_exit_arc,
+    player_ring, portal, respawn_feet, watching_offline,
+)
 
 # 第一只轮墓被击败前没有图标。先沿中排走，再查看上下两排。
 SEARCH = ((2, 1), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 2), (2, 2), (3, 2))
@@ -12,11 +18,18 @@ def return_from_lower_room(phase, pos, feet, arrow_x=None):
     if phase != 1 or pos != (0, 1) or feet is None:
         return None
     x, y = feet
+    # 右下出生时，左上方的门会被队友称号间歇挡住。仅凭本帧清晰且相邻的上门回场。
+    if (900 < x < 1130 and 600 < y < 750 and arrow_x is not None
+            and 760 <= arrow_x <= 1010 and 60 <= x - arrow_x <= 195):
+        return 255, 581, 777
     if 350 < x < 690 and 600 < y < 750:
         if arrow_x is not None and arrow_x > x + 90:
             return 399, 580, 920
         if x > 430:
             return 255, 581, 777
+    # 镜头回摆后站在门右边，沿上沿短推，避免冲过入口。
+    if 450 <= x <= 550 and 480 <= y <= 520 and arrow_x is not None and 90 <= x - arrow_x <= 145:
+        return _steer(arrow_x - x, -24, 340)
     if 590 < x < 770 and 455 < y < 580:
         return 68, 760, 530
     if 900 < x < 1130 and 455 < y < 580:
@@ -32,10 +45,28 @@ def return_from_camp(frame, member, *, attempt=0):
         return None
     x, y = feet
     if x < 1190:
+        # 最左上出生点先下再平推会折返。直接沿已验证的右下斜线，下一帧重新找本号。
+        if attempt == 0 and 310 <= x <= 365 and 455 <= y <= 490:
+            return 628, 858, 1730
         # 复活点可能紧靠上沿。先短推离开上门一排，再按右门高度横穿营地。
         # 连续没能离开时交回常规过门流程，不能在同一位置反复按名牌推杆。
         if attempt < 2 and y < 510:
             return _steer(92, 568 - y, 620)
+        # 复活后的前几步可能被拉回左上出生点。此时常规第四步朝上，会再贴一次上墙。
+        if attempt == 3 and 310 <= x <= 455 and 455 <= y <= 490:
+            return 628, 858, 1730
+        # 走出出生点后若下门就在脚下，沿中间一排横穿，不再按次序往下走。
+        if attempt == 4 and 390 <= x <= 460 and 520 <= y <= 565:
+            score, gx, gy = portal(frame, 'down')
+            if score >= .82 and abs(gx - x) <= 80 and 730 <= gy <= 780:
+                return _steer(1920 - x, 548 - y, 3100)
+        # 横穿后已能看到右门就直接调整高度，不必等走到第五步。
+        if 2 <= attempt < 7 and x >= 500 and 510 <= y <= 610:
+            score, gx, gy = portal(frame, 'right')
+            gate = (gx, gy) if score >= .76 and gx >= 1190 else covered_camp_gate(frame)
+            if gate and 450 <= gate[1] <= 500 and y - gate[1] > 34:
+                gx, gy = gate
+                return _steer(max(180, gx + 105 - x), gy - y, 1700)
         if attempt < 4 and 510 <= y <= 600:
             return _steer(min(1560, 1920 - x), 548 - y, 3100)
         return None
@@ -51,10 +82,77 @@ class GhostRoom:
     def __init__(self):
         self.position = None
         self.since = self.last = 0
+        self.reset_recovery()
+
+    def reset_recovery(self):
+        self.health = HealthWatch()
+        self.edge = None
+        self.adjusted = False
+        self.chase = Pursuit()
+        self.corner = None
+        self.escaped_corner = False
+
+    @staticmethod
+    def has_health(frame):
+        return frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)
+
+    def _escape_corner(self, frame, now):
+        # 队友能继续削血。被打到左墙或最下角时，等同一处亮圈出现三次再回场一次。
+        feet = player_ring(frame)
+        if not feet:
+            return
+        side = ghost_corner(frame, feet)
+        if not side:
+            self.corner = None
+            return
+        if not self.corner or self.corner[0] != side or now - self.corner[2] > 3.2:
+            self.corner = side, now, now, 1
+            return
+        _, since, _, hits = self.corner
+        self.corner = side, since, now, hits + 1
+        if hits >= 2 and now - since >= 2.8:
+            self.escaped_corner = True
+            self.chase.next_move = now + 4
+            if side == 'left-wall':
+                return 608, 818, 850
+            return (572 if side == 'left' else 84), 674, 860
+
+    def recenter(self, frame, now):
+        """现身时按双方脚圈对位。隐身时只在贴角或卡墙后回场。"""
+        previous, self.edge = self.edge, None
+        stalled = self.health.stalled(frame, now)
+        if not stalled:
+            self.adjusted = False
+        if (frame.impact_flash or not self.has_health(frame)
+                or fallen_before_return(frame) or watching_offline(frame)):
+            self.corner = None
+            return
+        if active_hud(frame):
+            move = self.chase.follow_boss(frame, now)
+            if move or self.chase.side or now < self.chase.next_move:
+                self.corner = None
+                return move
+            if not self.escaped_corner:
+                move = self._escape_corner(frame, now)
+                if move:
+                    return move
+        else:
+            self.corner = None
+        if not stalled or self.adjusted:
+            return
+        edge = ghost_edge(frame)
+        if not edge:
+            return
+        left, y = edge
+        self.edge = left, y, now
+        if (previous and previous[0] == left and abs(previous[1] - y) <= 52
+                and 0 < now - previous[2] <= 2.7):
+            self.adjusted = True
+            return (608 if left else 48), 825, 680
 
     def finished(self, frame, position, targets, now):
         if (position not in CELLS or not targets or position in targets
-                or frame.find('limbo_ghost_health', (756, 653, 917, 804), .68)):
+                or self.has_health(frame)):
             self.position = None
             return False
         if position != self.position or now - self.last > 2.8:
@@ -161,6 +259,12 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
     if way not in ('up', 'down', 'left', 'right'):
         return None
     feet, gate = player_ring(frame), portal(frame, way)
+    # 二阶段右门较高，接近入口时再向门心下方走 65 像素，会贴在门下沿。
+    if (way == 'right' and not spawn and not camp and not frame.attack_button and attempt < 4
+            and feet and 900 <= feet[0] < 1200 and 435 <= feet[1] <= 620
+            and gate[0] >= .91 and 1220 <= gate[1] <= 1285 and 445 <= gate[2] <= 480
+            and frame.stage == 2 and (tile := current_tile(frame, 2)) and tile[0] in (1, 2)):
+        return _steer(1920 - feet[0], gate[2] - feet[1], 3100)
     if camp and way == 'right' and feet and not frame.attack_button and attempt < 7:
         # 三阶段营地的右门比普通侧门高。远处看清箭头时对准箭头本身，
         # 角色盖住箭头后只在右墙附近按当前脚圈调高，不把背景亮斑当成入口。
@@ -169,6 +273,9 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
         if visible and feet[0] < 1200:
             return _steer(min(1560, 1920 - feet[0]), y - feet[1], 3100)
         if feet[0] >= 1200 and attempt:
+            # 贴右墙后名牌挡住门，脚圈还在门口上方。先往下挪，避免反复水平推墙。
+            if not visible and 1250 <= feet[0] <= 1355 and 470 <= feet[1] <= 505 and attempt <= 3:
+                return _steer(51, 526 - feet[1], 380)
             dy = (y if visible else 540) - feet[1]
             if dy < -34 or (visible and dy > 34):
                 return _steer(75, dy, 680)
@@ -191,6 +298,25 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
             if edge and edge[0] < 180 and edge[1] >= 600:
                 # 场地左门在中排。按脚圈离门的高度分段上移，下一帧重新定位。
                 return 30, 548, min(1100, (edge[1] - 540) * 5)
+    if way == 'up' and attempt and not frame.attack_button and feet and 410 <= feet[1] <= 460:
+        # 中排空房的上门会随镜头移到侧边。贴着上墙时先对准门心，
+        # 避免原地直推或将高置信的上箭头当成侧门，反向离开。
+        score, x, y = gate
+        dx = x - feet[0]
+        edge = x < 220 or x > 1220
+        if (140 <= x <= 1300 and 405 <= y <= 450 and score >= (.91 if edge else .77)
+                and 70 <= abs(dx) <= (260 if edge else 165) and frame.stage == 2
+                and current_tile(frame, 2) in ((1, 1), (2, 1), (3, 1))):
+            side = 'left' if x < 720 else 'right'
+            if portal(frame, side)[0] + .04 < score:
+                return _steer(dx, -32, 520)
+    if way == 'down' and attempt and not frame.attack_button and feet and feet[1] >= 746:
+        # 空房下门比直推的容差窄。脚圈已到下沿但偏离门心时，短斜推后重新读图。
+        score, x, y = gate
+        dx = x - feet[0]
+        if (score >= .78 and 220 <= x <= 1220 and y >= 735
+                and 64 <= abs(dx) < 126 and frame.stage == 2):
+            return _steer(dx, 36, 345)
     if way == 'down' and attempt and frame.attack_button and frame.stage == 2:
         # 打完轮墓后技能键仍在。脚圈已经抵住右下角时，先离开墙角再找下门。
         score, x, y = gate
@@ -200,4 +326,12 @@ def travel(frame, way, attempt, *, spawn=False, camp=False):
         if not feet and .80 <= score < .88 and 180 < x < 930 and y > 735:
             return _vertical(way, attempt, feet, gate, False)
     steer = _horizontal if way in ('left', 'right') else _vertical
-    return steer(way, attempt, feet, gate, frame.attack_button)
+    move = steer(way, attempt, feet, gate, frame.attack_button)
+    # 二阶段中排空房的右门偏高。人物盖住箭头时，向下或平推会让本号继续抵着门下沿。
+    # 仅替换这几次尝试，保留已在上移的动作和下一轮寻门。
+    if (way == 'right' and not spawn and not camp and attempt in (2, 4, 5) and move[1] >= 810
+            and not frame.attack_button and feet and feet[0] >= 1240 and 515 <= feet[1] <= 590
+            and .65 <= gate[0] < .80 and gate[1] >= 1030 and 445 <= gate[2] <= 480
+            and frame.stage == 2 and current_tile(frame, 2) in ((1, 1), (2, 1))):
+        return (626, 548, 573) if feet[1] > 560 else (626, 670, 640)
+    return move

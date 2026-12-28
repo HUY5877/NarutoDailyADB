@@ -77,10 +77,12 @@ def test_scroll_overrides_good_damage_and_is_approached_only_once(kind, x):
     fight.hit = fight.opened = True
     fight.last_width = 189
     dx, dy, ms = fight.step(f, 21, (386, 189))
+    assert fight.mechanic_move == '应对五行偶忍'
     assert (dx - 328) * (728 - x) > 0 and dy > 826 and 360 <= ms <= 1050
     assert fight.puppets.attempted
     for t in (22.5, 24, 26, 27):
         assert fight.step(f, t, (386, 189)) is None
+        assert fight.mechanic_move is None
 
 
 @pytest.mark.parametrize('case', ['tube', 'paper', 'halo', 'hint', 'element', 'missing', 'ally', 'covered',
@@ -96,6 +98,87 @@ def test_no_scroll_move_on_partial_or_inapplicable_evidence(case):
         image[173:210, 667:705] = 255
     f = Frame(add_scroll(image, pos, omit=case))
     assert PuppetGuard().step(f, 18) is None
+
+
+def bottom_scroll(case=None, x=658):
+    y = 687 if case == 'clipped' else 682
+    feet = {'missing': None, 'far': (412, 410), 'side': (1180, 532)}.get(case, (412, 532))
+    image = field(kind='wind' if case == 'wind' else 'fire', notice=case != 'late',
+                  feet=feet, ally=case == 'ally')
+    add_scroll(image, (x, y), omit=case)
+    if case != 'rim':
+        image[y-18:y+9, x-35:x-31] = (179, 145, 43)
+    if case == 'occupied':
+        image[y+40:y+49, x-28:x+28] = (172, 86, 20)
+    if case == 'second':
+        add_scroll(image, (895, y))
+    if case == 'fireball':
+        stamp(image, 'war_fireball')
+    image[738:782, 240:1030] = (41, 177, 251)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x', [310, 658])
+def test_bottom_fire_scroll_uses_only_visible_halo_above_boss_bar(x):
+    guard = PuppetGuard()
+    f = bottom_scroll(x=x)
+    assert _scroll(f) is None
+    dx, dy, ms = guard.step(f, 30.6)
+    assert (dx - 328) * (x - 412) > 0 and dy > 826 and 360 <= ms <= 1050
+    assert guard.step(f, 31.9) is None
+
+
+@pytest.mark.parametrize('case', ['tube', 'paper', 'halo', 'rim', 'clipped', 'occupied', 'second',
+                                  'missing', 'ally', 'far', 'side', 'late', 'wind', 'fireball'])
+def test_bottom_fire_scroll_needs_live_alert_clear_paper_and_unoccupied_ground(case):
+    guard = PuppetGuard()
+    if case == 'late':
+        assert guard.step(Frame(field(kind='fire')), 29.5) is None
+    assert guard.step(bottom_scroll(case), 30.6) is None
+    assert not guard.attempted
+
+
+def obstructed_player(case=None, kind='fire'):
+    image = add_scroll(field(kind=kind, feet=None, notice=case != 'ended'), (695, 485))
+    f = Frame(image)
+    f.feet = None
+    hue = 112 if case == 'ally' else 92
+    cv2.ellipse(f.hsv, (466, 478), (84, 28), 0, 0, 360, (hue, 130, 172), 11)
+    if case != 'dark':
+        for start, end in [(5, 74), (105, 176), (185, 248), (293, 355)]:
+            cv2.ellipse(f.hsv, (466, 478), (84, 28), 0, start, end, (hue, 130, 235), 7)
+    if case == 'other':
+        cv2.ellipse(f.hsv, (824, 463), (84, 28), 0, 0, 360, (92, 100, 174), 11)
+    if case == 'filled':
+        f.hsv[462:494, 431:491] = (92, 120, 238)
+    if case == 'fallen':
+        f.hsv[479:521, 360:571] = 0
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('kind', ['fire', 'wind'])
+def test_full_scroll_can_use_matching_bright_and_dim_arcs_during_notice(kind, monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.puppets.verified_squad_feet', lambda f: None)
+    f = obstructed_player(kind=kind)
+    guard = PuppetGuard()
+    dx, dy, ms = guard.step(f, 32)
+    assert guard.attempted and dx > 475 and dy > 938 and 430 <= ms <= 600
+    assert guard.step(f, 33.2) is None
+
+
+@pytest.mark.parametrize('case', ['other', 'dark', 'filled', 'fallen', 'ally', 'flash', 'ended', 'far', 'above'])
+def test_scroll_fallback_rejects_ambiguous_rings_and_late_or_distant_scroll(case, monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.puppets.verified_squad_feet', lambda f: None)
+    guard = PuppetGuard()
+    if case == 'ended':
+        guard.kind, guard.seen = 'fire', 31
+    if case in ('far', 'above'):
+        pos = (976, 551) if case == 'far' else (700, 425)
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.puppets._scroll', lambda f: pos)
+    assert guard.step(obstructed_player(case), 32) is None
+    assert not guard.attempted
 
 
 @pytest.mark.parametrize('delay,expected', [(1.1, True), (1.8, True), (2.4, False)])

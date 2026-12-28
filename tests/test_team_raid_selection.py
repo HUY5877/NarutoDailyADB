@@ -3,6 +3,7 @@ import logging
 
 import pytest
 
+from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
 from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.shinobi_war.raid import WarPractice
@@ -130,18 +131,20 @@ def test_short_level_notice_after_one_confirmation_skips_without_matching(cls, c
 def test_no_full_level_message_does_not_prove_ticket_was_refused(labels, caplog):
     view = menu('two', *labels)
     task = raid(Raid, menu('two'), dialog('question', 'cost'), *[view] * 40)
-    with pytest.raises(VisualError, match='未能确认挑战是否开启'):
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(19, clock=task.clock, sleep=task.sleep):
         task.run(180, practice=False)
+    assert '未能确认挑战是否开启' in caplog.text
     assert '跳过本次团本' not in caplog.text
     assert task.client.taps == [(1693, 900), (780, 680)]
 
 
 @pytest.mark.parametrize('labels', [(), ('one',), ('two', 'active')])
-def test_level_notice_requires_rechecking_unchanged_tickets_and_inactive_challenge(labels):
+def test_level_notice_requires_rechecking_unchanged_tickets_and_inactive_challenge(labels, caplog):
     task = raid(Raid, menu('two'), dialog('question', 'cost'),
-                menu('two', 'level_below', 'system_locked'), menu(*labels))
-    with pytest.raises(VisualError, match='挑战状态或券数不明'):
+                menu('two', 'level_below', 'system_locked'), menu(*labels), *[picture()] * 24)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(12, clock=task.clock, sleep=task.sleep):
         task.run(180, practice=False)
+    assert '挑战状态或券数不明' in caplog.text
     assert task.client.taps == [(1693, 900), (780, 680)]
 
 
@@ -160,7 +163,7 @@ def test_after_paid_confirmation_reads_early_but_does_not_click_through_late_pan
     assert task.client.taps == [(780, 680)]
 
 
-def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip():
+def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip(caplog):
     short = listing(Raid, 130)
     task = raid(Raid, short, short)
     task.rejoin_only = True
@@ -173,9 +176,10 @@ def test_unavailable_during_rejoin_retry_or_collection_is_not_a_normal_skip():
     assert not task.client.taps
     task = raid(Raid, menu('active'), picture('title', 'queue_button', 'back'),
                 home_screen(), home_screen(), short, short, hall(), home_screen(), home_screen(),
-                menu('active'), picture('raid_new_version'))
+                menu('active'), *[picture('raid_new_version')] * 15)
     task.match = lambda seconds, frame: None
-    with pytest.raises(VisualError, match='更新'):
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(40, clock=task.clock, sleep=task.sleep):
         task.run(180, practice=False)
+    assert '更新' in caplog.text
     assert task.client.taps.count((1845, 537)) == 2
     assert (780, 680) not in task.client.taps

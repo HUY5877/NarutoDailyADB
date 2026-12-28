@@ -12,7 +12,7 @@ from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
 from naruto_daily.common.ldplayer_capture import open_frames
 from . import RaidGameExited
-from .capture import read_screen
+from .capture import read_screen, retry_raid_capture
 from .room_names import room_closed_notice
 
 
@@ -102,6 +102,8 @@ ORIGINS = {
     'room_expired': (565, 337), 'raid_new_version': (435, 337),
     'raid_system_version': (430, 372),
     'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
+    'server_timeout': (580, 341), 'timeout_exit': (635, 486),
+    'room_load_title': (655, 190), 'room_load_failed': (531, 333), 'room_load_exit': (668, 480),
     'existing_raid': (437, 316), 'raid_return': (681, 363),
     'raid_in_progress': (738, 318), 'other_team_raid': (655, 361),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
@@ -126,7 +128,7 @@ ORIGINS = {
     'mask_reset': (478, 336),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'tail_ground_fire': (731, 182),
-    'isobu_claw': (8, 540),
+    'isobu_claw': (8, 540), 'isobu_guard': (465, 174), 'isobu_tail_tip': (216, 57),
     'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
     'limbo_gate_left': (6, 302), 'limbo_gate_right': (850, 302),
@@ -184,7 +186,7 @@ def live_frames(raid):
         retry_at = None
         probe_at = 0
 
-        def read(*, verify_action=False):
+        def read_once(verify_action):
             nonlocal reader, worked, retry_at, probe_at
             if reader is not None and reader.failed:
                 # 停帧已经用 ADB 复核过。首次取图也失败时先等 15 秒，避免每帧启动一次进程。
@@ -208,10 +210,15 @@ def live_frames(raid):
             if reader is not None and not reader.failed:
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
-                if (verify_action and not reader.was_black
-                        and frame.page in ('cost', 'free', 'leave', 'expired_room', 'missions', 'collect')):
+                if not reader.was_black and (frame.page == 'missions' or (
+                        verify_action and frame.page in ('cost', 'free', 'leave', 'expired_room', 'collect'))):
                     return frame_type.capture(client)
             return frame
+
+        def read(*, verify_action=False):
+            if not getattr(raid, 'formal', False):
+                return read_once(verify_action)
+            return retry_raid_capture(lambda: read_once(verify_action))
 
         raid._read_frame = read
         try:
@@ -339,7 +346,25 @@ class Frame:
             if cv2.matchTemplate(self.mask[180:252, 1338:1396], top, cv2.TM_CCOEFF_NORMED).max() > .78:
                 return 1366, 216
             if self.hall_board:
-                return self._covered_sign()
+                return self._covered_sign() or self.hall_lower
+
+    @cached_property
+    def hall_lower(self):
+        """其他玩家的称号盖住前三字时，按榜单位置核实末字和牌匾的三条金边。"""
+        if not self.hall_board or not self.orange_x(1393, 38):
+            return
+        bx, by = self.hall_board
+        x, y = bx + 308, by + 120
+        if abs(by - 67) > 4 or x < 4 or x + 44 > self.mask.shape[1]:
+            return
+        last = markers()['hall'][84:]
+        view = self.mask[y+84:y+114, x:x+41]
+        if cv2.matchTemplate(view, last, cv2.TM_CCOEFF_NORMED)[0, 0] < .88:
+            return
+        trim = cv2.inRange(self.hsv[y+84:y+120, x-4:x+44], (10, 60, 60), (37, 255, 255))
+        if (cv2.countNonZero(trim[:30, :4]) >= 52 and cv2.countNonZero(trim[:30, -5:]) >= 36
+                and cv2.countNonZero(trim[32:35]) >= 100):
+            return x + 20, y + 99
 
     @cached_property
     def hall_board(self):
@@ -396,6 +421,18 @@ class Frame:
         if np.count_nonzero(digits) > 140:
             return tuple(int.from_bytes(np.packbits(part).tobytes(), 'big')
                          for part in np.array_split(digits, 8, axis=1))
+
+    def confirms_disband(self, host):
+        """弹窗会压暗背景。逐位核对原房号和团长的开始按钮，不用亮度阈值。"""
+        if self.page != 'disband' or self.stage or host.page != 'host':
+            return False
+        _, (x, y) = host.locate('room_id')
+        digits = np.s_[y - 8:y + 14, x + 58:x + 157]
+        start = np.s_[719:758, 1282:1375]
+        return (cv2.matchTemplate(self.bgr[start], host.bgr[start], cv2.TM_CCOEFF_NORMED)[0, 0] > .94
+                and all(cv2.matchTemplate(current, previous, cv2.TM_CCOEFF_NORMED)[0, 0] > .94
+                        for current, previous in zip(np.array_split(self.bgr[digits], 8, axis=1),
+                                                     np.array_split(host.bgr[digits], 8, axis=1))))
 
     @cached_property
     def twelve_seats(self):
@@ -495,9 +532,21 @@ class Frame:
         return True
 
     @cached_property
+    def server_timeout(self):
+        """战斗中的「服务器响应超时！」仅提供退出战斗，不能透过弹窗操作。"""
+        return self.has('server_timeout', .89) and self.has('timeout_exit', .88)
+
+    @cached_property
+    def room_load_failed(self):
+        """过门时的「进战斗失败，请稍后再试」。这里的退出只关闭本次失败的加载。"""
+        return (self.has('room_load_failed', .90) and self.has('room_load_exit', .89)
+                and self.has('room_load_title', .88) and not self.has('cancel') and not self.has('confirm')
+                and not self.has('map', .65) and not self.attack_button)
+
+    @cached_property
     def page(self):
         """弹窗优先。只认同时出现的正文和选项，不能仅凭「确定」行动。"""
-        if self.reconnect_prompt or self.text_input_open():
+        if self.reconnect_prompt or self.text_input_open() or self.server_timeout:
             return 'notice'
         if self.has('confirm') and self.has('cancel'):
             if self.ticket_prompt():
@@ -561,12 +610,42 @@ class Frame:
             return 'covered_home'
 
     @cached_property
+    def claims(self):
+        """逐行定位，避免相似度最高的旧按钮挡住另一行可领的奖励。"""
+        found = {}
+        for row, top in enumerate((270, 403, 545), 1):
+            point = self.find('claim', (782, top, 916, top + 80), .88)
+            if point:
+                found[row] = point
+        return found
+
+    @property
     def claim(self):
-        return self.find('claim', (782, 270, 916, 625), .88)
+        return next(iter(self.claims.values()), None)
+
+    @property
+    def final_claim(self):
+        return self.claims.get(3)
 
     @cached_property
-    def final_claim(self):
-        return self.find('claim', (782, 545, 916, 625), .88)
+    def zero_clear_time(self):
+        """超时后仍可能出现通关标题。六位数字不全时返回 None，不能用于解除零时长状态。"""
+        label = self.find('clear_time', (520, 85, 960, 270), .86)
+        if not label:
+            return None
+        x, y = label
+        ink = cv2.inRange(self.hsv[y-20:y+20, x+67:x+225], (14, 90, 165), (39, 255, 255))
+        digits = [(a, b, w, h) for a, b, w, h, n in cv2.connectedComponentsWithStats(ink)[2][1:]
+                  if 6 <= w <= 20 and 19 <= h <= 27 and 65 <= n <= 340]
+        if len(digits) != 6:
+            return None
+        for a, b, w, h in digits:
+            # 零的中孔贯穿字高中段。六、八、九都有闭环，但孔只占一半。
+            holes = cv2.connectedComponentsWithStats(cv2.bitwise_not(ink[b:b+h, a:a+w]))[2][1:]
+            if not any(0 < u and u + width < w and 0 < v and v + height < h
+                       and height >= .58 * h and width >= 5 for u, v, width, height, _ in holes):
+                return False
+        return True
 
     @property
     def victory(self):
@@ -783,6 +862,10 @@ class Frame:
                 # 空房上门箭头会上下浮动，最高处只在大约第 268 行。
                 if 275 < py < 352:
                     doors['up'] = px, 568 if self.attack_button else 518
+                elif (352 <= py <= 356 and self.attack_button and 16 <= w <= 28 and 23 <= h <= 33
+                      and 200 <= area <= 380 and self.near_blue_door(px, 568)):
+                    # 分裂体房上门箭头下浮到原范围外。核对紧邻的蓝门，避开绿色伤害数字。
+                    doors['up'] = px, 568
                 elif 264 <= py <= 275 and 27 <= h <= 34 and not self.attack_button:
                     doors['up'] = px, 518
         return doors

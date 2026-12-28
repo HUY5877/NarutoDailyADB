@@ -43,6 +43,126 @@ def test_missing_or_invalid_rankings_and_normal_share_reset_low_watch(damage, wi
     assert watch.observe(frame, 15, (480, 38))
 
 
+def test_two_member_ranking_still_checks_sustained_low_damage_and_resets_after_recovery():
+    watch = LowDamageWatch()
+    for t, width in ((24.89, 42), (26.17, 36), (27.69, 35), (28.89, 33), (30.06, 77)):
+        f = team_bars(189, width)
+        f.attack_button = True
+        assert watch.observe(f, t, (433, width)) == (t == 28.89)
+        if width < 47:
+            assert watch.share == pytest.approx(width / (189 + width))
+
+
+@pytest.mark.parametrize('case', ['weak_first', 'normal', 'zero', 'missing_middle', 'text', 'partial',
+                                  'settled', 'flash', 'missing_self'])
+def test_two_member_low_share_needs_clear_first_and_second_rows_and_empty_last_slot(case):
+    width = {'normal': 48, 'zero': 0}.get(case, 33)
+    f = team_bars(166 if case == 'weak_first' else 189, width)
+    f.attack_button = case != 'settled'
+    f.impact_flash = case == 'flash'
+    if case == 'text':
+        f.mask[484:498, 178:209] = 1
+    if case == 'partial':
+        f.bgr[507:514, 77:118] = (18, 83, 224)
+    if case == 'missing_middle':
+        f.bgr[458:468, 32:221] = 0
+    damage = None if case == 'missing_self' else (480 if case == 'missing_middle' else 433, width)
+    assert LowDamageWatch._share(f, damage) is None
+
+
+def short_last_bar(own, width):
+    f = team_bars(189, own, width)
+    f.attack_button = True
+    digits = f.mask[482:501, 169:220]
+    digits[:] = markers()['zero_damage']
+    # 非零的小数，不能把整行读作 0.00%。
+    digits[7:12, 30:33] = 1
+    if width:
+        digits[:, 2:13] = 0
+        digits[2:17, 7:10] = 1
+        digits[:, 16:26] = 0
+        digits[2:17, 19:22] = 1
+    return f
+
+
+def test_fading_third_bar_preserves_second_place_low_watch_without_assuming_zero_damage():
+    watch = LowDamageWatch()
+    for t, own, last in [(0, 15, 2), (1, 11, 1), (2, 10, 1), (3, 9, 0), (4, 7, 0), (5, 48, 0)]:
+        f = short_last_bar(own, last)
+        assert watch.observe(f, t, (433, own)) == (t in (3, 4))
+        if last < 2:
+            assert RaidMember._bar_at(f, 480) is None
+            if own < 48:
+                assert watch.share == pytest.approx(own / (189 + own))
+            else:
+                assert watch.share is None
+
+
+@pytest.mark.parametrize('case', ['percent', 'large_without_bar', 'gap', 'fleck', 'overlap',
+                                  'flash', 'settled', 'unidentified'])
+def test_faded_teammate_requires_readable_percentage_and_a_consistent_bar(case):
+    f = short_last_bar(11, 1)
+    if case == 'percent':
+        f.mask[482:501, 206:220] = 0
+    elif case == 'large_without_bar':
+        f.bgr[505:515, 32] = 0
+    elif case == 'gap':
+        f.bgr[507:514, 41] = (18, 83, 224)
+    elif case == 'fleck':
+        f.bgr[511:515, 32] = 0
+    elif case == 'overlap':
+        f.mask[481:503, 169:201] = 1
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'settled':
+        f.attack_button = False
+    assert LowDamageWatch._share(f, None if case == 'unidentified' else (433, 11)) is None
+
+
+def narrow_teammate(shift=4, *, bright=False):
+    f = short_last_bar(27, 0)
+    digits = f.mask[482:501, 169:220]
+    digits[:, :20] = 0
+    digits[:, shift:shift+16] = markers()['zero_damage'][:, :16]
+    if bright:
+        # 场景在文字上下透出亮色，百分号和小数点仍然清晰。
+        f.mask[476:482, 161:229] = 1
+        f.mask[501:506, 161:229] = 1
+    return f
+
+
+@pytest.mark.parametrize('shift,bright', [(4, False), (4, True), (0, True)])
+def test_tiny_teammate_percentage_preserves_low_watch_at_fixed_percent_sign(shift, bright):
+    f = narrow_teammate(shift, bright=bright)
+    watch = LowDamageWatch()
+    assert not watch.observe(f, 2, (433, 27))
+    assert watch.observe(f, 5.2, (433, 27))
+    assert watch.share == pytest.approx(27 / (189 + 27))
+    assert RaidMember._bar_at(f, 480) is None
+
+
+@pytest.mark.parametrize('case', ['wrong_shift', 'missing_zero', 'missing_percent', 'overlap',
+                                  'fleck', 'longer', 'unknown', 'first_missing', 'flash', 'settled'])
+def test_narrow_percentage_is_only_an_upper_bound_with_clear_first_two_places(case):
+    f = narrow_teammate(2 if case == 'wrong_shift' else 4, bright=True)
+    if case == 'missing_zero':
+        f.mask[482:501, 173:189] = 0
+    elif case == 'missing_percent':
+        f.mask[482:501, 206:220] = 0
+    elif case == 'overlap':
+        f.mask[482:501, 190:206] = 1
+    elif case in ('fleck', 'longer'):
+        x = 32 if case == 'fleck' else 83
+        f.bgr[507:512, x] = (18, 83, 224)
+    elif case == 'first_missing':
+        f.bgr[411:421, 32:221] = 0
+    elif case == 'flash':
+        f.impact_flash = True
+    elif case == 'settled':
+        f.attack_button = False
+    assert LowDamageWatch._share(f, None if case == 'unknown' else (433, 27)) is None
+
+
 def with_name_decoration(frame, row, *, shift=0):
     frame.attack_button = True
     bar = frame.bgr[row+25:row+35, 32:221]
@@ -350,6 +470,33 @@ def test_skill_text_across_full_bar_does_not_look_like_lost_damage(member):
     bar[:] = (18, 83, 224)
     bar[:, 93:95] = 0
     assert member.damage_bar(Frame(image)) == (386, 187)
+
+
+@pytest.mark.parametrize('row,width', [(386, 164), (386, 71), (433, 89), (480, 49)])
+def test_ultimate_covering_tail_and_percentage_does_not_shorten_a_continuous_bar(row, width):
+    image = team_bars(189, 111, 98).bgr
+    x = 32 + width
+    image[row-7:row+46, x:221] = 0
+    image[row-7:row+46, x+18:x+59] = 255
+    f = Frame(image)
+    f.attack_button = True
+    assert RaidMember._bar_at(f, row) is None
+    assert RaidMember._bar_at(f, row, teammate=True) is None
+
+
+@pytest.mark.parametrize('case', ['percentage', 'white', 'black', 'other_row', 'full', 'settled'])
+def test_large_letters_need_dark_outline_and_hidden_percentage_at_the_bar_end(case):
+    width = 189 if case == 'full' else 93
+    image = team_bars(189, width, 12).bgr
+    x, y = 32 + width, 480 if case == 'other_row' else 433
+    image[y-7:y+46, x:x+64] = 255 if case == 'white' else 0
+    if case != 'black':
+        image[y-7:y+46, x+18:x+59] = 255
+    if case == 'percentage':
+        stamp(image, markers()['zero_damage'][:, 37:] * 255, 206, y + 2)
+    f = Frame(image)
+    f.attack_button = case != 'settled'
+    assert RaidMember._bar_at(f, 433) == (433, width)
 
 
 @pytest.mark.parametrize('column', (2, 16, 26))

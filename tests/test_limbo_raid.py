@@ -14,7 +14,7 @@ from naruto_team_raid.limbo.vision import BOSS_ROOM, CAMP, LimboFrame, center
 from naruto_team_raid.ten_tails.battle import Battle as TenTailsBattle
 from naruto_team_raid.vision import Frame
 from test_limbo import ring, stamp
-from test_ten_tails import Device, combat, hall, member, menu, picture
+from test_ten_tails import Device, combat, hall, home_screen, member, menu, picture
 
 
 def screen(*names, cross=None):
@@ -129,10 +129,22 @@ def test_unchanged_mission_never_repeats_a_claim_or_reports_success():
 
 
 def test_partial_rewards_do_not_replace_final_stage_or_consume_ticket():
-    r = raid(mission(0, 1))
-    with pytest.raises(VisualError, match='当前任务未完成'):
+    r = raid(mission(0, 1), mission(1), mission(), lobby(), *[screen()] * 15)
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(7, clock=r.clock, sleep=r.sleep):
         r.run(60, practice=False)
-    assert not r.client.taps
+    assert r.client.taps == [(1121, 419), (1121, 596), (1513, 580), (1289, 885)]
+
+
+def test_partial_bulk_reward_returns_to_original_challenge_without_repaying():
+    home = home_screen()
+    panel = mission(0, 1)
+    r = raid(selected('active'), panel, panel, screen('claim_dialog', 'collect'), panel, mission(),
+             selected('active'), hall(), home, home, selected('active'), lobby(),
+             mission(2), mission(2), screen('completed'), hall(), home)
+    assert r.run(60, practice=False) == 'claimed'
+    assert r.client.taps == [(1693, 900), (1121, 419), (780, 680), (1513, 580),
+                             (167, 1021), (1857, 51), (1845, 537), (1132, 657), (1693, 900),
+                             (1289, 885), (1121, 773), (1533, 827), (1857, 51)]
 
 
 @pytest.mark.parametrize('prompt', [('limbo_question', 'cost'), ('no_reward',)])
