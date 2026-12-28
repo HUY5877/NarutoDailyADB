@@ -173,6 +173,37 @@ def _swords_target(frame):
         return x, y
 
 
+def swords_lane_step(frame, previous):
+    """击退后脚圈被白光盖住时，用上一帧的位置核对本帧的亮弧，只追同排清楚的红圈。"""
+    if not frame.attack_button or swords_score(frame) < .80:
+        return
+    feet = small_player_feet(frame, .32)
+    if not feet:
+        return
+    x, y = feet
+    if (not 235 <= x <= 1170 or not 550 < y < 650
+            or abs(x - previous[0]) > 26 or abs(y - previous[1]) > 16):
+        return
+    ring = player_glow(frame.hsv[y-33:y+34, x-79:x+80])
+    if (cv2.countNonZero(ring[22:-22, 44:-44]) > 64
+            or cv2.countNonZero(ring[-21:, 25:-25]) < 150
+            or min(cv2.countNonZero(ring[:, :38]), cv2.countNonZero(ring[:, -38:])) < 70):
+        return
+    target = _swords_target(frame)
+    if target and abs(target[0] - x) > 200 and abs(target[1] - y) <= 55:
+        return approach(feet, target)
+
+
+def swords_turnaround(frame, last_x):
+    """同排追击后首领可能穿到背后。只在双方位置重新看清时提前回身。"""
+    if not frame.attack_button or frame.has('war_charge', .78) or swords_score(frame) < .80:
+        return
+    feet = verified_squad_feet(frame)
+    target = feet and _swords_target(frame)
+    if target and abs(target[0] - feet[0]) > 200 and (last_x - 328) * (target[0] - feet[0]) < 0:
+        return approach(feet, target)
+
+
 def swords_recovery(frame, *, zero=False, edge_only=False, chased=False):
     """忍刀战只按本帧可信的本号脚圈纠偏。冲撞预警中不能主动走进红带。"""
     # 较弱的预警只阻止回场，不据此主动躲避或暂停攻击。

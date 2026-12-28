@@ -6,8 +6,8 @@ from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
     asuma_wall_return, brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_recovery, swords_score,
-    transformed, upper_wall_ring, war_feet, war_opening,
+    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_lane_step,
+    swords_recovery, swords_score, swords_turnaround, transformed, upper_wall_ring, war_feet, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
@@ -47,6 +47,8 @@ class SquadBattle:
         self.low_ring = None
         self.wall_ring = None
         self.support_pair = None
+        self.sword_feet = None
+        self.sword_lane = None
         self.support_return = False
         self.short_support = None
 
@@ -154,6 +156,7 @@ class SquadBattle:
             return action
         previous_wall, self.wall_ring = self.wall_ring, None
         previous_pair, self.support_pair = self.support_pair, None
+        sword_feet, self.sword_feet = self.sword_feet, None
         returned, self.support_return = self.support_return, False
         previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
@@ -272,11 +275,16 @@ class SquadBattle:
             move = 602, 806, 860
         elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
-            # 零伤贴边回场的下一帧可能短暂看见阿斯玛落在下排。只补一次有明确落点的纵向步。
-            if not (support and returned and self.zeroes == 1 and not self.chase.side
-                    and elapsed - self.last_move >= 1.5):
+            if (self.sword_lane and self.sword_lane[0] == self.last_move and self.war_swords
+                    and self.target == '小战' and self.zeroes >= 3 and not self.chase.side
+                    and elapsed - self.last_move >= 3):
+                move = swords_turnaround(frame, self.sword_lane[1])
+            elif (support and returned and self.zeroes == 1 and not self.chase.side
+                  and elapsed - self.last_move >= 1.5):
+                # 零伤贴边回场后可能短暂看见阿斯玛落在下排。只补一次有明确落点的纵向步。
+                move = asuma_portrait_step(frame, war_feet(frame))
+            else:
                 return
-            move = asuma_portrait_step(frame, war_feet(frame))
         elif recovery and (recent_fire or self.zeroes >= 2 or stalled):
             move = recovery
             self.last_ground_fire = -10
@@ -298,6 +306,14 @@ class SquadBattle:
                         chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
                         move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
                                                chased=chased)
+                        if not move and zero and not chased and not frame.has('war_charge', .78):
+                            feet = verified_squad_feet(frame)
+                            if feet:
+                                self.sword_feet = elapsed, feet
+                            elif sword_feet and 0 < elapsed - sword_feet[0] <= 1.8:
+                                move = swords_lane_step(frame, sword_feet[1])
+                                if move:
+                                    self.sword_lane = elapsed, move[0]
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction

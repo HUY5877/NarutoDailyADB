@@ -1922,6 +1922,59 @@ def zero_in_swords(frame, phase=2):
     return fight, fight.step(frame, 6.2, (480, 0))
 
 
+def partial_sword_ring(target=(857, 587), *, case='clear'):
+    f = sword_scene((400, 578), target, teammate=case == 'teammate', mark=case != 'hidden')
+    f.attack_button = case != 'buttons'
+    f.feet = None
+    # 远景青圈的上半和下弧中央被盖，只剩左右两段。
+    f.bgr[520:590, 300:500] = 0
+    f.bgr[540:610, 374:426] = 0
+    if case == 'side':
+        f.bgr[520:610, 440:500] = 0
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', ['clear', 'teammate', 'side', 'hidden', 'buttons', 'flash', 'late',
+                                  'different', 'gap', 'near', 'below', 'hit', 'missing'])
+def test_swordsmen_partial_ring_needs_consecutive_feet_and_clear_same_lane_enemy(case):
+    from naruto_team_raid.pursuit import verified_squad_feet
+
+    fight, step = zero_in_swords(sword_scene((520 if case == 'different' else 396, 576)))
+    assert step is None
+    if case == 'gap':
+        assert fight.step(sword_scene(), 6.7, (480, 0)) is None
+    target = {'near': (566, 578), 'below': (857, 686), 'missing': None}.get(case, (857, 587))
+    frame = partial_sword_ring(target, case=case)
+    assert verified_squad_feet(frame) is None
+    step = fight.step(frame, 8.4 if case == 'late' else 7.45, (480, 3 if case == 'hit' else 0))
+    if case == 'clear':
+        assert step[0] > 520 and abs(step[1] - 826) < 30
+    else:
+        assert step is None
+
+
+@pytest.mark.parametrize('case', ['crossed', 'ahead', 'early', 'vanished', 'hit', 'gap', 'charge', 'ally'])
+def test_swordsmen_only_turn_early_for_reconfirmed_crossing_after_three_more_zeroes(case):
+    fight, step = zero_in_swords(sword_scene((396, 576)))
+    assert step is None
+    assert fight.step(partial_sword_ring(), 7.45, (480, 0))[0] > 520
+    assert fight.step(sword_scene(), 8.5, (480, 0)) is None
+    assert fight.step(sword_scene(), 9.5, None if case == 'gap' else (480, 0)) is None
+    target = {'ahead': (868, 586), 'vanished': None}.get(case, (425, 683))
+    f = sword_scene((406 if case == 'ahead' else 859, 534), target,
+                    teammate=case == 'ally', warning=case == 'charge')
+    f.attack_button = True
+    move = fight.step(f, 10 if case == 'early' else 11.21, (480, 7 if case == 'hit' else 0))
+    if case == 'crossed':
+        assert move[0] < 200 and move[1] > 900
+    elif case == 'charge':
+        assert fight.charge.warned == 11.21 and move == 'wait'
+    else:
+        assert move is None
+
+
 @pytest.mark.parametrize('x,y', [(406, 538), (429, 508), (449, 550)])
 def test_swordsmen_far_upper_spawn_does_not_start_by_running_higher(x, y):
     f = sword_scene((x, y))
