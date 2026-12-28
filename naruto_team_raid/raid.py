@@ -15,6 +15,9 @@ LOGGER = logging.getLogger('naruto_daily')
 # 各次重试共用一个截止时间，预留匹配以外的实战和结算时间。
 MIN_BATTLE_SECONDS = 18 * 60
 ENTRY_TIMEOUT = 65
+CHALLENGE_POINT = (1270, 675)
+ACTIVE_ENTRY_STABLE_SECONDS = 3
+ACTIVE_ENTRY_RETRIES = 2
 
 
 def _battle_stage(frame):
@@ -45,8 +48,24 @@ def _existing_battle(frame):
         return 'ten_tails'
 
 
+def _active_selection(frame, level):
+    """用高亮副本自己的标题和挑战标记复核，不能套用申请副本的难度位置。"""
+    from .limbo.raid import LimboRaid
+    from .pain.raid import PainPractice
+    from .shinobi_war.raid import WarRaid
+    from .tailed_beasts.raid import BeastRaid
+    from .ten_tails.raid import Raid
+
+    for raid in (PainPractice, WarRaid, BeastRaid, Raid, LimboRaid):
+        if raid.level == level:
+            selected = raid.frame_type(frame.bgr)
+            if selected.page == selected.selected_page and selected.challenge_active:
+                return raid.name
+            break
+
+
 class _ExistingRaid(Exception):
-    """已进入申请之前的战场，原地停手，不退队也不回主页。"""
+    """已确认存在其他挑战或重连旧战场，原地停手，不退队也不回主页。"""
 
 
 class _RaidCardCompleted(Exception):
@@ -98,16 +117,23 @@ class TeamRaid:
         self.client.tap(round(x * 4 / 3), round(y * 4 / 3))
         self.pause(delay)
 
-    def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None):
+    def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False):
         end = self.clock() + timeout
         previous = None
         unchanged = 0
+        retry_at = None
+        retries = 0
         while self.clock() < end:
-            frame = self.frame()
+            # 只有准备补点时才绕过高速通道。复核帧也走正常判断，不能漏掉迟到的弹窗或转场。
+            recheck = retry_at is not None and self.clock() >= retry_at
+            if recheck and self._read_frame is not None:
+                frame = self.frame_type.capture(self.client)
+            else:
+                frame = self.frame()
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
             if self._checking_entry and frame.page == 'notice' and frame.existing_raid_prompt:
-                # 按「确定」会回到原团。新申请保留弹窗，既不接管也不退出旧局。
+                # 「是否返回」会回到原团，「不可挑战」只作告知。两种情况都保留弹窗。
                 raise _ExistingRaid
             if frame.page in pages:
                 return frame
@@ -128,10 +154,26 @@ class TeamRaid:
                 if current and current == previous:
                     raise _ExistingRaid
                 previous = current
+            if retry_active and retries < ACTIVE_ENTRY_RETRIES:
+                # 只补点同一副本、同一难度的「正在挑战中」。任何遮挡或转场都要重新计时。
+                if (not self.can_reopen(frame) or frame.level_blocked
+                        or frame.has('confirm') or frame.has('cancel')):
+                    retry_at = None
+                elif retry_at is None:
+                    retry_at = self.clock() + ACTIVE_ENTRY_STABLE_SECONDS
+                elif recheck and self.clock() < end:
+                    retries += 1
+                    retry_at = None
+                    LOGGER.info('%s仍停在「正在挑战中」选关页，已复核，补点挑战（%d/%d）',
+                                self.name, retries, ACTIVE_ENTRY_RETRIES)
+                    self.tap(*CHALLENGE_POINT)
+                    continue
             self.pause(.4)
         if unchanged_menu is not None and unchanged >= 3:
             reason = '未能选中' if frame.page == 'menu' else '未能开启挑战'
             raise RaidUnavailable(frame, reason)
+        if retry_active:
+            raise VisualError(f'{self.name}原挑战入口等待超时，已补点 {retries} 次，未确认进入任务面板或组队列表')
         raise VisualError(f'{self.name}未识别到预期界面 {pages}，停止点击')
 
     def home_member(self, frame):
@@ -167,15 +209,22 @@ class TeamRaid:
         previous = None
         while frame.page == 'menu':
             menu = frame.raid_menu
-            if menu and menu.highest < self.level:
-                if menu == previous:
-                    raise RaidUnavailable(frame, '未在列表中显示')
-            elif menu and menu.selected != self.level:
-                self.tap(*self.selection_point)
-                return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+            active = None
+            if menu and menu.selected != self.level:
+                # 切换后原副本的「正在挑战中」会消失。连续两帧确认后保留原选择。
+                if self._checking_entry:
+                    active = _active_selection(frame, menu.selected)
+                if not active and menu.highest >= self.level:
+                    self.tap(*self.selection_point)
+                    return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+                if (menu, active) == previous:
+                    if not active:
+                        raise RaidUnavailable(frame, '未在列表中显示')
+                    LOGGER.info('已确认%s正在挑战中，停止切换到%s', active, self.name)
+                    raise _ExistingRaid
             if self.clock() >= end:
                 raise VisualError(f'{self.name}未能确认团本列表，停止点击')
-            previous = menu
+            previous = menu, active
             self.pause(.9)
             frame = self.wait('menu', self.frame_type.selected_page, timeout=end - self.clock())
         return frame
@@ -214,10 +263,13 @@ class TeamRaid:
             return None
         # 断线重登仍能看到正常选关页。即便明确剩 0 券，也要点「挑战」才知道是否直接续入旧局。
         # 券数不明仍在上面停手。0 券只观察入口，下面两种开局弹窗都取消，不能匹配或扣券。
-        self.tap(1270, 675)
+        if active and not practice:
+            LOGGER.info('%s已确认「正在挑战中」，点击挑战进入原局', self.name)
+        self.tap(*CHALLENGE_POINT)
         next_frame = self.wait('cost', 'free', 'missions', 'teams', allow_rejoin=practice and not active,
                                timeout=ENTRY_TIMEOUT if self._checking_entry else 16,
-                               unchanged_menu=None if active else frame.raid_menu)
+                               unchanged_menu=None if active else frame.raid_menu,
+                               retry_active=active and not practice)
         if not next_frame.page and next_frame.stage:
             self.progress(1, f'{self.name}已回到原战场，继续挑战')
             return next_frame
@@ -293,7 +345,7 @@ class TeamRaid:
             frame = self.select(frame)
             if not self.can_reopen(frame):
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
-            self.tap(1270, 675)
+            self.tap(*CHALLENGE_POINT)
             frame = self.wait('missions', 'cost', 'free', 'completed')
         if frame.page in ('cost', 'free'):
             self.tap(850, 510)

@@ -103,6 +103,7 @@ ORIGINS = {
     'raid_system_version': (430, 372),
     'reconnect_title': (437, 336), 'reconnect_question': (437, 376),
     'existing_raid': (437, 316), 'raid_return': (681, 363),
+    'raid_in_progress': (738, 318), 'other_team_raid': (655, 361),
     'beast_hosts_header': (479, 13), 'beast_tails_header': (479, 13),
     'beast_statue_header': (640, 11), 'beast_utakata': (493, 129),
     'beast_fu': (723, 217), 'beast_roshi': (1204, 175),
@@ -455,10 +456,22 @@ class Frame:
 
     @cached_property
     def existing_raid_prompt(self):
-        """跨档重连的单按钮提示「还有一个其他副本正在进行中，是否返回？」。"""
-        return (self.has('existing_raid', .90) and self.has('raid_return', .88)
-                and not self.has('cancel') and not self.has('confirm')
-                and self.find('confirm', (655, 466, 790, 553), .86) is not None)
+        """跨副本时可能询问是否返回原团，也可能直接告知不可挑战其他团队副本。"""
+        if (self.has('cancel') or self.has('confirm')
+                or not self.find('confirm', (655, 466, 790, 553), .86)):
+            return False
+        if self.has('existing_raid', .90) and self.has('raid_return', .88):
+            return True
+        # 副本名长度会改变换行位置。两段正文分别定位，平滑缩放后落在半个像素上的笔画。
+        for name, x, y, right, bottom in (
+            ('raid_in_progress', 625, 307, 1015, 367),  # 正在进行中
+            ('other_team_raid', 525, 350, 960, 415),  # 其他团队副本
+        ):
+            template = cv2.GaussianBlur(markers()[name] * 255, (5, 5), 1.2)
+            area = cv2.GaussianBlur(self.mask[y:bottom, x:right] * 255, (5, 5), 1.2)
+            if cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED).max() < .88:
+                return False
+        return True
 
     @cached_property
     def reconnect_prompt(self):
