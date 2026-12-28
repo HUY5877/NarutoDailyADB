@@ -225,9 +225,10 @@ class Battle(SixPlayerBattle):
                 self.move(command)
                 return
         if self.stage == 3 and self.pos == (4, 4):
-            command = self.pursuit.follow(frame, now)
+            command = self.pursuit.follow_boss(frame, now)
             if command:
-                LOGGER.info('十尾人柱力首领离开画面，沿箭头向%s追击', '左' if command[0] < JOYSTICK[0] else '右')
+                side = '上' if command[0] == JOYSTICK[0] else '左' if command[0] < JOYSTICK[0] else '右'
+                LOGGER.info('十尾人柱力向%s追击首领，移动 %d 毫秒', side, command[2])
                 self.move(command)
                 self.raid.pause(.25)
                 return

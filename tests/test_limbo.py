@@ -1162,6 +1162,22 @@ def test_first_madara_returns_from_lower_corner_only_after_repeated_frames(monke
     assert act(9) == act(10) == act(11) == ('fight', None)
 
 
+@pytest.mark.parametrize('player, target, side', [
+    ((446, 749), (882, 574), 1), ((1015, 749), (98, 573), -1), ((400, 750), (410, 529), 0),
+    ((428, 750), (674, 467), 1), ((410, 750), (1140, 481), 1),
+])
+def test_madara_moves_up_from_health_bar_towards_visible_boss(player, target, side):
+    frame = scene()
+    frame.attack_button = True
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, (246, 223, 85), 8)
+    cv2.ellipse(frame.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+    cv2.ellipse(frame.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    boss = MadaraBattle()
+    move = boss.move(frame, 1, avoid_lower_exit=True)
+    assert move and move[1] < 826 and np.sign(move[0] - 328) == side
+    assert boss.move(frame, 2, avoid_lower_exit=True) is None
+
+
 def arrow_frame(side, color=(18, 111, 247), *, obscure=False, frame=None):
     frame = frame or scene()
     points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])

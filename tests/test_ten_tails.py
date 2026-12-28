@@ -2058,6 +2058,48 @@ def boss_arrow(side=None, *, green=115):
     return Frame(f.bgr)
 
 
+def visible_boss(player, boss, *, case=None):
+    frame = boss_arrow('left' if case == 'arrow' else None)
+    color = (164, 78, 42) if case == 'teammate' else (246, 223, 85)
+    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
+    for target in [boss, (728, 626)] if case == 'two' else [boss]:
+        if case != 'fire':
+            cv2.ellipse(frame.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
+        if case != 'empty':
+            cv2.ellipse(frame.bgr, target, (45, 16), 0, 0, 360, (86, 183, 251), -1)
+    if case == 'flash':
+        frame.impact_flash = True
+    return frame
+
+
+@pytest.mark.parametrize('x, tx', [(402, 1138), (928, 100)])
+def test_ten_tails_turns_to_visible_boss_without_waiting_for_an_arrow(x, tx):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    frame = visible_boss((x, 598), (tx, 640))
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and not device.taps and not battle.attacked_boss
+    _, _, dx, dy, ms = device.moves[0]
+    assert (dx - 328) * (tx - x) > 0 and dy > 826 and 360 <= ms <= 1050
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps and battle.attacked_boss
+
+
+@pytest.mark.parametrize('case', ['near', 'teammate', 'two', 'empty', 'fire', 'flash', 'arrow', 'cover'])
+def test_ten_tails_skips_visible_chase_on_unclear_or_conflicting_targets(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    frame = visible_boss((402, 598), (610 if case == 'near' else 1140, 639), case=case)
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    assert not device.moves
+    assert bool(device.taps) == (case != 'cover')
+
+
 def fallen_arrow(side, case):
     image = boss_arrow(side).bgr
     image[28:66, 55:82] = (19, 24, 29)

@@ -77,6 +77,51 @@ def approach(feet, target):
     return x, y, min(1050, max(360, int(1.32 * distance + 128)))
 
 
+def _boss_ring(frame):
+    """六人团首领脚下的橙心红圈。排除技能图标、火光和多个候选。"""
+    # 轮墓第一阶段斑在最上排时，橙心的中心可高至画面的第 465 行。
+    ground = frame.hsv[428:730]
+    orange = cv2.inRange(ground, (11, 75, 197), (31, 220, 255))
+    found = None
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(orange)[2][1:]:
+        if not (62 <= w <= 112 and 21 <= h <= 43 and 2*h <= w <= 4*h and size >= 1210):
+            continue
+        px, py = int(x + w//2), int(y + h//2 + 428)
+        if not (90 <= px <= 1350 and 450 <= py <= 707):
+            continue
+        red = cv2.inRange(frame.hsv[py-42:py+43, px-89:px+90], (0, 100, 115), (7, 255, 255))
+        if min(cv2.countNonZero(red[21:64, :55]), cv2.countNonZero(red[21:64, -55:])) < 320:
+            continue
+        if min(cv2.countNonZero(red[:31]), cv2.countNonZero(red[-31:])) < 120:
+            continue
+        if found:
+            return
+        found = px, py
+    return found
+
+
+def _visible_boss_step(frame):
+    if not frame.attack_button or frame.impact_flash:
+        return
+    target = _boss_ring(frame)
+    feet = verified_squad_feet(frame) if target else None
+    if not feet:
+        return
+    x, y = feet
+    dx = target[0] - x
+    if not 510 <= y <= 765 or (abs(dx) < 480 and y - target[1] < 128):
+        return
+    # 普通站位要看到上下两道亮弧。贴底时血条会盖住上弧，额外要求本号脚圈模板吻合。
+    glow = player_glow(frame.hsv[y-38:y+39, max(0, x-80):x+81])
+    lower = cv2.countNonZero(glow[-32:])
+    behind_bar = y >= 720 and frame.feet == feet and lower >= 270
+    if min(cv2.countNonZero(glow[:32]), lower) < 90 and not behind_bar:
+        return
+    # 留出近战距离，避免冲过首领。向下只挪一小步，防止误进下门。
+    aim_x = x if abs(dx) <= 150 else target[0] - (150 if dx > 0 else -150)
+    return approach(feet, (aim_x, min(y + 50, target[1])))
+
+
 def _visible(region):
     orange = cv2.inRange(region, (4, 122, 98), (24, 255, 255))
     if cv2.matchTemplate(orange, _ARROW, cv2.TM_CCOEFF_NORMED).max() > .76:
@@ -175,3 +220,13 @@ class Pursuit:
         self.blink = None
         side, self.side = self.side, None
         return (52 if side == 'left' else 603), 849, 920
+
+    def follow_boss(self, frame, now):
+        """首领瞬移后仍在画面内时没有箭头。只按本帧双方脚圈修正大幅错位。"""
+        step = self.follow(frame, now)
+        if step or self.side or self.blink or now < self.next_move:
+            return step
+        step = _visible_boss_step(frame)
+        if step and not any(_visible(r) or _dim_arrow(r) for r in _arrow_regions(frame)):
+            self.next_move = now + 4
+            return step

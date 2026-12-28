@@ -20,12 +20,12 @@ class MadaraBattle:
         self.since = self.last = self.next_move = 0
 
     def move(self, frame, now, *, avoid_lower_exit=False):
-        step = self.chase.follow(frame, now)
+        step = self.chase.follow_boss(frame, now)
         if step or self.chase.side or now < self.next_move:
             self.edge = None
             if step:
                 self.next_move = now + 4
-                if avoid_lower_exit and crossing_lower_exit(frame, moving_right=step[0] > 328):
+                if avoid_lower_exit and step[1] >= 826 and crossing_lower_exit(frame, moving_right=step[0] > 328):
                     # 沿下沿横追容易进入下方房间。保留箭头的左右方向和时长，稍往上走。
                     return step[0], 738, step[2]
             return step
