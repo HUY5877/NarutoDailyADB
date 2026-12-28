@@ -45,6 +45,9 @@ def return_from_camp(frame, member, *, attempt=0):
         return None
     x, y = feet
     if x < 1190:
+        # 最左上出生点先下再平推会折返。直接沿已验证的右下斜线，下一帧重新找本号。
+        if attempt == 0 and 310 <= x <= 365 and 455 <= y <= 490:
+            return 628, 858, 1730
         # 复活点可能紧靠上沿。先短推离开上门一排，再按右门高度横穿营地。
         # 连续没能离开时交回常规过门流程，不能在同一位置反复按名牌推杆。
         if attempt < 2 and y < 510:
@@ -57,19 +60,15 @@ def return_from_camp(frame, member, *, attempt=0):
             score, gx, gy = portal(frame, 'down')
             if score >= .82 and abs(gx - x) <= 80 and 730 <= gy <= 780:
                 return _steer(1920 - x, 548 - y, 3100)
+        # 横穿后已能看到右门就直接调整高度，不必等走到第五步。
+        if 2 <= attempt < 7 and x >= 500 and 510 <= y <= 610:
+            score, gx, gy = portal(frame, 'right')
+            gate = (gx, gy) if score >= .76 and gx >= 1190 else covered_camp_gate(frame)
+            if gate and 450 <= gate[1] <= 500 and y - gate[1] > 34:
+                gx, gy = gate
+                return _steer(max(180, gx + 105 - x), gy - y, 1700)
         if attempt < 4 and 510 <= y <= 600:
             return _steer(min(1560, 1920 - x), 548 - y, 3100)
-        # 复活后名牌仍在，脚圈却可能一路消失。过门重试时若已看清右上方的门，
-        # 直接向入口靠拢，避免按次数轮换到向下推杆，或在门下平推过久。
-        if 4 <= attempt < 7 and x >= 500 and 510 <= y <= 610:
-            score, gx, gy = portal(frame, 'right')
-            if score < .76 or gx < 1190:
-                covered = covered_camp_gate(frame)
-                if not covered:
-                    return None
-                gx, gy = covered
-            if 450 <= gy <= 500 and y - gy > 34:
-                return _steer(max(180, gx + 105 - x), gy - y, 1700)
         return None
     # 贴右后角色不再横移。名牌估算的脚底高于 500 时可平推，否则先沿墙向上。
     if y > 500:

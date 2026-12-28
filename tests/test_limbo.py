@@ -361,7 +361,17 @@ def respawn_scene(x, y):
     return f, player
 
 
-@pytest.mark.parametrize('x,y', [(337, 472), (425, 472), (444, 450), (696, 502)])
+@pytest.mark.parametrize('x,y', [(310, 455), (337, 472), (365, 490)])
+def test_camp_leftmost_spawn_uses_proven_diagonal_first_but_does_not_repeat(x, y):
+    f, player = respawn_scene(x, y)
+    assert return_from_camp(f, player) == (628, 858, 1730)
+    dx, dy, ms = return_from_camp(f, player, attempt=1)
+    assert 328 < dx < 515 and dy > 998 and 300 <= ms <= 630
+    assert return_from_camp(f, player, attempt=2) is None
+    assert return_from_camp(f, player, attempt=3) == (628, 858, 1730)
+
+
+@pytest.mark.parametrize('x,y', [(337, 494), (425, 472), (444, 450), (696, 502)])
 def test_return_from_upper_camp_leaves_the_up_door_lane_before_crossing(x, y):
     f, player = respawn_scene(x, y)
     assert respawn_feet(f, player) == (x, y)
@@ -438,7 +448,9 @@ def test_hidden_camp_ring_requires_unique_own_name_and_permission(problem):
     assert return_from_camp(f, player) is None
 
 
-@pytest.mark.parametrize('attempt,x,y,gate', [(4, 540, 538, (.97, 1254, 462)),
+@pytest.mark.parametrize('attempt,x,y,gate', [(2, 519, 540, (.99, 1253, 462)),
+                                               (3, 561, 538, (.95, 1256, 461)),
+                                               (4, 540, 538, (.97, 1254, 462)),
                                                (6, 1135, 556, (.97, 1248, 462)),
                                                (6, 1177, 557, (.79, 1253, 460))])
 def test_camp_retry_aims_at_visible_right_gate_by_own_name(monkeypatch, attempt, x, y, gate):
@@ -517,9 +529,9 @@ def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     plan = BattlePlan(player)
     for t in (0, 1.9):
         assert plan.step(f, 3, CAMP, [], t) == ('waiting', None)
-    for t in (2.2, 4):
-        way, move = plan.step(f, 3, CAMP, [], t)
-        assert way == 'return' and move[1] > 998
+    assert plan.step(f, 3, CAMP, [], 2.2) == ('return', (628, 858, 1730))
+    way, move = plan.step(f, 3, CAMP, [], 4)
+    assert way == 'return' and move[1] > 998
     assert plan.step(f, 3, CAMP, [], 6) == ('right', travel(f, 'right', 2, camp=True))
     lane, _ = respawn_scene(424, 540)
     assert plan.step(lane, 3, CAMP, [], 9)[1][1] == 826
@@ -527,7 +539,7 @@ def test_camp_name_correction_respects_room_wait_retries_fallback_and_reentry():
     assert plan.step(wall, 3, CAMP, [], 13) == ('return', (485, 612, 540))
     assert plan.step(f, 3, BOSS_ROOM, [], 16) == ('waiting', None)
     assert plan.step(f, 3, CAMP, [], 18) == ('waiting', None)
-    assert plan.step(f, 3, CAMP, [], 21)[0] == 'return'
+    assert plan.step(f, 3, CAMP, [], 21) == ('return', (628, 858, 1730))
 
 
 def test_second_stage_or_non_camp_room_does_not_use_camp_name_correction():
