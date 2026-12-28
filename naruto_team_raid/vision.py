@@ -126,7 +126,7 @@ ORIGINS = {
     'mask_reset': (478, 336),
     'roshi_burn': (688, 142), 'roshi_recovery': (542, 194), 'roshi_water': (652, 488),
     'tail_ground_fire': (731, 182),
-    'isobu_claw': (8, 540),
+    'isobu_claw': (8, 540), 'isobu_guard': (465, 174), 'isobu_tail_tip': (216, 57),
     'limbo_one': (539, 10), 'limbo_two': (695, 21), 'limbo_three': (543, 7),
     'limbo_ghost': (994, 179), 'limbo_zetsu': (994, 179),
     'limbo_gate_left': (6, 302), 'limbo_gate_right': (850, 302),

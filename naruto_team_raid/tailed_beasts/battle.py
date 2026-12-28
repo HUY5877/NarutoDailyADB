@@ -622,6 +622,7 @@ class TailBattle(HostBattle):
         self.direction = None
         self.knockback = None
         self.landing_claw = None
+        self.guard_tip = None
         self.lower_ring = None
 
     def _opening(self, frame, elapsed):
@@ -635,6 +636,7 @@ class TailBattle(HostBattle):
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         previous, self.knockback = self.knockback, None
         prior_claw, self.landing_claw = self.landing_claw, None
+        prior_tip, self.guard_tip = self.guard_tip, None
         prior_ring, self.lower_ring = self.lower_ring, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
         if not (stalled or low_share and self.hit or missed and elapsed - self.last_move >= 4):
@@ -642,6 +644,10 @@ class TailBattle(HostBattle):
         if not second_stage(frame):
             return
         feet = _tail_feet(frame, allow_lower=damage is not None)
+        if missed and frame.attack_button and not frame.impact_flash and frame.has('isobu_guard', .82):
+            move = self._isobu_guard(frame, elapsed, feet, prior_tip)
+            if move:
+                return move
         if missed and 4 <= elapsed <= 14 and frame.attack_button and not frame.impact_flash:
             move = self._isobu_landing(frame, elapsed, feet, prior_claw)
             if move:
@@ -689,6 +695,22 @@ class TailBattle(HostBattle):
         if (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - x <= 310
                 and abs(last_y - y) <= 38 and feet[0] - (x - 468) >= 165):
             return approach(feet, (x - 468, y + 14))
+
+    def _isobu_guard(self, frame, elapsed, feet, previous):
+        # 防御时爪子缩回壳中，左上方仍露出带折纹的尾尖。用灰度轮廓应对队友的火光。
+        area = cv2.cvtColor(frame.bgr[:264, 108:561], cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(area, (151, 88), interpolation=cv2.INTER_AREA)
+        scores = cv2.matchTemplate(small, markers()['isobu_tail_tip'], cv2.TM_CCOEFF_NORMED)
+        _, score, _, (u, v) = cv2.minMaxLoc(scores)
+        x, y = 168 + 3 * u, 70 + 3 * v
+        if score >= .80:
+            self.guard_tip = elapsed, x, y
+        if not previous or score < .62 or not feet:
+            return
+        seen, px, py = previous
+        if (self.last_move < seen < elapsed <= seen + 2 and abs(x - px) <= 36 and abs(y - py) <= 28
+                and 90 <= feet[0] - x <= 355 and 540 <= feet[1] <= 640 and _grounded_host(frame, feet)):
+            return approach(feet, (x - 65, feet[1]))
 
     def _isobu_push(self, frame, elapsed, feet, previous):
         # 三尾破壳结束后恢复橙色血条。占比接近满条时，用首领血条排除仍在命中的情况。

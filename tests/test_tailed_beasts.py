@@ -1357,6 +1357,43 @@ def test_isobu_landing_does_not_override_normal_rejoin_from_uncertain_frames(cas
     assert move is None or move[0] > 328
 
 
+def defended_isobu(case=None):
+    labels = ['four_beasts' if case != 'stage' else 'six_hosts']
+    if case != 'hint':
+        labels.append('isobu_guard')
+    f = scene(*labels)
+    f.attack_button = case != 'button'
+    f.impact_flash = case == 'flash'
+    if case != 'tip':
+        x = 285 if case == 'moved' else 213
+        pattern = cv2.resize(markers()['isobu_tail_tip'], (120, 141))
+        f.bgr[51:192, x:x+120] = (pattern // 4 + 92)[..., None]
+    x = 321 if case == 'near' else 399
+    f.feet = x, 594
+    color = (160, 83, 36) if case == 'ally' else (254, 217, 22)
+    cv2.ellipse(f.bgr, f.feet, (84, 28), 0, 0, 360, color, 10)
+    if case != 'air':
+        for i in (-1, 1):
+            cv2.rectangle(f.bgr, (x+i*9, 497), (x+i*25, 596), (87, 143, 217), -1)
+    return f
+
+
+@pytest.mark.parametrize('case', ['landed', 'hint', 'stage', 'button', 'flash', 'air', 'ally', 'tip',
+                                  'moved', 'near', 'expired', 'one', 'damage', 'missing'])
+def test_isobu_defense_turns_left_after_landing_only_with_the_same_visible_tail(case):
+    fight = TailBattle()
+    if case != 'one':
+        assert fight.step(defended_isobu('air'), 14.11, (433, 0)) is None
+    damage = {'damage': (433, 6), 'missing': None}.get(case, (433, 0))
+    move = fight.step(defended_isobu(case), 17 if case == 'expired' else 15.17, damage)
+    if case == 'landed':
+        dx, dy, ms = move
+        assert dx < 150 and abs(dy - 826) < 18 and 330 <= ms <= 520
+        assert fight.step(defended_isobu(), 16.2, damage) is None
+    else:
+        assert move is None
+
+
 def isobu_view(x, *, bright=False, y=610, claw=True, stage=True, shell=False, other=False, glow=False):
     labels = (['four_beasts'] if stage else []) + (['isobu_claw'] if claw else [])
     f = scene(*labels)
