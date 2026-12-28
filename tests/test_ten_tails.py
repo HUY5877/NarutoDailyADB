@@ -4466,6 +4466,43 @@ def test_fire_rejects_old_or_uncertain_scroll_under_a_shield(case):
     assert not device.taps
 
 
+@pytest.mark.parametrize('case', ['same', 'gone', 'old', 'far', 'other-side', 'shift', 'other-room',
+                                  'no-paper', 'no-gold', 'blue', 'ally', 'flash', 'shield', 'no-history'])
+def test_fire_rechecks_a_lower_scroll_on_landing_after_two_moves(case):
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos = 3, (4, 4)
+    battle.fight(combat(3, (4, 4), 'warning'), None)
+    for second in (1.1, 3.2):
+        device.time = second
+        battle.fight(fire_warning((398, 576), [(484, 611)]), None)
+    assert battle.cover_moves == 2
+    if case == 'other-room':
+        battle.pos = (3, 4)
+    device.time = 5.3
+    seen = [] if case == 'no-history' else [(310 if case == 'shift' else 274, 722)]
+    battle.fight(fire_warning((429, 597), seen, partial=True), None)
+    feet = (815 if case == 'far' else 396, 591)
+    image = fire_warning(feet, [], dark=case == 'ally').bgr
+    x, y = (825 if case == 'other-side' else 266), 729
+    if case not in ('gone', 'no-gold'):
+        image[y-51:y+9, x-24:x+25] = (22, 155, 244)
+    if case not in ('gone', 'no-paper'):
+        paper = markers()['scroll_paper']
+        image[y-50:y-15, x-19:x+20][paper != 0] = (183, 199, 213)
+    if case == 'blue':
+        image[y-148:y-98, x-34:x+34] = (217, 130, 14)
+    frame = covered_player() if case == 'shield' else Frame(image)
+    if case == 'flash':
+        frame.impact_flash = True
+    device.time = 7.5 if case == 'old' else 6.0
+    battle.fight(frame, None)
+    assert len(device.moves) == (3 if case == 'same' else 2)
+    if case == 'same':
+        _, _, dx, dy, ms = device.moves[-1]
+        assert dx < 328 and dy > 940 and 480 < ms < 700
+
+
 def approach_third_scroll_step(sign=1, *, last=7.81, feet=(701, 605), target=(951, 610), unclear=None):
     device = Device()
     battle = Battle(device.raid())

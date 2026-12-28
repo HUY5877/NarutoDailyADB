@@ -138,6 +138,16 @@ class Battle(SixPlayerBattle):
         else:
             if first:
                 seen = [p for p, t in self.cover_seen.items() if 0 < now - t <= 2.8]
+            elif boss and self.cover_moves == 2 and elapsed < 9:
+                # 第二步可能被击飞。脚圈消失时只记下摇杆旁的下排卷轴，
+                # 落地后还要在当前画面重新认出纸面和金边。
+                if not frame.cover_feet():
+                    self.cover_seen.clear()
+                    if not frame.impact_flash:
+                        self.cover_seen.update((p, now) for p in frame.scrolls()
+                                               if 105 < p[0] <= 360 and 680 <= p[1] < 745)
+                    return
+                seen = [p for p, t in self.cover_seen.items() if 0 < now - t <= 1.4]
             plan = cover_plan(frame, seen)
             command = plan[0] if plan else None
         if self.cover_moves == 3:

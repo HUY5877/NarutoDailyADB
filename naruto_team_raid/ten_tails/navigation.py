@@ -694,19 +694,25 @@ def _veiled_scrolls(frame, feet, seen):
     paper = markers()['scroll_paper']
     found = set()
     for x, y in seen:
-        if not (105 < x < 1310 and 503 < y < 745 and abs(x - feet[0]) <= 230 and abs(y - feet[1]) <= 85):
+        lower = x <= 360 and y >= 680 and 85 < y - feet[1] <= 155
+        if not (105 < x < 1310 and 503 < y < 745 and abs(x - feet[0]) <= 230
+                and (lower or abs(y - feet[1]) <= 85)):
             continue
         # 罩子能冲淡金边，还能从蓝色通道分出白纸和金壳。两种匹配必须落在同一位置。
         area = frame.hsv[y-70:y+4, x-34:x+34]
         # 压缩会让纸面边缘的亮度和饱和度跨过阈值，按接近白色的程度保留轮廓。
-        _, saturation, value = cv2.split(area.astype(np.float32))
-        white = np.clip((42 - saturation) / 32, 0, 1) * np.clip((value - 175) / 55, 0, 1)
+        if lower:
+            # 摇杆下沿的金光会把卷轴染黄，纸面与蓝色通道都要看清。
+            white = cv2.inRange(area, (0, 0, 152), (179, 84, 255)).astype(np.float32)
+        else:
+            _, saturation, value = cv2.split(area.astype(np.float32))
+            white = np.clip((42 - saturation) / 32, 0, 1) * np.clip((value - 175) / 55, 0, 1)
         blue = frame.bgr[y-70:y+4, x-34:x+34, 0]
         for template in (paper, cv2.flip(paper, 1)):
             mask = cv2.matchTemplate(white, template.astype(np.float32), cv2.TM_CCOEFF_NORMED)
             detail = cv2.matchTemplate(blue, template, cv2.TM_CCOEFF_NORMED)
             _, score, _, (a, b) = cv2.minMaxLoc(mask)
-            if score < .55 or detail[b, a] < .42:
+            if score < (.70 if lower else .55) or detail[b, a] < (.65 if lower else .42):
                 continue
             tx, ty = x - 34 + a + template.shape[1] // 2, y - 70 + b + 50
             if abs(tx - x) > 10 or abs(ty - y) > 16 or ty <= 503:
