@@ -4,7 +4,7 @@ import logging
 from naruto_daily.common.execution import check_execution, execution_sleep, stage_timeout
 from naruto_daily.common.visual import VisualError
 from . import RaidGameExited
-from .lobby import open_challenge_hall, open_raid_card, open_team_menu
+from .lobby import open_raid_card
 from .member import RaidMember
 from .messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 from .room import RetryBudget, RoomWait, same_room
@@ -139,24 +139,22 @@ class TeamRaid:
 
     def _home_profile(self, frame):
         member = self.home_member(frame)
-        if self.member and not member and not frame.home_bar:
-            # 退队后挑战入口先于资料栏出现。等主页滑入后重新取本号昵称。
+        if self.member and not member:
+            # 退队后奖励按钮可能先于资料栏出现。等主页滑入后重新取本号昵称。
             self.pause(.55)
             frame = self.wait('home', timeout=3)
             member = self.home_member(frame)
         return frame, member
 
-    def select(self, frame, *, resume=False):
-        if frame.page == 'home':
-            frame, self.member = self._home_profile(frame)
-            # 扣券后卡片可能已盖章，原局重试和补领奖励不能再依赖它。
-            if resume:
-                frame = open_challenge_hall(self, frame)
-            elif not open_raid_card(self):
-                raise _RaidCardCompleted
+    def select(self, frame):
         if frame.page == 'hall':
-            open_team_menu(self, frame)
-        if frame.page in ('home', 'hall'):
+            # 被移出队伍、战斗结束等都可能退到大厅。大厅只用于退出，不从这里进本。
+            self.return_home(frame)
+            frame = self.wait('home')
+        if frame.page == 'home':
+            _, self.member = self._home_profile(frame)
+            if not open_raid_card(self):
+                raise _RaidCardCompleted
             # 直接重连可能先播放加载动画。期间只等新画面，不重复点团本入口。
             frame = self.wait('menu', self.frame_type.selected_page, timeout=ENTRY_TIMEOUT if self._checking_entry else 16)
         if frame.page == 'menu':
@@ -292,7 +290,7 @@ class TeamRaid:
 
     def collect(self, frame):
         if frame.page in self.entry:
-            frame = self.select(frame, resume=True)
+            frame = self.select(frame)
             if not self.can_reopen(frame):
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
             self.tap(1270, 675)
@@ -648,7 +646,7 @@ class TeamRaid:
                     raise VisualError('当前任务未完成，无法从任务面板判断房间状态')
             else:
                 try:
-                    frame = self.select(frame, resume=attempt > 0 or self.rejoin_only)
+                    frame = self.select(frame)
                     frame = self.enter(frame, practice, retry=attempt > 0)
                 except RaidUnavailable as error:
                     if attempt or self.rejoin_only:

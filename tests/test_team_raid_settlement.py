@@ -18,7 +18,7 @@ from test_login_service_daily_runtime import COMPLETED, LOGGED_IN, QR, emit, mak
 from test_login_service_ldplayer_worker import daily_dependencies, invoke, request
 from test_login_service_qq_notify import GROUP, TOKEN, QQTransport, make_notifier, request_json, token_response
 from test_login_service_task_notifications import drain_notifications, enable_notifications
-from test_ten_tails import Device, hall, picture
+from test_ten_tails import Device, hall, home_screen, picture
 
 
 @pytest.mark.parametrize('cls,title', [
@@ -26,7 +26,7 @@ from test_ten_tails import Device, hall, picture
 ])
 def test_only_the_confirmed_final_frame_is_sent_before_returning(cls, title):
     result = cls.frame_type(picture(title, 'clear_time', 'back').bgr)
-    device = Device(picture('clear_time', 'back'), result, picture('completed'), hall(), picture('ninja'))
+    device = Device(picture('clear_time', 'back'), result, picture('completed'), hall(), home_screen())
     opts = {'difficulty': '修罗'} if cls in (WarRaid, BeastRaid) else {}
     raid = cls(device, lambda: device.time, device.sleep, **opts)
     raid.frame = device.frame
@@ -41,11 +41,11 @@ def test_only_the_confirmed_final_frame_is_sent_before_returning(cls, title):
 def test_practice_unconfirmed_results_and_reward_only_never_send_images():
     sent = []
     with settlement_reporting(sent.append):
-        device = Device(picture('victory', 'clear_time', 'back'), hall(), picture('ninja'))
+        device = Device(picture('victory', 'clear_time', 'back'), hall(), home_screen())
         assert device.raid().finish(practice=True) == 'cleared'
         with pytest.raises(VisualError, match='再次确认'):
             Device(picture('back')).raid().finish(practice=False)
-        device = Device(picture('completed'), hall(), picture('ninja'))
+        device = Device(picture('completed'), hall(), home_screen())
         assert device.raid().claim_final(picture('mission', 'ten', 'claim'), False) == 'claimed'
     assert not sent
 
@@ -54,7 +54,7 @@ def test_image_channel_failure_does_not_interrupt_collection(caplog):
     def broken(jpeg):
         raise OSError('private delivery detail')
 
-    device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), picture('ninja'))
+    device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), home_screen())
     with settlement_reporting(broken):
         assert device.raid().finish(practice=False) == 'cleared'
     assert device.taps[-1] == (1857, 51)
@@ -84,7 +84,7 @@ def test_worker_keeps_the_image_out_of_logs_and_requires_notification_opt_in(mon
             pass
 
         def run_daily(self, deadline):
-            device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), picture('ninja'))
+            device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), home_screen())
             assert device.raid().finish(practice=False) == 'cleared'
             return 1
 

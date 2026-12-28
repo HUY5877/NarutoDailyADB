@@ -72,6 +72,10 @@ def menu(*extra):
     return picture('menu', 'back', 'selected', 'story', 'challenge', 'tickets', *extra, cross=(1345, 46))
 
 
+def home_screen():
+    return picture('home_fixed', 'rewards')
+
+
 def hall():
     return picture('hall', cross=(1393, 38))
 
@@ -125,6 +129,11 @@ class Device:
         finally:
             self.connected = False
 
+    def screenshot(self):
+        # 团本画面由 frame() 回放，只有点开奖励后才读取每日任务页的原始截图。
+        assert self.taps[-1] == (1845, 537)
+        return (ROOT / 'tests/fixtures/reward_cards_moved.png').read_bytes()
+
     def frame(self):
         self.sleep(.2)
         return next(self.frames)
@@ -137,13 +146,13 @@ class Device:
 
 @pytest.mark.parametrize('practice, prompt', [(False, ('no_reward',)), (True, ('question', 'cost'))])
 def test_quit_wrong_challenge_without_confirming(practice, prompt):
-    device = Device(menu('one'), dialog(*prompt), menu('one'), hall(), picture('ninja'))
+    device = Device(menu('one'), dialog(*prompt), menu('one'), hall(), home_screen())
     assert device.raid().run(180, practice=practice) == 'skipped'
     assert device.taps == [(1693, 900), (1133, 680), (167, 1021), (1857, 51)]
 
 
 def test_unknown_ticket_count_and_unrecognized_cost_never_spend():
-    device = Device(menu(), hall(), picture('ninja'))
+    device = Device(menu(), hall(), home_screen())
     assert device.raid().run(180, practice=False) == 'skipped'
     assert device.taps == [(167, 1021), (1857, 51)]
     assert dialog('question').page is None
@@ -499,7 +508,7 @@ def test_expired_game_queue_restarts_without_pressing_create():
 
 
 def test_match_budget_cancels_an_active_queue_before_returning_home():
-    device = Device(lobby(), lobby(queued=True), lobby(), menu('one'), hall(), picture('ninja'))
+    device = Device(lobby(), lobby(queued=True), lobby(), menu('one'), hall(), home_screen())
     assert not device.raid().match(1)
     assert device.taps == [(1289, 885), (1116, 72), (167, 1021), (167, 1021), (1857, 51)]
 
@@ -512,7 +521,7 @@ def test_promoted_member_never_starts_or_disbands_a_team():
 
 
 def test_removed_member_recovers_only_after_hall_is_stable():
-    device = Device(lobby(), member(), *[hall()] * 6, picture('ninja'))
+    device = Device(lobby(), member(), *[hall()] * 6, home_screen())
     assert not device.raid().match(180)
     assert device.taps == [(1289, 885), (1857, 51)]
 
@@ -589,7 +598,7 @@ def test_battle_starts_while_leaving_after_three_preparations(confirmed, caplog)
     hand = combat(1, (0, 1))
     won = picture('victory', 'clear_time', 'back')
     device = Device(menu(), dialog('no_reward'), lobby(), *before, room, *prompt, ready,
-                    picture('skip'), *([hand] * 6), won, won, hall(), picture('ninja'))
+                    picture('skip'), *([hand] * 6), won, won, hall(), home_screen())
     raid = device.raid()
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert raid.run(180, practice=True, max_retries=0) == 'cleared'
@@ -628,7 +637,7 @@ def test_leaving_accepts_victory_without_opening_another_room(confirmed):
     won = picture('victory', 'clear_time', 'back')
     prompt = [dialog('exit_team')] if confirmed else []
     device = Device(menu(), dialog('no_reward'), lobby(), member('ad_watch', code=1),
-                    *prompt, won, won, hall(), picture('ninja'))
+                    *prompt, won, won, hall(), home_screen())
     assert device.raid().run(180, practice=True, max_retries=0) == 'cleared'
     assert device.taps == ([(1693, 900), (780, 680), (1289, 885), (1768, 992)]
                            + [(780, 680)] * int(confirmed) + [(173, 1021), (1857, 51)])
@@ -660,7 +669,7 @@ def test_slow_battle_frame_can_only_get_one_extra_read_during_exit(followup):
 
 def test_battle_flash_after_failure_does_not_reenter_a_closed_battle():
     hand = combat(1, (0, 1))
-    device = Device(hand, hand, hall(), picture('ninja'))
+    device = Device(hand, hand, hall(), home_screen())
     assert device.raid().recover(member(code=1)) is None
     assert device.taps == [(1768, 992), (1857, 51)] and not device.skills
 
@@ -734,17 +743,15 @@ def test_covered_hall_entry_needs_two_visible_fragments_next_to_the_board(shift)
         assert Frame(obscured).hall is None
 
 
-def test_moved_hall_uses_upper_half_of_label_only_after_camera_stops():
+def test_moved_hall_still_recognized_during_camera_motion():
     def shifted(offset):
         image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
         image[244:308, 1320:] = 0
         image[64:320] = np.roll(image[64:320], offset, axis=1)
         return Frame(image)
 
-    device = Device(shifted(-886), shifted(-887), menu('one'))
-    assert device.raid().select(shifted(-874)).page == 'ten'
-    assert device.taps == [(639, 288)]
-    assert not device.moves
+    for offset in (-874, -886, -887):
+        assert shifted(offset).page == 'hall'
 
 
 def test_hall_with_both_name_and_player_in_front_of_sign():
@@ -757,7 +764,7 @@ def test_hall_with_both_name_and_player_in_front_of_sign():
     assert not Frame(image).hall
 
 
-def test_hall_with_clipped_board_needs_visible_first_character_to_tap():
+def test_hall_with_clipped_board_can_still_be_closed():
     image = picture('hall', 'hall_detail', 'hall_gear', cross=(1393, 38)).bgr
     image[213:310, 1320:] = 0
     image[64:320] = np.roll(image[64:320], -1025, axis=1)
@@ -765,9 +772,9 @@ def test_hall_with_clipped_board_needs_visible_first_character_to_tap():
     image[187:213] = 0
     blocked = Frame(image)
     assert blocked.page == 'hall' and not blocked.hall
-    device = Device(hall(), menu('one'))
-    assert device.raid().select(blocked).page == 'ten'
-    assert device.moves == [(328, 826, 48, 828, 930)]
+    device = Device(home_screen())
+    device.raid().return_home(blocked)
+    assert device.taps == [(1857, 51)] and not device.moves
 
 
 def test_obscured_hall_requires_both_board_and_settings_and_is_not_an_entry():
@@ -780,7 +787,7 @@ def test_obscured_hall_requires_both_board_and_settings_and_is_not_an_entry():
     current = Frame(image)
     assert current.page == 'hall'
     assert current.hall is None
-    device = Device(picture('ninja'))
+    device = Device(home_screen())
     device.raid().return_home(current)
     assert device.taps == [(1857, 51)]
 
@@ -792,9 +799,7 @@ def test_announcement_and_player_title_leave_only_the_rank_and_part_of_the_first
     image[64:320] = np.roll(image[64:320], -638, axis=1)
     f = Frame(image)
     assert f.hall == (728, 201)
-    device = Device(f, menu('zero_ticket'))
-    assert device.raid().select(f).page == 'ten'
-    assert device.taps == [(971, 268)] and not device.moves
+    assert f.page == 'hall'
     for rect in (np.s_[721:777, 1351:1405], np.s_[263:313, 23:79],
                  np.s_[187:205, 708:749], np.s_[205:213, 708:749]):
         changed = image.copy()
@@ -806,16 +811,18 @@ def test_paid_entry_claims_once_and_returns_control_only_at_home():
     victory = picture('victory', 'clear_time', 'back')
     fight = combat(3, (4, 4))
     device = Device(
-        picture('ninja'), menu('two'), dialog('question', 'cost'),
+        home_screen(), menu('two'), dialog('question', 'cost'),
         picture('mission', 'ten'), lobby(), member('full', 'six'), picture('prepare', 'ready'),
         picture('ninja_stable', 'proceed', 'cancel'), picture('skip'),
-        fight, fight, fight, victory, victory, hall(), menu('active', 'one'),
+        fight, fight, fight, victory, victory, hall(), home_screen(), home_screen(), menu('active', 'one'),
         picture('mission', 'ten', 'claim'), picture('claim_dialog', 'collect'),
-        picture('completed'), hall(), picture('ninja'),
+        picture('completed'), hall(), home_screen(),
     )
-    device.screenshot = (ROOT / 'tests/fixtures/reward_cards_moved.png').read_bytes
     assert device.raid().run(180, practice=False) == 'cleared'
-    assert device.taps[0] == (1845, 537)
+    assert device.taps[:2] == [(1845, 537), (1132, 657)]
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == 2
+    after_hall = device.taps.index((1857, 51)) + 1
+    assert device.taps[after_hall:after_hall+2] == [(1845, 537), (1132, 657)]
     assert device.skills > 0 and not device.connected
     assert device.taps.count((1289, 885)) == 1
     assert device.taps.count((780, 680)) == 2  # 开启一次，领取一次
@@ -823,7 +830,7 @@ def test_paid_entry_claims_once_and_returns_control_only_at_home():
 
 
 def test_post_battle_never_confirms_another_ticket():
-    device = Device(dialog('question', 'cost'), menu('one'), hall(), picture('ninja'))
+    device = Device(dialog('question', 'cost'), menu('one'), hall(), home_screen())
     with pytest.raises(VisualError, match='二次挑战'):
         device.raid().collect(menu('active', 'one'))
     assert (780, 680) not in device.taps
@@ -838,7 +845,7 @@ def final_reward():
 
 
 def test_resume_already_completed_mission_without_opening_a_room():
-    device = Device(menu('active'), final_reward(), picture('completed'), hall(), picture('ninja'))
+    device = Device(menu('active'), final_reward(), picture('completed'), hall(), home_screen())
     assert device.raid().run(180, practice=False) == 'claimed'
     assert (777, 885) not in device.taps and (780, 680) not in device.taps
     assert device.taps[1] == (1121, 769)
@@ -848,7 +855,7 @@ def test_resume_already_completed_mission_without_opening_a_room():
 def test_final_reward_during_match_or_after_fight_ends_without_requeue(after_start):
     start = (member(code=1), picture('skip'), combat(3, (4, 4)), *[picture()] * 4) if after_start else ()
     device = Device(menu('active'), lobby(), *start, final_reward(), final_reward(),
-                    picture('completed'), hall(), picture('ninja'))
+                    picture('completed'), hall(), home_screen())
     assert device.raid().run(180, practice=False, max_retries=0) == 'claimed'
     assert device.taps.count((1289, 885)) == device.taps.count((1121, 769)) == 1
     assert (780, 680) not in device.taps and not device.connected
@@ -856,7 +863,7 @@ def test_final_reward_during_match_or_after_fight_ends_without_requeue(after_sta
 
 def test_victory_between_matching_and_first_battle_read_stops_the_run():
     final = picture('victory', 'clear_time', 'back')
-    device = Device(menu(), dialog('no_reward'), lobby(), member(), final, final, hall(), picture('ninja'))
+    device = Device(menu(), dialog('no_reward'), lobby(), member(), final, final, hall(), home_screen())
     assert device.raid().run(180, practice=True) == 'cleared'
     assert device.taps.count((1289, 885)) == device.taps.count((173, 1021)) == 1
 
@@ -865,18 +872,18 @@ def test_rejoin_only_resumes_a_late_battle_within_its_original_deadline(monkeypa
     from naruto_team_raid.handler import handle_team_raid
     battle = combat(3, (4, 4))
     finish = picture('victory', 'clear_time', 'back')
-    device = Device(menu(), battle, battle, battle, battle, battle, finish, finish, hall(), picture('ninja'))
+    device = Device(home_screen(), menu(), battle, battle, battle, battle, battle, finish, finish, hall(), home_screen())
     monkeypatch.setattr(Raid, 'frame', lambda self: self.client.frame())
     with execution_scope(980, clock=lambda: device.time, sleep=device.sleep):
         result = handle_team_raid(device, dict(match_wait_seconds=360, practice=True, rejoin_only=True),
                                   mode='ten_tails', sleep=device.sleep)
     assert result == 'cleared' and device.skills > 0
-    assert device.taps == [(1693, 900), (173, 1021), (1857, 51)]
+    assert device.taps == [(1845, 537), (1132, 657), (1693, 900), (173, 1021), (1857, 51)]
 
 
 @pytest.mark.parametrize('prompt', [('no_reward',), ('question', 'cost')])
 def test_rejoin_only_never_starts_a_new_run_even_if_one_frame_looks_like_combat(prompt):
-    device = Device(menu('one'), combat(3, (4, 4)), dialog(*prompt), menu(), hall(), picture('ninja'))
+    device = Device(menu('one'), combat(3, (4, 4)), dialog(*prompt), menu(), hall(), home_screen())
     raid = device.raid()
     raid.rejoin_only = True
     with pytest.raises(VisualError, match='未回到原战场'):
@@ -886,7 +893,7 @@ def test_rejoin_only_never_starts_a_new_run_even_if_one_frame_looks_like_combat(
 
 
 def test_rejoin_only_cannot_match_from_lobby_or_start_paid_challenge():
-    device = Device(menu(), lobby(), menu(), hall(), picture('ninja'))
+    device = Device(menu(), lobby(), menu(), hall(), home_screen())
     raid = device.raid()
     raid.rejoin_only = True
     with pytest.raises(VisualError, match='仅无奖励练习'):
@@ -898,7 +905,7 @@ def test_rejoin_only_cannot_match_from_lobby_or_start_paid_challenge():
 
 
 def test_practice_does_not_join_a_directly_opened_lobby():
-    device = Device(menu('active'), lobby(), menu('one'), hall(), picture('ninja'))
+    device = Device(menu('active'), lobby(), menu('one'), hall(), home_screen())
     assert device.raid().run(180, practice=True) == 'skipped'
     assert (777, 885) not in device.taps
 
@@ -1376,14 +1383,14 @@ def test_second_stage_camp_ignores_similar_names_outside_map_and_duplicate_match
 
 
 def test_retry_reads_the_name_again_after_the_home_profile_slides_in():
-    partial = picture('ninja')
-    ready = picture('ninja')
+    partial = home_screen()
+    ready = home_screen()
     ready.bgr[17:34, 224:340:2] = 255
-    device = Device(ready, hall(), menu())
+    device = Device(ready, menu())
     r = device.raid()
     r.member = RaidMember.from_home(ready)
     assert r.member
-    assert r.select(partial, resume=True).page == 'ten'
+    assert r.select(partial).page == 'ten'
     assert r.member and len(device.taps) == 2
 
 
@@ -2061,117 +2068,20 @@ def test_invalid_raid_limit_cannot_enable_execution(tmp_path, setting):
         load_settings(path)
 
 
-def test_home_pan_and_hall_recognition_from_real_scenes():
-    def frame(filename):
-        raw = np.frombuffer((ROOT / 'tests' / 'fixtures' / filename).read_bytes(), np.uint8)
+@pytest.mark.parametrize('filename', ['daily_home.png', 'main_page_activity_evening.png'])
+def test_home_scenes_enter_rewards_without_panning(filename):
+    def frame(name):
+        raw = np.frombuffer((ROOT / 'tests' / 'fixtures' / name).read_bytes(), np.uint8)
         return Frame(cv2.resize(cv2.imdecode(raw, cv2.IMREAD_COLOR), (1440, 810), interpolation=cv2.INTER_AREA))
 
-    home = frame('daily_home.png')
-    assert home.page == 'home' and not home.ninja
+    home = frame(filename)
+    assert home.page == 'home'
     assert frame('main_page_reward_dot.png').page is None
-    moved = frame('main_page_activity_evening.png')
-    assert moved.ninja
-    device = Device(moved, frame('secret_entry_challenge.png'), menu('one'))
-    assert device.raid().select(home, resume=True).page == 'ten'
-    assert len(device.moves) == 1 and len(device.taps) == 2
-
-
-def test_ninja_button_reappears_after_home_animation():
-    covered = picture('home_fixed', 'rewards')
-    clear = picture('ninja')
-    device = Device(covered, covered, clear, hall(), menu('one'))
-    assert device.raid().select(covered, resume=True).page == 'ten'
-    assert len(device.moves) == 1 and len(device.taps) == 2
-
-
-def small_home_sign(width, height, x, y, *, covered=False, home=True):
-    image = picture('home_fixed', 'rewards') if home else picture()
-    sign = cv2.resize(markers()['ninja'], (width, height), interpolation=cv2.INTER_AREA)
-    if covered:
-        sign[height // 2:] = 0
-    left, top = x - width // 2, y - height // 2
-    image.mask[top:top+height, left:left+width] = sign
-    return image
-
-
-@pytest.mark.parametrize('width,height,x,y', [(34, 119, 575, 530), (31, 108, 664, 451)])
-def test_small_home_sign_is_only_clicked_after_moving_clear_of_the_character(width, height, x, y):
-    partial = small_home_sign(width, height, x, y, covered=True)
-    clear = small_home_sign(width, height, x + 270, y)
-    assert not partial.ninja and clear.ninja == (x + 270, y)
-    assert not small_home_sign(width, height, x, y, home=False).ninja
-    device = Device(partial, clear, hall(), menu('one'))
-    assert device.raid().select(partial, resume=True).page == 'ten'
-    assert [a < b for a, _, b, _, _ in device.moves] == [False, True]
-    assert device.taps[0] == (round((x + 270) * 4 / 3), round(y * 4 / 3))
-
-
-@pytest.mark.parametrize('width,height,x,y', [
-    (33, 114, 1238, 382), (32, 113, 1007, 313), (34, 120, 1051, 598),
-])
-def test_scene_preview_signs_include_lower_and_far_right_positions(width, height, x, y):
-    page = small_home_sign(width, height, x, y)
-    assert page.page == 'home'
-    assert page.ninja == pytest.approx((x, y), abs=1)
-
-
-def test_sign_beside_shop_must_move_clear_before_tapping():
-    edge = small_home_sign(34, 119, 1327, 311)
-    clear = small_home_sign(34, 119, 786, 311)
-    device = Device(clear, hall(), menu('one'))
-    assert device.raid().select(edge, resume=True).page == 'ten'
-    assert len(device.moves) == 1 and device.taps[0] == (1048, 415)
-    stuck = Device(*[edge] * 15)
-    with pytest.raises(VisualError, match='未找到忍者挑战'):
-        stuck.raid().select(edge, resume=True)
-    assert not stuck.taps
-
-
-def test_small_home_sign_never_taps_through_an_overlay_or_pans_indefinitely():
-    partial = small_home_sign(34, 119, 575, 530, covered=True)
-    for frames in ([partial, dialog('question')], [partial] * 15):
-        device = Device(*frames)
-        with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
-            device.raid().select(partial, resume=True)
-        assert len(device.moves) == 2 and not device.taps
-
-
-def test_heavily_covered_sign_needs_the_profile_and_a_clear_final_frame():
-    def sign(x, score, profile=True):
-        frame = picture('home_fixed', 'rewards')
-        if profile:
-            frame.bgr[20:29, 224:290:3] = 255
-        frame.small_ninja = score, (x, 530)
-        return frame
-
-    hidden = sign(636, .29)
-    partial = sign(981, .60)
-    clear = small_home_sign(34, 119, 1154, 530)
-    device = Device(hidden, partial, clear, hall(), menu('one'))
-    assert device.raid().select(hidden, resume=True).page == 'ten'
-    assert device.moves == [(1450, 695, 470, 695, 550), (557, 695, 827, 695, 730), (557, 695, 704, 695, 600)]
-    assert device.taps[0] == (1539, 707)
-    # 同一夜景中，第二次停在人物正后方。滑动后一帧只看得到奖励图标。
-    behind = sign(850, .31)
-    for sequence in [(hidden, behind), (behind,)]:
-        device = Device(*sequence, picture('rewards'), clear, hall(), menu('one'))
-        assert device.raid().select(hidden, resume=True).page == 'ten'
-        assert device.moves[1:] == [(557, 695, 827, 695, 730)] * len(sequence)
-        assert device.taps[0] == (1539, 707)
-    for frames, moves in [([sign(636, .29, False)] * 15, 1), ([hidden, partial] + [partial] * 15, 3)]:
-        stuck = Device(*frames)
-        with pytest.raises(VisualError, match='未找到忍者挑战'):
-            stuck.raid().select(hidden, resume=True)
-        assert len(stuck.moves) == moves and not stuck.taps
-
-
-def test_ninja_button_never_tapped_after_home_is_replaced_or_stays_covered():
-    covered = picture('home_fixed', 'rewards')
-    for frames in ([covered, dialog('question')], [covered] * 14):
-        device = Device(*frames)
-        with pytest.raises(VisualError, match='离开主页|未找到忍者挑战'):
-            device.raid().select(covered, resume=True)
-        assert len(device.moves) == 1 and not device.taps
+    assert frame('secret_entry_challenge.png').page == 'hall'
+    device = Device(menu('one'))
+    assert device.raid().select(home).page == 'ten'
+    assert device.taps == [(1845, 537), (1132, 657)]
+    assert not device.moves
 
 
 @pytest.mark.parametrize('col, target_x', [(0, 30), (2, 636)])
@@ -2737,8 +2647,8 @@ def test_exit_on_second_battle_preserves_used_retry(monkeypatch):
     lost = timeout_dialog('raid_timeout')
     entry = (menu('one'), dialog('no_reward'), lobby(), member('full', 'six'),
              picture('skip'), combat(3, (4, 4)))
-    device = Device(*entry, member(), dialog('exit_team'), hall(), picture('ninja'),
-                    picture('ninja'), hall(), *entry)
+    device = Device(*entry, member(), dialog('exit_team'), hall(), home_screen(),
+                    home_screen(), *entry)
     results = iter((lost, None))
 
     def play(self):
@@ -2759,8 +2669,8 @@ def test_raid_timeout_recovers_from_original_room_and_rematches():
     entry = (menu('one'), dialog('no_reward'), lobby(), member('full', 'six'),
              picture('skip'), combat(3, (4, 4)))
     device = Device(
-        *entry, lost, lost, member(), dialog('exit_team'), hall(), picture('ninja'),
-        picture('ninja'), hall(), *entry, final, final, hall(), picture('ninja'),
+        *entry, lost, lost, member(), dialog('exit_team'), hall(), home_screen(),
+        home_screen(), *entry, final, final, hall(), home_screen(),
     )
     assert device.raid().run(360, practice=True, max_retries=1) == 'cleared'
     assert device.taps.count((961, 679)) == 1
@@ -2776,16 +2686,17 @@ def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
     final = picture('victory', 'clear_time', 'back')
     retry = (
         member('full', 'six'), picture('skip'), combat(3, (4, 4)), lost, lost,
-        hall(), picture('ninja'), picture('ninja'), hall(),
+        hall(), home_screen(), home_screen(),
         menu('active', 'one'), picture('mission', 'ten'), lobby(),
     )
     device = Device(
         menu('two'), dialog('question', 'cost'), lobby(), lobby(), *(retry * losses),
         member('full', 'six'), picture('skip'), combat(1, (0, 1)), final, final,
-        hall(), menu('active', 'one'), picture('mission', 'ten', 'claim'),
-        picture('claim_dialog', 'collect'), picture('completed'), hall(), picture('ninja'),
+        hall(), home_screen(), home_screen(), menu('active', 'one'), picture('mission', 'ten', 'claim'),
+        picture('claim_dialog', 'collect'), picture('completed'), hall(), home_screen(),
     )
     assert device.raid().run(360, practice=False) == 'cleared'
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == losses + 1
     assert device.taps.count((1289, 885)) == losses + 1
     assert device.taps.count((780, 680)) == 2  # 消耗一次，奖励确认一次
     assert device.taps.count((1440, 533)) == losses
@@ -2794,10 +2705,11 @@ def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
 
 @pytest.mark.parametrize('retries', [0, 1, 2])
 def test_match_timeout_stops_after_configured_room_count(retries):
-    attempt = [menu('one'), dialog('no_reward'), lobby(), member(), dialog('exit_team'), hall(), picture('ninja')]
-    device = Device(*(attempt * (1 + retries)))
+    attempt = [menu('one'), dialog('no_reward'), lobby(), member(), dialog('exit_team'), hall(), home_screen()]
+    device = Device(*attempt, *([home_screen(), *attempt] * retries))
     with pytest.raises(VisualError, match='重试上限'):
         device.raid().run(1, practice=True, max_retries=retries)
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == retries
     assert device.taps.count((1289, 885)) == retries + 1
     assert device.taps.count((1768, 992)) == retries + 1
     assert device.taps[-1] == (1857, 51)
@@ -2807,9 +2719,9 @@ def test_match_timeout_then_success_in_new_room():
     final = picture('victory', 'clear_time', 'back')
     device = Device(
         menu('one'), dialog('no_reward'), lobby(), member(), dialog('exit_team'), lobby(),
-        menu('one'), hall(), picture('ninja'),
-        picture('ninja'), hall(), menu('one'), dialog('no_reward'), lobby(),
-        picture('skip'), combat(1, (0, 1)), final, final, hall(), picture('ninja'),
+        menu('one'), hall(), home_screen(),
+        home_screen(), menu('one'), dialog('no_reward'), lobby(),
+        picture('skip'), combat(1, (0, 1)), final, final, hall(), home_screen(),
     )
     assert device.raid().run(1, practice=True) == 'cleared'
     assert device.taps.count((1289, 885)) == 2
@@ -2823,10 +2735,10 @@ def test_single_raid_action_reports_retry_and_five_steps_to_web(monkeypatch, cap
     final = picture('victory', 'clear_time', 'back')
     device = Device(
         menu('one'), dialog('no_reward'), lobby(),
-        *[member()] * 4, dialog('exit_team'), hall(), picture('ninja'),
-        picture('ninja'), hall(), menu('one'), dialog('no_reward'), lobby(),
+        *[member()] * 4, dialog('exit_team'), hall(), home_screen(),
+        home_screen(), menu('one'), dialog('no_reward'), lobby(),
         member('full', 'six'), picture('skip'), combat(1, (0, 1)), combat(1, (1, 1)),
-        combat(2, (1, 3)), combat(3, (4, 4)), final, final, hall(), picture('ninja'),
+        combat(2, (1, 3)), combat(3, (4, 4)), final, final, hall(), home_screen(),
     )
     monkeypatch.setattr(Raid, 'frame', lambda self: device.frame())
     runner = ActionRunner(device, sleep=device.sleep)
@@ -2852,8 +2764,8 @@ def test_single_raid_action_reports_retry_and_five_steps_to_web(monkeypatch, cap
 def test_retry_will_not_start_another_paid_challenge(active):
     next_entry = [menu('active'), dialog('question', 'cost'), menu('one')] if active else [menu('one')]
     device = Device(menu('two'), dialog('question', 'cost'), lobby(), lobby(), member(),
-                    dialog('exit_team'), hall(), picture('ninja'),
-                    *next_entry, hall(), picture('ninja'))
+                    dialog('exit_team'), hall(), home_screen(),
+                    home_screen(), *next_entry, hall(), home_screen())
     with pytest.raises(VisualError, match='重试'):
         device.raid().run(1, practice=False)
     assert device.taps.count((780, 680)) == 2  # 首次开启和退队
@@ -2863,7 +2775,7 @@ def test_retry_will_not_start_another_paid_challenge(active):
 
 def test_retries_stop_before_a_new_match_would_exceed_time_budget():
     device = Device(menu('one'), dialog('no_reward'), lobby(), member(),
-                    dialog('exit_team'), hall(), picture('ninja'))
+                    dialog('exit_team'), hall(), home_screen())
     with execution_scope(1085, clock=lambda: device.time, sleep=device.sleep):
         with pytest.raises(VisualError, match='剩余时间不足'):
             device.raid().run(1, practice=True)
@@ -2894,11 +2806,11 @@ def test_failed_load_can_return_to_lobby_before_first_battle_frame():
 def test_team_disappears_then_fresh_team_clears_once(where):
     old = member(code=1)
     release = timeout_dialog('room_expired')
-    home = picture('ninja')
+    home = home_screen()
     final = picture('victory', 'clear_time', 'back')
     if where == 'loading':
         removed = (old, picture('skip'), *[picture()] * 4, release, release, release, hall(), home,
-                   home, hall(), menu(), dialog('no_reward'), lobby())
+                   home, menu(), dialog('no_reward'), lobby())
     elif where == 'ready':
         removed = (old, picture('prepare', 'ready'), release, release, lobby())
     else:
@@ -2937,83 +2849,18 @@ def moving_hall(x, y):
     return Frame(image)
 
 
-def test_sign_moves_during_entry_and_only_latest_position_is_tapped():
-    device = Device(picture(), moving_hall(1122, 244), hall(), menu('one'))
-    assert device.raid().select(moving_hall(1054, 282)).page == 'ten'
-    assert device.taps == [(1821, 325)]
+@pytest.mark.parametrize('entrance', [
+    hall(), moving_hall(1054, 282), picture('hall_left', cross=(1393, 38)),
+    picture('hall_detail', 'hall_gear', cross=(1393, 38)),
+])
+def test_return_from_any_hall_position_to_enter_via_rewards(entrance):
+    device = Device(home_screen(), home_screen(), menu('one'))
+    assert device.raid().select(entrance).page == 'ten'
+    assert device.taps == [(1857, 51), (1845, 537), (1132, 657)]
     assert not device.moves
 
 
-def test_entry_can_pause_before_the_camera_reaches_the_playable_height():
-    entry = moving_hall(1054, 282)
-    device = Device(entry, moving_hall(1346, 244), hall(), menu('one'))
-    assert device.raid().select(entry).page == 'ten'
-    assert device.taps == [(1821, 325)]
-
-
-@pytest.mark.parametrize('pause_frames', [1, 5])
-def test_slow_hall_entry_checks_the_last_fresh_frame_before_giving_up(pause_frames):
-    entry = moving_hall(1054, 282)
-    # 旧实现最后一次读到固定位置，仍因相邻两帧的横向距离超过 5 而报错。
-    device = Device(*[entry] * pause_frames, moving_hall(1226, 244), moving_hall(1314, 244),
-                    moving_hall(1349, 244), hall(), menu('one'))
-    assert device.raid().select(entry).page == 'ten'
-    assert device.taps == [(1821, 325)]
-    assert not device.moves
-
-
-def test_unfinished_hall_entry_cannot_be_mistaken_for_a_stationary_sign():
-    entry = moving_hall(1054, 282)
-    device = Device(*[entry] * 20)
-    with pytest.raises(VisualError, match='入口仍在移动'):
-        device.raid().select(entry)
-    assert not device.taps and not device.moves
-    assert device.time <= 8.5
-
-
-def test_stationary_offset_entrance_uses_fresh_position_and_never_taps_a_moving_one():
-    device = Device(moving_hall(1023, 243), menu('one'))
-    assert device.raid().select(moving_hall(1022, 244)).page == 'ten'
-    assert device.taps == [(1364, 324)]
-    device = Device(*(moving_hall(980 + 15 * n, 244) for n in range(20)))
-    with pytest.raises(VisualError, match='入口仍在移动'):
-        device.raid().select(moving_hall(924, 244))
-    assert not device.taps and not device.moves
-
-
-def test_moving_to_raid_entrance_from_left_hall_and_returning_without_moving():
-    left = picture('hall_left', cross=(1393, 38))
-    assert left.page == 'hall' and left.hall is None
-    device = Device(hall(), menu('one'), picture('ninja'))
-    raid = device.raid()
-    assert raid.select(left).page == 'ten'
-    raid.return_home(left)
-    assert device.moves == [(328, 826, 617, 828, 1150)]
-    assert device.taps[-1] == (1857, 51)
-
-
-def test_obscured_entrance_at_right_edge_turns_back_and_reads_sign_again():
-    blocked = picture('hall_detail', 'hall_gear', cross=(1393, 38)).bgr
-    blocked[65:115] = np.roll(blocked[65:115], -750, axis=1)
-    right = Frame(blocked)
-    device = Device(right, right, hall(), menu('one'))
-    assert device.raid().select(picture('hall_left', cross=(1393, 38))).page == 'ten'
-    assert device.moves == [(328, 826, 617, 828, 1150), (328, 826, 48, 828, 930)]
-    assert len(device.taps) == 1
-
-
-def test_obscured_entrance_can_clear_or_stay_hidden():
-    blocked = picture('hall_detail', 'hall_gear', cross=(1393, 38))
-    device = Device(blocked, hall(), menu('one'))
-    assert device.raid().select(blocked).page == 'ten'
-    assert len(device.moves) == len(device.taps) == 1
-    device = Device(*[blocked] * 4)
-    with pytest.raises(VisualError, match='未找到团队副本入口'):
-        device.raid().select(blocked)
-    assert len(device.moves) == 2 and not device.taps
-
-
-def test_night_home_needs_both_currency_and_rewards_when_ninja_is_hidden():
+def test_night_home_needs_both_currency_and_rewards():
     image = picture('home_fixed', 'rewards').bgr
     x, y = ORIGINS['home_fixed']
     h, w = markers()['home_fixed'].shape
@@ -3023,23 +2870,16 @@ def test_night_home_needs_both_currency_and_rewards_when_ninja_is_hidden():
     image[y+9:y+48, x+8:x+43] = core
     night = Frame(image)
     assert not night.has('home_fixed')
-    assert night.page == 'home' and night.ninja is None
+    assert night.page == 'home'
     image[390:470, 1320:] = 0
     assert Frame(image).page is None
     assert Frame(image // 4).page is None
 
 
-def test_ninja_partial_label_needs_a_verified_home():
-    for names, expected in [(('home_fixed', 'rewards'), True), ((), False)]:
-        image = picture('ninja', *names).bgr
-        image[424:476, 816:854] = 0
-        assert bool(Frame(image).ninja) is expected
-
-
 def test_wait_for_the_fading_announcement_to_reveal_the_final_title():
     covered = picture('clear_time', 'back')
     title = picture('victory', 'clear_time', 'back')
-    device = Device(covered, covered, title, hall(), picture('ninja'))
+    device = Device(covered, covered, title, hall(), home_screen())
     assert device.raid().finish(practice=True) == 'cleared'
     assert device.taps == [(173, 1021), (1857, 51)]
 
@@ -3055,8 +2895,8 @@ def test_incomplete_result_never_taps_back_or_reopens_a_match(stays):
 
 
 def test_overlay_on_home_after_victory_is_not_another_raid_failure(caplog):
-    covered = Frame(picture('ninja').bgr // 4)
-    assert covered.page == 'covered_home' and covered.ninja is None
+    covered = Frame(home_screen().bgr // 4)
+    assert covered.page == 'covered_home'
     device = Device(picture('victory', 'clear_time', 'back'), hall(), covered)
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert device.raid().finish(practice=True) == 'cleared'
@@ -3064,7 +2904,7 @@ def test_overlay_on_home_after_victory_is_not_another_raid_failure(caplog):
     assert device.taps == [(173, 1021), (1857, 51)]
 
 
-def test_seasonal_overlay_with_hidden_sign_needs_both_dim_home_icons_and_keeps_the_popup():
+def test_seasonal_overlay_needs_both_dim_home_icons_and_keeps_the_popup():
     for icons in [('home_fixed',), ('rewards',)]:
         assert Frame(picture(*icons).bgr // 4).page is None
     covered = Frame(picture('home_fixed', 'rewards').bgr // 4)
@@ -3075,22 +2915,16 @@ def test_seasonal_overlay_with_hidden_sign_needs_both_dim_home_icons_and_keeps_t
     assert not device.moves
 
 
-@pytest.mark.parametrize('size', [(34, 119), (32, 114), (31, 108)])
-def test_victory_return_with_small_dim_sign_before_home_bar_preserves_popup(size):
-    w, h = size
-    image = np.zeros((810, 1440, 3), np.uint8)
-    sign = cv2.resize(markers()['ninja'], size, interpolation=cv2.INTER_AREA)
-    image[540:540+h, 1120:1120+w] = sign[..., None] * 64
-    covered = Frame(image)
-    assert covered.page == 'covered_home'
-    assert not covered.home_bar and covered.ninja is None and covered.small_ninja == (0, None)
-    device = Device(picture('victory', 'clear_time', 'back'), hall(), covered)
+def test_after_victory_waits_for_both_dim_home_icons_before_preserving_popup():
+    partial = Frame(picture('rewards').bgr // 4)
+    covered = Frame(home_screen().bgr // 4)
+    device = Device(picture('victory', 'clear_time', 'back'), hall(), partial, covered)
     assert device.raid().finish(practice=True) == 'cleared'
     assert device.taps == [(173, 1021), (1857, 51)]
 
 
 def test_dim_home_is_not_an_actionable_entry_and_dark_screen_is_not_home():
-    covered = Frame(picture('ninja').bgr // 4)
+    covered = Frame(home_screen().bgr // 4)
     assert picture().page is None
     assert Frame(hall().bgr // 4).page is None
     device = Device(*[covered] * 30)
@@ -3111,7 +2945,7 @@ def test_invalid_retry_count_rejected(tmp_path, setting):
 
 def test_failed_room_waits_for_automatic_release_without_opening_host_menu():
     released = timeout_dialog('room_expired')
-    device = Device(host(), host(), released, released, hall(), picture('ninja'))
+    device = Device(host(), host(), released, released, hall(), home_screen())
     device.raid().recover(picture('raid_defeat', 'raid_expired'))
     assert device.taps == [(960, 679), (1857, 51)]
     assert device.time >= 24
@@ -3125,8 +2959,8 @@ def test_short_failure_banner_and_auto_release_can_still_rematch(saw_host):
     # 失败字样只闪一帧。转场后可能看到团长页，也可能只剩自动解散通知。
     wait = [host(), host()] if saw_host else [expired]
     device = Device(*entry, picture('raid_defeat', 'raid_expired'), *[picture()] * 3,
-                    *wait, expired, expired, hall(), picture('ninja'), picture('ninja'), hall(),
-                    *entry, final, final, hall(), picture('ninja'))
+                    *wait, expired, expired, hall(), home_screen(), home_screen(),
+                    *entry, final, final, hall(), home_screen())
     assert device.raid().run(240, practice=True, max_retries=1) == 'cleared'
     assert device.taps.count((1289, 885)) == 2
     assert device.taps.count((960, 679)) == 1
@@ -3229,14 +3063,14 @@ def test_version_prompt_never_triggers_a_retry_tap(name):
 @pytest.mark.parametrize('walk_out_first', [True, False])
 def test_missing_team_and_lost_fight_use_independent_retries(walk_out_first, caplog):
     ready = (menu('one'), dialog('no_reward'), lobby())
-    reset = (hall(), picture('ninja'), picture('ninja'), hall())
+    reset = (hall(), home_screen(), home_screen())
     missing = (*ready, member(), dialog('exit_team'), *reset)
     lost = timeout_dialog('raid_timeout')
     failed = (*ready, picture('skip'), combat(3, (4, 4)), lost, lost, *reset)
     final = picture('victory', 'clear_time', 'back')
     first, second = (missing, failed) if walk_out_first else (failed, missing)
     device = Device(*first, *second, *ready, picture('skip'), combat(1, (0, 1)),
-                    final, final, hall(), picture('ninja'))
+                    final, final, hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
         assert device.raid().run(1, practice=True, max_retries=1) == 'cleared'
     kinds = ('组队', '战斗') if walk_out_first else ('战斗', '组队')
