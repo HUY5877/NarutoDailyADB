@@ -614,6 +614,23 @@ def _spawn_side(frame):
         return -1
 
 
+def _isobu_face(frame):
+    """落地第一帧前爪可能被队友遮住，灰色头部两侧仍各有一片粉色内壳。"""
+    band = frame.hsv[288:455, :810]
+    pink = cv2.inRange(band, (156, 55, 85), (179, 188, 235))
+    gray = cv2.inRange(band, (81, 3, 126), (132, 57, 231))
+    if cv2.countNonZero(pink) < 20000:
+        return
+    best, center = 8800, None
+    for x in range(348, 576, 12):
+        score = min(cv2.countNonZero(pink[:, x-201:x-99]),
+                    cv2.countNonZero(pink[:, x+99:x+201]),
+                    cv2.countNonZero(gray[:, x-56:x+56]))
+        if score > best:
+            best, center = score, x
+    return center
+
+
 class TailBattle(HostBattle):
     """第二阶段可能从任一侧出生，先朝场内靠近再出招。"""
 
@@ -621,7 +638,7 @@ class TailBattle(HostBattle):
         super().__init__()
         self.direction = None
         self.knockback = None
-        self.landing_claw = None
+        self.landing_target = None
         self.guard_tip = None
         self.lower_ring = None
 
@@ -635,7 +652,7 @@ class TailBattle(HostBattle):
 
     def _rejoin(self, frame, elapsed, damage, stalled, low_share, missed):
         previous, self.knockback = self.knockback, None
-        prior_claw, self.landing_claw = self.landing_claw, None
+        prior_target, self.landing_target = self.landing_target, None
         prior_tip, self.guard_tip = self.guard_tip, None
         prior_ring, self.lower_ring = self.lower_ring, None
         # 二阶段没有人柱力的目标脚圈。占比过低、条长停滞或开场被打断时只从边缘回场。
@@ -649,7 +666,13 @@ class TailBattle(HostBattle):
             if move:
                 return move
         if missed and 4 <= elapsed <= 14 and frame.attack_button and not frame.impact_flash:
-            move = self._isobu_landing(frame, elapsed, feet, prior_claw)
+            # 正脸只作第一帧参照。先留在原位出招，下一帧必须用前爪复核实际落点。
+            if not prior_target and feet and 354 <= feet[0] < 660 and 620 <= feet[1] <= 740:
+                face = _isobu_face(frame)
+                if face:
+                    self.landing_target = elapsed, face, 595
+                    return
+            move = self._isobu_landing(frame, elapsed, feet, prior_target)
             if move:
                 return move
         if stalled and damage is not None and damage[1] >= 180 and frame.attack_button and not frame.impact_flash:
@@ -678,7 +701,7 @@ class TailBattle(HostBattle):
 
     def _isobu_landing(self, frame, elapsed, feet, previous):
         # 三尾落地时镜头向左推，贴底角色按场中回位会从首领右侧走远。
-        # 震屏让爪子出现重影，两帧都要在爪子的左上方看到粉色内壳和灰色前臂。
+        # 震屏让爪子出现重影，爪子左上方还得有粉色内壳和灰色前臂。
         score, (x, y) = frame.locate('isobu_claw', (480, 492, 1090, 668))
         if score < .52 or not (610 <= x <= 972 and 555 <= y <= 622):
             return
@@ -687,14 +710,17 @@ class TailBattle(HostBattle):
         if (cv2.countNonZero(cv2.inRange(shell, (156, 55, 85), (179, 188, 235))) < 4900
                 or cv2.countNonZero(cv2.inRange(arm, (81, 3, 126), (132, 57, 231))) < 5100):
             return
+        target = x - 468, y + 14
         if score >= .60:
-            self.landing_claw = elapsed, x, y
-        if not previous or not feet or not (354 <= feet[0] < 660 and 650 <= feet[1] <= 740):
+            self.landing_target = elapsed, *target
+        if not previous or not feet or not (354 <= feet[0] < 660 and 620 <= feet[1] <= 740):
+            return
+        if feet[1] < 650 and not _grounded_host(frame, feet):
             return
         seen, last_x, last_y = previous
-        if (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - x <= 310
-                and abs(last_y - y) <= 38 and feet[0] - (x - 468) >= 165):
-            return approach(feet, (x - 468, y + 14))
+        if (self.last_move < seen < elapsed <= seen + 2 and 105 <= last_x - target[0] <= 310
+                and abs(last_y - target[1]) <= 38 and feet[0] - target[0] >= 165):
+            return approach(feet, target)
 
     def _isobu_guard(self, frame, elapsed, feet, previous):
         # 防御时爪子缩回壳中，左上方仍露出带折纹的尾尖。用灰度轮廓应对队友的火光。

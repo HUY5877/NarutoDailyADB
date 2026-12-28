@@ -1312,12 +1312,14 @@ def test_statue_reads_side_ring_before_the_other_players_glow_at_the_bottom(cent
     assert fight.step(f, 8, (438, 80)) == expected
 
 
-def isobu_landing(x, y, *, own=None, case=None):
+def isobu_landing(x, y, *, own=None, case=None, stance=False):
     frame = scene('six_hosts' if case == 'stage' else 'four_beasts')
     frame.attack_button = case != 'no-attack'
     frame.impact_flash = case == 'flash'
     frame.feet = own
-    if own:
+    if stance:
+        draw_host_stance(frame, *own, flying=case == 'airborne')
+    elif own:
         cv2.ellipse(frame.bgr, own, (84, 28), 0, 0, 360, (254, 217, 22), 10)
     if case != 'claw':
         mark = markers()['isobu_claw']
@@ -1328,6 +1330,33 @@ def isobu_landing(x, y, *, own=None, case=None):
     if case != 'shell':
         frame.hsv[y-292:y-190, x-378:x-244] = (170, 80, 157)
     return frame
+
+
+@pytest.mark.parametrize('case', ['landed', 'missing-left', 'missing-right', 'no-face', 'airborne',
+                                  'expired', 'no-claw', 'no-arm', 'no-shell', 'hit', 'still', 'no-attack'])
+def test_isobu_hidden_claw_waits_for_the_pan_and_rechecks_the_player(case):
+    fight = TailBattle()
+    first = isobu_landing(910, 580, own=(398, 689), case='claw')
+    first.hsv[225:490, :810] = 0
+    if case != 'missing-left':
+        first.hsv[288:455, 267:369] = (170, 80, 157)
+    if case != 'missing-right':
+        first.hsv[288:455, 567:669] = (170, 80, 157)
+    if case != 'no-face':
+        first.hsv[288:455, 412:524] = (108, 24, 168)
+    move = fight.step(first, 5.70, (433, 0))
+    if case in ('missing-left', 'missing-right', 'no-face'):
+        assert move and move[0] > 328
+        return
+    assert move is None
+    second = isobu_landing(935 if case == 'still' else 705, 581, own=(470, 632), stance=True,
+                            case=case.removeprefix('no-'))
+    second.attack_button = case != 'no-attack'
+    move = fight.step(second, 8.1 if case == 'expired' else 6.91, (433, 4 if case == 'hit' else 0))
+    if case == 'landed':
+        assert move and move[0] < 200 and move[1] < 826
+    else:
+        assert move is None
 
 
 @pytest.mark.parametrize('x,own', [(686, (492, 695)), (725, (552, 677)), (670, (461, 702))])
