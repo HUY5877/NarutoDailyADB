@@ -212,12 +212,12 @@ def stamp(image, template, x, y):
     image[y:y + height, x:x + width] = template[..., None]
 
 
-def profile():
+def profile(*, seed=193, size=(19, 104), y=16):
     image = blank()
     # 模拟不等宽的昵称笔画，避免在仓库中引入真实昵称和截图。
-    rng = np.random.default_rng(193)
-    strokes = rng.integers(0, 2, size=(19, 104), dtype=np.uint8) * 245
-    stamp(image, strokes, 226, 16)
+    rng = np.random.default_rng(seed)
+    strokes = rng.integers(0, 2, size=size, dtype=np.uint8) * 245
+    stamp(image, strokes, 226, y)
     frame = Frame(image)
     frame.__dict__['page'] = 'home'
     return frame
@@ -234,6 +234,36 @@ def test_incomplete_home_does_not_give_a_name():
     assert RaidMember.from_home(image) is None
 
 
+def single_glyph_home(seed=193, dy=0):
+    return profile(seed=seed, size=(22, 21), y=14 + dy)
+
+
+def test_single_glyph_profile_matches_only_the_same_complete_name():
+    home = single_glyph_home()
+    player = RaidMember.from_home(home)
+    assert player is not None and player.name.shape == (29, 27)
+    assert player.matches_profile(RaidMember.from_home(single_glyph_home(dy=1)))
+    assert not player.matches_profile(RaidMember.from_home(single_glyph_home(seed=491)))
+    stamp(home.bgr, player.name, 249, 11)
+    assert not player.matches_profile(RaidMember.from_home(home))
+
+
+@pytest.mark.parametrize('case', ['top', 'bottom', 'narrow', 'solid', 'fragments'])
+def test_incomplete_or_solid_single_glyph_is_not_a_profile(case):
+    home = single_glyph_home()
+    if case == 'top':
+        home.bgr[11:24] = 0
+    elif case == 'bottom':
+        home.bgr[26:40] = 0
+    elif case == 'narrow':
+        home.bgr[:, 240:] = 0
+    elif case == 'solid':
+        home.bgr[14:36, 226:247] = 255
+    else:
+        home.bgr[17:33] = 0
+    assert RaidMember.from_home(home) is None
+
+
 def test_name_cut_off_while_profile_slides_in_is_not_a_match():
     image = profile()
     image.bgr[11:40] = 0
@@ -242,10 +272,9 @@ def test_name_cut_off_while_profile_slides_in_is_not_a_match():
     assert RaidMember.from_home(image) is None
 
 
-@pytest.fixture
-def member():
-    frame = profile()
-    player = RaidMember.from_home(frame)
+@pytest.fixture(params=[profile, single_glyph_home])
+def member(request):
+    player = RaidMember.from_home(request.param())
     assert player.name.base is None
     assert player.name.nbytes < 6000
     return player
