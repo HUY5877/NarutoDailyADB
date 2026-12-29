@@ -3,7 +3,8 @@ import logging
 
 from naruto_daily.common.execution import check_execution
 from .navigation import (JOYSTICK, clear_scroll_row, closing_on_scroll, cover_correction, cover_plan,
-                         direction, faint_scroll_pair, first_alignment, front_wall, hand_hits, has_cover, steer, travel)
+                         direction, faint_scroll_pair, firing_away, first_alignment, front_wall, hand_hits, has_cover,
+                         steer, travel)
 from ..pursuit import Pursuit
 from ..combat import HealthWatch, SKILLS as SKILLS
 from ..six_player import SixPlayerBattle, fallen_before_return
@@ -250,7 +251,7 @@ class Battle(SixPlayerBattle):
                 self.move(command)
                 return
         if self.stage == 3 and self.pos == (4, 4):
-            command = self.pursuit.follow_boss(frame, now)
+            command = self.pursuit.follow_boss(frame, now, turn=firing_away)
             if command:
                 side = '上' if command[0] == JOYSTICK[0] else '左' if command[0] < JOYSTICK[0] else '右'
                 LOGGER.info('十尾人柱力向%s追击首领，移动 %d 毫秒', side, command[2])

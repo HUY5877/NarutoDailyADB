@@ -2380,6 +2380,46 @@ def test_final_room_follows_boss_when_only_the_inside_of_the_right_edge_ring_is_
     assert len(device.moves) == 1 and device.taps
 
 
+@pytest.mark.parametrize('left', [True, False])
+@pytest.mark.parametrize('case', ['away', 'aligned', 'other-fire', 'both-fire', 'glare', 'no-hit', 'both-hit',
+                                  'close', 'different-row', 'middle', 'no-ring', 'teammate', 'two', 'arrow',
+                                  'flash', 'cover'])
+def test_ten_tails_turns_only_when_firing_away_from_the_wall_boss(left, case):
+    # 末房实测，首领橙心横坐标为 89，正好能取到完整的红圈检查区域。
+    toward = -1 if left else 1
+    wall = 89 if left else 1350
+    tx, ty = wall - (220 * toward if case == 'middle' else 0), 606
+    x = tx - toward * (220 if case == 'close' else 349)
+    y = 695 if case == 'different-row' else 634
+    frame = visible_boss((x, y), (tx, ty), case='empty' if case == 'no-ring' else case)
+    if case != 'no-hit':
+        for start in ((15, 1205) if case == 'both-hit' else (15 if left else 1205,)):
+            cv2.putText(frame.bgr, '83296', (start, 332), cv2.FONT_HERSHEY_SIMPLEX, 2,
+                        (25, 205, 254), 5, cv2.LINE_AA)
+    for direction in ((-1, 1) if case == 'both-fire' else (toward if case == 'aligned' else -toward,)):
+        flame = np.array([(145, -123), (335, -149), (335, -78), (178, -103)])
+        if case == 'other-fire':
+            flame[:, 0] += 132
+        if case == 'glare':
+            flame = np.array([(130, -153), (335, -153), (335, -81), (130, -81)])
+        cv2.fillPoly(frame.bgr, [flame * (direction, 1) + (x, y)], (10, 195, 255))
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    if case != 'away':
+        assert not device.moves
+        return
+    assert len(device.moves) == 1 and not device.taps
+    _, _, dx, dy, duration = device.moves[0]
+    assert (dx - 328) * toward > 0 and dy < 826 and 360 <= duration <= 540
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps
+
+
 def fallen_arrow(side, case):
     image = boss_arrow(side).bgr
     image[28:66, 55:82] = (19, 24, 29)

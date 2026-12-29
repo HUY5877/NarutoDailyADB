@@ -52,6 +52,36 @@ def _player_arc(frame, px, py, front):
     return saturation >= 85 and score >= (.25 if edge else .29)
 
 
+def _fire_jet(area):
+    """从人物向外看，火焰应从窄到宽连续展开，排除整片爆炸和远处的技能。"""
+    fire = cv2.inRange(area, (8, 135, 220), (36, 255, 255))
+    for x, y, w, h, size in cv2.connectedComponentsWithStats(fire)[2][1:]:
+        if not (20 <= x <= 80 and w >= 158 and 40 <= h <= 105 and size >= 4200):
+            continue
+        body = fire[y:y+h, x:x+w]
+        start = cv2.countNonZero(body[:, :48])
+        end = cv2.countNonZero(body[:, -48:])
+        if 250 <= start and 2 * start < end:
+            return True
+    return False
+
+
+def firing_away(frame, feet, target):
+    """十尾末房，只有贴墙首领一侧出现成串伤害数字、本号却向另一侧喷火时才提前回身。"""
+    x, y = feet
+    tx, ty = target
+    if 160 < tx < 1280 or not 320 <= abs(tx - x) < 480 or abs(ty - y) > 70:
+        return False
+    left = tx < x
+    if not edge_hit_pixels(frame, left=left, y=ty) or edge_hit_pixels(frame, left=not left, y=ty):
+        return False
+    # 只看本号脚圈上方、紧邻人物的技能起点。两边同时有火焰时无法归属。
+    level = frame.hsv[y-185:y-40]
+    sides = cv2.flip(level[:, x-355:x-95], 1), level[:, x+95:x+355]
+    toward, away = sides if left else sides[::-1]
+    return _fire_jet(away) and not _fire_jet(toward)
+
+
 def hand_hits(frame, column):
     """冲过手掌又看不到本号时，只用靠营地一侧、确实在变化的命中位置修正朝向。"""
     if column not in (0, 2) or frame.impact_flash or not frame.attack_button or frame.defeated():

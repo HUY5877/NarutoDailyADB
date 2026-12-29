@@ -105,7 +105,7 @@ def _boss_ring(frame, marker=None):
         if not (62 <= w <= 112 and 21 <= h <= 43 and 2*h <= w <= 4*h and size >= 1210):
             continue
         px, py = int(x + w//2), int(y + h//2 + 428)
-        if not (90 <= px <= 1350 and 450 <= py <= 707):
+        if not (89 <= px <= 1350 and 450 <= py <= 707):
             continue
         red = cv2.inRange(frame.hsv[py-42:py+43, px-89:px+90], (0, 100, 115), (7, 255, 255))
         if min(cv2.countNonZero(red[21:64, :55]), cv2.countNonZero(red[21:64, -55:])) < 320:
@@ -151,7 +151,7 @@ def _right_edge_feet(frame):
         return 1439, 410 + y
 
 
-def _visible_boss_step(frame, marker=None):
+def _visible_boss_step(frame, marker=None, *, turn=None):
     if not frame.attack_button or frame.impact_flash:
         return
     target = _boss_ring(frame, marker)
@@ -164,7 +164,9 @@ def _visible_boss_step(frame, marker=None):
         return
     x, y = feet
     dx = target[0] - x
-    if not 510 <= y <= 765 or (abs(dx) < 480 and y - target[1] < 128):
+    if not 510 <= y <= 765:
+        return
+    if abs(dx) < 480 and y - target[1] < 128 and not (turn and turn(frame, feet, target)):
         return
     # 普通站位要看到上下两道亮弧。贴底时血条会盖住上弧，额外要求本号脚圈模板吻合。
     glow = player_glow(frame.hsv[y-38:y+39, max(0, x-80):x+81])
@@ -283,12 +285,12 @@ class Pursuit:
         side, self.side = self.side, None
         return (52 if side == 'left' else 603), 849, 920
 
-    def follow_boss(self, frame, now, *, marker=None):
-        """首领瞬移后仍在画面内时没有箭头。只按本帧双方脚圈修正大幅错位。"""
+    def follow_boss(self, frame, now, *, marker=None, turn=None):
+        """首领仍在画面内时按本帧双方脚圈修正错位，近处另须确认反向出招。"""
         step = self.follow(frame, now)
         if step or self.side or self.blink or now < self.next_move:
             return step
-        step = _visible_boss_step(frame, marker)
+        step = _visible_boss_step(frame, marker, turn=turn)
         if step and not any(_visible(r) or _dim_arrow(r) for r in _arrow_regions(frame)):
             self.next_move = now + 4
             return step
