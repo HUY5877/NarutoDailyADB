@@ -132,6 +132,7 @@ from naruto_team_raid.lobby import RAID_CARD
 from naruto_team_raid.ten_tails import handle_ten_tails
 from naruto_weekly.entry import enter_arena
 from naruto_weekly.battle import run_duel_battle
+from naruto_weekly.more.vision import markers as more_markers
 from naruto_daily.runner import ActionRunner
 from naruto_daily.common.battle_result import failure_banner_visible
 
@@ -148,6 +149,8 @@ for field in ('template', 'button_template', 'completed_template'):
     assert template.is_relative_to(installed_root) and template.is_file()
 assert run_duel_battle.__module__ == 'naruto_weekly.battle'
 assert enter_arena.__module__ == 'naruto_weekly.entry'
+assert {'card_duel', 'card_hundred', 'card_squad', 'card_team', 'stamp'} <= more_markers().keys()
+assert (installed_root / 'naruto_weekly/more/README.md').is_file()
 assert not (installed_root / 'naruto_daily/arena').exists()
 assert not (installed_root / 'naruto_daily/ten_tails').exists()
 assert set(markers()) == set(ORIGINS)

@@ -10,6 +10,8 @@
 
 三类任务共用登录、设备和配置。命令行入口仍为 `naruto_daily.cli`。从旧目录结构升级时，在项目虚拟环境运行一次 `python -m pip install -e . --no-deps`，让现有命令也能找到新目录。
 
+[决斗场「更多玩法」](naruto_weekly/more/README.md) 有独立脚本。登录后可按活动日历选择无差别对战、集结团队战、小队激斗或百忍大战，逐档核对周宝箱。用 `python -m naruto_weekly.more auto --dry-run` 查看规则，不会启动对局。
+
 主界面、战斗结束、秘境结算、丰饶、装备和一乐外卖等需要模型判断的环节统一走普通多模态网关。选择题只接受本次提供的候选标签，脚本根据标签决定下一步。数字、坐标和导航请求也使用同一网关。
 
 测试 worker 和扫码客户端均在各自 `.env` 设置 `APP_ENV=test`，读取 Cloudflare 的 `hyrz-test` namespace；正式环境使用 `APP_ENV=prod`，读取现有 `hyrz` namespace。两者内部使用相同的普通变量名，Redis 队列、日志、OSS 前缀、模型计数器和本地状态目录均由各自配置决定，代码不追加 `test-jev` 后缀。缺少测试配置时停止启动，不读取正式配置。客户端消息、当前配置示例和部署条件见[测试协议](docs/test-jev-client-protocol.md)。测试必须使用独立模拟器实例池。
