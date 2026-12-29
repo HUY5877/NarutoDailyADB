@@ -8,6 +8,7 @@ import pytest
 from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.messages import EXISTING_RAID_MESSAGE
 from naruto_team_raid.pain.raid import PainPractice
+from naruto_team_raid.shinobi_war.raid import WarRaid
 from naruto_team_raid.tailed_beasts.raid import BeastRaid
 from naruto_team_raid.ten_tails.raid import Raid
 from test_limbo import stamp
@@ -119,6 +120,25 @@ def test_a_transient_other_challenge_does_not_prevent_normal_selection():
     raid._checking_entry = True
     assert raid.select(first) is chosen
     assert raid.client.taps == [(247, 637)]
+
+
+@pytest.mark.parametrize('target', FORMAL)
+def test_missed_selection_rechecks_the_visible_target_for_every_raid(target):
+    other = listing(target, 160, 110)
+    chosen = listing(target, 160, target.level)
+    raid = task(target)
+    raid.formal = raid._checking_entry = True
+    raid.frame = lambda: other if len(raid.client.taps) == 1 else chosen
+    assert raid.select(other) is chosen
+    assert raid.client.taps == [tuple(round(v * 4 / 3) for v in target.selection_point)] * 2
+
+
+@pytest.mark.parametrize('current,mode', [(LimboRaid, None), (BeastRaid, '普通'), (WarRaid, '修罗')])
+def test_challenge_that_appears_after_selection_blocks_a_second_tap(current, mode, caplog):
+    idle = listing(Raid, 160, current.level)
+    busy = other_selection(Raid, current, mode)
+    raid = task(Raid, idle, *[busy] * 15)
+    check_stopped(raid, caplog, [(247, 637)])
 
 
 @pytest.mark.parametrize('cls', FORMAL)

@@ -17,6 +17,7 @@ from .vision import Frame, live_frames
 LOGGER = logging.getLogger('naruto_daily')
 ENTRY_TIMEOUT = 65
 CHALLENGE_POINT = (1270, 675)
+SELECTION_STABLE_SECONDS = 3
 ACTIVE_ENTRY_STABLE_SECONDS = 3
 ACTIVE_ENTRY_RETRIES = 2
 RETURN_STABLE_SECONDS = 3
@@ -155,7 +156,7 @@ class TeamRaid:
         return frame
 
     def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False,
-             watch_return=False):
+             watch_return=False, selection_menu=None):
         end = self.clock() + timeout
         previous = None
         unchanged = 0
@@ -203,7 +204,17 @@ class TeamRaid:
                 if current and current == previous:
                     raise _ExistingRaid
                 previous = current
-            if retry_active and retries < ACTIVE_ENTRY_RETRIES:
+            if selection_menu is not None:
+                # 选关只返回经复核的列表。是否能补点仍由 choose_raid 按最新高亮和原挑战判断。
+                menu = self._other_raid_menu(frame)
+                if not menu or menu.highest < self.level:
+                    retry_at = None
+                elif retry_at is None or menu != selection_menu:
+                    selection_menu = menu
+                    retry_at = self.clock() + SELECTION_STABLE_SECONDS
+                elif recheck:
+                    return frame
+            elif retry_active and retries < ACTIVE_ENTRY_RETRIES:
                 # 只补点同一副本、同一难度的「正在挑战中」。任何遮挡或转场都要重新计时。
                 if not self._unobstructed_challenge(frame):
                     retry_at = None
@@ -267,20 +278,40 @@ class TeamRaid:
             frame = self.choose_raid(frame)
         return frame
 
+    def _other_raid_menu(self, frame):
+        """只在无遮挡、明确高亮了其他副本时允许选关。"""
+        if frame.page == 'menu' and not frame.has('confirm') and not frame.has('cancel'):
+            menu = frame.raid_menu
+            if menu and menu.selected != self.level:
+                return menu
+
     def choose_raid(self, frame):
         """只点列表里已显示的目标。转场时左栏可能会分批出现。"""
         end = self.clock() + 16
         previous = None
+        selecting = False
         while frame.page == 'menu':
-            menu = frame.raid_menu
+            menu = self._other_raid_menu(frame)
             active = None
-            if menu and menu.selected != self.level:
+            if menu:
                 # 切换后原副本的「正在挑战中」会消失。连续两帧确认后保留原选择。
                 if self._checking_entry:
                     active = _active_selection(frame, menu.selected)
                 if not active and menu.highest >= self.level:
+                    if selecting and self.clock() >= end:
+                        # 把已复核的选关页交给入口流程重开，保留本轮原有的用券资格。
+                        return frame
+                    if selecting:
+                        LOGGER.info('%s仍未选中，已复核高亮为 %d 级，补点副本行', self.name, menu.selected)
+                    else:
+                        LOGGER.info('当前高亮 %d 级，列表显示至 %d 级，点击%s', menu.selected, menu.highest, self.name)
                     self.tap(*self.selection_point)
-                    return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+                    if not self.formal:
+                        return self.wait(self.frame_type.selected_page, unchanged_menu=menu)
+                    selecting = True
+                    previous = None
+                    frame = self.wait(self.frame_type.selected_page, selection_menu=menu, watch_return=True)
+                    continue
                 if (menu, active) == previous:
                     if not active:
                         raise RaidUnavailable(frame, '未在列表中显示')
@@ -426,6 +457,9 @@ class TeamRaid:
     def collect(self, frame):
         if frame.page in self.entry:
             frame = self.select(frame)
+            if frame.page == 'menu':
+                self.return_home(frame)
+                raise VisualError(f'{self.name}补领奖励时仍未选中，已返回主页等待重进')
             if not self.can_reopen(frame):
                 raise VisualError('已通关，但未确认正在挑战的任务，不再点击挑战')
             self.tap(*CHALLENGE_POINT)
@@ -873,9 +907,10 @@ class TeamRaid:
                         self.return_home(frame)
                         frame = self.wait('home')
                     frame = self.select(frame)
-                    if frame.page in ('home', 'hall'):
+                    if frame.page in ('home', 'hall', 'menu'):
                         # 尚未按下「挑战」，保留原来的用券资格，不为重进延长总时限。
-                        self.progress(0, '%s进入选关前退回，重新从奖励卡进入', self.name)
+                        reason = '仍未选中' if frame.page == 'menu' else '进入选关前退回'
+                        self.progress(0, '%s%s，重新从奖励卡进入', self.name, reason)
                         self.return_home(frame)
                         self.pause(3)
                         continue

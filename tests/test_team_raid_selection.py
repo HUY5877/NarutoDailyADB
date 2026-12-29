@@ -10,7 +10,7 @@ from naruto_team_raid.shinobi_war.raid import WarPractice
 from naruto_team_raid.tailed_beasts.raid import BeastPractice
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.vision import ORIGINS, RaidMenu
-from test_ten_tails import Device, dialog, hall, home_screen, menu, picture
+from test_ten_tails import Device, dialog, final_reward, hall, home_screen, menu, picture
 
 
 ROWS = {110: 'pain_selected', 130: 'war_selected', 140: 'beast_selected',
@@ -85,15 +85,124 @@ def test_incomplete_rows_and_popups_do_not_prove_unavailability():
     assert not task.client.taps
 
 
-@pytest.mark.parametrize('selected,reason,point', [(110, '未能选中', (247, 637)), (150, '未能开启挑战', (1693, 900))])
-def test_unchanged_menu_never_confirms_a_ticket_or_repeats_input(selected, reason, point, caplog):
+@pytest.mark.parametrize('selected,practice,reason,point', [
+    (110, True, '未能选中', (247, 637)), (150, False, '未能开启挑战', (1693, 900)),
+])
+def test_practice_selection_and_new_challenge_never_repeat_input(selected, practice, reason, point, caplog):
     view = listing(Raid, 160, selected)
     task = raid(Raid, hall(), home_screen())
     task.frame = lambda: task.client.frame() if BACK[0] in task.client.taps else view
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
-        assert task.run(180, practice=False) == 'skipped'
+        assert task.run(180, practice=practice) == 'skipped'
     assert reason in caplog.text and '等级不足' not in caplog.text
     assert task.client.taps == [point, *BACK]
+
+
+@pytest.mark.parametrize('missed', [1, 2, 3])
+def test_visible_row_retries_only_after_stable_menu_and_never_repeats_ticket(missed, caplog):
+    initial = listing(Raid, 160, 110)
+    chosen = listing(Raid, 160, 150)
+    task = raid(Raid, chosen, dialog('question', 'cost'), final_reward(), picture('completed'), hall(), home_screen())
+    times = []
+
+    def tap(x, y):
+        task.client.taps.append((x, y))
+        if (x, y) == (247, 637):
+            times.append(task.clock())
+
+    task.client.tap = tap
+    task.frame = lambda: initial if len(times) <= missed else task.client.frame()
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert task.run(180, practice=False) == 'claimed'
+    assert all(3 <= b - a < 5 for a, b in zip(times, times[1:]))
+    assert task.client.taps[:missed + 3] == [(247, 637)] * (missed + 1) + [(1693, 900), (780, 680)]
+    assert task.client.taps.count((780, 680)) == 1
+    assert '跳过本次团本' not in caplog.text
+
+
+def test_selection_stall_returns_via_rewards_without_losing_first_entry_or_extending_deadline(caplog):
+    initial = listing(Raid, 160, 130)
+    home = home_screen()
+    task = raid(Raid, hall(), home, home, menu('one'), dialog('question', 'cost'), *[menu('one')] * 50)
+    task.member = None
+    task.frame = lambda: initial if BACK[0] not in task.client.taps else task.client.frame()
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        with pytest.raises(DailyDeadlineExceeded), execution_scope(40, clock=task.clock, sleep=task.sleep):
+            task.run(180, practice=False)
+    assert task.client.taps.count((247, 637)) >= 2
+    assert task.client.taps[-6:] == [*BACK, (1845, 537), (1132, 657), (1693, 900), (780, 680)]
+    assert '跳过本次团本' not in caplog.text
+
+
+def test_repeated_selection_stalls_keep_the_shared_deadline_and_never_enter_a_different_raid():
+    initial = listing(Raid, 160, 140)
+    destinations = {BACK[0]: hall(), BACK[1]: home_screen()}
+    task = raid(Raid)
+    task.member = None
+    taps = task.client.taps
+    task.frame = lambda: destinations.get(taps[-1], initial) if taps else initial
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(160, clock=task.clock, sleep=task.sleep):
+        task.run(180, practice=False, max_retries=0)
+    assert 160 <= task.clock() < 161
+    assert taps.count((1132, 657)) >= 4
+    assert set(taps) == {*BACK, (247, 637), (1845, 537), (1132, 657)}
+
+
+def test_selection_after_paid_return_cannot_open_a_second_challenge():
+    home = home_screen()
+    other = listing(Raid, 160, 130)
+    task = raid(Raid, menu('two'), dialog('question', 'cost'), *[home] * 8,
+                *[other] * 8, menu('one'), hall(), home, home, menu('active', 'one'),
+                final_reward(), picture('completed'), hall(), home)
+    task.member = None
+    assert task.run(180, practice=False) == 'claimed'
+    assert task.client.taps[:2] == [(1693, 900), (780, 680)]
+    assert task.client.taps.count((247, 637)) == 2
+    assert task.client.taps.count((1845, 537)) == 2
+    assert task.client.taps.count((1693, 900)) == 2
+    assert task.client.taps.count((780, 680)) == 1
+
+
+@pytest.mark.parametrize('interruption', ['black', 'popup', 'short', 'changed'])
+def test_selection_must_stay_visible_continuously_before_repeating(interruption):
+    before = listing(Raid, 160, 110)
+    chosen = listing(Raid, 160, 150)
+    changed = {'black': picture(), 'popup': dialog('question', 'cost'),
+               'short': listing(Raid, 140, 110), 'changed': listing(Raid, 160, 130)}[interruption]
+    task = raid(Raid, *[before] * 5, changed, *[before] * 5, chosen)
+    task.formal = task._checking_entry = True
+    assert task.select(before) is chosen
+    assert task.client.taps == [(247, 637)]
+
+
+@pytest.mark.parametrize('late', ['selected', 'popup', 'deadline'])
+def test_adb_recheck_prevents_a_repeat_on_an_obsolete_native_frame(monkeypatch, late):
+    before = listing(Raid, 160, 110)
+    chosen = listing(Raid, 160, 150)
+    popup = dialog('question', 'cost')
+    task = raid(Raid)
+    task.formal = task._checking_entry = True
+    task.frame = lambda: before
+    reads = []
+
+    def capture(client):
+        reads.append(task.clock())
+        if late == 'deadline':
+            client.sleep(5)
+            return before
+        return chosen if late == 'selected' else popup
+
+    monkeypatch.setattr(task.frame_type, 'capture', staticmethod(capture))
+    task._read_frame = object()
+    budget = execution_scope(6, clock=task.clock, sleep=task.sleep)
+    if late == 'selected':
+        with budget:
+            assert task.select(before) is chosen
+    else:
+        with pytest.raises(DailyDeadlineExceeded), budget:
+            task.select(before)
+    assert len(reads) == 1 and reads[0] >= 3
+    assert task.client.taps == [(247, 637)]
 
 
 def test_late_ticket_prompt_and_unknown_dialog_are_not_skipped_as_locked():
