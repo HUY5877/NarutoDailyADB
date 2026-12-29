@@ -233,15 +233,24 @@ def _below_left_gate(frame, *, split=False):
         return bottom
 
 
-def _behind_stick(frame, arrow_y):
-    """摇杆压暗了脚圈。只认摇杆两侧同一条青弧和外侧的蓝边。"""
+def _behind_stick(frame, arrow_y, *, edge=None):
+    """摇杆压暗了脚圈。只认同一条青弧的两端和外侧的蓝边。"""
     stick = cv2.inRange(frame.hsv[585:645, 213:278], (10, 20, 165), (47, 130, 255))
     if frame.impact_flash or cv2.countNonZero(stick) < 2700:
         return
-    glow = cv2.inRange(frame.hsv[525:660, 128:382], (75, 45, 140), (99, 255, 255))
+    if edge:
+        # 只在已看到亮弧的位置上下左右各五像素复核暗弧，不能换成旁边的队友。
+        left, top = edge[0] - 66, edge[1] - 29
+        area = frame.hsv[top:top+58, left:left+132]
+    else:
+        left, top = 128, 525
+        area = frame.hsv[525:660, 128:382]
+    glow = cv2.inRange(area, (75, 45, 140), (99, 255, 255))
     _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(glow, _HAND_RING, cv2.TM_CCOEFF_NORMED))
-    x, y = 189 + u, 549 + v
-    if score < .36 or abs(x - 246) > 25 or not 20 <= arrow_y - y <= 62:
+    x, y = left + u + 61, top + v + 24
+    if score < (.50 if edge else .36) or not 20 <= arrow_y - y <= 62:
+        return
+    if not edge and abs(x - 246) > 25:
         return
     arc = glow[v:v+48, u:u+122] & _HAND_RING
     rim = cv2.inRange(frame.hsv[y-15:y+15, x-70:x+70], (91, 63, 65), (112, 255, 160))
@@ -291,6 +300,9 @@ def _left_hand_exit(frame, attempt):
                 dx, dy, duration = steer(40 - x, arrow_y - y)
                 return dx, dy, min(2450, 2 * duration)
             return
+        if (attempt == 1 and not frame.feet and 310 <= x <= 385
+                and sides[0] < 140 <= sides[1] and cv2.countNonZero(blue) >= 7800):
+            return _behind_stick(frame, arrow_y, edge=(x, y))
         if min(sides) >= 140 and x >= 365 and y < arrow_y - 18:
             # 首次横穿保留原时长。已经走过一段时按剩余距离缩短，避免斜穿到门下。
             dx, dy, duration = steer(40 - x, min(100, arrow_y + 60 - y))

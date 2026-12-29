@@ -1223,6 +1223,37 @@ def test_left_hand_exit_can_see_both_sides_of_the_player_ring_behind_the_stick(c
         assert cmd == ((30, 824, 2450) if case == 'first' else (30, 817, 2200))
 
 
+@pytest.mark.parametrize('case', ['clear', 'no-rim', 'missing-arc', 'no-stick', 'other', 'two', 'level',
+                                  'no-arrow', 'flash', 'first', 'later', 'alive'])
+def test_left_hand_return_checks_a_ring_partly_dimmed_by_the_joystick_edge(case):
+    image = left_hand_exit(dead=case != 'alive')
+    x, y = 364, 620 if case == 'level' else 587
+    if case != 'no-rim':
+        cv2.ellipse(image, (x, y), (69, 23), 0, 0, 360, (122, 80, 38), -1)
+    bright = (246, 223, 85)
+    cv2.ellipse(image, (x, y), (45, 14), 0, 0, 360, bright, 7)
+    # 手房横穿一次后，摇杆右缘压暗左弧，完整的右弧仍在摇杆外面。
+    left = image[y-22:y+22, :335]
+    left[np.all(left == bright, axis=2)] = 0 if case == 'missing-arc' else (181, 162, 65)
+    if case != 'no-stick':
+        cv2.circle(image, (245, 621), 40, (185, 212, 219), -1)
+    if case == 'two':
+        image[y-24:y+24, 588:710] = image[y-24:y+24, x-61:x+61]
+    if case == 'no-arrow':
+        image[600:655, 83:155] = 0
+    f = Frame(image)
+    if case == 'other':
+        f.feet = (853, 610)
+    if case == 'flash':
+        f.impact_flash = True
+    attempt = {'first': 0, 'later': 2}.get(case, 1)
+    cmd = travel(f, 1, (2, 1), None, 'left', attempt)
+    if case == 'clear':
+        assert cmd[0] < 160 and 860 < cmd[1] < 915 and 900 <= cmd[2] <= 1200
+    else:
+        assert cmd == {0: (30, 824, 2450), 1: (30, 817, 2200), 2: (106, 894, 710)}[attempt]
+
+
 @pytest.mark.parametrize('attempt,x,y', [(2, 984, 587), (3, 717, 613), (4, 605, 654)])
 def test_left_hand_retries_cross_the_field_when_the_gate_appears_late(attempt, x, y):
     image = left_hand_exit()
