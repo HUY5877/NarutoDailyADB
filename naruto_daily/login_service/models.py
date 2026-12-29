@@ -75,7 +75,7 @@ class TaskRecord:
     _notification_user_id: str | None = field(default=None, repr=False, compare=False)
     _username_lookup_task: Task[str] | None = field(default=None, repr=False, compare=False)
     _terminal_notification_scheduled: bool = field(default=False, repr=False, compare=False)
-    _raid_settlement_scheduled: bool = field(default=False, repr=False, compare=False)
+    _raid_settlement_jpeg: bytes | None = field(default=None, repr=False, compare=False)
     attempt_id: str | None = field(default=None, repr=False, compare=False)
     _admin_interrupted: bool = field(default=False, repr=False, compare=False)
     _user_cancelled: bool = field(default=False, repr=False, compare=False)

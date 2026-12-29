@@ -486,7 +486,7 @@ class LoginRuntime:
                         self._accept_log(record, event)
                     elif daily and event.get('type') == 'raid_settlement':
                         if action_count is None:
-                            self._notify_raid_settlement(record, event.get('jpeg'))
+                            self._remember_raid_settlement(record, event.get('jpeg'))
                     elif daily and event.get('type') == 'module':
                         name, state, serial = event.get('name'), event.get('state'), event.get('serial')
                         if (record.authorized_at is None and record.daily_started_at is None
@@ -860,10 +860,12 @@ class LoginRuntime:
         self._notification_tasks.add(task)
         task.add_done_callback(self._notification_tasks.discard)
 
-    def _notify_raid_settlement(self, record: TaskRecord, jpeg: object) -> None:
+    def _remember_raid_settlement(self, record: TaskRecord, jpeg: object) -> None:
+        # 此时还没领奖或提交最终结果。只在本次执行中暂存第一张有效结算图。
         if (self._qq_notifier is None or self._stopping or record.local_raid_login
                 or record.user_options.get('mainTask') != 'team_raid' or record.daily_status != 'running_daily'
-                or record.raid_skip_flag or record._raid_settlement_scheduled):
+                or record.raid_skip_flag or record._raid_settlement_jpeg is not None
+                or record._terminal_notification_scheduled):
             return
         if not isinstance(jpeg, str):
             return
@@ -874,18 +876,7 @@ class LoginRuntime:
         if not (data.startswith(b'\xff\xd8\xff') and data.endswith(b'\xff\xd9') and len(data) <= MAX_SETTLEMENT_BYTES):
             logger.warning('Task %s: 团本结算图无效，跳过发图', record.id, extra={'backend_only': True})
             return
-        record._raid_settlement_scheduled = True
-        task = asyncio.create_task(self._send_raid_settlement(record.id, jpeg))
-        self._notification_tasks.add(task)
-        task.add_done_callback(self._notification_tasks.discard)
-
-    async def _send_raid_settlement(self, task_id: str, jpeg: str) -> None:
-        try:
-            await self._qq_notifier.notify_raid_settlement(jpeg)
-            logger.info('QQ raid settlement sent for task %s', task_id, extra={'backend_only': True})
-        except Exception as error:
-            logger.warning('QQ raid settlement failed for task %s (%s)', task_id, type(error).__name__,
-                           extra={'backend_only': True})
+        record._raid_settlement_jpeg = data
 
     async def _notification_username(self, record: TaskRecord) -> str:
         # Share one lookup between QR refreshes and the final notification.
@@ -934,6 +925,7 @@ class LoginRuntime:
                            extra={'backend_only': True})
 
     def _notify_task_finished(self, record: TaskRecord, status: str) -> None:
+        jpeg, record._raid_settlement_jpeg = record._raid_settlement_jpeg, None
         # 本机免扫码团本会连续练习多局，照常记录结果，避免每局都往群里发通知。
         if (self._qq_notifier is None or self._stopping or record.local_raid_login
                 or status not in {'completed', 'failed', 'expired'}
@@ -942,11 +934,12 @@ class LoginRuntime:
                 or status == 'completed' and record.daily_started_at is None):
             return
         record._terminal_notification_scheduled = True
-        task = asyncio.create_task(self._send_task_notification(record, status, record.daily_error_code))
+        task = asyncio.create_task(self._send_task_notification(record, status, record.daily_error_code, jpeg))
         self._notification_tasks.add(task)
         task.add_done_callback(self._notification_tasks.discard)
 
-    async def _send_task_notification(self, record: TaskRecord, status: str, error_code: str | None) -> None:
+    async def _send_task_notification(self, record: TaskRecord, status: str, error_code: str | None,
+                                      jpeg: bytes | None = None) -> None:
         try:
             if not record.username:
                 raise ValueError('Username is unavailable')
@@ -959,6 +952,7 @@ class LoginRuntime:
                 team_raid_mode=record.user_options.get('teamRaidMode', 'ten_tails'),
                 **({'raid_already_running': True} if record.raid_already_running else {}),
                 **({'raid_card_completed': True} if record.raid_card_completed else {}),
+                **({'raid_settlement': jpeg} if jpeg is not None else {}),
             )
             logger.info('QQ task notification sent for task %s (%s)', record.id, status,
                         extra={'backend_only': True})
@@ -1419,6 +1413,8 @@ class LoginRuntime:
             record._processing = False
             if delivered and not cancelled and not requeue_on_exit and not keep_ldplayer:
                 self._notify_task_finished(record, final_status)
+            elif record.id not in self._pending_session_failures:
+                record._raid_settlement_jpeg = None
             if diagnostic_cancelled:
                 raise asyncio.CancelledError
 
