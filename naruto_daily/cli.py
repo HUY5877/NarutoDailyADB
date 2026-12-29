@@ -10,7 +10,7 @@ from typing import Callable, Sequence
 
 from naruto_daily.common.adb_client import AdbClient, AdbError
 from naruto_daily.common.execution import DAILY_TIMEOUT_SECONDS, DailyDeadlineExceeded, execution_scope
-from naruto_team_raid import TEAM_RAID_TIMEOUT_SECONDS
+from naruto_team_raid import TEAM_RAID_TIMEOUT_SECONDS, RaidLevelMissing
 from .config import ConfigError, Settings, load_settings
 from .runner import ActionRunner
 from .login_service.ldplayer import LDPlayerError, manual_session
@@ -157,7 +157,8 @@ def main(
     except KeyboardInterrupt:
         print("已停止。")
         return 130
-    except (ConfigError, AdbError, TaskError, VisualError, DailyDeadlineExceeded, LDPlayerError) as exc:
+    except (ConfigError, AdbError, TaskError, VisualError, DailyDeadlineExceeded, LDPlayerError,
+            RaidLevelMissing) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
 

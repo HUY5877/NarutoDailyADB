@@ -201,6 +201,18 @@ def test_existing_raid_notification_asks_player_to_wait_without_reporting_a_clea
     assert "通关" not in message and "失败" not in message
 
 
+def test_missing_raid_level_reports_the_requested_raid_as_failed(monkeypatch):
+    transport = QQTransport(token_response(), {"id": "message-1"})
+    _, notifier = make_notifier(monkeypatch, transport)
+    asyncio.run(notifier.notify_task_finished(
+        TASK_ID, "小鸣人", status="failed", main_task="team_raid",
+        team_raid_mode="limbo", error_code="raid_level_missing",
+    ))
+    message = request_json(transport.requests[-1][0])["content"]
+    assert '未找到「轮墓边狱」的挑战选项' in message
+    assert '没能完成' in message and '日常' not in message and '超时' not in message
+
+
 def test_weekly_match_timeout_never_reports_secret_realm_progress(monkeypatch):
     transport = QQTransport(token_response(), {"id": "message-1"})
     _, notifier = make_notifier(monkeypatch, transport)

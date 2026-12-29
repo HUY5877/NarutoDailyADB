@@ -19,7 +19,7 @@ from uuid import UUID
 
 from naruto_daily.common.execution import DailyDeadlineExceeded
 from naruto_daily.common.module_reporting import module_reporting
-from naruto_team_raid import RaidGameExited, RaidLoginChoiceRequired
+from naruto_team_raid import RaidGameExited, RaidLevelMissing, RaidLoginChoiceRequired
 from naruto_team_raid.settlement import settlement_reporting
 
 from .log_events import forward_task_logs
@@ -435,6 +435,8 @@ def main(
         elif isinstance(error, RaidLoginChoiceRequired):
             # 练习闪退重登时已进入 daily 阶段，同一遮挡仍需给出具体原因。
             code = "raid_login_choice"
+        elif isinstance(error, RaidLevelMissing):
+            code = "raid_level_missing"
         elif phase == "login_finish":
             code = "login_finish_timeout" if _is_execution_timeout(error, deadline, clock) else "login_finish_failed"
         elif phase == "daily":

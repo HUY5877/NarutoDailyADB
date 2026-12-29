@@ -38,6 +38,7 @@ SAFE_DRIVER_ERRORS = {
     "login_finish_timeout": "登录收尾期间已达到日常总时限（最多50分钟），任务已停止。",
     "login_finish_failed": "扫码授权已完成，但进入游戏失败，请重新申请。",
     "raid_login_choice": "游戏要求选择圣诞袜，脚本已停止，未代选。请先在游戏内完成选择，再重新申请团本。",
+    "raid_level_missing": "多次核对团本列表后仍未找到申请等级的挑战选项，任务已停止。",
     "daily_timeout": "已达到日常总时限（最多50分钟），任务已停止。",
     "daily_failed": "Could not complete the daily tasks.",
     "worker_stopped": "执行服务器已停止，任务执行中断，请重新申请。",

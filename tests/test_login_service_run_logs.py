@@ -145,7 +145,7 @@ def test_raid_skip_reason_is_available_even_without_public_logs(flag):
     assert run[flag] is True and run['logSource'] == 'disabled'
 
 
-@pytest.mark.parametrize('outcome', ['completed', 'daily_failed', 'daily_timeout'])
+@pytest.mark.parametrize('outcome', ['completed', 'daily_failed', 'daily_timeout', 'raid_level_missing'])
 @pytest.mark.parametrize('extra,name', [
     ({}, '十尾人柱力'), ({'teamRaidMode': 'limbo'}, '轮墓边狱'),
     ({'teamRaidMode': 'shinobi_war', 'teamRaidRulesVersion': 2}, '忍界大战'),
@@ -165,6 +165,10 @@ def test_team_raid_uses_its_own_log_messages(outcome, extra, name):
     assert len(events) == 2
     for _, event in events:
         assert name in event['message'] and '日常' not in event['message']
+    if outcome == 'raid_level_missing':
+        assert '未找到' in events[-1][1]['message'] and '挑战选项' in events[-1][1]['message']
+        assert reporter._states[record.id]['status'] == 'failed'
+        assert reporter._states[record.id]['errorCode'] == outcome
 
 
 def test_direct_publication_does_not_wait_for_redis_and_coalesces_summaries():
