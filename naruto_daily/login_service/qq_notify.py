@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from http.client import HTTPException
 import html
 from itertools import count
 import json
+import logging
 import math
 import re
+from threading import Event
 from time import monotonic, time
 import urllib.error
 import urllib.parse
@@ -20,13 +23,19 @@ from .qq_bindings import OPENID_PATTERN
 from .user_options import MainTask, TeamRaidMode, task_message
 
 
+logger = logging.getLogger(__name__)
 _TOKEN_URL = "https://api.bot.qq.com/app/getAppAccessToken"
+_MATERIAL_URL = 'https://api.bot.qq.com/v2/media-images'
 _REQUEST_TIMEOUT_SECONDS = 5
 _MAX_RESPONSE_BYTES = 64 * 1024
 
 
 class QQNotifyError(RuntimeError):
     """A notification failure containing no credentials or external response text."""
+
+
+class _ImageRejected(QQNotifyError):
+    """QQ explicitly rejected the image before delivering the group message."""
 
 
 def _notification_name(user_name: str) -> str:
@@ -47,7 +56,7 @@ def _markdown_text(content: str) -> str:
     return re.sub(r'([\\`*_{}\[\]()#+\-.!|~])', r'\\\1', html.escape(content, quote=False))
 
 
-def _post_json(url: str, payload: dict, *, token: str = "") -> dict:
+def _request_json(url: str, payload: dict | None = None, *, token: str = "", method: str = "POST") -> dict:
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"QQBot {token}"
@@ -56,21 +65,26 @@ def _post_json(url: str, payload: dict, *, token: str = "") -> dict:
     try:
         request = urllib.request.Request(
             url,
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None,
             headers=headers,
-            method="POST",
+            method=method,
         )
         with urllib.request.urlopen(request, timeout=_REQUEST_TIMEOUT_SECONDS) as response:
             body = response.read(_MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
-        error.close()
         failed = True
+        with error:
+            if 400 <= error.code < 500:
+                try:
+                    body = error.read(_MAX_RESPONSE_BYTES + 1)
+                except (OSError, HTTPException):
+                    pass
     except (OSError, ValueError, HTTPException):
         failed = True
 
     # Raise after leaving the exception handler so raw transport errors cannot
     # remain attached to the safe error as its exception context.
-    if failed:
+    if failed and not body:
         raise QQNotifyError("QQ notification request failed")
     if len(body) > _MAX_RESPONSE_BYTES:
         raise QQNotifyError("QQ notification response exceeded the size limit")
@@ -82,9 +96,46 @@ def _post_json(url: str, payload: dict, *, token: str = "") -> dict:
         pass
     if not isinstance(result, dict):
         raise QQNotifyError("QQ notification response was invalid")
-    if result.get("code", 0) != 0:
+    if result.get('code') in (40034004, 40035009, 40035010):
+        raise _ImageRejected("QQ could not transfer the image")
+    if failed or result.get("code", 0) != 0:
         raise QQNotifyError("QQ notification was rejected by the API")
     return result
+
+
+def _upload_raid_image(token: str, jpeg: bytes) -> tuple[str, str]:
+    """Upload a private QQ Markdown material. No group message is sent here."""
+    md5 = hashlib.md5(jpeg, usedforsecurity=False).hexdigest()
+    prepared = _request_json(_MATERIAL_URL + '/prepare', {
+        'file_name': 'team-raid.jpg', 'file_size': len(jpeg), 'content_type': 'image/jpeg',
+        'md5': md5, 'sha1': hashlib.sha1(jpeg, usedforsecurity=False).hexdigest(),
+    }, token=token)
+    upload_id = prepared.get('upload_id')
+    url = prepared.get('presigned_url')
+    if (not isinstance(upload_id, str) or not upload_id or not isinstance(url, str)
+            or not re.fullmatch(r'https://[a-zA-Z0-9.-]+\.myqcloud\.com/[^\s]+', url)):
+        raise QQNotifyError('Invalid QQ image upload ticket')
+
+    # COS only needs the signed URL and the exact declared MIME type, never the bot token.
+    etag = ''
+    try:
+        request = urllib.request.Request(url, data=jpeg, method='PUT', headers={'Content-Type': 'image/jpeg'})
+        with urllib.request.urlopen(request, timeout=_REQUEST_TIMEOUT_SECONDS) as response:
+            etag = response.headers.get('ETag', '').strip('"').lower()
+    except urllib.error.HTTPError as error:
+        error.close()
+    except (OSError, ValueError, HTTPException):
+        pass
+    if etag != md5:
+        raise QQNotifyError('QQ image upload was not confirmed')
+    material = _request_json(_MATERIAL_URL + '/complete', {'upload_id': upload_id, 'md5': md5}, token=token)
+    image_id = material.get('image_id')
+    if not isinstance(image_id, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,256}', image_id):
+        raise QQNotifyError('Invalid QQ image identifier')
+    url = material.get('url')
+    if not isinstance(url, str) or not re.fullmatch(r'qqbot-media://image/v1/[a-zA-Z0-9._~%+=/-]+', url):
+        url = ''  # Still release a valid image ID when its Markdown reference is unusable.
+    return image_id, url
 
 
 class QQGroupNotifier:
@@ -121,7 +172,7 @@ class QQGroupNotifier:
 
             requested_at = monotonic()
             response = await asyncio.to_thread(
-                _post_json,
+                _request_json,
                 _TOKEN_URL,
                 {"appId": self._app_id, "clientSecret": self._app_secret},
             )
@@ -164,10 +215,7 @@ class QQGroupNotifier:
             f"{prefix}二维码已经刷新啦！快打开登录页面扫新的码吧～"
             if refreshed else f"{prefix}你的二维码准备好啦！快打开登录页面扫码吧～"
         )
-        await self._send_message(
-            content,
-            token=token, member_openid=member_openid,
-        )
+        await asyncio.to_thread(self._send_message, content, token=token, member_openid=member_openid)
 
     async def notify_task_finished(
         self, task_id: str, user_name: str, *, status: str,
@@ -177,6 +225,7 @@ class QQGroupNotifier:
         team_raid_mode: TeamRaidMode = 'ten_tails',
         raid_already_running: bool = False,
         raid_card_completed: bool = False,
+        raid_settlement: bytes | None = None,
     ) -> None:
         if status not in {"completed", "failed", "expired"}:
             return
@@ -202,37 +251,62 @@ class QQGroupNotifier:
             result += task_message(options, safe_code, SAFE_RUN_ERRORS[safe_code])
 
         token = await self._access_token()
-        await self._send_message(
-            f"{prefix}{result}",
-            token=token, member_openid=member_openid,
-        )
+        content = f'{prefix}{result}'
+        if (raid_settlement and main_task == 'team_raid' and status == 'completed'
+                and not raid_already_running and not raid_card_completed):
+            # Keep upload, send and cleanup in one worker. Cancelling to_thread cannot
+            # interrupt a running HTTP request, so the worker must own the material.
+            cancelled = Event()
+            try:
+                await asyncio.to_thread(self._send_raid_result, task_id, content, token, member_openid,
+                                        raid_settlement, cancelled)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        else:
+            await asyncio.to_thread(self._send_message, content, token=token, member_openid=member_openid)
 
-    async def notify_raid_settlement(self, jpeg_base64: str) -> None:
-        """直接向已配置的群发送一张图片，不创建公开链接。"""
-        token = await self._access_token()
-        response = await asyncio.to_thread(
-            _post_json, self._group_url + '/files',
-            {'file_type': 1, 'file_name': 'team-raid.jpg', 'file_data': jpeg_base64, 'srv_send_msg': True},
-            token=token,
-        )
-        if not response.get('id'):
-            raise QQNotifyError('QQ group image delivery was not confirmed')
+    def _send_raid_result(self, task_id: str, content: str, token: str, member_openid: str,
+                          jpeg: bytes, cancelled: Event) -> None:
+        try:
+            image_id, url = _upload_raid_image(token, jpeg)
+        except QQNotifyError:
+            image_id, url = '', ''
+        try:
+            if not url:
+                logger.warning('Task %s: QQ 结算图上传失败，仅发送结果文字', task_id, extra={'backend_only': True})
+            elif not cancelled.is_set():
+                try:
+                    self._send_message(content, token=token, member_openid=member_openid, image_url=url)
+                    return
+                except _ImageRejected:
+                    logger.warning('Task %s: QQ 拒绝转存结算图，仅发送结果文字', task_id, extra={'backend_only': True})
 
-    async def _send_message(self, content: str, *, token: str, member_openid: str = '') -> None:
+            # A timed-out /messages request may already be visible. Never resend it.
+            if not cancelled.is_set():
+                self._send_message(content, token=token, member_openid=member_openid)
+        finally:
+            # QQ keeps a copy in the sent message. Release only this task's temporary material.
+            if image_id:
+                try:
+                    _request_json(f'{_MATERIAL_URL}/{image_id}/delete', token=token, method='DELETE')
+                except QQNotifyError:
+                    logger.warning('Task %s: QQ 结算图素材清理失败', task_id, extra={'backend_only': True})
+
+    def _send_message(self, content: str, *, token: str, member_openid: str = '', image_url: str = '') -> None:
         payload = {'msg_seq': next(self._message_sequences)}
-        if member_openid:
-            payload.update({
-                'msg_type': 2,
-                'markdown': {'content': f'<qqbot-at-user id="{member_openid}" /> {_markdown_text(content)}'},
-            })
+        if member_openid or image_url:
+            mention = f'<qqbot-at-user id="{member_openid}" /> ' if member_openid else ''
+            markdown = {'content': mention + _markdown_text(content)}
+            if image_url:
+                markdown['content'] += f'\n![团本结算]({image_url})'
+                markdown['force_verify_image_resource'] = True
+            payload.update({'msg_type': 2, 'markdown': markdown})
         else:
             payload.update({'msg_type': 0, 'content': content})
-        await asyncio.to_thread(
-            _post_json,
-            self._group_url + '/messages',
-            payload,
-            token=token,
-        )
+        response = _request_json(self._group_url + '/messages', payload, token=token)
+        if image_url and not response.get('id'):
+            raise QQNotifyError('QQ raid result delivery was not confirmed')
 
     async def close(self) -> None:
         # A cancelled notification may still have a shielded HTTP request.

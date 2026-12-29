@@ -103,7 +103,9 @@ worker 在任务开始时从自己的有效 Redis 会话读取 `userId`，通过
 
 团队副本结束通知会写明所选副本名称，跳过无奖励挑战时不会宣称已通关。
 
-正式团本复核通关画面后，执行进程会在返回领奖前把该帧压成 JPEG 传给 worker。worker 通过现有的 QQ 机器人向 `QQ_BOT_GROUP_OPENID` 指定的群[直接发送图片](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_files.post.html)。图片可能包含游戏昵称和战绩。每个任务最多发一张，不把图片写入任务记录、日志或对象存储。群接口超时或报错时不重发，不影响领奖和原有文字通知。未启用机器人、跳过、练习、仅补领或未复核到通关画面时不发图。
+正式团本复核通关画面后，执行进程在返回领奖前把该帧压成 JPEG 传给 worker。每次执行只在内存中保留首张有效结算图，不写入任务存档、日志或业务 OSS。任务成功结束、完成清理并确认状态后，worker 向 `QQ_BOT_GROUP_OPENID` 指定的群发送一条 [Markdown 群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)，上方显示定向 @ 或网站用户名和副本结果，下方显示本次截图。图片可能包含游戏昵称和战绩。失败、取消、跳过、练习、仅补领或未确认通关时不发图。
+
+图片经 [QQ 素材管理接口](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html) 上传，只在消息中使用平台返回的 `qqbot-media://` 引用。发送时开启图片转存校验，随后清理这次上传的临时素材。上传失败或平台明确拒绝转存时只发文字。群消息超时、回执不明或清理失败都不重发，避免重复提醒。更新后需在空闲时重启常驻 worker。
 
 QQ群结束通知按任务类型区分：日常成功仍提示“日常任务全部搞定啦！辛苦啦～”；决斗场周胜正常结束提示“决斗场周胜任务结束啦！辛苦啦～”，不将运行时长结束表述为周胜目标全部达成。若日常执行超时前已确认至少一次秘境探险成功结算，通知会说明已成功结算至少一次、运行时间已用完、剩余挑战券数量未确认。该记录不能说明是否用过扫荡。尚未完成秘境的超时及其他失败仍使用原有提示。运行记录保留真实的 `failed` 状态、`daily_timeout` 错误码和首次秘境完成时间。
 
