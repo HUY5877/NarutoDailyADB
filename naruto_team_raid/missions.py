@@ -17,6 +17,7 @@ def read_missions(raid, frame, *, settling=False, matching=False):
     end = raid.clock() + claim_delay
     while True:
         check_execution()
+        frame = raid.dismiss_collection(frame)
         now = raid.clock()
         page = frame.page
         if page == 'completed' and (settling or pressed):

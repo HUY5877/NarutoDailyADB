@@ -180,7 +180,7 @@ class SquadFight(Combat):
         last_seen = self.clock()
         with live_frames(self.raid) as read, self.client.battle_taps(SKILLS) as tap:
             while self.observing_battle(last_seen, 126):
-                frame = read()
+                frame = self.raid.dismiss_collection(read(), wait_for_result=True)
                 if self.wait_for_network(frame):
                     continue
                 if frame.victory:
