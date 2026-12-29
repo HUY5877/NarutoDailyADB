@@ -6,6 +6,7 @@ import pytest
 
 from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
+from naruto_daily.common.visual import decode_frame_once
 from naruto_daily.login_service.log_events import ProtocolLogHandler
 from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.messages import RAID_CARD_COMPLETED_MESSAGE
@@ -24,8 +25,8 @@ def rewards(name):
 
 def completed_card():
     # 保留「消耗团本挑战券」标题和相邻的前往按钮，只替换下方状态区。
-    card = cv2.imread(str(ROOT / 'tests/fixtures/reward_cards_moved.png'))
-    done = cv2.imread(str(ROOT / 'tests/fixtures/reward_cards_completed.png'))
+    card = decode_frame_once(rewards('moved')).copy()
+    done = decode_frame_once(rewards('completed'))
     card[522:740, 956:1256] = done[522:740, 679:979]
     return cv2.imencode('.png', card)[1].tobytes()
 
