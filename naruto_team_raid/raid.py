@@ -163,6 +163,8 @@ class TeamRaid:
     def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False,
              watch_return=False, selection_menu=None, force_adb=False):
         end = self.clock() + timeout
+        # 练习也可能在点「挑战」后才收到跨团提示。只检查入口，不干扰已开战的续战判定。
+        check_existing = self._checking_entry or (not self.formal and 'free' in pages)
         previous = None
         unchanged = 0
         retry_at = None
@@ -180,7 +182,7 @@ class TeamRaid:
             frame = self.dismiss_collection(frame)
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
-            if self._checking_entry and frame.page == 'notice' and frame.existing_raid_prompt:
+            if check_existing and frame.page == 'notice' and frame.existing_raid_prompt:
                 # 「是否返回」会回到原团，「不可挑战」只作告知。两种情况都保留弹窗。
                 raise _ExistingRaid
             if frame.page in pages:
@@ -447,6 +449,9 @@ class TeamRaid:
             # 未见确认框，不能把别的房间列表当作本次已确认的挑战。
             if next_frame.page == 'missions':
                 next_frame = read_missions(self, next_frame)
+                if next_frame.page == 'missions' and next_frame.final_claim:
+                    # 旧挑战已经通关。交给统一结算检查，练习保留奖励并明确提示原因。
+                    return next_frame
             self.return_home(next_frame)
             return None
         if next_frame.page in ('teams', 'missions'):

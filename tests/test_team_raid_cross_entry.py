@@ -45,9 +45,9 @@ def other_selection(target, current, mode=None, *, highest=160):
     return target.frame_type(frame.bgr)
 
 
-def check_stopped(raid, caplog, expected_taps):
+def check_stopped(raid, caplog, expected_taps, *, practice=False):
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
-        assert raid.run(360, practice=False) == 'skipped'
+        assert raid.run(360, practice=practice) == 'skipped'
     assert raid.client.taps == expected_taps
     assert not raid.client.moves and not raid.client.skills and not raid.client.connected
     assert [rec.getMessage() for rec in caplog.records if getattr(rec, 'raid_already_running', False)] == [
@@ -155,6 +155,15 @@ def test_blocked_after_switch_with_different_name_lengths(cls, first_x, last_x, 
         chosen = limbo_menu('one') if cls is LimboRaid else menu('one')
     raid = task(cls, chosen, picture(), notice)
     check_stopped(raid, caplog, [CHALLENGE])
+    assert raid.client.time < 4
+
+
+@pytest.mark.parametrize('ticket', ['zero_ticket', 'active'])
+def test_practice_stops_at_other_raid_notice_without_waiting_or_confirming(ticket, caplog):
+    notice = picture('battle_notice_ok', 'raid_in_progress', 'other_team_raid')
+    assert notice.existing_raid_prompt
+    raid = task(Raid, menu(ticket), picture(), notice)
+    check_stopped(raid, caplog, [CHALLENGE], practice=True)
     assert raid.client.time < 4
 
 

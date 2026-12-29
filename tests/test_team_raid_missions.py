@@ -116,6 +116,15 @@ def test_no_blind_confirmation_after_a_claim(other):
     assert r.client.taps == [CHALLENGE, FIRST]
 
 
+@pytest.mark.parametrize('ticket', ['zero_ticket', 'active'])
+def test_practice_leaves_previous_final_reward_untouched_after_challenge(ticket):
+    device = Device(menu(ticket), panel(1, 2, 3))
+    with pytest.raises(VisualError, match='练习中出现正式通关奖励'):
+        device.raid().run(360, practice=True)
+    assert device.taps == [CHALLENGE]
+    assert not device.connected
+
+
 def test_practice_never_collects_a_partial_reward():
     device = Device(menu(), dialog('no_reward'), panel(1, 2), lobby(), *[picture()] * 20)
     with pytest.raises(DailyDeadlineExceeded), execution_scope(8, clock=lambda: device.time, sleep=device.sleep):
