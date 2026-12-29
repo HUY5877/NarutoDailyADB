@@ -2263,7 +2263,8 @@ def boss_arrow(side=None, *, green=115):
 def visible_boss(player, boss, *, case=None):
     frame = boss_arrow('left' if case == 'arrow' else None)
     color = (164, 78, 42) if case == 'teammate' else (246, 223, 85)
-    cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
+    if player:
+        cv2.ellipse(frame.bgr, player, (78, 26), 0, 0, 360, color, 8)
     for target in [boss, (728, 626)] if case == 'two' else [boss]:
         if case != 'fire':
             cv2.ellipse(frame.bgr, target, (84, 29), 0, 0, 360, (20, 25, 185), -1)
@@ -2333,6 +2334,47 @@ def test_six_player_turns_from_clipped_right_ring_only_towards_clear_distant_bos
     assert len(device.moves) == 1 and not device.taps
     _, _, x, dy, duration = device.moves[0]
     assert x < 100 and 826 < dy < 875 and 800 <= duration <= 1050
+    device.time += 1
+    battle.step(frame, 3, (4, 4), None)
+    assert len(device.moves) == 1 and device.taps
+
+
+@pytest.mark.parametrize('case', ['clear', 'ally', 'missing-rim', 'gap', 'top', 'bottom', 'cut', 'column',
+                                  'glare', 'filled', 'other', 'near', 'two', 'flash', 'arrow', 'cover'])
+def test_final_room_follows_boss_when_only_the_inside_of_the_right_edge_ring_is_bright(case):
+    # 求道玉蓄力时，本号贴在最右侧，脚圈内侧很亮，延伸到屏幕右边缘的两端偏暗。
+    y = 637
+    target = (1100, 638) if case == 'near' else (113, 638)
+    frame = visible_boss((336, 601) if case == 'other' else None, target, case=case)
+    image = frame.bgr
+    if case != 'missing-rim':
+        cv2.ellipse(image, (1440, y), (70, 22), 0, 0, 360, (154, 131, 57), 7)
+    if case != 'ally':
+        cv2.ellipse(image, (1440, y), (70, 22), 0, 138, 222, (246, 225, 91), 12)
+    if case == 'gap':
+        image[y-10:y+11, 1360:1392] = 0
+    if case == 'top':
+        image[y:, 1360:] = 0
+    if case == 'bottom':
+        image[:y, 1360:] = 0
+    if case == 'cut':
+        image[:, 1422:] = 0
+    if case == 'column':
+        image[420:740, 1360:1375] = (246, 223, 85)
+    if case in ('glare', 'filled'):
+        image[y-8:y+9, 1395:] = 255 if case == 'glare' else (146, 130, 58)
+    device = Device()
+    battle = Battle(device.raid())
+    battle.stage, battle.pos, battle.way, battle.attempt = 3, (4, 4), 'fight', 1
+    if case == 'cover':
+        battle.cover_until = device.time + 5
+    battle.step(frame, 3, (4, 4), None)
+    if case != 'clear':
+        assert not device.moves
+        return
+    assert len(device.moves) == 1 and not device.taps
+    _, _, x, dy, duration = device.moves[0]
+    assert x < 100 and 815 <= dy <= 837 and 800 <= duration <= 1050
     device.time += 1
     battle.step(frame, 3, (4, 4), None)
     assert len(device.moves) == 1 and device.taps

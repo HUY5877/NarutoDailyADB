@@ -118,22 +118,37 @@ def _boss_ring(frame, marker=None):
     return found or (marker(frame) if marker else None)
 
 
+def _side_lit_ring(hsv, glow):
+    """贴右墙的半圈可能只亮在左侧。亮弧向右弯，上下蓝边仍须延伸至屏幕边缘。"""
+    middle = glow[28:49]
+    if cv2.countNonZero(middle[:, :28]) < 200 or hsv[30:47, -45:, 2].mean() >= 170:
+        return False
+    left = cv2.boundingRect(middle)[0]
+    for end in (glow[:22], glow[-22:]):
+        if cv2.countNonZero(end) < 40 or cv2.boundingRect(end)[0] < left + 5:
+            return False
+    blue = cv2.inRange(hsv[:, -30:], (85, 50, 100), (107, 255, 255))
+    return (cv2.countNonZero(blue[28:49]) <= 20
+            and min(cv2.countNonZero(blue[:26, -12:]), cv2.countNonZero(blue[-26:, -12:])) >= 45)
+
+
 def _right_edge_feet(frame):
     """贴右墙时只能看到半个脚圈。避开技能键，核对延伸到屏幕边缘的上下两段青弧。"""
-    glow = player_glow(frame.hsv[410:740, 1360:])
+    edge = frame.hsv[410:740, 1360:]
+    glow = player_glow(edge)
     rows = np.nonzero(glow)[0]
     if rows.size < 400 or not 40 <= rows[-1] - rows[0] <= 72:
         return
     y = int((rows[0] + rows[-1]) // 2)
     if not 100 <= y <= 287:
         return
-    rim = glow[y-38:y+39, -48:]
-    if cv2.countNonZero(rim[30:47]) > 26:
+    ring = glow[y-38:y+39]
+    if cv2.countNonZero(ring[30:47, -48:]) > 26:
         return
-    for arc in (rim[:30], rim[-30:]):
-        if cv2.countNonZero(arc) < 120 or cv2.countNonZero(arc[:, -16:]) < 55:
-            return
-    return 1439, 410 + y
+    bright = all(cv2.countNonZero(arc[:, -48:]) >= 120 and cv2.countNonZero(arc[:, -16:]) >= 55
+                 for arc in (ring[:30], ring[-30:]))
+    if bright or _side_lit_ring(edge[y-38:y+39], ring):
+        return 1439, 410 + y
 
 
 def _visible_boss_step(frame, marker=None):
