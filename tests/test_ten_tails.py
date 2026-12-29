@@ -2201,12 +2201,12 @@ def test_ten_tails_never_uses_ambiguous_names_or_combat_title_for_lower_door():
     assert travel(f, 3, pos, None, 'down', 1, player) == travel(f, 3, pos, None, 'down', 1)
 
 
-def with_arrow(frame, side):
+def with_arrow(frame, side, *, color=(11, 121, 250)):
     points = np.array([(0, 0), (58, 36), (0, 73), (13, 36)])
     if side == 'left':
         points[:, 0] = 58 - points[:, 0]
     points += (45 if side == 'left' else 1230, 376)
-    cv2.fillPoly(frame.bgr, [points], (11, 121, 250))
+    cv2.fillPoly(frame.bgr, [points], color)
     return Frame(frame.bgr)
 
 
@@ -2502,9 +2502,7 @@ def test_bright_arrow_opposite_a_dim_one_cannot_start_or_confirm_a_chase(side, r
 
     tracker = Pursuit(**options)
     other = 'right' if side == 'left' else 'left'
-    both = boss_arrow(other)
-    both.bgr[355:466] = both.bgr[355:466] * .38
-    both = with_arrow(both, side)
+    both = with_arrow(boss_arrow(side), other, color=(4, 46, 95))
     clear = boss_arrow(side)
     first, second = (both, clear) if conflict_first else (clear, both)
     assert tracker.follow_boss(first, 10) is None
@@ -2512,6 +2510,17 @@ def test_bright_arrow_opposite_a_dim_one_cannot_start_or_confirm_a_chase(side, r
     # 冲突帧不应占用四秒移动间隔，换边后连续看到两帧就能追击。
     assert tracker.follow_boss(boss_arrow(other), 12) is None
     assert tracker.follow_boss(boss_arrow(other), 13) == (reverse_x, 849, 920)
+
+
+@pytest.mark.parametrize('side,other,reverse_x', [('left', 'right', 603), ('right', 'left', 52)])
+def test_final_room_reverses_after_conflicting_arrows_without_losing_the_next_chase(side, other, reverse_x):
+    # 只压暗箭头。整条画面压暗会遮住战斗界面，让循环直接跳过冲突帧。
+    both = with_arrow(boss_arrow(side), other, color=(4, 46, 95))
+    device = Device(boss_arrow(), boss_arrow(), boss_arrow(side), both, boss_arrow(other), boss_arrow(other),
+                    picture('victory', 'clear_time', 'back'))
+    assert Battle(device.raid()).run().victory
+    assert device.moves == [(328, 826, 612, 797, 1270), (328, 826, reverse_x, 849, 920)]
+    assert device.skills > 0
 
 
 def test_ambiguous_arrows_and_expired_direction_do_not_trigger_chase():
