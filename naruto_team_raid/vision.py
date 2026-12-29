@@ -57,6 +57,7 @@ ORIGINS = {
     'skip': (1241, 48), 'victory': (491, 32), 'clear_time': (608, 136),
     'back': (53, 737), 'mission': (439, 147), 'ten': (572, 148),
     'claim': (802, 292), 'claim_dialog': (441, 318), 'collect': (499, 483),
+    'collection_title': (580, 123), 'collection_text': (587, 501), 'collection_confirm': (674, 630),
     'completed': (560, 356), 'first': (616, 84), 'second': (616, 84),
     'third': (616, 84), 'map': (1113, 84), 'revive': (645, 118),
     'revives_exhausted': (454, 381), 'room_entry_denied': (813, 381),
@@ -211,7 +212,8 @@ def live_frames(raid):
                 worked = True
                 # 消耗、退队和领奖不能只依据原生通道。黑帧已经由 ADB 复核过。
                 if not reader.was_black and (frame.page == 'missions' or (
-                        verify_action and frame.page in ('cost', 'free', 'leave', 'expired_room', 'collect'))):
+                        verify_action and frame.page in ('cost', 'free', 'leave', 'expired_room', 'collect',
+                                                         'collection_reward'))):
                     return frame_type.capture(client)
             return frame
 
@@ -569,6 +571,12 @@ class Frame:
             return 'notice'
         if self.has('claim_dialog', .89) and self.has('collect'):
             return 'collect'
+        # 珍品阁自动收藏提示的「确定」在屏幕下方。道具图标、名称和等级都可能变化。
+        if self.has('collection_text', .88):
+            if (self.has('collection_title', .85) and self.has('collection_confirm', .89)
+                    and not self.has('confirm') and not self.has('cancel')):
+                return 'collection_reward'
+            return 'notice'
         if self.has('mission') and self.mission_title():
             return 'missions'
         if self.has('completed'):

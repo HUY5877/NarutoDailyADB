@@ -20,6 +20,7 @@ CHALLENGE_POINT = (1270, 675)
 ACTIVE_ENTRY_STABLE_SECONDS = 3
 ACTIVE_ENTRY_RETRIES = 2
 RETURN_STABLE_SECONDS = 3
+RESULT_WAIT_SECONDS = 6
 RETURN_PAGES = {'home': '主页', 'hall': '大厅', 'teams': '组队列表', 'missions': '任务面板'}
 
 
@@ -132,6 +133,27 @@ class TeamRaid:
             LOGGER.warning('%s点击结果未确认（%s），不重发，等待新画面', self.name, type(exc).__name__)
         self.pause(delay)
 
+    def dismiss_collection(self, frame, *, wait_for_result=False):
+        """珍品已自动入库。复核后只关提示，把下一张画面交回原流程判断。"""
+        retry_at = 0
+        while frame.page == 'collection_reward':
+            self.pause(.4)
+            frame = self.frame()
+            if frame.page == 'collection_reward' and self.clock() >= retry_at:
+                LOGGER.info('%s检测到珍品阁自动收藏，点击确定', self.name)
+                self.tap(*frame.locate('collection_confirm')[1])
+                # 退场动画期间不连点。若点击丢失，等待弹窗持续可见再补点。
+                retry_at = self.clock() + 5
+                frame = self.frame()
+            if wait_for_result:
+                # 提示背后就是大厅。短暂露出大厅或黑屏时先等翻牌，不能直接退回主页。
+                end = self.clock() + RESULT_WAIT_SECONDS
+                while (frame.page in (None, 'hall', 'home') and self.clock() < end
+                       and not (frame.victory or frame.failure or frame.stage)):
+                    self.pause(.4)
+                    frame = self.frame()
+        return frame
+
     def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False,
              watch_return=False):
         end = self.clock() + timeout
@@ -148,6 +170,7 @@ class TeamRaid:
                 frame = self.frame_type.capture(self.client)
             else:
                 frame = self.frame()
+            frame = self.dismiss_collection(frame)
             if frame.page == 'update_required':
                 raise VisualError('游戏要求重启更新，暂停团本')
             if self._checking_entry and frame.page == 'notice' and frame.existing_raid_prompt:
@@ -493,6 +516,7 @@ class TeamRaid:
         returned_at = None
         while True:
             check_execution()
+            frame = self.dismiss_collection(frame, wait_for_result=requested)
             now = self.clock()
             page = frame.page
             if page == 'update_required':
@@ -727,10 +751,10 @@ class TeamRaid:
     def finish(self, practice):
         self.pause(2.5)
         # 通告淡出时金线已消失，下面的标题还被挡住。只在结算页等新画面。
-        end = self.clock() + 6
-        frame = self.frame()
+        end = self.clock() + RESULT_WAIT_SECONDS
         zero_seen = False
         while True:
+            frame = self.dismiss_collection(self.frame(), wait_for_result=True)
             if frame.victory:
                 # 服务器超时也会留下带有完整通关标题、返回键和 00:00:00 的空白页。
                 # 一旦看见全零，必须等到明确的非零时间，不能趁数字被遮住时领赏。
@@ -744,7 +768,6 @@ class TeamRaid:
                     raise VisualError(f'{self.name}通关时间为零，未能确认通关，不领奖或重新匹配')
                 raise VisualError(f'未能再次确认{self.name}通关结算')
             self.pause(.5)
-            frame = self.frame()
         self.progress(self.final_step, f'已确认通关{self.name}')
         if not practice:
             self._outcome = 'cleared'
