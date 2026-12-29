@@ -2493,6 +2493,27 @@ def test_ten_tails_never_extends_a_conflicting_or_stale_arrow(side, case):
     assert tracker.follow(end, now) is None
 
 
+@pytest.mark.parametrize('side,reverse_x', [('left', 603), ('right', 52)])
+@pytest.mark.parametrize('options', [{}, {'confirm_blink': True}, {'confirm_dim': True, 'confirm_blink': True}])
+@pytest.mark.parametrize('conflict_first', [False, True])
+def test_bright_arrow_opposite_a_dim_one_cannot_start_or_confirm_a_chase(side, reverse_x, options,
+                                                                       conflict_first):
+    from naruto_team_raid.pursuit import Pursuit
+
+    tracker = Pursuit(**options)
+    other = 'right' if side == 'left' else 'left'
+    both = boss_arrow(other)
+    both.bgr[355:466] = both.bgr[355:466] * .38
+    both = with_arrow(both, side)
+    clear = boss_arrow(side)
+    first, second = (both, clear) if conflict_first else (clear, both)
+    assert tracker.follow_boss(first, 10) is None
+    assert tracker.follow_boss(second, 11) is None
+    # 冲突帧不应占用四秒移动间隔，换边后连续看到两帧就能追击。
+    assert tracker.follow_boss(boss_arrow(other), 12) is None
+    assert tracker.follow_boss(boss_arrow(other), 13) == (reverse_x, 849, 920)
+
+
 def test_ambiguous_arrows_and_expired_direction_do_not_trigger_chase():
     from naruto_team_raid.pursuit import Pursuit
 

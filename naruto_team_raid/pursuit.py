@@ -239,6 +239,13 @@ class Pursuit:
     def observe(self, frame, now):
         """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
         side = enemy_side(frame)
+        if side:
+            # 换边时另一侧的旧箭头可能已经压暗。两侧轮廓并存时，不用亮的一侧起算或确认追击。
+            left, right = _arrow_regions(frame)
+            if _dim_arrow(right if side == 'left' else left):
+                self.side = self.blink = None
+                self.last_seen = now
+                return False
         fresh = 0 < now - self.last_seen < 2.8
         if (self.confirm_dim and self.side and not side and fresh and now >= self.next_move
                 and not frame.impact_flash):
