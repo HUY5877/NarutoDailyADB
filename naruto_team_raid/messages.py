@@ -17,6 +17,7 @@ MESSAGES = {
     'running_daily': '登录成功，开始执行团队副本「{name}」',
     'completed': '团队副本「{name}」任务已结束，请查看任务记录。',
     'daily_failed': '团队副本「{name}」执行失败，请查看任务记录。',
+    'raid_level_missing': '多次核对团本列表后仍未找到「{name}」的挑战选项，请检查角色等级和副本解锁情况。',
     'daily_timeout': '团队副本「{name}」已达到执行时限，任务已停止。',
     'login_finish_timeout': '团队副本登录收尾超时，任务已停止。',
 }

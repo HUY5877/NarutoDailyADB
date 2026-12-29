@@ -43,6 +43,7 @@ SAFE_RUN_ERRORS = {
     "login_finish_timeout": SAFE_DRIVER_ERRORS["login_finish_timeout"],
     "login_finish_failed": SAFE_DRIVER_ERRORS["login_finish_failed"],
     "raid_login_choice": SAFE_DRIVER_ERRORS["raid_login_choice"],
+    "raid_level_missing": SAFE_DRIVER_ERRORS["raid_level_missing"],
     "daily_timeout": SAFE_DRIVER_ERRORS["daily_timeout"],
     "daily_failed": "日常任务执行失败，本次任务已停止。",
     "protocol_error": "执行进程返回的数据异常，任务已停止，请联系管理员。",

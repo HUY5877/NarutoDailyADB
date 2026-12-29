@@ -5,7 +5,7 @@ from subprocess import TimeoutExpired
 from naruto_daily.common.adb_client import AdbError
 from naruto_daily.common.execution import check_execution, execution_scope, execution_sleep, stage_timeout
 from naruto_daily.common.visual import NonRetryableVisualError, VisualError
-from . import TEAM_RAID_TIMEOUT_SECONDS
+from . import TEAM_RAID_TIMEOUT_SECONDS, RaidLevelMissing
 from .lobby import open_raid_card
 from .member import RaidMember
 from .messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
@@ -18,6 +18,7 @@ LOGGER = logging.getLogger('naruto_daily')
 ENTRY_TIMEOUT = 65
 CHALLENGE_POINT = (1270, 675)
 SELECTION_STABLE_SECONDS = 3
+MISSING_LEVEL_CHECKS = 3
 ACTIVE_ENTRY_STABLE_SECONDS = 3
 ACTIVE_ENTRY_RETRIES = 2
 RETURN_STABLE_SECONDS = 3
@@ -81,6 +82,10 @@ class RaidUnavailable(VisualError):
     def __init__(self, frame, reason):
         super().__init__(reason)
         self.frame = frame
+
+
+class _ShortRaidMenu(RaidUnavailable):
+    """本轮选关列表经复核仍短于目标等级，尚不能据此结束正式任务。"""
 
 
 class TeamRaid:
@@ -156,7 +161,7 @@ class TeamRaid:
         return frame
 
     def wait(self, *pages, timeout=16, allow_rejoin=False, unchanged_menu=None, retry_active=False,
-             watch_return=False, selection_menu=None):
+             watch_return=False, selection_menu=None, force_adb=False):
         end = self.clock() + timeout
         previous = None
         unchanged = 0
@@ -165,9 +170,10 @@ class TeamRaid:
         returned = None
         returned_at = None
         while self.clock() < end:
-            # 只有准备补点时才绕过高速通道。复核帧也走正常判断，不能漏掉迟到的弹窗或转场。
+            # 补点和确认选项缺失前绕过高速通道。复核帧也要检查迟到的弹窗或转场。
             recheck = retry_at is not None and self.clock() >= retry_at
-            if recheck and self._read_frame is not None:
+            if (recheck or force_adb) and self._read_frame is not None:
+                check_execution()
                 frame = self.frame_type.capture(self.client)
             else:
                 frame = self.frame()
@@ -267,16 +273,34 @@ class TeamRaid:
             # 被移出队伍、战斗结束等都可能退到大厅。大厅只用于退出，不从这里进本。
             self.return_home(frame)
             frame = self.wait('home')
-        if frame.page == 'home':
-            _, self.member = self._home_profile(frame)
-            if not open_raid_card(self):
-                raise _RaidCardCompleted
-            # 直接重连可能先播放加载动画。期间只等新画面，不重复点团本入口。
-            frame = self.wait('menu', self.frame_type.selected_page, watch_return=self._checking_entry,
-                              timeout=ENTRY_TIMEOUT if self._checking_entry else 16)
-        if frame.page == 'menu':
-            frame = self.choose_raid(frame)
-        return frame
+        last_highest = None
+        checks = 0
+        while True:
+            if frame.page == 'home':
+                _, self.member = self._home_profile(frame)
+                if not open_raid_card(self):
+                    raise _RaidCardCompleted
+                # 直接重连可能先播放加载动画。期间只等新画面，不重复点团本入口。
+                frame = self.wait('menu', self.frame_type.selected_page, watch_return=self._checking_entry,
+                                  timeout=ENTRY_TIMEOUT if self._checking_entry else 16)
+            if frame.page != 'menu':
+                return frame
+            try:
+                return self.choose_raid(frame)
+            except _ShortRaidMenu as error:
+                highest = error.frame.raid_menu.highest
+                checks = checks + 1 if highest == last_highest else 1
+                last_highest = highest
+                check_execution()
+                if checks >= MISSING_LEVEL_CHECKS:
+                    raise RaidLevelMissing(
+                        f'连续 {checks} 轮确认团本列表只显示至 {highest} 级，'
+                        f'没有 {self.level} 级「{self.name}」挑战选项，任务已停止。'
+                    ) from None
+                self.progress(0, '团本列表仅显示至 %d 级，未找到 %d 级「%s」，从奖励卡重进复查（%d/%d）',
+                              highest, self.level, self.name, checks, MISSING_LEVEL_CHECKS - 1)
+                self.return_home(error.frame)
+            frame = self.wait('home')
 
     def _other_raid_menu(self, frame):
         """只在无遮挡、明确高亮了其他副本时允许选关。"""
@@ -293,6 +317,7 @@ class TeamRaid:
         while frame.page == 'menu':
             menu = self._other_raid_menu(frame)
             active = None
+            verify_short = False
             if menu:
                 # 切换后原副本的「正在挑战中」会消失。连续两帧确认后保留原选择。
                 if self._checking_entry:
@@ -312,7 +337,15 @@ class TeamRaid:
                     previous = None
                     frame = self.wait(self.frame_type.selected_page, selection_menu=menu, watch_return=True)
                     continue
-                if (menu, active) == previous:
+                # 只有正式首开才会因缺少等级退出。续战和补领奖励不能改判为未解锁。
+                verify_short = not active and self.formal and not self._resume_only and not self._outcome
+                if verify_short and not frame.has('tickets'):
+                    # 列表可能仍在加载。两张图均须有挑战券栏，复核图走独立截图。
+                    menu = None
+                    verify_short = False
+                elif (menu, active) == previous:
+                    if verify_short:
+                        raise _ShortRaidMenu(frame, '未在列表中显示')
                     if not active:
                         raise RaidUnavailable(frame, '未在列表中显示')
                     LOGGER.info('已确认%s正在挑战中，停止切换到%s', active, self.name)
@@ -320,8 +353,9 @@ class TeamRaid:
             if self.clock() >= end:
                 raise VisualError(f'{self.name}未能确认团本列表，停止点击')
             previous = menu, active
-            self.pause(.9)
-            frame = self.wait('menu', self.frame_type.selected_page, timeout=end - self.clock())
+            self.pause(SELECTION_STABLE_SECONDS if verify_short else .9)
+            frame = self.wait('menu', self.frame_type.selected_page, timeout=end - self.clock(),
+                              force_adb=verify_short)
         return frame
 
     def return_home(self, frame):
@@ -922,6 +956,12 @@ class TeamRaid:
                         retry = True
                         self._resume_only = True
                         self.progress(0, '%s，返回主页后从奖励卡重新核对原挑战', error)
+                        self.return_home(error.frame)
+                        self.pause(3)
+                        continue
+                    if self.formal and not self._resume_only and error.frame.page == self.frame_type.selected_page:
+                        # 已选中却没弹出确认框，不能当作选项缺失。重新进入后再核实是否已开启。
+                        self.progress(0, '%s已选中，未确认开启挑战，返回主页从奖励卡重进', self.name)
                         self.return_home(error.frame)
                         self.pause(3)
                         continue

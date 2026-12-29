@@ -5,17 +5,20 @@ import pytest
 
 from naruto_daily.common.execution import DailyDeadlineExceeded, execution_scope
 from naruto_daily.common.visual import VisualError
+from naruto_team_raid import RaidLevelMissing
 from naruto_team_raid.limbo.raid import LimboRaid
-from naruto_team_raid.shinobi_war.raid import WarPractice
-from naruto_team_raid.tailed_beasts.raid import BeastPractice
+from naruto_team_raid.shinobi_war.raid import WarPractice, WarRaid
+from naruto_team_raid.tailed_beasts.raid import BeastPractice, BeastRaid
 from naruto_team_raid.ten_tails.raid import Raid
 from naruto_team_raid.vision import ORIGINS, RaidMenu
+from test_squad_practice import named_home
 from test_ten_tails import Device, dialog, final_reward, hall, home_screen, menu, picture
 
 
 ROWS = {110: 'pain_selected', 130: 'war_selected', 140: 'beast_selected',
         150: 'selected', 160: 'limbo_selected'}
 BACK = [(167, 1021), (1857, 51)]
+REWARDS = [(1845, 537), (1132, 657)]
 
 
 def listing(cls, highest, selected=110):
@@ -33,28 +36,90 @@ def listing(cls, highest, selected=110):
 
 def raid(cls, *frames):
     device = Device(*frames)
-    options = {'difficulty': '修罗'} if cls in (WarPractice, BeastPractice) else {}
+    options = {'difficulty': '修罗'} if issubclass(cls, (WarRaid, BeastRaid)) else {}
     task = cls(device, lambda: device.time, device.sleep, **options)
     task.member = object()
     task.frame = device.frame
     return task
 
 
-@pytest.mark.parametrize('cls,highest,practice', [
-    (WarPractice, 110, True), (BeastPractice, 130, True),
-    (Raid, 130, False), (Raid, 140, True), (LimboRaid, 130, True), (LimboRaid, 150, False),
+@pytest.mark.parametrize('cls,highest', [
+    (WarPractice, 110), (BeastPractice, 130), (Raid, 140), (LimboRaid, 130),
 ])
-def test_missing_raid_exits_without_tapping_a_row_or_spending(cls, highest, practice, caplog):
+def test_missing_practice_raid_exits_without_tapping_a_row_or_spending(cls, highest, caplog):
     view = listing(cls, highest)
     assert view.raid_menu == RaidMenu(110, highest)
     task = raid(cls, view, listing(cls, highest), hall(), home_screen())
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
-        assert task.run(180, practice=practice) == 'skipped'
+        assert task.run(180, practice=True) == 'skipped'
     assert task.client.taps == BACK
     record, = [r for r in caplog.records if '跳过本次团本' in r.getMessage()]
     assert (record.action_index, record.action_total) == (0, task.final_step)
     assert task.name + '未在列表中显示' in record.getMessage()
     assert f'{task.level} 级' in record.getMessage()
+
+
+@pytest.mark.parametrize('cls,highest', [(WarRaid, 110), (BeastRaid, 130), (Raid, 130), (LimboRaid, 150)])
+def test_missing_level_fails_only_after_three_separate_verified_visits(cls, highest, caplog):
+    short = listing(cls, highest)
+    home = named_home()
+    visit = [home] * (2 if cls in (WarRaid, BeastRaid) else 1) + [short, short]
+    task = raid(cls, *visit, hall(), home, *visit, hall(), home, *visit)
+    task.member = None
+    with caplog.at_level(logging.INFO, logger='naruto_daily'), pytest.raises(RaidLevelMissing) as error:
+        task.run(180, practice=False)
+    assert f'{cls.level} 级「{cls.name}」' in str(error.value)
+    assert f'只显示至 {highest} 级' in str(error.value)
+    assert task.client.taps == REWARDS + (BACK + REWARDS) * 2
+    assert caplog.text.count('从奖励卡重进复查') == 2
+    assert '跳过本次团本' not in caplog.text
+
+
+@pytest.mark.parametrize('highest', [(130,), (130, 130), (130, 130, 140, 140)])
+def test_target_appearing_on_a_retry_keeps_first_entry_and_different_lists_do_not_accumulate(highest):
+    frames = []
+    for level in highest:
+        short = listing(Raid, level)
+        frames.extend([short, short, hall(), home_screen(), home_screen()])
+    chosen = menu('one')
+    task = raid(Raid, *frames, listing(Raid, 160), chosen)
+    task.member = None
+    task.formal = task._checking_entry = True
+    with execution_scope(80, clock=task.clock, sleep=task.sleep):
+        assert task.select(task.frame()) is chosen
+    assert task.client.taps == (BACK + REWARDS) * len(highest) + [(247, 637)]
+    assert not task._resume_only
+
+
+def test_missing_level_requires_fresh_capture_and_does_not_trust_a_stalled_native_list(monkeypatch):
+    short = listing(Raid, 130)
+    chosen = menu('one')
+    task = raid(Raid)
+    task.formal = task._checking_entry = True
+    task._read_frame = object()
+    task.frame = lambda: short if not task.client.taps else chosen
+    reads = []
+
+    def capture(client):
+        reads.append(task.clock())
+        return listing(Raid, 160)
+
+    monkeypatch.setattr(task.frame_type, 'capture', staticmethod(capture))
+    assert task.select(short) is chosen
+    assert reads == [3]
+    assert task.client.taps == [(247, 637)]
+
+
+def test_incomplete_short_list_never_counts_or_extends_the_task_deadline():
+    short = listing(Raid, 130)
+    x, y = ORIGINS['tickets']
+    short.mask[y:y + 45, x:x + 150] = 0
+    assert not short.has('tickets') and short.raid_menu == RaidMenu(110, 130)
+    task = raid(Raid)
+    task.frame = lambda: short
+    with pytest.raises(DailyDeadlineExceeded), execution_scope(50, clock=task.clock, sleep=task.sleep):
+        task.run(180, practice=False)
+    assert not task.client.taps
 
 
 @pytest.mark.parametrize('selected', [110, 130, 140, 160])
@@ -85,17 +150,29 @@ def test_incomplete_rows_and_popups_do_not_prove_unavailability():
     assert not task.client.taps
 
 
-@pytest.mark.parametrize('selected,practice,reason,point', [
-    (110, True, '未能选中', (247, 637)), (150, False, '未能开启挑战', (1693, 900)),
+@pytest.mark.parametrize('selected,reason,point', [
+    (110, '未能选中', (247, 637)), (150, '未能开启挑战', (1693, 900)),
 ])
-def test_practice_selection_and_new_challenge_never_repeat_input(selected, practice, reason, point, caplog):
+def test_practice_selection_and_new_challenge_never_repeat_input(selected, reason, point, caplog):
     view = listing(Raid, 160, selected)
     task = raid(Raid, hall(), home_screen())
     task.frame = lambda: task.client.frame() if BACK[0] in task.client.taps else view
     with caplog.at_level(logging.INFO, logger='naruto_daily'):
-        assert task.run(180, practice=practice) == 'skipped'
+        assert task.run(180, practice=True) == 'skipped'
     assert reason in caplog.text and '等级不足' not in caplog.text
     assert task.client.taps == [point, *BACK]
+
+
+def test_unresponsive_challenge_with_selected_level_reopens_without_duplicate_payment(caplog):
+    chosen, home = listing(Raid, 160, 150), home_screen()
+    task = raid(Raid, hall(), home, home, menu('active'), final_reward(), picture('completed'), hall(), home)
+    task.member = None
+    task.frame = lambda: task.client.frame() if BACK[0] in task.client.taps else chosen
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert task.run(180, practice=False) == 'claimed'
+    assert task.client.taps[:6] == [(1693, 900), *BACK, *REWARDS, (1693, 900)]
+    assert (780, 680) not in task.client.taps
+    assert '未确认开启挑战' in caplog.text and '解锁' not in caplog.text
 
 
 @pytest.mark.parametrize('missed', [1, 2, 3])

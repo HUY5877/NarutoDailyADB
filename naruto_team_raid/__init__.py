@@ -9,3 +9,7 @@ class RaidLoginChoiceRequired(RuntimeError):
 
 class RaidGameExited(RuntimeError):
     """两次确认游戏主进程已退出，不能继续用当前画面操作。"""
+
+
+class RaidLevelMissing(RuntimeError):
+    """首次进本多轮核对后，选关列表仍未显示申请的等级。"""
