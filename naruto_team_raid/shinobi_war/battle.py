@@ -58,9 +58,25 @@ def _swords_summon(frame, *, allow_wide=False):
     return found
 
 
+def _covered_upper_spawn(frame, target):
+    """西瓜山开场，前排队友可能先挡住上排青圈的中段，随后完全盖住它。"""
+    if target[0] < 925 or target[1] < 600 or brothers_banner(frame):
+        return
+    feet = small_player_feet(frame, .30)
+    if not feet or not (350 <= feet[0] <= 470 and 510 <= feet[1] <= 550):
+        return
+    x, y = feet
+    ring = player_glow(frame.hsv[y-31:y+32, x-70:x+71])
+    if (cv2.countNonZero(ring[:, 45:96]) > 24
+            or min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:])) < 135):
+        return
+    if all(RaidMember._bar_at(frame, row) == (row, 0) for row in (433, 480)):
+        return approach(feet, target)
+
+
 def swords_entry(frame, elapsed, last_move):
     """只在全队尚未出伤、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
-    if (not 1.12 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
+    if (not .90 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
             or frame.has('war_charge', .78)):
         return
     first = RaidMember._bar_at(frame, 386)
@@ -76,6 +92,13 @@ def swords_entry(frame, elapsed, last_move):
     # 首步后光柱可能和已经出场的首领重叠，不能因为宽光柱而延迟出招。
     target = _swords_summon(frame, allow_wide=last_move is None and elapsed < 1.8)
     if not target:
+        return
+    # 只在首次走位前、三行明确为零时，趁两侧青弧仍可见优先按上排位置靠近。
+    if last_move is None and elapsed < 1.8 and first == (386, 0):
+        move = _covered_upper_spawn(frame, target)
+        if move:
+            return move
+    if elapsed < 1.12:
         return
     feet = verified_squad_feet(frame)
     if (feet and feet[0] > 580 and last_move is None and elapsed < 1.8

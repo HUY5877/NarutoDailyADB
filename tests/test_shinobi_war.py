@@ -1868,6 +1868,41 @@ def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
         assert _swords_summon(f, allow_wide=True) is None
 
 
+@pytest.mark.parametrize('case', [
+    'clear', 'early', 'moved', 'banner', 'impact', 'charge', 'inactive', 'missing', 'teammate',
+    'last_hit', 'dim', 'left_only', 'right_only', 'solid', 'lower', 'near', 'empty',
+])
+def test_upper_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(case):
+    from naruto_team_raid.shinobi_war.battle import swords_entry
+
+    f = summons_at(800 if case == 'near' else 1015, bottom=628, feet=None, case=case)
+    for y in (433, 480):
+        if y != 433 or case != 'missing':
+            f.mask[y+2:y+21, 169:220] = markers()['zero_damage']
+    if case == 'last_hit':
+        f.bgr[507:514, 32:48] = (17, 91, 223)
+    if case == 'banner':
+        f.hsv[290:398, 290:1110] = (15, 188, 229)
+        f.hsv[398:464, 290:1110] = (0, 0, 235)
+    y = 617 if case == 'lower' else 538
+    cyan = (92, 170, 135 if case == 'dim' else 244)
+    cv2.ellipse(f.hsv, (402, y), (62, 20), 0, 0, 360, cyan, 8)
+    # 队友的衣袍遮住了中段，只能看见本号青圈两侧。
+    if case != 'solid':
+        f.hsv[y-28:y+29, 369:436] = 0
+    if case == 'left_only':
+        f.hsv[y-28:y+29, 402:475] = 0
+    if case == 'right_only':
+        f.hsv[y-28:y+29, 328:402] = 0
+    move = swords_entry(f, .85 if case == 'early' else .93, .8 if case == 'moved' else None)
+    if case == 'clear':
+        assert move and move[0] > 550 and 870 < move[1] < 927 and 900 < move[2] <= 1050
+        assert SquadBattle(130, phase=2).step(f, .93, (386, 0)) == move
+        assert swords_entry(f, 1.39, None) == move
+    else:
+        assert move is None
+
+
 def test_swords_entry_approaches_current_summon_before_casting():
     from naruto_team_raid.shinobi_war.battle import _swords_summon
 
