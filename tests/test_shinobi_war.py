@@ -1872,7 +1872,8 @@ def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
     'clear', 'early', 'moved', 'banner', 'impact', 'charge', 'inactive', 'missing', 'teammate',
     'last_hit', 'dim', 'left_only', 'right_only', 'solid', 'lower', 'near', 'empty',
 ])
-def test_upper_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(case):
+@pytest.mark.parametrize('lane', [538, 578])
+def test_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(case, lane):
     from naruto_team_raid.shinobi_war.battle import swords_entry
 
     f = summons_at(800 if case == 'near' else 1015, bottom=628, feet=None, case=case)
@@ -1884,7 +1885,7 @@ def test_upper_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(c
     if case == 'banner':
         f.hsv[290:398, 290:1110] = (15, 188, 229)
         f.hsv[398:464, 290:1110] = (0, 0, 235)
-    y = 617 if case == 'lower' else 538
+    y = 617 if case == 'lower' else lane
     cyan = (92, 170, 135 if case == 'dim' else 244)
     cv2.ellipse(f.hsv, (402, y), (62, 20), 0, 0, 360, cyan, 8)
     # 队友的衣袍遮住了中段，只能看见本号青圈两侧。
@@ -1896,11 +1897,31 @@ def test_upper_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(c
         f.hsv[y-28:y+29, 328:402] = 0
     move = swords_entry(f, .85 if case == 'early' else .93, .8 if case == 'moved' else None)
     if case == 'clear':
-        assert move and move[0] > 550 and 870 < move[1] < 927 and 900 < move[2] <= 1050
+        assert move and move[0] > 550 and 900 < move[2] <= 1050
+        low, high = (870, 927) if lane == 538 else (846, 870)
+        assert low < move[1] < high
         assert SquadBattle(130, phase=2).step(f, .93, (386, 0)) == move
         assert swords_entry(f, 1.39, None) == move
     else:
         assert move is None
+
+
+@pytest.mark.parametrize('case', ['strike', 'pink', 'mirrored', 'small', 'solid', 'high', 'dull', 'charge'])
+def test_swords_attack_when_red_strike_appears_before_summon_fades(case):
+    f = summons_at(724, bottom=653, feet=None, case=case)
+    mark = np.array([(0, 30), (82, 0), (98, 0), (42, 30), (64, 45), (35, 45)], np.int32)
+    if case == 'small':
+        mark //= 2
+    if case == 'mirrored':
+        mark[:, 0] = 98 - mark[:, 0]
+    if case == 'solid':
+        mark = np.array([(0, 0), (0, 45), (98, 45), (98, 0)], np.int32)
+    mark += (418, 340 if case == 'high' else 545)
+    cv2.fillPoly(f.hsv, [mark], (177 if case == 'pink' else 3, 155, 85 if case == 'dull' else 224))
+    fight = SquadBattle(130, phase=2)
+    fight.last_move = 1.16
+    action = fight.step(f, 3.1, (386, 0))
+    assert action == (None if case in ('strike', 'pink') else 'wait')
 
 
 def test_swords_entry_approaches_current_summon_before_casting():

@@ -58,20 +58,43 @@ def _swords_summon(frame, *, allow_wide=False):
     return found
 
 
-def _covered_upper_spawn(frame, target):
-    """西瓜山开场，前排队友可能先挡住上排青圈的中段，随后完全盖住它。"""
+def _covered_swords_spawn(frame, target):
+    """忍刀战开场，队友可能先挡住上排或中排青圈的中段，随后完全盖住它。"""
     if target[0] < 925 or target[1] < 600 or brothers_banner(frame):
         return
     feet = small_player_feet(frame, .30)
-    if not feet or not (350 <= feet[0] <= 470 and 510 <= feet[1] <= 550):
+    if not feet or not 350 <= feet[0] <= 470:
         return
     x, y = feet
+    if not (510 <= y <= 550 or 565 <= y <= 590):
+        return
     ring = player_glow(frame.hsv[y-31:y+32, x-70:x+71])
     if (cv2.countNonZero(ring[:, 45:96]) > 24
             or min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:])) < 135):
         return
     if all(RaidMember._bar_at(frame, row) == (row, 0) for row in (433, 480)):
         return approach(feet, target)
+
+
+def _swords_strike(frame, target):
+    """再不斩现身时蓝光尚未消失。光柱左侧地面出现向左的红色折角后即可出招。"""
+    x, y = target
+    ground = frame.hsv[y-160:y+20, x-390:x-110]
+    red = cv2.inRange(ground, (0, 75, 130), (9, 255, 255))
+    red |= cv2.inRange(ground, (173, 75, 130), (179, 255, 255))
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(red)
+    for index, (left, top, w, h, area) in enumerate(stats[1:], 1):
+        if not (66 <= w <= 140 and 32 <= h <= 70 and 1.6 * h <= w <= 2.8 * h
+                and .22 * w * h <= area <= .54 * w * h):
+            continue
+        # 尖端在左下，长边向右上延伸，短边折回。排除横带、衣服和反向的亮边。
+        mark = labels[top:top+h, left:left+w] == index
+        edge = np.argmax(mark, axis=1)
+        tip = int(np.argmin(edge))
+        if (.45 * h < tip < .8 * h and edge[h // 8] > .5 * w and edge[7 * h // 8] > .14 * w
+                and not mark[tip, 3 * w // 5:].any()):
+            return True
+    return False
 
 
 def swords_entry(frame, elapsed, last_move):
@@ -93,9 +116,11 @@ def swords_entry(frame, elapsed, last_move):
     target = _swords_summon(frame, allow_wide=last_move is None and elapsed < 1.8)
     if not target:
         return
-    # 只在首次走位前、三行明确为零时，趁两侧青弧仍可见优先按上排位置靠近。
+    if last_move is not None and elapsed >= 1.8 and _swords_strike(frame, target):
+        return
+    # 只在首次走位前、三行明确为零时，趁两侧青弧仍可见按出生位置靠近。
     if last_move is None and elapsed < 1.8 and first == (386, 0):
-        move = _covered_upper_spawn(frame, target)
+        move = _covered_swords_spawn(frame, target)
         if move:
             return move
     if elapsed < 1.12:
