@@ -5,12 +5,14 @@ from naruto_daily.common.execution import check_execution, stage_timeout
 from naruto_daily.common.visual import VisualError
 
 LOGGER = logging.getLogger('naruto_daily')
+COMPLETED_CLOSE = (1150, 620)
 
 
 def read_missions(raid, frame, *, settling=False, matching=False):
     """先处理可领行，再关空面板。每次输入后重新截图，不沿用上一帧的按钮。"""
     pressed = set()
     bulk = False
+    dismiss_after = 0
     close_after = 0
     close_delay = 3
     claim_delay = 16
@@ -20,7 +22,7 @@ def read_missions(raid, frame, *, settling=False, matching=False):
         frame = raid.dismiss_collection(frame)
         now = raid.clock()
         page = frame.page
-        if page == 'completed' and (settling or pressed):
+        if page == 'completed' and settling:
             return frame
         if not settling:
             if page in ('teams', 'expired_room', *raid.entry):
@@ -56,6 +58,11 @@ def read_missions(raid, frame, *, settling=False, matching=False):
             bulk = True
             LOGGER.info('%s确认一键领取当前可用奖励', raid.name)
             raid.tap(585, 510, delay=.5)
+        elif page == 'completed' and pressed and now >= dismiss_after:
+            # 阶段领奖也可能出现完成提示。只关提示，让下一帧决定是否继续匹配原挑战。
+            LOGGER.info('%s阶段领奖后未确认通关，关闭提示继续原挑战', raid.name)
+            dismiss_after = now + 5
+            raid.tap(*COMPLETED_CLOSE, delay=1.2)
         elif page == 'missions':
             claims = frame.claims if (raid.formal or settling) else {}
             if claims and not bulk and pressed.isdisjoint(claims):

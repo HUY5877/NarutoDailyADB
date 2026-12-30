@@ -12,7 +12,7 @@ from naruto_team_raid.limbo.raid import LimboRaid
 from naruto_team_raid.settlement import settlement_reporting
 from naruto_team_raid.ten_tails.raid import Raid
 from test_limbo import stamp
-from test_limbo_raid import lobby as limbo_lobby, mission, selected
+from test_limbo_raid import fight, lobby as limbo_lobby, mission, screen, selected
 from test_squad_practice import lobby as squad_lobby, setup_raid
 from test_team_raid_formal import SHURA, active, missions
 from test_ten_tails import (Device, combat, dialog, final_reward, hall, home_screen, lobby, member, menu,
@@ -64,6 +64,40 @@ def test_claim_two_stages_then_match_and_only_finish_on_final_reward(cls, bulk):
     assert r.client.taps == [CHALLENGE, FIRST, BULK if bulk else SECOND, CLOSE, MATCH,
                              LAST, (1533, 827), (1857, 51)]
     assert not sent and not r.client.moves
+
+
+@pytest.mark.parametrize('cls', [Raid, LimboRaid, *SHURA])
+def test_stage_completion_popup_does_not_end_challenge_before_matching(cls, caplog):
+    stage, final = panel(1, cls=cls), panel(3, cls=cls)
+    done = picture('completed')
+    r = start(cls, stage, picture('claim_dialog', 'collect'), done, done,
+              teams(cls), final, final, done, hall(), home_screen())
+    with caplog.at_level(logging.INFO, logger='naruto_daily'):
+        assert r.run(360, practice=False) == 'claimed'
+    assert r.client.taps == [CHALLENGE, FIRST, BULK, (1533, 827), MATCH, LAST, (1533, 827), (1857, 51)]
+    steps = [record.action_index for record in caplog.records if hasattr(record, 'action_index')]
+    assert steps.index(1) < steps.index(r.final_step)
+
+
+def test_stage_completion_back_to_hall_resumes_original_limbo_challenge():
+    home, done = home_screen(), picture('completed')
+    attack, won = fight(), screen('limbo_result', 'clear_time', 'back')
+    r = start(LimboRaid, panel(1, cls=LimboRaid), picture('claim_dialog', 'collect'), done,
+              hall(), home, home, selected('active'), limbo_lobby(), member(), screen('skip'),
+              attack, attack, won, won, panel(3, cls=LimboRaid), done, hall(), home)
+    sent = []
+    with settlement_reporting(sent.append):
+        assert r.run(360, practice=False) == 'cleared'
+    assert r.client.skills > 0 and len(sent) == 1
+    assert r.client.taps == [CHALLENGE, FIRST, BULK, (1533, 827), (1857, 51), (1845, 537), (1132, 657),
+                             CHALLENGE, MATCH, (173, 1021), LAST, (1533, 827), (1857, 51)]
+
+
+def test_bulk_claim_with_visible_final_row_still_finishes_without_matching():
+    r = start(LimboRaid, panel(1, 2, 3, cls=LimboRaid), picture('claim_dialog', 'collect'),
+              picture('completed'), hall(), home_screen())
+    assert r.run(360, practice=False) == 'claimed'
+    assert r.client.taps == [CHALLENGE, FIRST, BULK, (1533, 827), (1857, 51)]
 
 
 @pytest.mark.parametrize('when', ['before', 'late', 'return'])
