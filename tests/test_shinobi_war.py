@@ -2924,6 +2924,61 @@ def test_final_retry_respects_visible_plate_stability_and_dialogs():
         assert select(covered_final_map(prompt), 3, 1, stable_frames=8) is None
 
 
+def shifted_beast_plate(x=462, *, tails=True, body=True, dy=0, obscure=False):
+    image = covered_final_map(tails=tails, body=body, crowd=False).bgr
+    marker = markers()['war_beast']
+    h = 48
+    image[84+dy:84+dy+h, x-24:x+24] = marker[:h, :, None] * 255
+    if obscure:
+        image[84+dy:114+dy, x-24:x+24] = 0
+    return Frame(image)
+
+
+def test_final_retry_checks_top_of_left_plate_when_only_bottom_is_obscured():
+    from naruto_team_raid.squad import plate_score
+    f = shifted_beast_plate()
+    assert .40 < plate_score(f, 'war_beast')[0] < .52
+    assert select(f, 2, 0, stable_frames=3) == ('金角尾兽化', (735, 152))
+    assert select(f, 2, 1, stable_frames=8) == ('金角尾兽化', (462, 164))
+    assert select(f, 2, 1, stable_frames=2) is None
+
+
+@pytest.mark.parametrize('case', [{'tails': False}, {'body': False}, {'x': 258}, {'dy': 15}, {'obscure': True}])
+def test_final_partial_plate_needs_visible_top_position_and_both_red_regions(case):
+    assert select(shifted_beast_plate(**case), 2, 1, stable_frames=8) == ('金角尾兽化', (735, 152))
+
+
+def waiting_for_war_result(dx=0, dy=0, *, missing=None):
+    image = select_map(4, 'kinkaku_beast', 'war_beast')
+    red = (21, 35, 210)
+    for i in range(6):
+        if missing == 'text' and i == 4:
+            continue
+        x, y = 602 + i*38 + dx, 121 + dy
+        image[y:y+38, x:x+36] = red
+        if missing != 'rim':
+            image[y+2:y+36, x+5:x+31:3] = (207, 220, 249)
+    for i in range(3):
+        x, y = 839 + dx + 10*i, 143 + dy
+        if missing == 'dot' and i == 2:
+            continue
+        image[y-5:y+5, x-5:x+5] = (204, 214, 250)
+        image[y-2:y+2, x-2:x+2] = red
+    return Frame(image)
+
+
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-2, 1), (2, -2)])
+def test_final_map_waits_for_result_even_with_attempts_and_visible_plate(dx, dy):
+    f = waiting_for_war_result(dx, dy)
+    assert all(select(f, 2, i, stable_frames=12) is None for i in range(3))
+
+
+@pytest.mark.parametrize('missing', ['text', 'rim', 'dot'])
+def test_red_tails_or_other_red_text_do_not_imply_settlement(missing):
+    f = waiting_for_war_result(missing=missing)
+    assert select(f, 2, 1, stable_frames=8) == ('金角尾兽化', (735, 164))
+
+
 def final_challenge_map(*, plate=True, dx=0, dy=0):
     labels = ('squad_switch', 'squad_stats', 'squad_column', 'kinkaku_beast')
     image = select_map(4, *labels, *(['war_beast'] if plate else []))

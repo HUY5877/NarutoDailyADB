@@ -237,15 +237,44 @@ def _brothers(frame, status, squad, attempt, support):
     return '找金银角', (35 if left else 603, 826, 970)
 
 
-def _covered_beast_left(frame):
+def _beast_settling(frame):
+    """胜利后地图还会停留几秒。核对「等待副本结算」的白边红字和末尾三个点。"""
+    white = cv2.inRange(frame.bgr[114:173, 574:877], (130, 143, 193), (255, 255, 255))
+    if cv2.countNonZero(white[21:37, 258:294]) < 120:
+        return False
+    band = frame.hsv[114:173, 574:877]
+    red = cv2.inRange(band, (0, 120, 145), (9, 255, 255))
+    red |= cv2.inRange(band, (168, 120, 145), (179, 255, 255))
+    dots = cv2.connectedComponentsWithStats(red[17:41, 255:296])[2][1:]
+    centers = sorted((x + w//2, y + h//2) for x, y, w, h, size in dots.tolist()
+                     if 3 <= w <= 7 and 3 <= h <= 7 and 10 <= size <= 37)
+    if len(centers) != 3 or any(abs(x - 10*i) > 2 or abs(y - 12) > 2
+                                for i, (x, y) in enumerate(centers, 1)):
+        return False
+    return all(cv2.countNonZero(red[6:47, x:x+38]) >= 460
+               and cv2.countNonZero(white[6:47, x:x+38]) >= 210 for x in range(27, 242, 38))
+
+
+def _covered_beast_left(frame, score, point):
     """镜头偏右时，左边人群上方露出红尾，下方仍能看到尾兽身体。"""
     red = cv2.inRange(frame.hsv[:320, :520], (0, 145, 100), (9, 255, 255))
     if cv2.countNonZero(red[:78, 345:510]) < 4500 or cv2.countNonZero(red[166:314, 260:425]) < 4500:
-        return False
+        return
+    # 有时仅名牌下半部被称号盖住。复核上端文字后点原牌，不依赖人群密度。
+    x, y = point
+    label = markers()['war_beast']
+    h, w = label.shape
+    top, start = y - h//2, x - w//2
+    if score >= .40 and 414 <= x <= 535 and abs(top - ORIGINS['war_beast'][1]) <= 5:
+        head = label[:48]
+        area = frame.mask[top:top+48, start:start+w]
+        if cv2.matchTemplate(area, head, cv2.TM_CCOEFF_NORMED)[0, 0] >= .80:
+            return point
     # 还要有密集的称号遮住左边入口。中央也被遮住时，不能确定入口偏向哪边。
     left = cv2.countNonZero(frame.mask[109:258, 367:603])
     center = cv2.countNonZero(frame.mask[109:258, 617:853])
-    return left >= 9000 and left > 2 * center
+    if left >= 9000 and left > 2 * center:
+        return 485, 149
 
 
 def select(frame, squad, attempt, *, support=0, stable_frames=0):
@@ -260,13 +289,15 @@ def select(frame, squad, attempt, *, support=0, stable_frames=0):
         if status and not (status[2] == 0 and stable_frames < 4):
             return _brothers(frame, status, squad, attempt, support)
     if phase == 4 and transformed(frame):
-        if _attempts_exhausted(frame):
+        if _attempts_exhausted(frame) or _beast_settling(frame):
             return None
-        target = plate(frame, 'war_beast', .52)
-        if target:
+        score, target = plate_score(frame, 'war_beast')
+        if score >= .52:
             return '金角尾兽化', target
         if stable_frames >= 3:
             # 先试中央。仍在地图且左侧入口被挡时才改点，避免反复点同一个空位。
-            if attempt % 2 and _covered_beast_left(frame):
-                return '金角尾兽化', (485, 149)
+            if attempt % 2:
+                left = _covered_beast_left(frame, score, target)
+                if left:
+                    return '金角尾兽化', left
             return '金角尾兽化', (735, 152)
