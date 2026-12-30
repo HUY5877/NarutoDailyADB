@@ -436,9 +436,10 @@ def test_very_short_damage_requires_a_solid_start_and_nonzero_text(member, start
 
 @pytest.mark.parametrize('width', [2, 3])
 @pytest.mark.parametrize('shift', [0, 4])
-def test_sub_percent_damage_at_the_left_edge_needs_visible_text(member, width, shift):
+@pytest.mark.parametrize('row', [433, 480])
+def test_sub_percent_damage_at_the_left_edge_needs_visible_text(member, width, shift, row):
     image = blank()
-    stamp(image, member.tally, 31, 481)
+    stamp(image, member.tally, 31, row + 1)
     digits = markers()['zero_damage'].copy()
     # 低于 1% 时只剩条头。保留“0.”和百分号，画出两个不同于 0 的小数位。
     digits[:, 16:36] = 0
@@ -447,11 +448,47 @@ def test_sub_percent_damage_at_the_left_edge_needs_visible_text(member, width, s
         cv2.line(digits, (x+8, 4), (x+3, 15), 1, 2)
     if shift:
         digits[:, :20] = np.pad(digits[:, :16], ((0, 0), (4, 0)))
-    stamp(image, digits * 255, 169, 482)
-    image[506:515, 30:30+width] = (18, 83, 224)
+    stamp(image, digits * 255, 169, row + 2)
+    image[row+26:row+35, 30:30+width] = (18, 83, 224)
+    if row == 433:
+        image[row+26:row+30, 29] = (18, 83, 224)
     frame = Frame(image)
     frame.attack_button = True
-    assert member.damage_bar(frame) == (480, 1)
+    assert member.damage_bar(frame) == (row, 1)
+
+
+@pytest.mark.parametrize('column', [9, 12])
+@pytest.mark.parametrize('case', ['visible', 'no_dot', 'no_top', 'short', 'wide', 'no_head', 'flash'])
+def test_one_percent_prefix_requires_dot_stem_and_solid_bar_start(member, column, case):
+    image = blank()
+    stamp(image, member.tally, 31, 434)
+    digits = markers()['zero_damage'].copy()
+    # 1.05 和 1.15 的整数位位置不同。保留末位 5，第一位小数按实际宽度排布。
+    digits[:, :16] = 0
+    if column == 12:
+        digits[:, 16:26] = 0
+        digits[3:5, 21:26] = 1
+        digits[5:16, 23:26] = 1
+    digits[:, 26:36] = 0
+    digits[3:5, 27:36] = digits[8:10, 27:35] = digits[14:16, 27:35] = 1
+    digits[5:8, 27:30] = digits[10:14, 33:36] = 1
+    digits[3:16, column:column+3] = 1
+    if case != 'no_dot':
+        digits[14:16, column+4:column+7] = 1
+    if case != 'no_top':
+        digits[3:5, column-2:column+2] = 1
+    if case == 'short':
+        digits[8:13, column:column+3] = 0
+    if case == 'wide':
+        digits[6:14, column-2:column+5] = 1
+    stamp(image, digits * 255, 169, 435)
+    start = 32 if case == 'no_head' else 30
+    image[459:467, start:33] = (18, 83, 224)
+    if case == 'flash':
+        image[458:469, 30:33] = (18, 83, 224)
+    f = Frame(image)
+    f.attack_button = True
+    assert member.damage_bar(f) == ((433, 1) if case == 'visible' else None)
 
 
 @pytest.mark.parametrize('case', ['zero', 'blank', 'one_column', 'gap', 'thin', 'offset', 'covered',

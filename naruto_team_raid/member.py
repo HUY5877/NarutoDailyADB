@@ -23,10 +23,20 @@ def _tiny_percentage(digits, zero):
     if score < .82 or abs(x - 8) > 2 or abs(top - 6) > 2:
         return False
     text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]
-    if not any(_match(text[:, dx:dx+16], zero[:, :16])[0] >= .80 for dx in (0, 4)):
-        return False
     # 小数位被遮住时，不能只凭两侧的字形确认非零。
-    return 65 <= cv2.countNonZero(text[2:16, 16:36]) <= 220
+    if not 65 <= cv2.countNonZero(text[2:16, 16:36]) <= 220:
+        return False
+    if any(_match(text[:, dx:dx+16], zero[:, :16])[0] >= .80 for dx in (0, 4)):
+        return True
+    # 第一名占绝大部分输出时，第二名的 1.05% 也只有三列。核对 1 的竖笔、起笔和小数点。
+    for i in (9, 12):
+        if (cv2.countNonZero(text[6:14, i:i+3]) >= 21
+                and cv2.countNonZero(text[6:14, i-2:i]) <= 2
+                and cv2.countNonZero(text[6:14, i+3:i+5]) <= 2
+                and cv2.countNonZero(text[3:5, i-2:i+2]) >= 5
+                and cv2.countNonZero(text[14:17, i+4:i+7]) >= 3):
+            return True
+    return False
 
 
 def player_defeated(frame):
@@ -272,11 +282,11 @@ class RaidMember:
             return y, width
         zero = markers()['zero_damage']
         score, x, top = _match(digits, zero)
-        if y == _DAMAGE_ROWS[-1] and width <= 1 and frame.attack_button:
-            # 末名占比不足 1% 时，橙条可能只落在常规测量范围左侧的两列。
+        if y in _DAMAGE_ROWS[1:] and width <= 1 and frame.attack_button:
+            # 后两名占比很小时，橙条可能只落在常规测量范围左侧的两列。
             # 要求条头和文字同时可信。长度 1 仅表示可见的最短条，不推断精确比例。
             head = _orange_heights(frame.bgr[y+25:y+35, 29:32].astype(np.int16))
-            if head[0] < 4 and np.all(head[1:] >= 7):
+            if head[0] <= 5 and np.all((head[1:] >= 7) & (head[1:] <= 9)):
                 if (not width or heights[0] >= 7) and score < .78 and _tiny_percentage(digits, zero):
                     return y, 1
                 return None
