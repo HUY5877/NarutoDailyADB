@@ -2794,6 +2794,46 @@ def test_transformed_entry_needs_its_portrait_and_confirmed_phase():
     assert select(Frame(select_map(4, 'war_beast')), 2, 0, stable_frames=4) is None
 
 
+def covered_final_map(*extra, tails=True, body=True, crowd=True, middle=False):
+    image = select_map(4, 'kinkaku_beast', 'squad_switch', 'squad_stats', 'squad_column', *extra)
+    if tails:
+        image[6:65, 380:482] = (10, 34, 180)
+    if body:
+        image[186:300, 293:355] = (10, 34, 180)
+    if crowd:
+        image[120:249:2, 375:595] = 255
+    if middle:
+        image[120:249:2, 620:840] = 255
+    return Frame(image)
+
+
+def test_covered_final_boss_rechecks_left_after_center_and_resets_after_battle():
+    captain = SquadCaptain(130, (3, 2), is_captain=True)
+    f = covered_final_map()
+    for t in (0, 1):
+        assert captain.step(f, t, True, 3) is None
+    assert captain.step(f, 2, True, 3) == ('金角尾兽化', (735, 152))
+    assert captain.step(f, 6, True, 3) is None
+    assert captain.step(f, 8, True, 3) == ('金角尾兽化', (485, 149))
+    assert captain.step(f, 14, True, 3) == ('金角尾兽化', (735, 152))
+    captain.battle()
+    for t in (20, 21):
+        assert captain.step(f, t, True, 3) is None
+    assert captain.step(f, 22, True, 3) == ('金角尾兽化', (735, 152))
+
+
+@pytest.mark.parametrize('missing', [{'tails': False}, {'body': False}, {'crowd': False}, {'middle': True}])
+def test_final_retry_requires_both_red_regions_and_localized_obstruction(missing):
+    assert select(covered_final_map(**missing), 3, 1, stable_frames=8) == ('金角尾兽化', (735, 152))
+
+
+def test_final_retry_respects_visible_plate_stability_and_dialogs():
+    assert select(covered_final_map('war_beast'), 3, 1, stable_frames=8) == ('金角尾兽化', (735, 164))
+    assert select(covered_final_map(), 3, 1, stable_frames=2) is None
+    for prompt in ('confirm', 'cancel'):
+        assert select(covered_final_map(prompt), 3, 1, stable_frames=8) is None
+
+
 def final_challenge_map(*, plate=True, dx=0, dy=0):
     labels = ('squad_switch', 'squad_stats', 'squad_column', 'kinkaku_beast')
     image = select_map(4, *labels, *(['war_beast'] if plate else []))
@@ -2814,6 +2854,12 @@ def final_challenge_map(*, plate=True, dx=0, dy=0):
 def test_no_final_challenge_with_zero_team_attempts_even_after_stable_frames(plate, dx, dy):
     f = final_challenge_map(plate=plate, dx=dx, dy=dy)
     assert select(f, 4, 16, stable_frames=99) is None
+
+
+def test_covered_final_boss_never_retries_with_empty_counter():
+    image = covered_final_map().bgr
+    image[79:103, 803:856] = final_challenge_map().bgr[79:103, 803:856]
+    assert select(Frame(image), 3, 1, stable_frames=8) is None
 
 
 @pytest.mark.parametrize('width', [720, 800, 960])

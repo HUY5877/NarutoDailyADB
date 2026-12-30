@@ -60,7 +60,7 @@ class SquadCaptain:
                 self.support += 1
             elif self.last_target in ('金角', '银角'):
                 self.support = 0
-        if self.level == 110 and self.phase == 2:
+        if (self.level, self.phase) in ((110, 2), (130, 4)):
             self.attempt = 0
         self.last_target = self.last_map = None
         self.next_move = 0

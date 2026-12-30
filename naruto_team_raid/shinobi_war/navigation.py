@@ -233,6 +233,17 @@ def _brothers(frame, status, squad, attempt, support):
     return '找金银角', (35 if left else 603, 826, 970)
 
 
+def _covered_beast_left(frame):
+    """镜头偏右时，左边人群上方露出红尾，下方仍能看到尾兽身体。"""
+    red = cv2.inRange(frame.hsv[:320, :520], (0, 145, 100), (9, 255, 255))
+    if cv2.countNonZero(red[:78, 345:510]) < 4500 or cv2.countNonZero(red[166:314, 260:425]) < 4500:
+        return False
+    # 还要有密集的称号遮住左边入口。中央也被遮住时，不能确定入口偏向哪边。
+    left = cv2.countNonZero(frame.mask[109:258, 367:603])
+    center = cv2.countNonZero(frame.mask[109:258, 617:853])
+    return left >= 9000 and left > 2 * center
+
+
 def select(frame, squad, attempt, *, support=0, stable_frames=0):
     """support 只数确实进入过的阿斯玛战，不把地图上的点击次数算进去。"""
     if squad not in (1, 2, 3, 4) or frame.has('confirm') or frame.has('cancel'):
@@ -251,5 +262,7 @@ def select(frame, squad, attempt, *, support=0, stable_frames=0):
         if target:
             return '金角尾兽化', target
         if stable_frames >= 3:
-            # 末战地图只有一个入口。再看两次头像和阶段，确认只是名牌被队员挡住。
+            # 先试中央。仍在地图且左侧入口被挡时才改点，避免反复点同一个空位。
+            if attempt % 2 and _covered_beast_left(frame):
+                return '金角尾兽化', (485, 149)
             return '金角尾兽化', (735, 152)
