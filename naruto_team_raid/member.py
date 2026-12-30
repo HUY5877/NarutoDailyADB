@@ -17,6 +17,18 @@ def _orange_heights(area):
     return np.count_nonzero(orange, axis=0)
 
 
+def _tiny_percentage(digits, zero):
+    # 百分号位置固定，数字 1 较窄，会让“0.”向右移四像素。
+    score, x, top = _match(digits[:, 37:], zero[:, 37:])
+    if score < .82 or abs(x - 8) > 2 or abs(top - 6) > 2:
+        return False
+    text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]
+    if not any(_match(text[:, dx:dx+16], zero[:, :16])[0] >= .80 for dx in (0, 4)):
+        return False
+    # 小数位被遮住时，不能只凭两侧的字形确认非零。
+    return 65 <= cv2.countNonZero(text[2:16, 16:36]) <= 220
+
+
 def player_defeated(frame):
     """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
     red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
@@ -229,6 +241,11 @@ class RaidMember:
         columns = heights >= 4
         width = int(np.count_nonzero(columns))
         if width >= 5 and np.count_nonzero(columns[:4]) >= 2:
+            # 橙色奥义特效会从昵称一直盖到条框下方。正常条头的上下边沿是暗色。
+            if frame.attack_button and np.all(heights[:5] == 10):
+                edge = frame.bgr[y+35:y+36, 32:37].astype(np.int16)
+                if _orange_heights(edge).all():
+                    return None
             # 奥义大字也可能从条尾一直盖到百分号，露出的橙条看似连续。
             # 同时看到大片黑白笔画且百分号消失时，等下一帧，避免把恢复满条当成新伤害。
             if width < 180 and frame.attack_button:
@@ -255,6 +272,14 @@ class RaidMember:
             return y, width
         zero = markers()['zero_damage']
         score, x, top = _match(digits, zero)
+        if y == _DAMAGE_ROWS[-1] and width <= 1 and frame.attack_button:
+            # 末名占比不足 1% 时，橙条可能只落在常规测量范围左侧的两列。
+            # 要求条头和文字同时可信。长度 1 仅表示可见的最短条，不推断精确比例。
+            head = _orange_heights(frame.bgr[y+25:y+35, 29:32].astype(np.int16))
+            if head[0] < 4 and np.all(head[1:] >= 7):
+                if (not width or heights[0] >= 7) and score < .78 and _tiny_percentage(digits, zero):
+                    return y, 1
+                return None
         if width:
             # 占比很低时只有两三列。必须从条头连续填满，排除单点闪光和仍显示 0.00% 的画面。
             if (2 <= width < 5 and np.all(heights[:width] >= 6) and score < .75

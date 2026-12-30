@@ -434,6 +434,71 @@ def test_very_short_damage_requires_a_solid_start_and_nonzero_text(member, start
     assert member.damage_bar(Frame(image)) == ((480, expected) if expected else None)
 
 
+@pytest.mark.parametrize('width', [2, 3])
+@pytest.mark.parametrize('shift', [0, 4])
+def test_sub_percent_damage_at_the_left_edge_needs_visible_text(member, width, shift):
+    image = blank()
+    stamp(image, member.tally, 31, 481)
+    digits = markers()['zero_damage'].copy()
+    # 低于 1% 时只剩条头。保留“0.”和百分号，画出两个不同于 0 的小数位。
+    digits[:, 16:36] = 0
+    for x in (16, 26):
+        cv2.line(digits, (x+1, 4), (x+8, 4), 1, 2)
+        cv2.line(digits, (x+8, 4), (x+3, 15), 1, 2)
+    if shift:
+        digits[:, :20] = np.pad(digits[:, :16], ((0, 0), (4, 0)))
+    stamp(image, digits * 255, 169, 482)
+    image[506:515, 30:30+width] = (18, 83, 224)
+    frame = Frame(image)
+    frame.attack_button = True
+    assert member.damage_bar(frame) == (480, 1)
+
+
+@pytest.mark.parametrize('case', ['zero', 'blank', 'one_column', 'gap', 'thin', 'offset', 'covered',
+                                  'no_percent', 'no_decimal', 'no_prefix', 'shifted_percent'])
+def test_left_edge_alone_never_proves_damage(member, case):
+    image = blank()
+    stamp(image, member.tally, 31, 481)
+    digits = markers()['zero_damage'].copy()
+    if case != 'zero':
+        digits[:, 16:36] = np.fliplr(digits[:, 16:36])
+        digits[6:12, 16:36] = 1
+    if case == 'no_percent':
+        digits[:, 37:] = 0
+    if case == 'no_decimal':
+        digits[:, 16:36] = 0
+    if case == 'no_prefix':
+        digits[:, :16] = 0
+    if case == 'blank':
+        digits[:] = 0
+    stamp(image, digits * 255, 174 if case == 'shifted_percent' else 169, 482)
+    image[506:515, 30:32] = (18, 83, 224)
+    if case == 'one_column':
+        image[506:515, 31] = 0
+    if case == 'gap':
+        image[506:515, 33] = (18, 83, 224)
+    if case == 'thin':
+        image[510:515, 30:32] = 0
+    if case == 'offset':
+        image[506:515, 30] = 0
+        image[506:515, 32] = (18, 83, 224)
+    if case == 'covered':
+        image[500:522, 27:32] = (18, 83, 224)
+    frame = Frame(image)
+    frame.attack_button = True
+    assert member.damage_bar(frame) is None
+
+
+@pytest.mark.parametrize('width', [19, 119, 189])
+def test_orange_skill_across_both_borders_is_not_a_damage_bar(width):
+    image = blank()
+    image[454:475, 28:32+width] = (18, 83, 224)
+    f = Frame(image)
+    f.attack_button = True
+    assert RaidMember._bar_at(f, 433) is None
+    assert RaidMember._bar_at(f, 433, teammate=True) is None
+
+
 @pytest.mark.parametrize('width', [0, 52, 189])
 def test_dimmed_result_checks_the_damage_text_and_bar_together(member, width):
     from naruto_team_raid.vision import ORIGINS
