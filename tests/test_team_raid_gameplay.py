@@ -7,9 +7,10 @@ from naruto_team_raid.vision import ORIGINS, Frame, markers
 from raid_chat_checks import StageMessages, gameplay_selected, ready_to_send
 
 
-def stamp(frame, name, dx=0):
+def stamp(frame, name, dx=0, dy=0):
     x, y = ORIGINS[name]
     x += dx
+    y += dy
     mark = markers()[name]
     h, w = mark.shape
     frame.mask[y:y+h, x:x+w] = mark
@@ -19,12 +20,12 @@ def blank():
     return Frame(np.zeros((810, 1440, 3), dtype=np.uint8))
 
 
-def panel(*, selected=True, typed=True):
+def panel(*, selected=True, typed=True, tab_dy=0):
     frame = blank()
-    stamp(frame, 'gameplay_tab')
+    stamp(frame, 'gameplay_tab', dy=tab_dy)
     stamp(frame, 'send_message')
     if selected:
-        frame.hsv[424:482, 26:125] = (22, 207, 228)
+        frame.hsv[424+tab_dy:482+tab_dy, 26:125] = (22, 207, 228)
     frame.hsv[733:778, 144:436, 2] = 224
     if typed:
         frame.hsv[749:761, 149:195, 2] = 29
@@ -59,20 +60,36 @@ def test_continue_requires_both_completed_prompt_and_button():
     assert not phase_finished(frame)
 
 
-def test_unselected_tab_empty_field_and_blocked_panel():
-    assert not gameplay_selected(panel(selected=False))
-    assert not ready_to_send(panel(selected=False))
-    assert not ready_to_send(panel(typed=False))
-    frame = panel()
+@pytest.mark.parametrize('tab_dy', [-111, 0])
+def test_unselected_tab_empty_field_and_blocked_panel(tab_dy):
+    assert not gameplay_selected(panel(selected=False, tab_dy=tab_dy))
+    assert not ready_to_send(panel(selected=False, tab_dy=tab_dy))
+    assert not ready_to_send(panel(typed=False, tab_dy=tab_dy))
+    frame = panel(tab_dy=tab_dy)
     assert ready_to_send(frame)
     frame.hsv[733:778, 144:436, 2] = 0
     assert not ready_to_send(frame)
     for name in ('cancel', 'confirm'):
-        frame = panel()
+        frame = panel(tab_dy=tab_dy)
         stamp(frame, name)
         assert not ready_to_send(frame)
-    frame = panel()
+    frame = panel(tab_dy=tab_dy)
     frame.mask[729:790, 792:910] = 0
+    assert not ready_to_send(frame)
+
+
+@pytest.mark.parametrize('tab_dy,other_dy', [(-111, 0), (0, -111)])
+def test_gameplay_requires_highlight_on_the_same_tab(tab_dy, other_dy):
+    frame = panel(selected=False, tab_dy=tab_dy)
+    frame.hsv[424+other_dy:482+other_dy, 26:125] = (22, 207, 228)
+    assert not gameplay_selected(frame)
+    assert not ready_to_send(frame)
+
+
+def test_gameplay_rejects_unknown_positions_and_ambiguous_tabs():
+    assert not ready_to_send(panel(tab_dy=-222))
+    frame = panel()
+    stamp(frame, 'gameplay_tab', dy=-111)
     assert not ready_to_send(frame)
 
 
@@ -86,7 +103,7 @@ def test_reconnect_and_stage_changes_share_one_attempt(tmp_path):
 
         assert not match.send_once(phase, panel(typed=False), send)
         assert match.attempted(phase) == (phase > 1)
-        assert match.send_once(phase, panel(), send) == (phase == 1)
+        assert match.send_once(phase, panel(tab_dy=-111), send) == (phase == 1)
         assert not StageMessages(tmp_path).send_once(phase, panel(), send)
     assert sent == [1]
     second = tmp_path / 'second'

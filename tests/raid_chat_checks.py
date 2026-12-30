@@ -3,12 +3,22 @@ from pathlib import Path
 
 import cv2
 
+from naruto_team_raid.vision import ORIGINS, markers
+
 
 def gameplay_selected(frame):
     """玩法标签必须高亮。默认打开的组织频道、世界频道和聊天记录里的字都不能代替选中状态。"""
-    if not frame.has('gameplay_tab', .85):
+    # 玩法可能在第三格或第四格。只检查这两格，且只能有一格匹配。
+    x, base_y = ORIGINS['gameplay_tab']
+    h, w = markers()['gameplay_tab'].shape
+    matches = []
+    for y in (base_y - 111, base_y):
+        if frame.find('gameplay_tab', (x - 6, y - 6, x + w + 6, y + h + 6), .85):
+            matches.append(y)
+    if len(matches) != 1:
         return False
-    yellow = cv2.inRange(frame.hsv[424:482, 26:125], (13, 125, 132), (34, 255, 255))
+    top = matches[0]
+    yellow = cv2.inRange(frame.hsv[top+40:top+98, 26:125], (13, 125, 132), (34, 255, 255))
     return cv2.countNonZero(yellow) > 670
 
 
