@@ -2718,6 +2718,64 @@ def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     assert select(Frame(image), 2, 0)[0] == '再不斩'
 
 
+def covered_zabuza(x=426, case=None):
+    image = select_map(2, 'war_swords')
+    if case != 'dead':
+        image[5:56, 729:765] = 182
+    if case == 'other':
+        image[5:56, 860:896] = 177
+    for key, dx, top in [('war_ameyuri', 233, 149), ('war_mangetsu', 467, 168), ('war_fuguki', -237, 132)]:
+        if case == 'isolated' or (key == 'war_fuguki' and case != 'west'):
+            continue
+        if key == 'war_mangetsu' and case in ('single', 'west'):
+            continue
+        label = markers()[key]
+        start = x + dx - label.shape[1] // 2
+        if case == 'offset':
+            start += 12
+        image[top:top+len(label), start:start+label.shape[1]] = label[..., None] * 255
+    plate = markers()['war_zabuza']
+    left = x - plate.shape[1] // 2
+    top = 162 if case == 'height' else 150
+    area = image[top:top+len(plate), left:left+plate.shape[1]]
+    area[:] = 182
+    area[32:96] = plate[32:96, :, None] * 255
+    if case == 'missing':
+        area[64:96] = 0
+    if case == 'fragment':
+        area[32:64] = 0
+    for side in (-26, 24):
+        if (case == 'left' and side < 0) or (case == 'right' and side > 0):
+            continue
+        image[top+40:top+136, x+side:x+side+3] = (9, 148, 197)
+    return Frame(image)
+
+
+@pytest.mark.parametrize('x, case', [(331, None), (483, None), (720, 'west')])
+def test_last_zabuza_uses_visible_middle_and_two_nearby_plates(x, case):
+    from naruto_team_raid.squad import plate_score
+
+    frame = covered_zabuza(x, case)
+    assert plate_score(frame, 'war_zabuza')[0] < .57
+    assert select(frame, 2, 5) == ('再不斩', (x, 229))
+
+
+@pytest.mark.parametrize('case', ['dead', 'other', 'isolated', 'single', 'offset', 'height',
+                                  'missing', 'fragment', 'left', 'right'])
+def test_last_zabuza_does_not_guess_covered_plate(case):
+    action = select(covered_zabuza(case=case), 2, 1)
+    assert action is None or action[0] == '找忍刀七人众'
+
+
+def test_covered_zabuza_waits_for_an_empty_slot():
+    frame = covered_zabuza()
+    group = swords_map((1, 6, 7), (3, 6, 7))
+    frame.hsv[52:218, 140:322] = group.hsv[52:218, 140:322]
+    assert select(frame, 2, 2) is None
+    frame.hsv[140:174, 140:322] = 0
+    assert select(frame, 2, 3) == ('再不斩', (426, 229))
+
+
 def covered_fuguki(x=882, case=None):
     image = select_map(2, 'war_swords')
     if case != 'dead':

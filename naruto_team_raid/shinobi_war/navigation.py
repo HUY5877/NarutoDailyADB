@@ -76,6 +76,38 @@ def _covered_fuguki(frame):
         return x, y
 
 
+def _covered_zabuza(frame):
+    """玩家称号挡住「桃地再不斩」首尾时，用两块邻牌校对中间的「地」「再」。"""
+    score, (ax, ay) = plate_score(frame, 'war_ameyuri')
+    x = ax - 233
+    if score < .25 or abs(ay - 225) > 3 or not 145 <= x <= 1135:
+        return
+    for key, dx, y in (('war_mangetsu', 467, 198), ('war_fuguki', -237, 221)):
+        anchor = plate(frame, key, .45)
+        if anchor and abs(anchor[0] - x - dx) <= 2 and abs(anchor[1] - y) <= 3:
+            break
+    else:
+        return
+    label = markers()['war_zabuza']
+    h, w = label.shape
+    left, top = x - w//2, ORIGINS['war_zabuza'][1]
+
+    def letter(start):
+        box = frame.mask[top+start-3:top+start+35, left-3:left+w+3]
+        return cv2.matchTemplate(box, label[start:start+32], cv2.TM_CCOEFF_NORMED)
+
+    # 「地」常被称号压住上半边。「再」要清晰，两个字的位移必须一致。
+    _, quality, _, (u, v) = cv2.minMaxLoc(cv2.min(2 * letter(32), letter(64)))
+    if quality < .72:
+        return
+    x, top = x + u - 3, top + v - 3
+    gold = cv2.inRange(frame.hsv[top:top+h, x-30:x+31], (11, 82, 70), (36, 255, 245))
+    columns = (gold > 0).sum(axis=0)
+    sides = columns[:11].max(), columns[-11:].max()
+    if min(sides) >= 50 and max(sides) >= 75:
+        return x, top + h//2
+
+
 def _paired_challenge_length(frame, squad):
     """两支友队在挑战同一目标时，返回目标名字的字数。"""
     rows = cv2.inRange(frame.hsv[52:218, 140:322], (12, 112, 111), (36, 255, 255))
@@ -104,7 +136,8 @@ def _swordsmen(frame, squad, attempt):
     alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]
     full = None
     # 「再不斩白」与「鬼灯满月」都是四字。只在存活头像能消除歧义时判断满员。
-    if alive[0] and not any(alive[1:]):
+    last_zabuza = alive[0] and not any(alive[1:])
+    if last_zabuza:
         if _paired_challenge_length(frame, squad) == 4:
             return None
     elif not any(alive[:2]) and any(alive[2:]):
@@ -123,6 +156,10 @@ def _swordsmen(frame, squad, attempt):
                     # 名牌下端容易被称号挡住，仅识别上方两个字。
                     point = point[0], point[1] + 47
                 return name, point
+    if last_zabuza:
+        point = _covered_zabuza(frame)
+        if point:
+            return '再不斩', point
     if alive[2]:
         point = _covered_fuguki(frame)
         if point:
