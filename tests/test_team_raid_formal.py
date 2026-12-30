@@ -9,7 +9,7 @@ from naruto_team_raid.shinobi_war.raid import WarRaid
 from naruto_team_raid.tailed_beasts.raid import BeastRaid
 from naruto_team_raid.vision import Frame, ORIGINS, markers
 from test_limbo import stamp
-from test_squad_practice import action, lobby, named_home, scene, selected, setup_raid, victory
+from test_squad_practice import action, lobby, scene, selected, setup_raid, victory
 from test_ten_tails import hall, home_screen, member, picture
 
 SHURA = (WarRaid, BeastRaid)
@@ -61,24 +61,20 @@ def active(cls, *, x=1221):
 
 @pytest.mark.parametrize('cls', SHURA)
 @pytest.mark.parametrize('suffix', [True, False])
-def test_shura_selects_the_right_difficulty_confirms_once_and_collects_once(cls, suffix):
+def test_shura_selects_the_right_difficulty_confirms_once_and_stops_on_victory(cls, suffix):
     chosen = selected(cls, '修罗', 'one')
     start = cls.frame_type(question(cls, suffix=suffix))
     map_view = scene(cls, 'squad_stats', 'squad_switch', 'squad_column', 'phase_time', 'phase_1')
     won = victory(cls)
-    home = named_home()
     r = setup_raid(cls, selected(cls, '普通', 'one'), chosen, start, missions(cls), lobby(cls, '修罗'),
                    cls.frame_type(member('twelve').bgr), scene(cls, 'skip'), map_view, action(cls),
-                   won, won, hall(), home, home, active(cls), missions(cls, final=True),
-                   scene(cls, 'claim_dialog', 'collect'), scene(cls, 'completed'), hall(), home_screen(),
-                   mode='修罗')
-    r.member.matches_profile = r.home_member(home).matches_profile
+                   won, won, mode='修罗')
     assert r.run(180, practice=False, max_retries=0) == 'cleared'
     assert r.client.skills > 0 and not r.client.connected
     assert r.client.taps[:3] == [(1608, round(chosen.mode_y * 4 / 3)), (1693, 900), (780, 680)]
     assert r.client.taps.count((1289, 885)) == 1
-    assert r.client.taps.count((1845, 537)) == r.client.taps.count((1132, 657)) == 1
-    assert r.client.taps.count((780, 680)) == 2  # 首开与领奖
+    assert (173, 1021) not in r.client.taps and (1845, 537) not in r.client.taps
+    assert r.client.taps.count((780, 680)) == 1
     assert (1133, 680) not in r.client.taps
 
 

@@ -924,26 +924,22 @@ def test_announcement_and_player_title_leave_only_the_rank_and_part_of_the_first
         assert Frame(changed).hall is None
 
 
-def test_paid_entry_claims_once_and_returns_control_only_at_home():
+def test_paid_entry_opens_reward_card_once_and_stops_on_victory():
     victory = picture('victory', 'clear_time', 'back')
     fight = combat(3, (4, 4))
     device = Device(
         home_screen(), menu('two'), dialog('question', 'cost'),
         picture('mission', 'ten'), lobby(), member('full', 'six'), picture('prepare', 'ready'),
         picture('ninja_stable', 'proceed', 'cancel'), picture('skip'),
-        fight, fight, fight, victory, victory, hall(), home_screen(), home_screen(), menu('active', 'one'),
-        picture('mission', 'ten', 'claim'), picture('claim_dialog', 'collect'),
-        picture('completed'), hall(), home_screen(),
+        fight, fight, fight, victory, victory,
     )
     assert device.raid().run(180, practice=False) == 'cleared'
     assert device.taps[:2] == [(1845, 537), (1132, 657)]
-    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == 2
-    after_hall = device.taps.index((1857, 51)) + 1
-    assert device.taps[after_hall:after_hall+2] == [(1845, 537), (1132, 657)]
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == 1
     assert device.skills > 0 and not device.connected
     assert device.taps.count((1289, 885)) == 1
-    assert device.taps.count((780, 680)) == 2  # 开启一次，领取一次
-    assert device.taps[-1] == (1857, 51)
+    assert device.taps.count((780, 680)) == 1
+    assert (173, 1021) not in device.taps and (1857, 51) not in device.taps
 
 
 def test_post_battle_never_confirms_another_ticket():
@@ -3550,13 +3546,12 @@ def test_wipe_rematches_and_resumes_paid_raid_without_another_ticket(losses):
     device = Device(
         menu('two'), dialog('question', 'cost'), lobby(), lobby(), *(retry * losses),
         member('full', 'six'), picture('skip'), combat(1, (0, 1)), final, final,
-        hall(), home_screen(), home_screen(), menu('active', 'one'), picture('mission', 'ten', 'claim'),
-        picture('claim_dialog', 'collect'), picture('completed'), hall(), home_screen(),
     )
     assert device.raid().run(360, practice=False) == 'cleared'
-    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == losses + 1
+    assert device.taps.count((1845, 537)) == device.taps.count((1132, 657)) == losses
     assert device.taps.count((1289, 885)) == losses + 1
-    assert device.taps.count((780, 680)) == 2  # 消耗一次，奖励确认一次
+    assert device.taps.count((780, 680)) == 1
+    assert (173, 1021) not in device.taps
     assert device.taps.count((1440, 533)) == losses
     assert not device.connected
 

@@ -89,25 +89,20 @@ def test_resume_needs_consecutive_battle_frames_and_never_bypasses_a_cost_prompt
     assert r.client.skills == 0
 
 
-def test_paid_raid_handles_late_panel_and_collects_just_once():
+def test_paid_raid_handles_late_panel_and_stops_at_verified_victory():
     victory = screen('limbo_result', 'clear_time', 'back')
     attack = fight()
-    pending = mission(0, 1, 2)
     r = raid(
         LimboFrame(menu().bgr), selected('one'), screen('limbo_question', 'cost', 'confirm', 'cancel'),
         lobby(), lobby(), mission(), mission(), lobby(), member(), screen('skip'), attack, attack, victory, victory,
-        hall(), screen('home_fixed', 'rewards'), screen('home_fixed', 'rewards'),
-        selected('active'), lobby(), pending, pending, screen('claim_dialog', 'collect'),
-        screen('completed'), hall(), screen('home_fixed', 'rewards'),
     )
     assert r.run(180, practice=False, max_retries=0) == 'cleared'
     assert r.client.skills > 0 and not r.client.connected
-    assert r.client.taps.count((1845, 537)) == r.client.taps.count((1132, 657)) == 1
-    assert r.client.taps.count((780, 680)) == 2  # 一张券，一次一键领取
+    assert (1845, 537) not in r.client.taps and (173, 1021) not in r.client.taps
+    assert r.client.taps.count((780, 680)) == 1
     assert r.client.taps.count((1513, 580)) == 1
     assert r.client.taps.count((1289, 885)) == 2
-    assert r.client.taps.count((1121, 419)) == 1
-    assert r.client.taps[-1] == (1857, 51)
+    assert (1121, 419) not in r.client.taps
 
 
 @pytest.mark.parametrize('reopen', [False, True])

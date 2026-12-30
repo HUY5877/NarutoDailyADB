@@ -168,16 +168,15 @@ def test_formal_network_wait_keeps_battle_context_until_actual_result(cls):
     assert r.client.taps == [CHALLENGE, MATCH, LAST, (1533, 827), (1857, 51)]
 
 
-def test_formal_result_wait_does_not_pay_or_report_twice_after_losing_the_panel():
-    won = picture('victory', 'clear_time', 'back')
+def test_interrupted_pending_reward_recovers_without_matching_paying_or_sending_a_result():
     home = home_screen()
-    r = start(Raid, lobby(), member(), won, won, panel(3), home, home, menu('active'),
+    r = start(Raid, panel(3), home, home, menu('active'),
               picture('completed'), hall(), home)
     sent = []
     with settlement_reporting(sent.append):
-        assert r.run(360, practice=False) == 'cleared'
-    assert len(sent) == r.client.taps.count(MATCH) == r.client.taps.count(LAST) == 1
-    assert r.client.taps.count((1845, 537)) == 1 and BULK not in r.client.taps
+        assert r.run(360, practice=False) == 'claimed'
+    assert not sent
+    assert r.client.taps == [CHALLENGE, LAST, (1845, 537), (1132, 657), CHALLENGE, (1533, 827), (1857, 51)]
 
 
 def test_uncertain_paid_entry_cannot_resubmit_or_change_to_a_new_raid(caplog):
@@ -240,8 +239,7 @@ def test_lost_tap_receipt_checks_next_frame_without_resubmitting_ticket_or_claim
 def test_battle_interruption_reads_settlement_without_replaying_movement_or_matching():
     won = picture('victory', 'clear_time', 'back')
     room = combat(1, (0, 1))
-    r = start(Raid, lobby(), member(), picture('skip'), room, room, won, won, panel(3),
-              picture('completed'), hall(), home_screen())
+    r = start(Raid, lobby(), member(), picture('skip'), room, room, won, won)
 
     def interrupted(*command):
         r.client.moves.append(command)
@@ -250,7 +248,7 @@ def test_battle_interruption_reads_settlement_without_replaying_movement_or_matc
     r.client.swipe = interrupted
     assert r.run(360, practice=False) == 'cleared'
     assert len(r.client.moves) == 1 and not r.client.connected
-    assert r.client.taps == [CHALLENGE, MATCH, (173, 1021), LAST, (1533, 827), (1857, 51)]
+    assert r.client.taps == [CHALLENGE, MATCH]
 
 
 def test_battle_channel_reopen_cannot_extend_deadline_and_practice_propagates_failure():

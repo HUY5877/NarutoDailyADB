@@ -104,18 +104,29 @@ def test_removed_from_team_rechecks_the_reward_card_without_spending_twice(compl
         assert device.taps.count((1289, 885)) == 2
 
 
-def test_completed_card_after_victory_keeps_settlement_without_reopening_or_claiming(caplog):
+@pytest.mark.parametrize('completed', [False, True])
+def test_only_the_next_request_checks_the_card_and_can_claim_the_previous_clear(completed, caplog):
     won = picture('victory', 'clear_time', 'back')
-    device = Device(menu('active'), lobby(), member(), won, won, hall(), home_screen(), home_screen())
-    card = completed_card()
-    device.screenshot = lambda: card
+    device = Device(menu('active'), lobby(), member(), won, won)
     sent = []
     with settlement_reporting(sent.append), caplog.at_level(logging.INFO, logger='naruto_daily'):
-        assert device.raid().run(360, practice=False) == 'skipped'
-    assert len(sent) == 1 and RAID_CARD_COMPLETED_MESSAGE in caplog.text
-    assert '挑战任务已结算' not in caplog.text
-    assert device.taps == [(1693, 900), (1289, 885), (173, 1021), (1857, 51), (1845, 537)]
-    assert not device.moves
+        assert device.raid().run(360, practice=False) == 'cleared'
+        assert device.taps == [(1693, 900), (1289, 885)] and not device.moves
+        assert len(sent) == 1 and '已确认通关' in caplog.text
+        assert RAID_CARD_COMPLETED_MESSAGE not in caplog.text and '挑战任务已结算' not in caplog.text
+
+        following = Device(home_screen(), menu('active'), final_reward(), picture('completed'), hall(), home_screen())
+        if completed:
+            card = completed_card()
+            following.screenshot = lambda: card
+        result = following.raid().run(360, practice=False)
+    assert len(sent) == 1 and not following.moves
+    if completed:
+        assert result == 'skipped' and following.taps == [(1845, 537)]
+        assert RAID_CARD_COMPLETED_MESSAGE in caplog.text and '挑战任务已结算' not in caplog.text
+    else:
+        assert result == 'claimed' and '挑战任务已结算' in caplog.text
+        assert following.taps == [(1845, 537), (1132, 657), (1693, 900), (1121, 769), (1533, 827), (1857, 51)]
 
 
 @pytest.mark.parametrize('cls', [WarRaid, BeastRaid, Raid, LimboRaid])

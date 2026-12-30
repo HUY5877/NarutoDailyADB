@@ -31,11 +31,11 @@ def test_collection_during_battle_only_sends_the_later_verified_result(cls, titl
     popup = cls.frame_type(picture(*LABELS).bgr)
     won = cls.frame_type(picture(title, 'clear_time', 'back').bgr)
     r = start(cls, teams(cls), cls.frame_type(member().bgr), picture('skip'), popup, popup, popup,
-              *[hall()] * 6, picture(), won, won, panel(3, cls=cls), picture('completed'), hall(), home_screen())
+              *[hall()] * 6, picture(), won, won)
     sent = []
     with settlement_reporting(sent.append):
         assert r.run(360, practice=False) == 'cleared'
-    assert r.client.taps == [CHALLENGE, MATCH, OK, (173, 1021), LAST, (1533, 827), (1857, 51)]
+    assert r.client.taps == [CHALLENGE, MATCH, OK]
     assert not r.client.moves and not r.client.skills
     assert sent == [cv2.imencode('.jpg', won.bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()]
 
@@ -54,15 +54,19 @@ def test_limbo_collection_over_hall_rechecks_original_challenge_without_paying_o
                              CHALLENGE, LAST, (1533, 827), (1857, 51)]
 
 
-@pytest.mark.parametrize('index', [0, 1, 2])
-def test_collection_during_clear_check_return_or_claim_preserves_progress(index):
-    frames = [picture('victory', 'clear_time', 'back'), panel(3), picture('completed')]
-    if index == 0:
-        frames[:0] = [hall(), picture()]
+def test_collection_during_clear_check_waits_for_victory_then_stops():
+    r = Device(picture(*LABELS), picture(*LABELS), hall(), picture(), picture('victory', 'clear_time', 'back')).raid()
+    assert r.finish(practice=False) == 'cleared'
+    assert r.client.taps == [OK]
+
+
+@pytest.mark.parametrize('index', [0, 1])
+def test_collection_during_pending_reward_preserves_progress(index):
+    frames = [panel(3), picture('completed')]
     frames[index:index] = [picture(*LABELS)] * 2
     r = Device(*frames, hall(), home_screen()).raid()
-    assert r.finish(practice=False) == 'cleared'
-    expected = [(173, 1021), LAST, (1533, 827), (1857, 51)]
+    assert r.run(360, practice=False) == 'claimed'
+    expected = [LAST, (1533, 827), (1857, 51)]
     expected.insert(index, OK)
     assert r.client.taps == expected
 

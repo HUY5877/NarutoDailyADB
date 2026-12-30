@@ -106,7 +106,7 @@ class TeamRaid:
         self.rejoin_only = False
         self.formal = False
         self._resume_only = False
-        self._outcome = None
+        self._claiming = False
         self._collected = False
         self._checking_entry = False
         self.avoided = set()
@@ -338,7 +338,7 @@ class TeamRaid:
                     frame = self.wait(self.frame_type.selected_page, selection_menu=menu, watch_return=True)
                     continue
                 # 只有正式首开才会因缺少等级退出。续战和补领奖励不能改判为未解锁。
-                verify_short = not active and self.formal and not self._resume_only and not self._outcome
+                verify_short = not active and self.formal and not self._resume_only and not self._claiming
                 if verify_short and not frame.has('tickets'):
                     # 列表可能仍在加载。两张图均须有挑战券栏，复核图走独立截图。
                     menu = None
@@ -825,7 +825,7 @@ class TeamRaid:
             frame = self.dismiss_collection(self.frame(), wait_for_result=True)
             if frame.victory:
                 # 服务器超时也会留下带有完整通关标题、返回键和 00:00:00 的空白页。
-                # 一旦看见全零，必须等到明确的非零时间，不能趁数字被遮住时领赏。
+                # 一旦看见全零，必须等到明确的非零时间，不能趁数字被遮住时判定通关。
                 timer = frame.zero_clear_time
                 if timer is False or (timer is None and not zero_seen):
                     break
@@ -838,14 +838,12 @@ class TeamRaid:
             self.pause(.5)
         self.progress(self.final_step, f'已确认通关{self.name}')
         if not practice:
-            self._outcome = 'cleared'
+            # 正式任务到结算画面即结束。下次进入原挑战时再处理可领取的任务奖励。
             report_settlement(frame.bgr)
+            return 'cleared'
         self.tap(130, 766, delay=1.5)
         frame = self.wait(*self.entry, 'missions', 'completed', timeout=30)
-        if practice:
-            self.return_home(frame)
-        else:
-            self.collect(frame)
+        self.return_home(frame)
         return 'cleared'
 
     def run(self, seconds, *, practice, max_retries=None):
@@ -872,14 +870,13 @@ class TeamRaid:
     def _run(self, seconds, practice):
         if self.rejoin_only and not practice:
             raise VisualError('仅无奖励练习可指定只续战')
-        self._resume_only = self._collected = False
-        self._outcome = None
+        self._resume_only = self._claiming = self._collected = False
         self.progress(0, f'正在进入团队副本「{self.name}」')
         while True:
             check_execution()
             try:
-                if self._outcome:
-                    # 通关或出现最终奖励后，只能补领奖和返回，不能重新组队、重复发图。
+                if self._claiming:
+                    # 仅恢复已开始的补领流程，不能重新组队。
                     self._checking_entry = True
                     frame = self.wait(*self.entry, 'missions', 'teams', 'completed')
                     if self._collected:
@@ -889,7 +886,7 @@ class TeamRaid:
                             self.return_home(frame)
                             frame = self.wait('home')
                         self.collect(frame)
-                    return self._outcome
+                    return 'claimed'
                 return self._play(seconds, practice)
             except NonRetryableVisualError:
                 raise
@@ -1020,6 +1017,6 @@ class TeamRaid:
     def claim_final(self, frame, practice):
         if practice:
             raise VisualError('练习中出现正式通关奖励，停止匹配，未领奖')
-        self._outcome = 'claimed'
+        self._claiming = True
         self.collect(frame)
         return 'claimed'

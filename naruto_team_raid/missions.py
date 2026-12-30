@@ -1,4 +1,4 @@
-"""正式挑战中途可领取阶段奖励。只有通关行或已确认通关才能进入最终结算。"""
+"""正式挑战中途可领取阶段奖励。任务面板出现通关奖励时补领，战斗结算画面单独处理。"""
 import logging
 
 from naruto_daily.common.execution import check_execution, stage_timeout

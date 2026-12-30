@@ -32,6 +32,6 @@ def report_settlement(bgr):
                 send(jpeg.tobytes())
                 return
     except Exception:
-        # 通知失败后仍须返回游戏领取奖励，不重发可能已送达的图片。
+        # 上报异常不改变通关结果，不重发可能已送达的图片。
         pass
-    logging.getLogger('naruto_daily').warning('未能上报团本结算图，继续领奖')
+    logging.getLogger('naruto_daily').warning('未能上报团本结算图，仍按已通关结束')

@@ -19,6 +19,7 @@ from naruto_team_raid.settlement import MAX_SETTLEMENT_BYTES, report_settlement,
 from naruto_team_raid.shinobi_war.raid import WarRaid
 from naruto_team_raid.tailed_beasts.raid import BeastRaid
 from naruto_team_raid.ten_tails.raid import Raid
+from test_limbo_raid import raid as limbo_raid, screen as limbo_screen
 from test_login_service_daily_runtime import (
     COMPLETED, LOGGED_IN, QR, emit, eventually, gate, make_runtime, record_with_ttl, start_processing,
 )
@@ -33,17 +34,18 @@ from test_ten_tails import Device, hall, home_screen, picture
 @pytest.mark.parametrize('cls,title', [
     (Raid, 'victory'), (LimboRaid, 'limbo_result'), (WarRaid, 'war_result'), (BeastRaid, 'beast_result'),
 ])
-def test_only_the_confirmed_final_frame_is_sent_before_returning(cls, title):
+def test_formal_clear_reports_only_the_verified_frame_and_stops_without_input(cls, title):
     result = cls.frame_type(picture(title, 'clear_time', 'back').bgr)
-    device = Device(picture('clear_time', 'back'), result, picture('completed'), hall(), home_screen())
+    # 复核成功后即使设备不再提供任何画面，也必须正常结束。
+    device = Device(picture('clear_time', 'back'), result)
     opts = {'difficulty': '修罗'} if cls in (WarRaid, BeastRaid) else {}
     raid = cls(device, lambda: device.time, device.sleep, **opts)
     raid.frame = device.frame
     sent = []
-    with settlement_reporting(lambda jpeg: sent.append((jpeg, device.taps.copy()))):
+    with settlement_reporting(sent.append):
         assert raid.finish(practice=False) == 'cleared'
-    (jpeg, taps), = sent
-    assert not taps and device.taps[0] == (173, 1021)
+    jpeg, = sent
+    assert not device.taps and not device.moves
     assert jpeg == cv2.imencode('.jpg', result.bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
 
@@ -52,6 +54,7 @@ def test_practice_unconfirmed_results_and_reward_only_never_send_images():
     with settlement_reporting(sent.append):
         device = Device(picture('victory', 'clear_time', 'back'), hall(), home_screen())
         assert device.raid().finish(practice=True) == 'cleared'
+        assert device.taps == [(173, 1021), (1857, 51)]
         with pytest.raises(VisualError, match='再次确认'):
             Device(picture('back')).raid().finish(practice=False)
         device = Device(picture('completed'), hall(), home_screen())
@@ -59,15 +62,15 @@ def test_practice_unconfirmed_results_and_reward_only_never_send_images():
     assert not sent
 
 
-def test_image_channel_failure_does_not_interrupt_collection(caplog):
+def test_image_channel_failure_still_finishes_on_the_result_screen(caplog):
     def broken(jpeg):
         raise OSError('private delivery detail')
 
-    device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), home_screen())
+    device = Device(picture('victory', 'clear_time', 'back'))
     with settlement_reporting(broken):
         assert device.raid().finish(practice=False) == 'cleared'
-    assert device.taps[-1] == (1857, 51)
-    assert '继续领奖' in caplog.text and 'private delivery detail' not in caplog.text
+    assert not device.taps and not device.moves
+    assert '未能上报团本结算图' in caplog.text and 'private delivery detail' not in caplog.text
 
 
 def test_large_frame_stays_under_the_child_protocol_limit():
@@ -80,8 +83,9 @@ def test_large_frame_stays_under_the_child_protocol_limit():
     assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR).shape == frame.shape
 
 
-@pytest.mark.parametrize('enabled', [False, True])
-def test_worker_keeps_the_image_out_of_logs_and_requires_notification_opt_in(monkeypatch, tmp_path, enabled):
+def limbo_worker_result(monkeypatch, tmp_path, *, enabled):
+    result = limbo_screen('limbo_result', 'clear_time', 'back')
+
     class Session:
         def __init__(self, **kwargs):
             pass
@@ -93,15 +97,22 @@ def test_worker_keeps_the_image_out_of_logs_and_requires_notification_opt_in(mon
             pass
 
         def run_daily(self, deadline):
-            device = Device(picture('victory', 'clear_time', 'back'), picture('completed'), hall(), home_screen())
-            assert device.raid().finish(practice=False) == 'cleared'
+            raid = limbo_raid(result)
+            assert raid.finish(practice=False) == 'cleared'
+            assert not raid.client.taps and not raid.client.moves
             return 1
 
     monkeypatch.setattr(ldplayer_worker, '_load_daily_session', lambda: Session)
     message = request(dailyConfigPath=str(tmp_path / 'daily.json'), dailyTimeoutSeconds=3600,
-                      userOptions={'mainTask': 'team_raid'}, notifyRaidSettlement=enabled)
+                      userOptions={'mainTask': 'team_raid', 'teamRaidMode': 'limbo'}, notifyRaidSettlement=enabled)
     code, events = invoke(monkeypatch, message, daily_dependencies([]))
     assert code == 0 and events[-1]['type'] == 'daily_completed'
+    return result, events
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_worker_keeps_the_image_out_of_logs_and_requires_notification_opt_in(monkeypatch, tmp_path, enabled):
+    _, events = limbo_worker_result(monkeypatch, tmp_path, enabled=enabled)
     images = [e for e in events if e['type'] == 'raid_settlement']
     assert len(images) == int(enabled)
     assert all(len(json.dumps(e)) <= 1_000_000 for e in events)
@@ -141,6 +152,35 @@ def put_result(data):
     response = HTTPResponse(b'')
     response.headers = {'ETag': '"' + hashlib.md5(data, usedforsecurity=False).hexdigest() + '"'}
     return response
+
+
+def test_limbo_immediate_clear_delivers_the_same_frame_in_one_qq_result(monkeypatch, tmp_path):
+    result, events = limbo_worker_result(monkeypatch, tmp_path, enabled=True)
+    jpeg = cv2.imencode('.jpg', result.bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+    # 直接重放登录后的子进程输出，结算图和完成事件之间没有领奖等待。
+    plan = [emit(QR), *map(emit, events[events.index(LOGGED_IN):])]
+
+    async def scenario():
+        record = record_with_ttl()
+        record.user_options.update(mainTask='team_raid', teamRaidMode='limbo')
+        runtime, _, queue, pool = make_runtime(tmp_path, monkeypatch, record, plan)
+        enable_notifications(runtime, queue)
+        transport = QQTransport(token_response(), {'id': 'qr'}, PREPARED, put_result(jpeg), UPLOADED,
+                                {'id': 'result'}, {})
+        _, runtime._qq_notifier = make_notifier(monkeypatch, transport)
+        try:
+            await runtime._process_record(record)
+            await drain_notifications(runtime)
+            assert record.daily_status == 'completed' and pool.closed == [record.id]
+            assert [r.data for r, _ in transport.requests if r.get_method() == 'PUT'] == [jpeg]
+            qr, message = [request_json(r) for r, _ in transport.requests if r.full_url.endswith('/messages')]
+            assert '二维码' in qr['content']
+            assert message['markdown']['content'] == (
+                f'雪花，团队副本「轮墓边狱」任务已结束，请查看任务记录。\n![团本结算]({REF})')
+        finally:
+            await runtime.stop()
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize('bound', [True, False])

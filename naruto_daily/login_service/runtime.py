@@ -861,7 +861,7 @@ class LoginRuntime:
         task.add_done_callback(self._notification_tasks.discard)
 
     def _remember_raid_settlement(self, record: TaskRecord, jpeg: object) -> None:
-        # 此时还没领奖或提交最终结果。只在本次执行中暂存第一张有效结算图。
+        # 任务结果尚未提交。只在本次执行中暂存第一张有效结算图。
         if (self._qq_notifier is None or self._stopping or record.local_raid_login
                 or record.user_options.get('mainTask') != 'team_raid' or record.daily_status != 'running_daily'
                 or record.raid_skip_flag or record._raid_settlement_jpeg is not None
