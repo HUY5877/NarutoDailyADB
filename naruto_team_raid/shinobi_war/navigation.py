@@ -76,8 +76,8 @@ def _covered_fuguki(frame):
         return x, y
 
 
-def _full_swordsman(frame, squad):
-    """只剩西瓜山、鬼灯满月时，两支友队正在挑战同一人就已满员。"""
+def _paired_challenge_length(frame, squad):
+    """两支友队在挑战同一目标时，返回目标名字的字数。"""
     rows = cv2.inRange(frame.hsv[52:218, 140:322], (12, 112, 111), (36, 255, 255))
     seen = {}
     for i in range(4):
@@ -90,21 +90,25 @@ def _full_swordsman(frame, squad):
             continue
         if 106 <= ink[5] < 165:
             continue
-        target = 2 if ink[5] < 106 else 3
-        end = 137 if target == 2 else 162
+        length = 3 if ink[5] < 106 else 4
+        end = 137 if length == 3 else 162
         # 只比对目标名字，排除每行都有的「挑战」，允许上下左右少许偏移。
-        for other in seen.setdefault(target, []):
+        for other in seen.setdefault(length, []):
             if cv2.matchTemplate(line[:, 55:end+5], other, cv2.TM_CCOEFF_NORMED).max() >= .81:
-                return target
-        seen[target].append(line[3:31, 61:end])
+                return length
+        seen[length].append(line[3:31, 61:end])
 
 
 def _swordsmen(frame, squad, attempt):
     # 顶部尚未变暗的头像是可以选择的忍者。不同队伍从不同目标开始找。
     alive = [frame.hsv[5:56, x - 18:x + 18, 2].mean() > 104 for _, _, x in SWORDS]
     full = None
-    if not any(alive[:2]) and any(alive[2:]):
-        full = _full_swordsman(frame, squad)
+    # 「再不斩白」与「鬼灯满月」都是四字。只在存活头像能消除歧义时判断满员。
+    if alive[0] and not any(alive[1:]):
+        if _paired_challenge_length(frame, squad) == 4:
+            return None
+    elif not any(alive[:2]) and any(alive[2:]):
+        full = {3: 2, 4: 3}.get(_paired_challenge_length(frame, squad))
         if full is not None:
             alive[full] = False
     if not any(alive):

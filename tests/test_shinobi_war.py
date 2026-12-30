@@ -2632,6 +2632,24 @@ def test_swordsmen_long_names_are_ambiguous_while_earlier_boss_is_alive():
     assert select(f, 3, 0)[0] == '鬼灯'
 
 
+def test_swordsmen_wait_when_only_zabuza_is_alive_and_both_slots_are_taken():
+    full = (2, 6, 7), (4, 6, 7)
+    f = swords_map(*full, earlier=True, west=False, east=False)
+    # 本号在第三队。称号挡住再不斩名牌时也不来回找人。
+    assert all(select(f, 3, i) is None for i in range(6))
+    f.hsv[52 + 44*3:86 + 44*3, 140:322] = 0
+    assert select(f, 3, 6)[0] == '找忍刀七人众'
+
+
+@pytest.mark.parametrize('first, second', [
+    ((2, 6, 7), (3, 6, 7)), ((2, 6, 7), (4, 6, 9)),
+    ((2, 5, 7), (4, 5, 7)), ((2, 6, 7), (4, 5, 7)),
+])
+def test_swordsmen_keep_seeking_zabuza_without_two_matching_four_letter_names(first, second):
+    f = swords_map(first, second, earlier=True, west=False, east=False)
+    assert select(f, 3, 0)[0] == '找忍刀七人众'
+
+
 def test_swordsmen_use_live_portrait_and_uncovered_top_of_label():
     image = select_map(2, 'war_swords', 'war_mangetsu', 'war_zabuza')
     image[5:56, 921:957] = 198
