@@ -746,15 +746,32 @@ def gourd_dodge(frame):
     return 328, 1057 if score > .42 and 560 <= y <= 704 else 555, 840
 
 
-def solo_damage(frame, damage):
+def _empty_sunlit_rows(frame):
+    # 奥义结束后黄土地会整片超过白字阈值。两行从昵称到条尾都必须是地面，
+    # 有字的黑边、橙条、白色笔画或技能闪光时不采信。
+    if (not frame.attack_button or frame.impact_flash or not frame.has('war_fireball', .90)
+            or not frame.find('kinkaku', (631, 0, 737, 73))):
+        return False
+    rows = frame.mask[427:517, 32:221]
+    if cv2.countNonZero(rows) != rows.size:
+        return False
+    ground = cv2.inRange(frame.hsv[427:517, 32:221], (10, 32, 150), (29, 130, 220))
+    return cv2.countNonZero(ground) == ground.size
+
+
+def solo_damage(frame, damage, *, confirming=False):
     """第一名的橙条总是满格，还要核对完整的百分比和队友栏。"""
     if damage != (386, 189):
         return False
     # 即便队友是 0.00% 也不能当作单人。只看数字中部和高饱和度的条头，避开边缘火光。
     for y in (433, 480):
         bar = cv2.inRange(frame.hsv[y+25:y+35, 32:44], (1, 195, 190), (21, 255, 255))
-        if cv2.countNonZero(bar) >= 12 or cv2.countNonZero(frame.mask[y-4:y+26, 175:207]) > 40:
+        if cv2.countNonZero(bar) >= 12:
             return False
+        if cv2.countNonZero(frame.mask[y-4:y+26, 175:207]) > 40:
+            if not confirming or not _empty_sunlit_rows(frame):
+                return False
+            break
     zero = markers()['zero_damage']
     digits = frame.mask[382:412, 161:229]
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(digits, zero, cv2.TM_CCOEFF_NORMED))

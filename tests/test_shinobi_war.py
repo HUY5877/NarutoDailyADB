@@ -265,6 +265,49 @@ def solo_warning(x=1176, **options):
     return f
 
 
+def lit_solo_warning(case=None):
+    f = solo_warning(x=397, notice=case != 'notice', sign=case != 'sign')
+    f.attack_button = case != 'button'
+    f.impact_flash = case == 'flash'
+    f.hsv[427:517, 32:221] = (18, 80, 180)
+    f.mask[427:517, 32:221] = 1
+    if case == 'shadow':
+        f.hsv[432:458, 47:80] = (18, 80, 55)
+    elif case == 'digits':
+        f.mask[480:499, 169:220] = markers()['zero_damage']
+    elif case == 'name':
+        f.hsv[486:497, 37:79] = (0, 0, 245)
+    elif case == 'bar':
+        f.hsv[458:468, 32:73] = (11, 212, 232)
+    elif case == 'white':
+        f.hsv[427:517, 32:221] = (0, 0, 250)
+    elif case == 'prefix':
+        f.mask[388:410, 157:162] = 0
+    elif case == 'boss':
+        f.mask[:75, 610:754] = 0
+    return f
+
+
+def test_solo_fireball_can_recheck_empty_rows_on_bright_ground():
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(solo_warning(sign=False), 14.875, (386, 189)) is None
+    assert fight.step(lit_solo_warning(), 16.078, (386, 189)) == (554, 977, 1350)
+    assert fight.mechanic_move == '躲避追踪火球'
+    assert fight.step(lit_solo_warning(), 17.344, (386, 189)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'shadow', 'digits', 'name', 'bar', 'white', 'prefix', 'boss', 'notice', 'button', 'flash',
+    'sign', 'gap', 'unknown', 'other', 'both_lit',
+])
+def test_bright_ground_cannot_establish_solo_or_hide_other_players(case):
+    fight = SquadBattle(130, phase=3)
+    first = lit_solo_warning() if case == 'both_lit' else solo_warning(sign=False)
+    assert fight.step(first, 14, None if case == 'unknown' else (386, 189)) is None
+    damage = (433, 189) if case == 'other' else (386, 189)
+    assert fight.step(lit_solo_warning(case), 19 if case == 'gap' else 16, damage) is None
+
+
 def test_fireball_when_blast_hides_solo_ring_waits_for_clear_sign():
     fight = SquadBattle(130, phase=3)
     assert fight.step(solo_warning(sign=False), 17, (386, 189)) is None

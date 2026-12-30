@@ -171,10 +171,10 @@ class SquadBattle:
             return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
             # 第一帧预警就可能需要离开火圈，可以用刚读到的上一帧单人排行交叉确认。
-            if solo_damage(frame, damage):
+            recent_solo = previous_solo is not None and 0 < elapsed - previous_solo <= 4.5
+            if solo_damage(frame, damage, confirming=recent_solo):
                 self.solo_fireball_at = elapsed
-            solo = (self.solo_fireball_at is not None and previous_solo is not None
-                    and 0 < elapsed - previous_solo <= 4.5)
+            solo = self.solo_fireball_at is not None and recent_solo
             dodge = fireball_dodge(frame, solo=solo)
             if dodge:
                 self.last_fireball = self.last_move = self.last_progress = elapsed
