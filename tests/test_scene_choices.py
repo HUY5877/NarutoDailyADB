@@ -100,6 +100,16 @@ def test_material_without_synthesis_tree_is_distinct_from_read_only_card():
         assert '没有合成树' in scene
 
 
+def test_equipment_choices_distinguish_centered_equip_from_left_button_and_read_only_card():
+    for scene in (scene_choices.EQUIPMENT_MATERIAL_ENTRY, scene_choices.EQUIPMENT_MATERIAL):
+        labels = {result.get('action'): label for label, result in scene.choices.items()}
+        assert '居中' in labels['equip_center'] and '装备' in labels['equip_center']
+        assert '左侧' in labels['equip']
+        assert _material(scene.choices[labels['equip_center']]) == 'equip_center'
+    assert any('居中' in label and item['page'] == 'material'
+               for label, item in scene_choices.EQUIPMENT_PAGE.choices.items())
+
+
 def test_takeout_choices_only_decide_whether_to_continue_or_confirm_the_foreground():
     assert set(TAKEOUT_PROMPT.choices) == {'仍可领取', '已无可领取', '奖励弹层', '无法确认'}
     takeout = [result for result in TAKEOUT_PROMPT.choices.values() if result['page'] == 'takeout']

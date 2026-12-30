@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -135,6 +136,46 @@ def test_read_only_card_must_close_before_the_next_slot_is_opened():
     client, _ = run(overview(), dict(page='material_info'), dict(page='material_info'),
                     dict(page='equipment'), *filled_slots(5), advance(False))
     assert client.taps[:5] == [EQUIPMENT_POINTS[4], MATERIAL_POINTS[0], BLANK, BLANK, MATERIAL_POINTS[1]]
+
+
+@pytest.mark.parametrize('after', [None, 'material_info', 'material'])
+def test_daily_centered_material_equips_once_then_moves_to_the_next_slot(after):
+    # 第二件装备第一格已装备，第二格弹出单张符文卡，第三格需要扫荡。
+    transition = [dict(page=after)] if after else []
+    with daily_scope():
+        client, _ = run(
+            overview([1, 0, 0, 0, 0, 0]), *filled_slots(1),
+            material('equip_center'), *transition, dict(page='equipment'),
+            material('sweep'), setup(4), dict(page='material'), dict(page='equipment'),
+        )
+    # 仍在材料详情时才点空白。读到其他前景时，等下一帧确认总览。
+    assert client.taps == [
+        EQUIPMENT_POINTS[1], MATERIAL_POINTS[0], BLANK, MATERIAL_POINTS[1], (956, 842),
+        *([BLANK] if after == 'material' else []), MATERIAL_POINTS[2], MATERIAL_BUTTON, BLANK, BLANK,
+    ]
+
+
+@pytest.mark.parametrize('scoped', [True, False])
+def test_synthesis_uses_the_new_equip_button_position(scoped):
+    client = Client()
+    model = Model(material('equip_center'), dict(page='equipment'))
+    with daily_scope() if scoped else nullcontext():
+        flow = ModelWorkflow(client, action(), model=model, sleep=lambda _: None)
+        _finish_material(flow, 'synthesize')
+    assert client.taps == [MATERIAL_BUTTON, (956, 842)]
+
+
+def test_sweep_can_return_to_a_centered_equip_card():
+    with daily_scope():
+        client, _ = run(
+            overview(), material('sweep'), setup(12), sweep_result(7), dict(page='material'),
+            material('equip_center'), dict(page='equipment'),
+            material('sweep'), setup(4), dict(page='material'), dict(page='equipment'),
+        )
+    assert client.taps == [
+        EQUIPMENT_POINTS[4], MATERIAL_POINTS[0], MATERIAL_BUTTON, START_SWEEP, BLANK,
+        (956, 842), MATERIAL_POINTS[1], MATERIAL_BUTTON, BLANK, BLANK,
+    ]
 
 
 @pytest.mark.parametrize('bad', [dict(page='unknown'), dict(page='equipment'),
