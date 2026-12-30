@@ -163,6 +163,43 @@ def test_war_swordsmen_step_aside_requires_continuous_unknown_role_on_same_map(r
     assert not captain.is_captain and not captain.attempt
 
 
+@pytest.mark.parametrize('phase,header', [(3, 'kinkaku'), (3, 'ginkaku'), (4, 'kinkaku_beast')])
+def test_late_war_crowd_checks_hidden_role_once_without_claiming_captain(phase, header):
+    captain = SquadCaptain(130, (4, 3))
+    frame = crowded_map(phase, header)
+    for t in range(8):
+        assert captain.step(frame, t, None) is None
+    assert captain.step(frame, 8, None) == ('移出人群复核队号', (600, 794, 740))
+    for t in range(9, 20):
+        assert captain.step(frame, t, None) is None
+    assert captain.step(frame, 20, False, 2) is None
+    assert captain.squad == 4
+    assert captain.step(frame, 21, False, 2) is None
+    assert captain.squad == 2 and not captain.is_captain and not captain.attempt
+
+
+@pytest.mark.parametrize('phase,header', [(3, 'kinkaku'), (4, 'kinkaku_beast')])
+@pytest.mark.parametrize('reason', ['header', 'member', 'squad', 'battle', 'popup', 'wait'])
+def test_late_war_crowd_needs_continuous_unreadable_role_and_matching_boss(phase, header, reason):
+    captain = SquadCaptain(130, (4, 3))
+    frame = crowded_map(phase, header)
+    for t in range(13):
+        view, flag, squad = frame, None, None
+        if t == 6:
+            if reason == 'header':
+                view = crowded_map(phase, 'kinkaku' if phase == 4 else 'kinkaku_beast')
+            elif reason == 'member':
+                flag = False
+            elif reason == 'squad':
+                squad = 4
+            elif reason == 'battle':
+                captain.battle()
+            else:
+                view = crowded_map(phase, header, 'confirm' if reason == 'popup' else 'squad_wait_captain')
+        assert captain.step(view, t, flag, squad) is None
+    assert not captain.is_captain and not captain.attempt
+
+
 def test_hidden_beast_member_steps_aside_once_per_phase_then_rechecks_identity():
     captain = SquadCaptain(140, (2, 3))
     for phase, start in ((2, 0), (3, 50)):

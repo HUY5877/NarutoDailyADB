@@ -1,6 +1,7 @@
 """十二人团在选关地图上的权限和节奏。每个新房间重新确认队号、位置和阶段。"""
 from .gameplay import map_phase
 from .pain.navigation import select as select_pain
+from .shinobi_war.battle import brothers, transformed
 from .shinobi_war.navigation import challenge_delay, select as select_war
 from .squad import on_team_map
 from .tailed_beasts.navigation import select as select_beasts
@@ -75,11 +76,15 @@ class SquadCaptain:
             return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
     def _step_aside(self, frame, now):
-        # 尾兽转场、忍刀七人众战后回图时多人可能叠在同一点。挪开只为复核，不推断权限。
+        # 战后回图、换队时多人可能叠在同一点。挪开只为复核，不推断权限。
         phase = map_phase(frame)
-        if (phase not in (1, 2, 3) or phase in self.stepped_aside
-                or (self.level == 130 and (phase != 2 or not frame.has('war_swords', .68)))
-                or (phase == 1 and not frame.has('beast_hosts_header', .71))):
+        if self.level == 130:
+            recognized = (phase == 2 and frame.has('war_swords', .68)
+                          or phase == 3 and brothers(frame) is not None
+                          or phase == 4 and transformed(frame))
+        else:
+            recognized = phase in (2, 3) or phase == 1 and frame.has('beast_hosts_header', .71)
+        if phase in self.stepped_aside or not recognized:
             self.hidden_name = None
             return
         if not self.hidden_name or self.hidden_name[0] != phase or now - self.hidden_name[2] > 3:
