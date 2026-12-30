@@ -1474,6 +1474,55 @@ def test_zetsu_approaches_once_from_left_spawn_before_skills(y):
     assert fight.step(frame, 2.4, (480, 18)) is None
 
 
+def zetsu_lower_arc(case=None):
+    frame = zetsu_scene()
+    frame.attack_button = case != 'no_attack'
+    frame.feet = None
+    for y in (386, 433, 480):
+        if y != 433 or case != 'missing':
+            frame.mask[y+2:y+21, 169:220] = markers()['zero_damage']
+    center = {'upper': (410, 468), 'far': (592, 636)}.get(case, (410, 636))
+    cv2.ellipse(frame.hsv, center, (84, 28), 0, -45, 114, (100, 178, 215), 9)
+    if case == 'unrelated':
+        frame.hsv[602:620, 320:340] = (96, 178, 215)
+    elif case != 'ally':
+        cv2.ellipse(frame.hsv, center, (84, 28), 0, -25, 25, (96, 178, 215), 9)
+    if case == 'teammate':
+        frame.bgr[507:514, 32:48] = (17, 91, 223)
+    elif case == 'bright':
+        frame.hsv[624:649, 366:455] = (0, 0, 250)
+    elif case == 'filled':
+        frame.hsv[630:642, 398:422] = (100, 178, 215)
+    elif case == 'banner':
+        frame.hsv[290:398, 290:1110] = (15, 188, 229)
+        frame.hsv[398:464, 290:1110] = (0, 0, 235)
+    elif case == 'flash':
+        frame.impact_flash = True
+    return frame
+
+
+def test_zetsu_uses_the_lower_cyan_arc_once_before_the_banner(monkeypatch):
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: 'right')
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_lower_arc()
+    x, y, ms = fight.step(frame, 1.2, (386, 0))
+    assert x > 328 and y < 826 and 360 <= ms < 1000
+    assert fight.step(frame, 1.6, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'left', 'no_arrow', 'missing', 'teammate', 'ally', 'bright', 'filled', 'banner', 'flash',
+    'no_attack', 'upper', 'far', 'early', 'late', 'hit', 'other', 'unrelated',
+])
+def test_zetsu_lower_arc_requires_a_clear_spawn_and_three_empty_bars(case, monkeypatch):
+    side = {'left': 'left', 'no_arrow': None}.get(case, 'right')
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: side)
+    fight = SquadBattle(130, phase=2 if case == 'other' else 1)
+    elapsed = {'early': .5, 'late': 2.1}.get(case, 1.2)
+    action = fight.step(zetsu_lower_arc(case), elapsed, (386, 5 if case == 'hit' else 0))
+    assert action in (None, 'wait')
+
+
 def zetsu_wave(*, hue=92, x=596, banner=True):
     frame = zetsu_scene()
     if banner:

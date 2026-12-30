@@ -22,6 +22,25 @@ def _zetsu_wave_feet(frame):
         return x, y
 
 
+def _zetsu_lower_spawn(frame):
+    # 左下出生时，脚圈下沿会偏蓝一档。只在开场三人均为零伤且右侧有敌人时补认。
+    if (not frame.attack_button or enemy_side(frame) != 'right' or brothers_banner(frame)
+            or any(RaidMember._bar_at(frame, row) != (row, 0) for row in (386, 433, 480))):
+        return
+    cyan = cv2.inRange(frame.hsv[298:759], (85, 37, 203), (100, 255, 255))
+    score, x, y = field_circle(cyan, PLAYER_RING)
+    if score < .45 or not (350 <= x <= 470 and 616 <= y <= 675):
+        return
+    # 同一圈上仍要有本号亮青色，能看到上下两段弧，且圈内不能是技能光斑。
+    box = frame.hsv[y-38:y+39, x-99:x+100]
+    row = y - 298
+    ring = cyan[row-38:row+39, x-99:x+100]
+    if (cv2.countNonZero(player_glow(box[:, 149:])) >= 200 and cv2.countNonZero(ring[:24]) >= 85
+            and cv2.countNonZero(ring[52:]) >= 600 and cv2.countNonZero(ring[28:49, 60:139]) < 50
+            and box[28:49, 60:139, 2].mean() < 200):
+        return x, y
+
+
 def swords_score(frame):
     # 队长可直接进入忍刀七人众，来不及看到第二阶段地图。战斗头像比地图左移 17 像素。
     return frame.locate('war_swords', (481, 0, 570, 64))[0]
@@ -162,6 +181,8 @@ def war_opening(frame, elapsed, *, zetsu=False, support=False):
     # 只有看清白绝关卡时才把左侧其余两排也算作出生位。
     if zetsu:
         feet = verified_squad_feet(frame) or _zetsu_wave_feet(frame)
+        if not feet and .75 <= elapsed < 1.8:
+            feet = _zetsu_lower_spawn(frame)
     else:
         glow = player_glow(frame.hsv[298:759])
         score, x, y = field_circle(glow, PLAYER_RING)
