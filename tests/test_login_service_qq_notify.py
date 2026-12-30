@@ -31,6 +31,7 @@ class HTTPResponse(BytesIO):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode("utf-8")
         super().__init__(body)
+        self.headers = {}
         self.read_sizes = []
 
     def read(self, size=-1):
