@@ -795,6 +795,27 @@ def test_takeout_rechecks_cannot_duplicate_one_meal_across_layouts(first, shifte
     assert client.taps == [(first-1, 520)]
 
 
+def test_takeout_does_not_retry_middle_box_after_attempting_all_three(caplog):
+    import cv2
+    import numpy as np
+    client = TakeoutClient()
+    left_sold = client.screenshot()
+    screen = cv2.imdecode(np.frombuffer(left_sold, np.uint8), cv2.IMREAD_COLOR)
+    # 实拍图左侧售罄。复用中间可领和左侧售罄的区域，模拟点击前后两帧。
+    initial = screen.copy()
+    initial[165:715, 309:609] = screen[165:715, 740:1040]
+    screen[165:715, 1171:1471] = screen[165:715, 309:609]
+    all_free = cv2.imencode('.png', initial)[1].tobytes()
+    middle_only = cv2.imencode('.png', screen)[1].tobytes()
+    frames = [all_free, left_sold, left_sold, middle_only]
+    client.screenshot = lambda: frames[len(client.taps)]
+    model = Model(*[dict(page='takeout', can_claim=True)] * 6)
+    handle_ichiraku_takeout(client, action(), model=model, sleep=lambda _: None)
+    assert client.taps == [(458, 520), (889, 520), (1320, 520)]
+    assert len(model.prompts) == 6
+    assert '未确认领取结果' in caplog.text
+
+
 def test_takeout_never_reclicks_the_same_boxes_after_stale_model_replies():
     client = TakeoutClient()
     model = Model(*[dict(page='takeout', can_claim=True)]*5)

@@ -70,6 +70,10 @@ def handle_ichiraku_takeout(client, action, *, model=None, template_matcher=find
         if box is None:
             misses += 1
             if misses >= 3:
+                if len(claimed) == len(SLOT_CENTERS):
+                    flow.remaining()
+                    LOGGER.warning('一乐外卖三份均已尝试，复核三次仍未确认领取结果，不再重复点击')
+                    return
                 raise NonRetryableVisualError('一乐外卖未能复核新的免费盒子，已停止领取')
             flow.images.sleep(min(1, flow.remaining()))
             continue

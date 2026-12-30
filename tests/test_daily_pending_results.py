@@ -143,6 +143,18 @@ def test_takeout_rechecks_each_box_with_a_new_frame(clock, free_boxes):
     assert len(set(device.frames)) == 7
 
 
+@pytest.mark.parametrize('reward', [False, True])
+def test_takeout_stops_after_rechecking_all_three_attempted_boxes(clock, free_boxes, reward, caplog):
+    answers = [takeout(True)] * 3
+    if reward:
+        answers.append(dict(page='reward'))
+    answers.extend([takeout(True)] * 3)
+    device, model = run(handle_ichiraku_takeout, clock, *answers)
+    assert device.taps == free_boxes + ([(1550, 740)] if reward else [])
+    assert len(model.observations) == len(answers)
+    assert '未确认领取结果' in caplog.text
+
+
 def test_takeout_waits_for_confirmed_takeout_after_reward_and_unknown_frames(clock, free_boxes):
     device, model = run(handle_ichiraku_takeout, clock,
                         dict(page='reward'), *[dict(page='unknown')] * 5,
