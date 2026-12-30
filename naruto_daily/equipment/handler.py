@@ -16,6 +16,8 @@ MATERIAL_POINTS = tuple((x, 690) for x in (1106, 1244, 1380, 1518, 1656, 1792))
 MATERIAL_ATTEMPTS = 3
 BLANK = (1600, 920)
 MATERIAL_BUTTON = (650, 840)
+# 双栏详情沿用左侧按钮，已有成品也可能单独显示在屏幕中央。
+EQUIP_BUTTONS = {'equip': MATERIAL_BUTTON, 'equip_center': (956, 842)}
 START_SWEEP = (1300, 780)
 ADVANCE = (1750, 830)
 # 1920×1080 扫荡设置弹层：提示文字右侧、开始扫荡按钮左侧的复选框。
@@ -47,7 +49,7 @@ def _overview(data):
 
 def _material(data):
     require_page(data, 'material')
-    if data.get('action') not in ('sweep', 'synthesize', 'equip'):
+    if data.get('action') not in ('sweep', 'synthesize', *EQUIP_BUTTONS):
         raise VisualError('未确认材料详情中的可用操作按钮')
     return data['action']
 
@@ -127,7 +129,7 @@ def _close_layers(flow, page=None, *, skipping=False):
 
 def _equip_after_synthesis(data):
     button = _material(data)
-    if button != 'equip':
+    if button not in EQUIP_BUTTONS:
         raise VisualError('合成后尚未确认装备按钮，继续观察，未重复合成')
     return button
 
@@ -147,7 +149,7 @@ def _finish_material(flow, button):
                 LOGGER.info('合成后仍显示合成，等待1秒后重新截图确认')
                 flow.images.sleep(min(1, flow.remaining()))
                 button = flow.read('合成后按钮补查', scene_choices.EQUIPMENT_MATERIAL, _material)
-            if button == 'equip':
+            if button in EQUIP_BUTTONS:
                 break
             if button != 'synthesize':
                 raise VisualError('合成后按钮状态异常，未继续点击')
@@ -155,9 +157,9 @@ def _finish_material(flow, button):
                 LOGGER.info('补查仍确认合成按钮可用，将重试合成')
         else:
             raise VisualError('合成按钮点击3次后仍未出现装备按钮，已停止')
-    if button == 'equip':
+    if button in EQUIP_BUTTONS:
         LOGGER.info('将成品装备到当前装备')
-        flow.tap(MATERIAL_BUTTON)
+        flow.tap(EQUIP_BUTTONS[button])
         _close_layers(flow)
     else:
         _close_layers(flow, 'material')

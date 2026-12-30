@@ -159,10 +159,12 @@ selected_slot为左侧发光选中装备编号1到6，顺序为左上、中上�
 '''
 
 
-EQUIPMENT_MATERIAL = _EQUIPMENT_BASE + '''判断前景是否是装备成品/材料详情面板（左侧底部有操作按钮，右侧有获取途径）。
-左侧可能显示合成树，也可能只显示普通材料（如白银矿石）的说明和增加属性，没有合成树也可以扫荡。
-返回{"page":"material","action":"sweep|synthesize|equip|unknown"}。
-只看左面板底部可用按钮的完整文字。“扫荡”和“一键扫荡”都对应sweep，“合成”对应synthesize，“装备”对应equip。
+EQUIPMENT_MATERIAL = _EQUIPMENT_BASE + '''判断前景是否是装备成品或材料详情，先分清两种布局，再看卡片底部可用按钮的完整文字。
+双栏详情右侧有获取途径，左侧可能有合成树，也可能只有材料说明和增加属性，没有合成树也可以扫荡。
+双栏左侧底部“扫荡”和“一键扫荡”都对应sweep，“合成”对应synthesize，“装备”对应equip。
+居中单张材料卡没有右侧获取途径，可能显示物品名、拥有数量、说明和增加属性。
+只有该卡底部正中明确有可用的“装备”按钮才对应equip_center。仅有“拥有”数量、说明或增加属性不能证明可以装备。
+返回{"page":"material","action":"sweep|synthesize|equip|equip_center|unknown"}。
 灰色不可用按钮、钱不够、看不清文字都返回unknown。忽略背景的可扫荡、超影一键扫荡、升级、进阶或一键添加。
 前景有“开始扫荡”按钮时是扫荡设置，奖励预览和自动停止勾选框属于设置，本题选“其他前景”。
 如果前景还有扫荡次数、奖励列表、材料已足够、继续扫荡或“扫荡完成”动画，返回{"page":"sweep_result"}，
@@ -179,7 +181,8 @@ EQUIPMENT_MATERIAL_ENTRY = EQUIPMENT_MATERIAL + '''当前刚点击了一个材�
 
 
 EQUIPMENT_PAGE = _EQUIPMENT_BASE + '''只判断当前前景页面，返回{"page":"equipment|material|material_info|sweep_setup|sweep_result|unknown"}。
-equipment=无遮挡的装备总览；material=左侧底部有操作按钮、右侧有获取途径的材料详情，普通材料可以没有合成树；
+equipment=无遮挡的装备总览；
+material=左侧底部有操作按钮、右侧有获取途径的双栏材料详情，或底部正中有“装备”按钮的居中单张材料卡。两种都可以没有合成树；
 material_info=左侧或中央的单张成品说明卡，仅有物品说明和增加属性，没有合成树或操作按钮；
 sweep_setup=含开始扫荡按钮的设置弹层；sweep_result=显示扫荡次数、奖励列表、“某某已足够”或“扫荡完成”动画的结果层，
 前景出现任意材料的“已足够”提示就归为sweep_result，即使没有“第N次”列表也不能判成unknown。
@@ -191,7 +194,8 @@ _MATERIAL_CHOICES = {
     '前景是材料详情，底部扫荡按钮明确可用': {'page': 'material', 'action': 'sweep'},
     '前景是材料详情，底部一键扫荡按钮明确可用': {'page': 'material', 'action': 'sweep'},
     '前景是材料详情，底部合成按钮明确可用': {'page': 'material', 'action': 'synthesize'},
-    '前景是材料详情，底部装备按钮明确可用': {'page': 'material', 'action': 'equip'},
+    '前景是双栏材料详情，左侧底部装备按钮明确可用': {'page': 'material', 'action': 'equip'},
+    '前景是居中单张材料卡，底部正中装备按钮明确可用': {'page': 'material', 'action': 'equip_center'},
     '前景是材料详情，但按钮灰色不可用、钱不够、看不清或无法确认操作':
         {'page': 'material', 'action': 'unknown'},
     '最前方仍是扫荡次数、奖励、材料已足够或扫荡完成动画的结果层': {'page': 'sweep_result'},
@@ -217,7 +221,7 @@ EQUIPMENT_MATERIAL_ENTRY = ChoicePrompt(
 
 EQUIPMENT_PAGE = ChoicePrompt(EQUIPMENT_PAGE + '\n只从提供的选项中选择，不生成 JSON 或文字。', {
     '前景是无遮挡的装备总览': {'page': 'equipment'},
-    '前景是有左侧底部操作按钮和右侧获取途径的材料详情': {'page': 'material'},
+    '前景是有左侧底部操作按钮和右侧获取途径的双栏材料详情，或有底部装备按钮的居中单张材料卡': {'page': 'material'},
     '前景是仅有物品说明和增加属性的只读成品信息卡': {'page': 'material_info'},
     '前景是有开始扫荡按钮的扫荡设置弹层': {'page': 'sweep_setup'},
     '前景是扫荡次数、奖励、材料已足够或扫荡完成动画的结果层': {'page': 'sweep_result'},
