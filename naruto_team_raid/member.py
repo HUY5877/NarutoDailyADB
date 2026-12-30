@@ -6,6 +6,7 @@ from .vision import markers
 
 
 _DAMAGE_ROWS = (386, 433, 480)
+_MIN_GLYPH_WIDTH = 16
 _FLAG = np.zeros((23, 17), np.uint8)
 _FLAG[3:20, 3:6] = 1
 cv2.fillConvexPoly(_FLAG, np.array([(3, 3), (14, 8), (3, 13)]), 1)
@@ -55,14 +56,22 @@ class RaidMember:
             return None
         end = np.split(cols, np.where(np.diff(cols) > 11)[0] + 1)[0][-1]
         # 资料栏还在下滑时，上沿可能只有昵称的末几行，下沿已经露出战力数字。
-        if end < 31 or not np.any(band[9:20, :end + 1] > 170):
+        if not np.any(band[9:20, :end + 1] > 170):
             return None
+        if end < 31:
+            # 单字昵称本来就窄。检查笔画范围和上下留白，排除滑入的残字和亮色块。
+            glyph = band[:, cols[0]:end + 1]
+            rows = np.flatnonzero((glyph > 170).sum(axis=1) >= 2)
+            if (glyph.shape[1] < _MIN_GLYPH_WIDTH or rows.size < 12
+                    or not (1 <= rows[0] <= 7 and 21 <= rows[-1] <= 27)
+                    or np.ptp(glyph[rows[0]:rows[-1] + 1]) < 60):
+                return None
         return cls(band[:, :end + 3].copy())
 
     def matches_profile(self, other):
         """只比较本次任务的两张完整昵称。留出一像素抖动，拒绝滑动中的裁切和相同前缀。"""
         width = min(self.name.shape[1], other.name.shape[1])
-        if width < 31 or abs(self.name.shape[1] - other.name.shape[1]) > 2:
+        if width < _MIN_GLYPH_WIDTH + 2 or abs(self.name.shape[1] - other.name.shape[1]) > 2:
             return False
         sample = self.name[1:-1, 1:width-1]
         area = other.name[:, :width]
