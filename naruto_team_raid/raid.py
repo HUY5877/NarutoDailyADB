@@ -9,7 +9,7 @@ from . import TEAM_RAID_TIMEOUT_SECONDS, RaidLevelMissing
 from .lobby import open_raid_card
 from .member import RaidMember
 from .messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
-from .missions import read_missions
+from .missions import COMPLETED_CLOSE, read_missions
 from .room import RoomWait, same_room
 from .settlement import report_settlement
 from .vision import Frame, live_frames
@@ -371,7 +371,7 @@ class TeamRaid:
             elif frame.page == 'hall':
                 self.tap(1393, 38, delay=1.5)
             elif frame.page == 'completed':
-                self.tap(1150, 620, delay=1.2)
+                self.tap(*COMPLETED_CLOSE, delay=1.2)
             else:
                 break
             frame = self.wait(*self.entry, 'teams', 'covered_home')
@@ -611,7 +611,7 @@ class TeamRaid:
                 if frame.page != 'missions':
                     continue
                 frame = read_missions(self, frame, matching=True)
-                if frame.page in ('missions', 'completed'):
+                if frame.page == 'missions':
                     return frame
                 last_queue = None
                 continue
@@ -810,7 +810,7 @@ class TeamRaid:
                 frame = self.wait_room_closed(frame)
         if frame.page == 'missions':
             frame = read_missions(self, frame)
-            if frame.page in ('missions', 'completed'):
+            if frame.page == 'missions':
                 return frame
             if frame.page == 'expired_room':
                 frame = self.wait_room_closed(frame)
@@ -980,7 +980,7 @@ class TeamRaid:
             self._resume_only = True
             if frame.page == 'missions':
                 frame = read_missions(self, frame)
-                if frame.page in ('missions', 'completed'):
+                if frame.page == 'missions':
                     return self.claim_final(frame, practice)
             self._checking_entry = False
             if frame.page == 'teams' and self.difficulty and self.member is None:
@@ -998,11 +998,11 @@ class TeamRaid:
             if result is None:
                 reason = '组队未成功'
             else:
-                if result.page not in ('missions', 'completed') and not result.victory:
+                if result.page != 'missions' and not result.victory:
                     result = self._fight()
                 if result.victory:
                     return self.finish(practice)
-                ready = result.page == 'completed' or (result.page == 'missions' and result.final_claim)
+                ready = result.page == 'missions' and result.final_claim
                 pending = result if ready else self.recover(result)
                 if pending is not None:
                     return self.claim_final(pending, practice)
@@ -1020,6 +1020,7 @@ class TeamRaid:
     def claim_final(self, frame, practice):
         if practice:
             raise VisualError('练习中出现正式通关奖励，停止匹配，未领奖')
+        LOGGER.info('%s已确认最后一行通关奖励可领，进入补领流程', self.name)
         self._outcome = 'claimed'
         self.collect(frame)
         return 'claimed'
