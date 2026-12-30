@@ -1299,11 +1299,26 @@ def _beast_return_feet(frame, *, low_share):
     return _behind_skills(frame) or _behind_joystick(frame)
 
 
+def _left_spawn_ring(frame):
+    """尾兽战的镜头尚未稳定时，只认出生横排上唯一的亮青色脚圈。"""
+    if frame.impact_flash:
+        return
+    glow = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(glow, PLAYER_RING)
+    if score < .48 or not (190 <= x <= 430 and 690 <= y <= 728) or not _lit_arc(frame, x, y):
+        return
+    glow[:, x-110:x+111] = 0
+    glow[:360] = 0
+    if field_circle(glow, PLAYER_RING)[0] < .42:
+        return x, y
+
+
 class KinkakuBattle:
     """每次进入尾兽化金角的小战都新建一个实例，不继承上一次的命中。"""
 
     def __init__(self):
         self.spawn = None
+        self.left_ring = None
         self.opened = False
         self.corrected = False
         self.hit = False
@@ -1315,12 +1330,22 @@ class KinkakuBattle:
         self.pursuit = Pursuit()
 
     def _opening(self, frame, elapsed):
-        # 开场后角色、特效开始移动，不用后来的光效覆盖出生位置。
+        # 默认保留进场时的出生位。镜头可能把中排的本号移到左侧，须连续两帧确认。
         self.spawn = self.spawn or _spawn(frame)
+        previous, self.left_ring = self.left_ring, None
+        if self.spawn and 435 <= self.spawn[0] <= 785 and self.zeroes and elapsed < 2.25:
+            ring = _left_spawn_ring(frame)
+            if ring:
+                self.left_ring = elapsed, ring
         if elapsed < .68 or (elapsed < 2.25 and not _ready(frame)):
             return 'wait'
         self.opened = True
         feet = self.spawn or frame.feet
+        if previous and self.left_ring and 0 < elapsed - previous[0] <= 1:
+            x, y = self.left_ring[1]
+            last_x, last_y = previous[1]
+            if 0 <= last_x - x <= 120 and abs(y - last_y) <= 16 and self.spawn[0] - x >= 90:
+                return approach((x, y), (653, 510))
         if feet is None or feet[1] < 620 or 435 <= feet[0] <= 785:
             return 318, 557, 614
         return approach(feet, (653, 510))

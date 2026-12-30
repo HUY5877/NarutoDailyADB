@@ -2302,6 +2302,43 @@ def at_edge(x, *, color=(255, 230, 40), y=522, lower=True):
     return Frame(image)
 
 
+def beast_start_ring(x, *, ready=False, color=(255, 230, 40), y=712):
+    f = spawn(ready=ready)
+    cv2.ellipse(f.bgr, (x, y), (84, 28), 0, 0, 360, color, 10)
+    return f
+
+
+@pytest.mark.parametrize('first, second', [(418, 352), (352, 322), (387, 315)])
+def test_kinkaku_moves_diagonally_when_camera_shifts_own_ring_left(first, second):
+    battle = KinkakuBattle()
+    assert battle.step(spawn(498, ready=False), 0, None) == 'wait'
+    assert battle.step(beast_start_ring(first), 1.09, (386, 0)) == 'wait'
+    move = battle.step(beast_start_ring(second, ready=True), 1.62, (386, 0))
+    assert move[0] > 430 and move[1] < 700
+    assert battle.step(beast_start_ring(310, ready=True), 2.1, (386, 0)) is None
+
+
+@pytest.mark.parametrize('case', ['once', 'dark', 'flash', 'another', 'backwards', 'wrong_lane',
+                                  'stale', 'covered', 'unknown'])
+def test_kinkaku_preserves_central_spawn_without_a_clear_leftward_pan(case):
+    battle = KinkakuBattle()
+    assert battle.step(spawn(498, ready=False), 0, None) == 'wait'
+    first = beast_start_ring(277 if case == 'backwards' else 362)
+    if case == 'once':
+        first = spawn(ready=False)
+    assert battle.step(first, .32 if case == 'stale' else 1.09, (386, 0)) == 'wait'
+    color = (255, 130, 5) if case == 'dark' else (255, 230, 40)
+    f = beast_start_ring(322, ready=True, color=color, y=650 if case == 'wrong_lane' else 712)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'covered':
+        f.bgr[670:755, 205:450] = color
+    if case == 'another':
+        cv2.ellipse(f.bgr, (620, 712), (84, 28), 0, 0, 360, color, 10)
+    damage = None if case == 'unknown' else (386, 0)
+    assert battle.step(f, 1.62, damage) == (318, 557, 614)
+
+
 @pytest.mark.parametrize('x,side', [(1252, -1), (1070, -1), (306, 1)])
 @pytest.mark.parametrize('moved', [False, True])
 def test_opening_rechecks_current_ring_once_when_pushed_away_at_zero_damage(x, side, moved):
