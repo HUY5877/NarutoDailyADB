@@ -309,13 +309,24 @@ class ZetsuRecovery:
         self.previous = None
         self.last_chase = None
         self.turn = 1
+        self.arrows = ()
+        self.arrow_at = None
+
+    def observe_arrow(self, side, elapsed):
+        # 只记经过追击逻辑复核的方向，不保留画面。长停顿后的箭头另算。
+        if self.arrow_at is None or not 0 < elapsed - self.arrow_at <= 1.3:
+            self.arrows = ()
+        self.arrows = (*self.arrows[-3:], side)
+        self.arrow_at = elapsed
 
     def chased(self, move, elapsed):
         # 已沿箭头追过。箭头消失后若仍连续零伤且看不清脚圈，先短推回身，避免再次同向冲过头。
         self.previous = None
         self.last_chase = elapsed, move[0]
+        self.arrows = ()
 
     def step(self, feet, elapsed):
+        arrows, self.arrows = self.arrows, ()
         previous, self.previous = self.previous, None
         chase, self.last_chase = self.last_chase, None
         if feet:
@@ -332,6 +343,11 @@ class ZetsuRecovery:
         # 已经接近场中或技能遮挡脚圈时，不按固定时长横穿战场。
         if chase and 0 < elapsed - chase[0] <= 8:
             self.turn = -1 if chase[1] > 328 else 1
+        # 箭头按同一方向亮、灭、亮、灭时，恰好可能在灭的一帧反向试探。
+        # 看不清脚圈时让过这一次反向短推。仍须连续确认两帧才能追击。
+        opposite = 'right' if self.turn < 0 else 'left'
+        if not feet and arrows == (opposite, None, opposite, None):
+            return None
         side, self.turn = self.turn, -self.turn
         return 328 + side * 260, 826, 300
 

@@ -1628,6 +1628,62 @@ def test_zetsu_turns_once_after_unproductive_arrow_chase_unless_new_evidence(mon
         assert again[0] != move[0] and again[2] == 300
 
 
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('next_side', ['returns', 'gone', 'damage'])
+def test_zetsu_rechecks_before_turning_away_from_a_blinking_arrow(monkeypatch, side, next_side):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene()
+    direction = side
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: direction)
+    assert fight.step(frame, 1.9, (480, 0)) is None
+    chase = fight.step(frame, 2.38, (480, 0))
+    assert (chase[0] > 328) == (side == 'right')
+    # 追击后的冷却期内，同侧箭头亮、灭、亮。第一张可调向的画面又没了箭头。
+    for t, direction in [(3.5, side), (4.5, None), (5.5, side), (6.5, None)]:
+        assert fight.step(frame, t, (480, 0)) is None
+    assert fight.last_move == 2.38
+    if next_side == 'returns':
+        direction = side
+        assert fight.step(frame, 7.3, (480, 0)) is None
+        assert fight.step(frame, 8.3, (480, 0)) == chase
+    elif next_side == 'gone':
+        assert fight.step(frame, 7.3, (480, 0)) == (68 if side == 'right' else 588, 826, 300)
+    else:
+        assert fight.step(frame, 7.3, (480, 8)) is None
+        assert fight.hit
+
+
+@pytest.mark.parametrize('case', ['once', 'opposite', 'old', 'old_pair', 'feet', 'unknown', 'flash',
+                                  'same_turn', 'steady'])
+def test_zetsu_blink_check_requires_recent_consistent_arrows_and_zero_damage(monkeypatch, case):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene()
+    direction = 'right'
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda f: direction)
+    fight.step(frame, 1.9, (480, 0))
+    assert fight.step(frame, 2.38, (480, 0)) == (603, 849, 920)
+    direction = {'once': None, 'opposite': 'left', 'same_turn': 'left'}.get(case, 'right')
+    assert fight.step(frame, 2.65 if case == 'old_pair' else 3.5, (480, 0)) is None
+    direction = 'right' if case == 'steady' else None
+    assert fight.step(frame, 4.3, (480, 0)) is None
+    direction = 'left' if case == 'same_turn' else 'right'
+    assert fight.step(frame, 5.5, (480, 0)) is None
+    direction = None
+    if case == 'unknown':
+        assert fight.step(frame, 5.8, None) is None
+        assert fight.step(frame, 6, (480, 0)) is None
+        assert fight.step(frame, 6.15, (480, 0)) is None
+    if case == 'flash':
+        assert fight.step(zetsu_impact(), 5.9, (480, 0)) is None
+    if case == 'feet':
+        frame = zetsu_scene((927, 607))
+    move = fight.step(frame, 7.3 if case == 'old' else 6.5, (480, 0))
+    if case == 'feet':
+        assert move[0] < 328 and move[1] < 826 and move[2] > 300
+    else:
+        assert move == (68, 826, 300)
+
+
 @pytest.mark.parametrize('feet', [(927, 607), (515, 452)])
 def test_zetsu_zero_damage_realigns_both_axes_instead_of_running_past_center(feet):
     fight = SquadBattle(130, phase=1)

@@ -231,6 +231,8 @@ class SquadBattle:
                 feet = verified_squad_feet(frame) if self.target == '白绝' else squad_feet(frame)
                 self._remember_low_ring(feet, elapsed)
 
+        if self.target == '白绝' and (self.zeroes <= 1 or frame.impact_flash):
+            self.zetsu.arrows = ()
         if self._war_skirmish and frame.impact_flash:
             # 不跨过全屏特效拼接脚圈或箭头，也不走零伤、停滞时的试探步。保留伤害进展。
             self.low_ring = self.chase.side = self.short_support = None
@@ -275,6 +277,8 @@ class SquadBattle:
             move = 602, 806, 860
         elif self.last_move is not None and elapsed - self.last_move <= (1.8 if recent_fire and recovery else 3.85):
             self.chase.observe(frame, elapsed)
+            if self.target == '白绝' and self.zeroes:
+                self.zetsu.observe_arrow(self.chase.side, elapsed)
             if (self.sword_lane and self.sword_lane[0] == self.last_move and self.war_swords
                     and self.target == '小战' and self.zeroes >= 3 and not self.chase.side
                     and elapsed - self.last_move >= 3):
@@ -290,8 +294,11 @@ class SquadBattle:
             self.last_ground_fire = -10
         else:
             move = self.chase.follow(frame, elapsed)
-            if move and self.target == '白绝' and not self.hit:
-                self.zetsu.chased(move, elapsed)
+            if self.target == '白绝' and not self.hit:
+                if move:
+                    self.zetsu.chased(move, elapsed)
+                elif self.zeroes:
+                    self.zetsu.observe_arrow(self.chase.side, elapsed)
             if not move and not self.chase.side and self.target == '金银角':
                 # 地火消退或葫芦提示消失不代表已起身。无定位时不能沿默认方向横推。
                 if not recent_fire and (damage is None or stalled or self.zeroes >= 3 and elapsed > 3.3):
