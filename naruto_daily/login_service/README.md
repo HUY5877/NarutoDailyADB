@@ -105,7 +105,11 @@ worker 在任务开始时从自己的有效 Redis 会话读取 `userId`，通过
 
 正式团本复核通关画面后，执行进程在返回领奖前把该帧压成 JPEG 传给 worker。每次执行只在内存中保留首张有效结算图，不写入任务存档、日志或业务 OSS。任务成功结束、完成清理并确认状态后，worker 向 `QQ_BOT_GROUP_OPENID` 指定的群发送一条 [Markdown 群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)，上方显示定向 @ 或网站用户名和副本结果，下方显示本次截图。图片可能包含游戏昵称和战绩。失败、取消、跳过、练习、仅补领或未确认通关时不发图。
 
-图片经 [QQ 素材管理接口](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html) 上传，只在消息中使用平台返回的 `qqbot-media://` 引用。发送时开启图片转存校验，随后清理这次上传的临时素材。上传失败或平台明确拒绝转存时只发文字。群消息超时、回执不明或清理失败都不重发，避免重复提醒。更新后需在空闲时重启常驻 worker。
+图片经 [QQ 素材管理接口](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html) 上传，只在消息中使用平台返回的 `qqbot-media://` 引用。[图片标签](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html)写入团本截图的宽高，例如 `![团本结算 #1440px #810px](…)`。省略尺寸时，部分手机 QQ 只显示 `[团本结算]`，同一条消息在电脑上仍能显示图片。
+
+发送时开启图片转存校验，随后清理这次上传的临时素材。上传失败或平台明确拒绝转存时只发文字。群消息超时、回执不明或清理失败都不重发，避免重复提醒。更新后需在空闲时重启常驻 worker。
+
+排查团本缺图时，用任务 ID 查本机 `worker.log`。收到截图时会记录字节数。QQ 返回图文消息 ID 后，日志会写“QQ 已受理团本图文消息”和平台的 [trace_id](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/error-trace/)，便于请平台查这次请求。群里是否显示图片还需核对 QQ 客户端。未附图、上传失败、转存被拒各有独立记录。仅补领奖励时没有通关图属于正常情况。
 
 QQ群结束通知按任务类型区分：日常成功仍提示“日常任务全部搞定啦！辛苦啦～”；决斗场周胜正常结束提示“决斗场周胜任务结束啦！辛苦啦～”，不将运行时长结束表述为周胜目标全部达成。若日常执行超时前已确认至少一次秘境探险成功结算，通知会说明已成功结算至少一次、运行时间已用完、剩余挑战券数量未确认。该记录不能说明是否用过扫荡。尚未完成秘境的超时及其他失败仍使用原有提示。运行记录保留真实的 `failed` 状态、`daily_timeout` 错误码和首次秘境完成时间。
 

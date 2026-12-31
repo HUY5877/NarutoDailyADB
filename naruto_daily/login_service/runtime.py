@@ -877,6 +877,7 @@ class LoginRuntime:
             logger.warning('Task %s: 团本结算图无效，跳过发图', record.id, extra={'backend_only': True})
             return
         record._raid_settlement_jpeg = data
+        logger.info('Task %s: 已收到团本结算图，%d 字节', record.id, len(data), extra={'backend_only': True})
 
     async def _notification_username(self, record: TaskRecord) -> str:
         # Share one lookup between QR refreshes and the final notification.

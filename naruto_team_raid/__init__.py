@@ -1,6 +1,7 @@
 """独立团队副本。各副本共用取图、匹配和队伍识别。"""
 
 TEAM_RAID_TIMEOUT_SECONDS = 60 * 60
+RAID_FRAME_SIZE = (1440, 810)
 
 
 class RaidLoginChoiceRequired(RuntimeError):

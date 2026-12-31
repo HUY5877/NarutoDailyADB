@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import threading
 from io import BytesIO
 from urllib.error import HTTPError
@@ -144,11 +145,19 @@ def put_result(data):
 
 
 @pytest.mark.parametrize('bound', [True, False])
-def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, bound):
+@pytest.mark.parametrize('mode, title', [('ten_tails', '十尾人柱力'), ('tailed_beasts', '尾兽战场')])
+def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, bound, mode, title):
+    caplog.set_level(logging.INFO)
+
     async def scenario():
         record = record_with_ttl()
-        record.user_options.update(mainTask='team_raid', teamRaidMode='ten_tails')
-        jpeg = cv2.imencode('.jpg', picture('victory', 'clear_time', 'back').bgr)[1].tobytes()
+        record.user_options.update(mainTask='team_raid', teamRaidMode=mode)
+        if mode == 'tailed_beasts':
+            record.user_options['teamRaidRulesVersion'] = 2
+        marker = 'beast_result' if mode == 'tailed_beasts' else 'victory'
+        frame = picture(marker, 'clear_time', 'back').bgr
+        height, width = frame.shape[:2]
+        jpeg = cv2.imencode('.jpg', frame)[1].tobytes()
         encoded = base64.b64encode(jpeg).decode('ascii')
         event = emit({'type': 'raid_settlement', 'jpeg': encoded})
         release = tmp_path / 'finish'
@@ -160,8 +169,10 @@ def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, boun
             async def resolve(self, user_id):
                 return 'member1' if bound else ''
 
+        receipt = HTTPResponse({'id': 'result'})
+        receipt.headers['X-Tps-trace-ID'] = 'trace-test' if bound else 'private\nvalue'
         transport = QQTransport(token_response(), {'id': 'qr'}, PREPARED, put_result(jpeg), UPLOADED,
-                                {'id': 'result'}, {})
+                                receipt, {})
         _, runtime._qq_notifier = make_notifier(monkeypatch, transport)
         work = start_processing(runtime, record)
         try:
@@ -193,12 +204,21 @@ def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, boun
             prefix = '<qqbot-at-user id="member1" /> ' if bound else '雪花，'
             assert request_json(message) == {
                 'msg_seq': 2, 'msg_type': 2,
-                'markdown': {'content': prefix + '团队副本「十尾人柱力」任务已结束，请查看任务记录。\n'
-                                        f'![团本结算]({REF})', 'force_verify_image_resource': True},
+                'markdown': {
+                    'content': prefix + f'团队副本「{title}」任务已结束，请查看任务记录。\n'
+                                        f'![团本结算 #{width}px #{height}px]({REF})',
+                    'force_verify_image_resource': True,
+                },
             }
             assert delete.full_url == MATERIAL + '/123_img1/delete' and delete.get_method() == 'DELETE'
             assert all(r.get_header('Authorization') == f'QQBot {TOKEN}' for r in (prepare, complete, message, delete))
-            assert all(secret not in caplog.text for secret in (SIGNED, REF, encoded[:48], TOKEN))
+            assert f'QQ task notification sent for task {record.id}' in caplog.text
+            assert caplog.text.count(f'{record.id}: 已收到团本结算图，{len(jpeg)} 字节') == 1
+            assert caplog.text.count(f'{record.id}: QQ 已受理团本图文消息，结算图 {len(jpeg)} 字节') == 1
+            assert ('trace_id=trace-test' if bound else 'trace_id=-') in caplog.text
+            assert all(entry.backend_only for entry in caplog.records if '结算图' in entry.getMessage())
+            assert '未附结算图' not in caplog.text
+            assert all(secret not in caplog.text for secret in (SIGNED, REF, encoded[:48], TOKEN, 'private', 'member1'))
         finally:
             release.touch(exist_ok=True)
             await runtime.stop()
@@ -208,6 +228,7 @@ def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, boun
 @pytest.mark.parametrize('stage', ['prepare', 'unsafe_url', 'put', 'etag', 'complete', 'invalid_material',
                                    'image_rejected', 'http_rejected', 'timeout', 'no_receipt', 'delete'])
 def test_raid_result_fallback_is_safe_and_never_replays_an_uncertain_send(monkeypatch, caplog, stage):
+    caplog.set_level(logging.INFO)
     jpeg = b'fixture'
     failure = TimeoutError('private upload error')
     requests = {
@@ -247,6 +268,7 @@ def test_raid_result_fallback_is_safe_and_never_replays_an_uncertain_send(monkey
     else:
         assert len(messages) == (2 if stage in ('image_rejected', 'http_rejected') else 1)
         assert messages[-1]['content'].startswith('雪花，团队副本')
+    assert ('QQ 已受理团本图文消息' in caplog.text) == (stage == 'delete')
     assert all(value not in caplog.text for value in (SIGNED, REF, 'private upload error', TOKEN))
 
 

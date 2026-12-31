@@ -92,7 +92,9 @@ async def drain_notifications(runtime):
     ('shinobi_war', '团队副本「忍界大战」任务已结束，请查看任务记录。'),
     ('tailed_beasts', '团队副本「尾兽战场」任务已结束，请查看任务记录。'),
 ])
-def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path, main_task, expected):
+def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path, main_task, expected, caplog):
+    caplog.set_level(logging.INFO)
+
     # Catches dropping mainTask between the finished task and the QQ payload.
     async def scenario():
         record = record_with_ttl()
@@ -116,6 +118,10 @@ def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path,
             messages = [request_json(request)['content'] for request, _ in transport.requests[1:]]
             assert len(messages) == 2, 'Send exactly one QR reminder and one final result'
             assert messages[-1] == f'雪花，{expected}'
+            assert f'QQ task notification sent for task {record.id}' in caplog.text
+            is_raid = record.user_options.get('mainTask') == 'team_raid'
+            assert (f'{record.id}: 团本结果未附结算图，仅发送结果文字' in caplog.text) == is_raid
+            assert 'QQ 已受理团本图文消息' not in caplog.text
         finally:
             await runtime.stop()
     asyncio.run(scenario())
@@ -125,7 +131,10 @@ def test_completion_group_message_names_the_selected_task(monkeypatch, tmp_path,
 @pytest.mark.parametrize('reason,text', [
     ('raid_already_running', EXISTING_RAID_MESSAGE), ('raid_card_completed', RAID_CARD_COMPLETED_MESSAGE),
 ])
-def test_skipped_raid_only_sends_one_group_result_after_cleanup(monkeypatch, tmp_path, mode, steps, reason, text):
+def test_skipped_raid_only_sends_one_group_result_after_cleanup(
+        monkeypatch, tmp_path, mode, steps, reason, text, caplog):
+    caplog.set_level(logging.INFO)
+
     async def scenario():
         record = record_with_ttl()
         record.user_options.update(mainTask='team_raid', teamRaidMode=mode)
@@ -153,6 +162,7 @@ def test_skipped_raid_only_sends_one_group_result_after_cleanup(monkeypatch, tmp
             assert len(transport.requests) == 3
             message = request_json(transport.requests[-1][0])['content']
             assert message == f'雪花，{text}'
+            assert '未附结算图' not in caplog.text and 'QQ 已受理团本图文消息' not in caplog.text
         finally:
             await runtime.stop()
     asyncio.run(scenario())
