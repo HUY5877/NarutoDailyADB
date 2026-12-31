@@ -155,7 +155,9 @@ def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, boun
         if mode == 'tailed_beasts':
             record.user_options['teamRaidRulesVersion'] = 2
         marker = 'beast_result' if mode == 'tailed_beasts' else 'victory'
-        jpeg = cv2.imencode('.jpg', picture(marker, 'clear_time', 'back').bgr)[1].tobytes()
+        frame = picture(marker, 'clear_time', 'back').bgr
+        height, width = frame.shape[:2]
+        jpeg = cv2.imencode('.jpg', frame)[1].tobytes()
         encoded = base64.b64encode(jpeg).decode('ascii')
         event = emit({'type': 'raid_settlement', 'jpeg': encoded})
         release = tmp_path / 'finish'
@@ -202,8 +204,11 @@ def test_one_named_raid_result_after_cleanup(monkeypatch, tmp_path, caplog, boun
             prefix = '<qqbot-at-user id="member1" /> ' if bound else '雪花，'
             assert request_json(message) == {
                 'msg_seq': 2, 'msg_type': 2,
-                'markdown': {'content': prefix + f'团队副本「{title}」任务已结束，请查看任务记录。\n'
-                                        f'![团本结算]({REF})', 'force_verify_image_resource': True},
+                'markdown': {
+                    'content': prefix + f'团队副本「{title}」任务已结束，请查看任务记录。\n'
+                                        f'![团本结算 #{width}px #{height}px]({REF})',
+                    'force_verify_image_resource': True,
+                },
             }
             assert delete.full_url == MATERIAL + '/123_img1/delete' and delete.get_method() == 'DELETE'
             assert all(r.get_header('Authorization') == f'QQBot {TOKEN}' for r in (prepare, complete, message, delete))

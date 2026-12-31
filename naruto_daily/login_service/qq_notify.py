@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from naruto_team_raid import RAID_FRAME_SIZE
 from naruto_team_raid.messages import EXISTING_RAID_MESSAGE, RAID_CARD_COMPLETED_MESSAGE
 from .run_logs import SAFE_RUN_ERRORS
 from .qq_bindings import OPENID_PATTERN
@@ -314,7 +315,9 @@ class QQGroupNotifier:
             mention = f'<qqbot-at-user id="{member_openid}" /> ' if member_openid else ''
             markdown = {'content': mention + _markdown_text(content)}
             if image_url:
-                markdown['content'] += f'\n![团本结算]({image_url})'
+                # 部分手机 QQ 在省略宽高时只显示图片说明「团本结算」。
+                width, height = RAID_FRAME_SIZE
+                markdown['content'] += f'\n![团本结算 #{width}px #{height}px]({image_url})'
                 markdown['force_verify_image_resource'] = True
             payload.update({'msg_type': 2, 'markdown': markdown})
         else:

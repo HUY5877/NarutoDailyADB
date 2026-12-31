@@ -11,7 +11,7 @@ import numpy as np
 from naruto_daily.common.adb_client import AdbClient
 from naruto_daily.common.battle_result import failure_banner_visible
 from naruto_daily.common.ldplayer_capture import open_frames
-from . import RaidGameExited
+from . import RAID_FRAME_SIZE, RaidGameExited
 from .capture import read_screen, retry_raid_capture
 from .room_names import room_closed_notice
 
@@ -249,7 +249,7 @@ class Frame:
 
     @classmethod
     def capture(cls, client, reader=None):
-        return cls(read_screen(client, reader, size=(1440, 810)))
+        return cls(read_screen(client, reader, size=RAID_FRAME_SIZE))
 
     @cached_property
     def hsv(self):
