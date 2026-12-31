@@ -457,6 +457,50 @@ def test_sub_percent_damage_at_the_left_edge_needs_visible_text(member, width, s
     assert member.damage_bar(frame) == (row, 1)
 
 
+@pytest.mark.parametrize('row', [433, 480])
+@pytest.mark.parametrize('case', ['four', 'seven', 'eight', 'zero', 'glint', 'narrow', 'smear',
+                                  'gap', 'no_left', 'no_right', 'no_head', 'offset', 'covered', 'settled'])
+def test_tenths_only_damage_needs_a_distinct_middle_digit_and_solid_head(member, row, case):
+    image = blank()
+    stamp(image, member.tally, 31, row + 1)
+    digits = markers()['zero_damage'].copy()
+    # 0.40%、0.70%、0.80% 的两边都和 0.00% 一样。只画十分位的不同笔画。
+    middle = digits[:, 16:26]
+    if case == 'four':
+        middle[:] = 0
+        middle[3:16, 6:9] = 1
+        middle[10:13, 1:] = 1
+        cv2.line(middle, (7, 3), (2, 10), 1, 2)
+    elif case == 'seven':
+        middle[:] = 0
+        middle[2:5, 1:10] = 1
+        cv2.line(middle, (8, 4), (3, 14), 1, 2)
+    elif case == 'glint':
+        middle[7:10, 3:7] = 1
+    elif case != 'zero':
+        middle[7:10, :2] = 0
+        middle[7:10, 2:9] = 1
+        if case == 'narrow':
+            middle[8:10, 4:7] = 0
+        if case == 'smear':
+            middle[4:15] = 1
+        if case == 'gap':
+            middle[12] = 0
+        if case == 'no_left':
+            digits[5:12, 2:6] = 0
+        if case == 'no_right':
+            digits[5:12, 29:34] = 1
+    stamp(image, digits * 255, 172 if case == 'offset' else 169, row + 2)
+    start = 31 if case == 'no_head' else 30
+    image[row+26:row+34, start:32] = (18, 83, 224)
+    if case == 'covered':
+        image[row+25:row+35, 29:32] = (18, 83, 224)
+    f = Frame(image)
+    f.attack_button = case != 'settled'
+    expected = (row, 1) if case in ('four', 'seven', 'eight') else None
+    assert member.damage_bar(f) == expected
+
+
 @pytest.mark.parametrize('column', [9, 12])
 @pytest.mark.parametrize('case', ['visible', 'no_dot', 'no_top', 'short', 'wide', 'no_head', 'flash'])
 def test_one_percent_prefix_requires_dot_stem_and_solid_bar_start(member, column, case):

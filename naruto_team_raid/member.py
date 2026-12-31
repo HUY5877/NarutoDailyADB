@@ -39,6 +39,18 @@ def _tiny_percentage(digits, zero):
     return False
 
 
+def _nonzero_tenths(text, zero):
+    # 0.40%、0.70%、0.80% 整行都很像零伤。先确认两端的「0.」和「0%」未被遮挡。
+    if _match(text[:, :16], zero[:, :16])[0] < .91 or _match(text[:, 26:], zero[:, 26:])[0] < .91:
+        return False
+    # 十分位既要有穿过零字中空处的笔画，也要缺少原有的外圈，排除亮斑填心和断笔。
+    digit = text[2:16, 16:26]
+    base = zero[2:16, 16:26]
+    return (50 <= cv2.countNonZero(digit) <= 105 and digit.any(axis=1).all()
+            and cv2.countNonZero(digit[5:10, 4:7]) >= 8
+            and cv2.countNonZero(digit & ~base) >= 12 and cv2.countNonZero(base & ~digit) >= 5)
+
+
 def player_defeated(frame):
     """十二人小战左上角是自己的头像。底部红叉属于敌人。"""
     red = cv2.inRange(frame.hsv[17:94, 14:111], (0, 140, 140), (15, 255, 255))
@@ -287,8 +299,14 @@ class RaidMember:
             # 要求条头和文字同时可信。长度 1 仅表示可见的最短条，不推断精确比例。
             head = _orange_heights(frame.bgr[y+25:y+35, 29:32].astype(np.int16))
             if head[0] <= 5 and np.all((head[1:] >= 7) & (head[1:] <= 9)):
-                if (not width or heights[0] >= 7) and score < .78 and _tiny_percentage(digits, zero):
-                    return y, 1
+                if width and heights[0] < 7:
+                    return None
+                if score < .78:
+                    return (y, 1) if _tiny_percentage(digits, zero) else None
+                if abs(x - 8) <= 1 and abs(top - 6) <= 1:
+                    text = digits[top:top + zero.shape[0], x:x + zero.shape[1]]
+                    if _nonzero_tenths(text, zero):
+                        return y, 1
                 return None
         if width:
             # 占比很低时只有两三列。必须从条头连续填满，排除单点闪光和仍显示 0.00% 的画面。
