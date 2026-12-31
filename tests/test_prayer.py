@@ -1,9 +1,13 @@
 import logging
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
+from naruto_daily.common.execution import execution_scope
 from naruto_daily.common.main_screen import MainScreenRecognition
+from naruto_daily.common.visual import VisualError
 from naruto_daily.config import load_settings
 from naruto_daily.organization_prayer import handle_organization_prayer
 from naruto_daily.return_to_main import return_to_main
@@ -227,3 +231,69 @@ def test_all_three_rewards_can_be_claimed_without_hitting_safety_error():
         (867, 876),
     ]
     assert summary.claims == 3
+
+
+def organization_list_frame(*, rows=5, footer=True, close=True):
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    if close:
+        icon = cv2.imread("assets/promo_close.png", cv2.IMREAD_UNCHANGED)
+        h, w = icon.shape[:2]
+        frame[122:122+h, 1580:1580+w] = icon[:, :, :3] * (icon[:, :, 3:] > 0)
+    for i in range(rows):
+        y = 331 + i * 101
+        frame[y:y+64, 1533:1668] = (10, 170, 240)
+    if footer:
+        for x in (266, 528):
+            frame[848:924, x:x+230] = (10, 170, 240)
+    return cv2.imencode(".png", frame)[1].tobytes()
+
+
+def test_organization_list_skips_prayer_then_closes_only_the_list(monkeypatch, caplog):
+    actions = load_settings(Path("config.example.json")).tasks["organization_pray"]
+    prayer = next(i for i, a in enumerate(actions) if a["type"] == "handle_organization_prayer")
+    client = PrayerClient()
+    listing = organization_list_frame()
+    home = Path("tests/fixtures/daily_home.png").read_bytes()
+    client.screenshot = lambda: home if client.taps else listing
+    monkeypatch.setattr(MainScreenRecognition, "match", lambda self, png, *_:
+                        ((960, 540), 1.) if png == home else (None, 0.))
+    clock = [0.]
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    with execution_scope(12, clock=lambda: clock[0], sleep=sleep):
+        result = handle_organization_prayer(client, actions[prayer])
+        assert not result.yesterday_opened and result.claims == 0
+        assert not client.taps and 1 <= clock[0] < 4
+        assert "组织列表" in caplog.text
+        return_to_main(client, actions[prayer + 1])
+    assert client.taps == [(1636, 166)]
+
+
+@pytest.mark.parametrize("missing", [dict(rows=1), dict(footer=False), dict(close=False)])
+def test_partial_organization_list_does_not_skip_prayer(missing):
+    client = PrayerClient()
+    frame = organization_list_frame(**missing)
+    client.screenshot = lambda: frame
+    actions = load_settings(Path("config.example.json")).tasks["organization_pray"]
+    action = next(a for a in actions if a["type"] == "handle_organization_prayer")
+    with pytest.raises(VisualError, match="祈福"):
+        handle_organization_prayer(client, dict(action, timeout_seconds=2), sleep=lambda _: None)
+    assert not client.taps
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_transient_organization_list_does_not_skip_real_prayer(interrupted):
+    client = PrayerClient()
+    listing = organization_list_frame()
+    frames = iter([listing, b"loading", listing, b"prayer"] if interrupted else [listing, b"prayer"])
+    client.screenshot = lambda: next(frames, b"prayer")
+
+    def match(png, template, *_):
+        if png == b"prayer" and template.name == "coin_prayer.png":
+            return (850, 875), 1.
+        return None, 0.
+
+    handle_organization_prayer(client, prayer_action(), template_matcher=match, sleep=lambda _: None)
+    assert client.taps == [(850, 875)]
