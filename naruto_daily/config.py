@@ -607,9 +607,9 @@ def _validate_action(action: Any, width: int, height: int, context: str) -> None
             advanced_tab["left"] == 0
             and advanced_tab["top"] >= 100
             and advanced_tab["right"] <= 350
-            and advanced_tab["bottom"] <= 450
+            and advanced_tab["bottom"] <= 600
         ):
-            raise ConfigError(f"{context} 的高级招募标签搜索区域必须限制在左侧上方")
+            raise ConfigError(f"{context} 的高级招募标签搜索区域必须限制在左栏前三行")
         ordinary_tab = action["ordinary_tab"]
         if not (
             ordinary_tab["left"] == 0

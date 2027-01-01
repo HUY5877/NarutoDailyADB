@@ -707,6 +707,10 @@ def test_free_recruit_accepts_red_dot_and_safe_button_targets(tmp_path):
             "招募结果确定按钮搜索区域",
         ),
         (
+            lambda action: action["advanced_tab"].update({"bottom": 601}),
+            "高级招募标签搜索区域",
+        ),
+        (
             lambda action: action["advanced_red_dot"].update({"threshold": 0.89}),
             "招募红点阈值",
         ),
