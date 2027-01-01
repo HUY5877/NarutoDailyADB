@@ -586,7 +586,7 @@
           "left": 0,
           "top": 150,
           "right": 300,
-          "bottom": 450,
+          "bottom": 600,
           "threshold": 0.9
         },
         "advanced_red_dot": {

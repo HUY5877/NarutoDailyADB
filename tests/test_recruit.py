@@ -340,10 +340,12 @@ def test_ordinary_search_reuses_templates_and_anchors_red_dot_to_real_label(fixt
     assert client.swipes == []
 
 
-@pytest.mark.parametrize('dot_y, should_tap, title_top', [
-    (199, False, None), (326, True, None), (326, True, 335),
-], ids=['event-dot', 'advanced-dot', 'title-search-below-dot'])
-def test_advanced_recruit_second_row_only_uses_its_own_red_dot(dot_y, should_tap, title_top):
+@pytest.mark.parametrize('offset, dot_y, should_tap, title_top', [
+    (0, 199, False, None), (0, 326, True, None), (0, 326, True, 335),
+    (130, 326, False, None), (130, 456, True, None), (130, 585, False, None),
+], ids=['event-dot', 'advanced-dot', 'title-search-below-dot',
+        'third-row-dot-above', 'third-row-own-dot', 'third-row-dot-below'])
+def test_advanced_recruit_only_uses_its_own_red_dot(offset, dot_y, should_tap, title_top):
     from naruto_daily.config import load_settings
 
     root = Path(__file__).parents[1]
@@ -354,9 +356,10 @@ def test_advanced_recruit_second_row_only_uses_its_own_red_dot(dot_y, should_tap
     fixtures = root / 'tests/fixtures'
     sidebar = cv2.imdecode(np.fromfile(fixtures / 'recruit_sidebar_anniversary.png', np.uint8), cv2.IMREAD_COLOR)
     old_page = cv2.imdecode(np.fromfile(fixtures / 'advanced_recruit_page.png', np.uint8), cv2.IMREAD_COLOR)
-    # 上方使用实拍的周年活动和高级招募两行，下方保留普通招募标题，让流程能正常结束。
+    # 整体下移一行模拟第二个置顶活动，保留底部普通招募标题让流程正常结束。
     screen = np.zeros((1080, 300, 3), dtype=np.uint8)
-    screen[145:145 + sidebar.shape[0], :sidebar.shape[1]] = sidebar
+    start = 145 + offset
+    screen[start:start + sidebar.shape[0], :sidebar.shape[1]] = sidebar
     screen[882:936, 50:206] = old_page[882:936, 50:206]
     without_dot = cv2.imencode('.png', screen)[1].tobytes()
     screen[dot_y - 16:dot_y + 16, 203:235] = old_page[214:246, 203:235]
@@ -370,7 +373,7 @@ def test_advanced_recruit_second_row_only_uses_its_own_red_dot(dot_y, should_tap
     assert len(client.taps) == int(should_tap)
     if should_tap:
         x, y = client.taps[0]
-        assert 55 <= x <= 200 and 333 <= y <= 378
+        assert 55 <= x <= 200 and 333 + offset <= y <= 378 + offset
 
 
 @pytest.mark.parametrize('has_ordinary_dot', [False, True])
