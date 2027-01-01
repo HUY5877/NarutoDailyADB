@@ -119,6 +119,82 @@ def test_covered_fireball_sign_does_not_trigger_on_ambiguous_players_or_escape(c
     assert SquadBattle(130, phase=3).step(f, 14, (433, 139)) is None
 
 
+def marked_exit(x, *, left=False, right=False, shift=0, light=True, attack=True,
+                boss=True, glyph=True, notice=True, y=126):
+    feet = (x + shift, y + 345)
+    f = fire_scene(x, y, feet=feet, sign=glyph, notice=notice)
+    if not boss:
+        f.mask[:80, 624:752] = 0
+    if attack:
+        f.bgr[634:689, 1261:1311] = (10, 180, 235)
+    if light:
+        cv2.ellipse(f.bgr, feet, (77, 22), 0, 0, 360, (251, 224, 70), 5)
+    u, v = feet
+    if left:
+        f.bgr[v-75:v+71, u-392:u-180] = (11, 119, 245)
+    if right:
+        f.bgr[v-75:v+71, u+180:u+392] = (11, 119, 245)
+    return f
+
+
+@pytest.mark.parametrize('x,left,right,goal', [
+    (824, True, False, 554), (616, False, True, 102),
+    (824, False, True, 102), (616, True, False, 554),
+    (824, True, True, 102), (616, False, False, 554),
+])
+def test_own_fireball_uses_clear_lane_only_when_other_side_burns(x, left, right, goal):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    f = marked_exit(x, left=left, right=right)
+    assert fireball_dodge(f) == (goal, 977, 1350)
+
+
+@pytest.mark.parametrize('options', [
+    {'shift': 50}, {'light': False}, {'attack': False}, {'boss': False},
+])
+def test_own_fireball_keeps_original_direction_if_exit_is_unclear(options):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    f = marked_exit(824, left=True, **options)
+    assert fireball_dodge(f) == (102, 977, 1350)
+
+
+@pytest.mark.parametrize('options', [{'shift': 100}, {'glyph': False}, {'notice': False}])
+def test_fire_on_one_side_cannot_trigger_dodge_by_itself(options):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    f = marked_exit(824, left=True, **options)
+    assert fireball_dodge(f) is None
+
+
+@pytest.mark.parametrize('case', ['dim', 'both', 'flash', 'edge', 'high', 'narrow', 'red'])
+def test_own_fireball_avoids_switching_toward_an_unclear_exit(case):
+    from naruto_team_raid.shinobi_war.battle import fireball_dodge
+
+    f = marked_exit(925 if case == 'edge' else 824, left=True, y=65 if case == 'high' else 126)
+    if case == 'both':
+        f.hsv[413:527, 955:1110] = (21, 230, 240)
+    if case == 'dim':
+        f.hsv[413:527, 955:1110] = (3, 234, 144)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'narrow':
+        f.hsv[395:553, 402:596] = 0
+    if case == 'red':
+        f.hsv[395:553, 402:674] = (2, 232, 188)
+    assert fireball_dodge(f) == (102, 977, 1350)
+
+
+@pytest.mark.parametrize('x,left,goal', [(824, True, 554), (616, False, 102)])
+def test_fireball_exit_preserves_vertical_direction_and_cooldown(x, left, goal):
+    f = marked_exit(x, left=left, right=not left, y=228)
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(f, 19.938, (386, 189)) == (goal, 675, 1350)
+    assert fight.mechanic_move == '躲避追踪火球'
+    assert fight.step(f, 20.75, (386, 189)) is None
+    assert fight.mechanic_move is None
+
+
 def ring_warning(*, x=660, y=542, fire='left', case=None):
     labels = []
     if case != 'no_gold':

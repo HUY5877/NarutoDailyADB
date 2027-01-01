@@ -875,6 +875,13 @@ def _fire_ring_dodge(frame):
             or min(cv2.countNonZero(glow[:, :85]), cv2.countNonZero(glow[:, 145:])) < 45):
         return
 
+    rightward = _fire_exit_right(frame, x, y, gap=182)
+    if rightward is not None:
+        return (588 if rightward else 68), 826, 820
+
+
+def _fire_exit_right(frame, x, y, *, gap):
+    """左右各看一条退路。只有一侧着火、另一侧明确空旷时才给出方向。"""
     def lane(left, right):
         # 去掉摇杆和技能区。两边都着火、都没火或看不清退路时不猜方向。
         side = frame.hsv[y-87:y+80, max(228, left):min(1140, right)]
@@ -887,11 +894,11 @@ def _fire_ring_dodge(frame):
         if cv2.countNonZero(ground) < ground.size * .12 and flames < 200:
             return 'clear'
 
-    sides = lane(x-440, x-182), lane(x+182, x+440)
+    sides = lane(x-440, x-gap), lane(x+gap, x+440)
     if sides == ('fire', 'clear'):
-        return 588, 826, 820
+        return True
     if sides == ('clear', 'fire'):
-        return 68, 826, 820
+        return False
 
 
 def _banner_fire_dodge(frame, sign):
@@ -976,6 +983,14 @@ def fireball_dodge(frame, *, solo=False):
         if min(left, right) < 70:
             return
     rightward = x < 720
+    # 火字在本号亮圈正上方时，用脚圈中心检查两侧，避免朝场中躲进地火。
+    if (feet and score >= .80 and abs(feet[0] - 720) <= 120 and 420 <= feet[1] <= 615
+            and abs(feet[0] - x) <= 32 and abs(feet[1] - y - 345) <= 25
+            and frame.attack_button and not frame.impact_flash
+            and frame.find('kinkaku', (631, 0, 737, 73)) and verified_squad_feet(frame) == feet):
+        clear_right = _fire_exit_right(frame, *feet, gap=120)
+        if clear_right is not None:
+            rightward = clear_right
     if solo and abs(x - 720) < 160:
         # 站在场中时，优先避开紧挨一侧的大片火焰。全屏火光不提供方向。
         fire = cv2.inRange(frame.hsv[380:692, x-360:x+360], (7, 155, 190), (34, 255, 255))
