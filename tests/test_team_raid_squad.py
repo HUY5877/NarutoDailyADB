@@ -169,7 +169,8 @@ def test_late_war_crowd_checks_hidden_role_once_without_claiming_captain(phase, 
     frame = crowded_map(phase, header)
     for t in range(8):
         assert captain.step(frame, t, None) is None
-    assert captain.step(frame, 8, None) == ('移出人群复核队号', (600, 794, 740))
+    expected = (575, 946, 820) if phase == 4 else (600, 794, 740)
+    assert captain.step(frame, 8, None) == ('移出人群复核队号', expected)
     for t in range(9, 20):
         assert captain.step(frame, t, None) is None
     assert captain.step(frame, 20, False, 2) is None
@@ -198,6 +199,73 @@ def test_late_war_crowd_needs_continuous_unreadable_role_and_matching_boss(phase
                 view = crowded_map(phase, header, 'confirm' if reason == 'popup' else 'squad_wait_captain')
         assert captain.step(view, t, flag, squad) is None
     assert not captain.is_captain and not captain.attempt
+
+
+def shifted_final_captain():
+    captain = SquadCaptain(130, (3, 3))
+    frame = crowded_map(4, 'kinkaku_beast')
+    for t in range(8):
+        assert captain.step(frame, t, None) is None
+    assert captain.step(frame, 8, None)[0] == '移出人群复核队号'
+    for t in range(9, 12):
+        assert captain.step(frame, t, True, 3) is None
+    for t in (12, 18):
+        assert captain.step(frame, t, True, 3) == ('金角尾兽化', (735, 152))
+    return captain, frame
+
+
+def test_final_map_returns_left_once_after_moving_aside_and_missing_center_twice():
+    captain, frame = shifted_final_captain()
+    assert captain.step(frame, 23, True, 3) is None
+    assert captain.step(frame, 24, True, 3) == ('回移复核金角入口', (72, 826, 770))
+    assert captain.last_tap is None
+    assert captain.step(frame, 27, True, 3) is None
+    for t in (28, 34, 40, 46):
+        assert captain.step(frame, t, True, 3) == ('金角尾兽化', (735, 152))
+
+
+def test_final_map_does_not_move_left_without_a_prior_step_aside():
+    captain = SquadCaptain(130, (3, 1), is_captain=True)
+    frame = crowded_map(4, 'kinkaku_beast')
+    for t in (0, 1):
+        assert captain.step(frame, t, True, 3) is None
+    for t in (2, 8, 14, 20):
+        assert captain.step(frame, t, True, 3) == ('金角尾兽化', (735, 152))
+
+
+def test_final_map_return_is_abandoned_after_losing_the_captain_flag():
+    captain, frame = shifted_final_captain()
+    assert captain.step(frame, 24, False, 3) is None
+    assert not captain.is_captain
+    for t in (25, 26, 27):
+        assert captain.step(frame, t, True, 3) is None
+    for t in (28, 34, 40):
+        assert captain.step(frame, t, True, 3) == ('金角尾兽化', (735, 152))
+
+
+@pytest.mark.parametrize('reason', ['flag', 'member', 'squad', 'popup', 'battle', 'plate', 'wait'])
+def test_final_map_return_checks_authority_and_visible_target(reason):
+    captain, frame = shifted_final_captain()
+    if reason == 'flag':
+        # 暂时失去红旗时，不凭原来的队长身份回移。重新识别一帧仍不够。
+        assert captain.step(frame, 22, None, 3) is None
+        assert captain.step(frame, 24, True, 3) == ('金角尾兽化', (735, 152))
+    elif reason in ('member', 'squad'):
+        assert captain.step(frame, 24, reason != 'member', 2 if reason == 'squad' else 3) is None
+        assert not captain.is_captain
+    elif reason in ('popup', 'wait'):
+        label = 'confirm' if reason == 'popup' else 'squad_wait_captain'
+        assert captain.step(crowded_map(4, 'kinkaku_beast', label), 24, True, 3) is None
+    elif reason == 'battle':
+        captain.battle()
+        for t in (24, 25):
+            assert captain.step(frame, t, True, 3) is None
+        for t in (26, 32, 38):
+            assert captain.step(frame, t, True, 3) == ('金角尾兽化', (735, 152))
+    else:
+        visible = crowded_map(4, 'kinkaku_beast', 'war_beast')
+        assert captain.step(visible, 24, True, 3) == ('金角尾兽化', (735, 164))
+        assert captain.step(frame, 30, True, 3) == ('金角尾兽化', (735, 152))
 
 
 def test_hidden_beast_member_steps_aside_once_per_phase_then_rechecks_identity():

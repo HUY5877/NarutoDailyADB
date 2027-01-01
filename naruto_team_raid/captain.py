@@ -1,8 +1,8 @@
 """十二人团在选关地图上的权限和节奏。每个新房间重新确认队号、位置和阶段。"""
 from .gameplay import map_phase
 from .pain.navigation import select as select_pain
-from .shinobi_war.battle import brothers, transformed
-from .shinobi_war.navigation import challenge_delay, select as select_war
+from .shinobi_war.battle import brothers
+from .shinobi_war.navigation import BEAST_CENTER, can_select_beast, challenge_delay, select as select_war
 from .squad import on_team_map
 from .tailed_beasts.navigation import select as select_beasts
 
@@ -37,10 +37,13 @@ class SquadCaptain:
         self.pending_at = 0
         self.hidden_name = None
         self.stepped_aside = set()
+        self.beast_shifted = False
 
     def _assign(self, status):
         if status != self.is_captain:
             self.is_captain = status
+            if not status:
+                self.beast_shifted = False
             self.attempt = self.stable = self.flags = 0
             self.last_target = None
             self.next_move = 0
@@ -65,13 +68,17 @@ class SquadCaptain:
             self.attempt = 0
         self.last_target = self.last_map = None
         self.next_move = 0
+        self.beast_shifted = False
         self.transition()
 
     def _choose(self, frame):
         if self.level == 110:
             return select_pain(frame, self.squad, self.attempt, previous=self.last_target)
         if self.level == 130:
-            return select_war(frame, self.squad, self.attempt, support=self.support, stable_frames=self.stable)
+            # 仅在为看清队号右移过、连续两次点中央未进战，且仍能看清红旗时回移。
+            recenter = self.beast_shifted and self.attempt >= 2 and self.flags >= 2
+            return select_war(frame, self.squad, self.attempt, support=self.support,
+                              stable_frames=self.stable, recenter=recenter)
         if self.level == 140:
             return select_beasts(frame, self.squad, self.attempt, locked=self.parts_locked)
 
@@ -81,7 +88,7 @@ class SquadCaptain:
         if self.level == 130:
             recognized = (phase == 2 and frame.has('war_swords', .68)
                           or phase == 3 and brothers(frame) is not None
-                          or phase == 4 and transformed(frame))
+                          or phase == 4 and can_select_beast(frame))
         else:
             recognized = phase in (2, 3) or phase == 1 and frame.has('beast_hosts_header', .71)
         if phase in self.stepped_aside or not recognized:
@@ -94,6 +101,10 @@ class SquadCaptain:
         self.hidden_name = phase, start, now
         if now - start >= (15 if phase == 1 else 8):
             self.stepped_aside.add(phase)
+            if self.level == 130 and phase == 4:
+                # 右上移可能让名牌进入左上队伍栏。向右下挪开，同时保留复核入口的机会。
+                self.beast_shifted = True
+                return '移出人群复核队号', (575, 946, 820)
             return '移出人群复核队号', (600, 794, 740)
 
     def step(self, frame, now, flag, squad=None):
@@ -165,6 +176,8 @@ class SquadCaptain:
         self.parts_locked = False
         if action:
             name, point = _avoid_menu(action)
+            if self.beast_shifted and point != BEAST_CENTER:
+                self.beast_shifted = False
             self.attempt += 1
             self.last_target = name if len(point) == 2 else None
             self.last_tap = now if self.last_target else None

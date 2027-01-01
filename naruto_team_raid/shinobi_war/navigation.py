@@ -6,6 +6,8 @@ from ..squad import plate, plate_score
 from ..vision import ORIGINS, markers
 from .battle import brothers, transformed
 
+BEAST_CENTER = (735, 152)
+
 SWORDS = (
     ('再不斩', 'war_zabuza', 747), ('林檎', 'war_ameyuri', 818),
     ('西瓜山', 'war_fuguki', 878), ('鬼灯', 'war_mangetsu', 939),
@@ -292,6 +294,10 @@ def _beast_settling(frame):
                and cv2.countNonZero(white[6:47, x:x+38]) >= 210 for x in range(27, 242, 38))
 
 
+def can_select_beast(frame):
+    return transformed(frame) and not _attempts_exhausted(frame) and not _beast_settling(frame)
+
+
 def _covered_beast_left(frame, score, point):
     """镜头偏右时，左边人群上方露出红尾，下方仍能看到尾兽身体。"""
     red = cv2.inRange(frame.hsv[:320, :520], (0, 145, 100), (9, 255, 255))
@@ -314,7 +320,7 @@ def _covered_beast_left(frame, score, point):
         return 485, 149
 
 
-def select(frame, squad, attempt, *, support=0, stable_frames=0):
+def select(frame, squad, attempt, *, support=0, stable_frames=0, recenter=False):
     """support 只数确实进入过的阿斯玛战，不把地图上的点击次数算进去。"""
     if squad not in (1, 2, 3, 4) or frame.has('confirm') or frame.has('cancel'):
         return None
@@ -325,16 +331,16 @@ def select(frame, squad, attempt, *, support=0, stable_frames=0):
         status = brothers(frame)
         if status and not (status[2] == 0 and stable_frames < 4):
             return _brothers(frame, status, squad, attempt, support)
-    if phase == 4 and transformed(frame):
-        if _attempts_exhausted(frame) or _beast_settling(frame):
-            return None
+    if phase == 4 and can_select_beast(frame):
         score, target = plate_score(frame, 'war_beast')
         if score >= .52:
             return '金角尾兽化', target
         if stable_frames >= 3:
             # 先试中央。仍在地图且左侧入口被挡时才改点，避免反复点同一个空位。
-            if attempt % 2:
+            if attempt % 2 or recenter:
                 left = _covered_beast_left(frame, score, target)
                 if left:
                     return '金角尾兽化', left
-            return '金角尾兽化', (735, 152)
+            if recenter:
+                return '回移复核金角入口', (72, 826, 770)
+            return '金角尾兽化', BEAST_CENTER

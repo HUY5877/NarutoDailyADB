@@ -3346,6 +3346,31 @@ def test_final_challenge_needs_an_unambiguous_zero_to_stop(digit):
     assert select(f, 4, 16, stable_frames=99) == ('金角尾兽化', (735, 164))
 
 
+def test_final_map_return_still_prefers_visible_or_confirmed_left_entry():
+    for f, expected in [(covered_final_map('war_beast'), (735, 164)),
+                        (covered_final_map(), (485, 149)), (shifted_beast_plate(), (462, 164))]:
+        assert select(f, 3, 2, stable_frames=8, recenter=True) == ('金角尾兽化', expected)
+
+
+def test_hidden_final_team_does_not_move_when_attempts_are_exhausted_or_settling():
+    from naruto_team_raid.squad import on_team_map
+    settled = covered_final_map().bgr
+    settled[114:173, 574:877] = waiting_for_war_result().bgr[114:173, 574:877]
+    for frame in (final_challenge_map(plate=False), Frame(settled)):
+        captain = SquadCaptain(130, (3, 3))
+        assert on_team_map(frame)
+        for t in range(15):
+            assert captain.step(frame, t, None) is None
+        assert not captain.is_captain
+
+
+def test_final_map_return_never_overrides_the_counter_settlement_or_dialogs():
+    for f in (final_challenge_map(plate=False), waiting_for_war_result(),
+              covered_final_map('confirm'), covered_final_map('cancel')):
+        assert select(f, 3, 2, stable_frames=8, recenter=True) is None
+    assert select(covered_final_map(body=False), 3, 2, stable_frames=2, recenter=True) is None
+
+
 def test_waiting_for_team_victory_does_not_revoke_captain_or_record_attempts():
     captain = SquadCaptain(130, (4, 1), is_captain=True)
     empty = final_challenge_map()
