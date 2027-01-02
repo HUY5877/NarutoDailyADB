@@ -2291,6 +2291,58 @@ def sword_scene(feet=None, target=None, *, teammate=False, warning=False, mark=T
     return Frame(image)
 
 
+def swords_side_scene(case=None, dy=0):
+    row = 590 + dy
+    frame = sword_scene(warning=case == 'charge', mark=case != 'other')
+    frame.impact_flash = case == 'flash'
+    frame.attack_button = case != 'inactive'
+    if case != 'missing_leader':
+        frame.bgr[412:421, 32:221] = (18, 83, 224)
+    # 脚圈的右侧超出屏幕。保留弧线上两处亮点，正中是地面。
+    edge = frame.hsv
+    points = np.array([(1398, -19), (1382, -15), (1371, -5), (1371, 4), (1380, 13), (1408, 20)])
+    points[:, 1] += row
+    if case == 'line':
+        points[:, 0] = np.linspace(1368, 1409, len(points))
+    if case == 'mirror':
+        points[:, 0] = 2775 - points[:, 0]
+    if case == 'inset':
+        points[:, 0] += 24
+    color = (107, 180, 183) if case == 'ally' else (92, 143, 180)
+    if case != 'absent':
+        cv2.polylines(edge, [points], False, color, 7)
+    if case not in ('dim', 'ally', 'absent'):
+        for point in points[[1, 4]]:
+            cv2.circle(edge, tuple(point), 5, (92, 135, 238), -1)
+    if case == 'flood':
+        edge[row-20:row+20, 1367:1409] = color
+    if case == 'extra':
+        edge[row+30:row+45, 1390:1412] = color
+    for cx in ([402, 800] if case == 'two' else [715 if case == 'near' else 402]):
+        center = cx, row-64 if case == 'other_lane' else row-5
+        if case != 'rim':
+            cv2.ellipse(edge, center, (82, 25), 0, 0, 360, (5, 212, 218), -1)
+        if case != 'core':
+            cv2.ellipse(edge, center, (49, 16), 0, 0, 360, (18, 125, 246), -1)
+        if case == 'clipped':
+            edge[row-38:row+36, cx+37:cx+90] = 0
+    return frame
+
+
+@pytest.mark.parametrize('case', [
+    None, 'line', 'mirror', 'inset', 'dim', 'ally', 'flood', 'extra', 'absent',
+    'rim', 'core', 'clipped', 'other_lane', 'two', 'near', 'charge', 'flash', 'other', 'inactive',
+])
+@pytest.mark.parametrize('dy', [-21, 0, 32])
+def test_swords_side_step_requires_a_clipped_arc_opposite_one_red_ring(case, dy):
+    from naruto_team_raid.shinobi_war.battle import swords_side_step
+    move = swords_side_step(swords_side_scene(case, dy))
+    if case:
+        assert move is None
+    else:
+        assert move and move[0] < 90 and 780 <= move[1] <= 850 and move[2] >= 900
+
+
 def sword_corners(case=None, dx=0, dy=0):
     f = sword_scene(warning=case == 'charge', mark=case != 'other')
     f.impact_flash = case == 'flash'
@@ -2338,7 +2390,8 @@ def test_swords_corner_return_requires_both_arcs_and_one_lower_red_ring(case, dx
     None, 'charge', 'arrow', 'cooldown', 'recovered', 'chased', 'gap', 'early', 'missing_leader', 'unknown',
     'first', 'other_phase', 'hit', 'flash',
 ])
-def test_swords_corner_only_after_confirmed_zeroes_while_teammates_are_hitting(case, monkeypatch):
+@pytest.mark.parametrize('scene', [sword_corners, swords_side_scene])
+def test_swords_wall_only_after_confirmed_zeroes_while_teammates_are_hitting(case, scene, monkeypatch):
     fight = SquadBattle(130, phase=3 if case == 'other_phase' else 2)
     fight.last_move = 5.95
     for t in (17.82, 18.92, 20.05, 21.28):
@@ -2355,7 +2408,7 @@ def test_swords_corner_only_after_confirmed_zeroes_while_teammates_are_hitting(c
     if case == 'recovered':
         fight.hit = True
         fight.zeroes = 0
-    f = sword_corners(case)
+    f = scene(case)
     reading = {'unknown': None, 'first': (386, 0), 'hit': (480, 5)}.get(case, (480, 0))
     move = fight.step(f, 22.52, reading)
     if case == 'charge':
@@ -2363,7 +2416,11 @@ def test_swords_corner_only_after_confirmed_zeroes_while_teammates_are_hitting(c
     elif case:
         assert move is None
     else:
-        assert move and move[0] < 120 and move[1] > 900
+        assert move and move[0] < 120
+        if scene is sword_corners:
+            assert move[1] > 900
+        else:
+            assert 780 <= move[1] <= 850
         assert fight.step(f, 23.74, reading) is None
 
 

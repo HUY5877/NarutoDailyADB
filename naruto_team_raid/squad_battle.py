@@ -7,7 +7,7 @@ from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
     asuma_wall_return, brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, gourd_obscured, gourd_retry, shadow_wall_ring, solo_damage,
-    swords_corner_step, swords_entry, swords_lane_step,
+    swords_corner_step, swords_entry, swords_lane_step, swords_side_step,
     swords_recovery, swords_score, swords_turnaround, swords_wall_ring, transformed, upper_wall_ring,
     war_feet, war_opening,
 )
@@ -370,9 +370,9 @@ class SquadBattle:
                                  and self.damage_watch.share <= .10)
                         if not move and not chased and (zero or faint) and not frame.has('war_charge', .78):
                             move = self._swords_recheck(frame, elapsed, sword_feet, zero=zero)
-                            # 本号连续零伤、队友已经出伤时，核对右上脚圈和左下敌人。已有可靠站位就不改判。
+                            # 本号连续零伤、队友已经出伤时，核对右墙脚圈和左侧敌人。已有可靠站位就不改判。
                             if not move and ranked and not self.sword_feet:
-                                move = swords_corner_step(frame)
+                                move = swords_corner_step(frame) or swords_side_step(frame)
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction

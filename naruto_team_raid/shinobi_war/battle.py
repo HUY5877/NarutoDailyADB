@@ -345,13 +345,18 @@ def war_opening(frame, elapsed, *, zetsu=False, support=False):
 _SWORD_RING = cv2.ellipse(np.zeros((41, 101), np.uint8), (50, 20), (40, 12), 0, 0, 360, 255, -1)
 
 
-def _swords_target(frame):
-    """忍刀首领会在下沿贴近血条。只认两侧红边和中间黄光齐全的椭圆。"""
+def _swords_field(frame):
     field = cv2.inRange(frame.hsv[298:780], (0, 75, 125), (25, 255, 255))
     field[732-298:, 200:930] = 0
     field[372-298:530-298, :226] = 0
     field[600-298:, 940:] = 0
     field[427-298:, 1150:] = 0
+    return field
+
+
+def _swords_target(frame):
+    """忍刀首领会在下沿贴近血条。只认两侧红边和中间黄光齐全的椭圆。"""
+    field = _swords_field(frame)
     score, x, y = field_circle(field, _SWORD_RING)
     if score < .65 or not 429 <= y <= 720:
         return
@@ -444,6 +449,53 @@ def swords_corner_step(frame):
     # 以脚圈横向半径估算被按键遮住的中心。
     feet = 1360 + x + w // 2 - 80, 430 + y + h // 2
     return approach(feet, (cx, cy))
+
+
+def swords_side_step(frame):
+    """右墙只露出脚圈左半边时，须同排左侧同时出现唯一的首领红圈。"""
+    if (not frame.attack_button or frame.impact_flash or frame.has('war_charge', .78)
+            or swords_score(frame) < .80):
+        return
+    edge = frame.hsv[515:685, 1360:]
+    light = cv2.inRange(edge, (85, 42, 160), (100, 255, 255))
+    total = cv2.countNonZero(light)
+    if not 310 <= total <= 930:
+        return
+    # 上下两端向右展开，中间朝左凸。排除队友的暗圈、鞋尖、一条斜线和整片闪光。
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(light)
+    for i, (u, v, w, h, n) in enumerate(stats[1:].tolist(), 1):
+        if not (u <= 23 and 30 <= w <= 61 and 32 <= h <= 54 and 300 <= n <= 825
+                and .16 * w * h <= n <= .49 * w * h and total - n <= 120):
+            continue
+        arc = labels[v:v+h, u:u+w] == i
+        if arc[h//3:2*h//3, w//2:].any() or cv2.countNonZero(player_glow(edge[v:v+h, u:u+w])) < 70:
+            return
+        bands = [np.nonzero(part)[1] for part in np.array_split(arc, 3)]
+        if min(len(band) for band in bands) < 60:
+            return
+        top, middle, bottom = (np.median(band) for band in bands)
+        if middle > w * .28 or min(top, bottom) - middle < 7:
+            return
+        return _swords_side_target(frame, 515 + v + h // 2)
+
+
+def _swords_side_target(frame, row):
+    # 摇杆边上的红圈可能被队友盖住一半，须有上下两条红边、橙心及左右残边。
+    field = _swords_field(frame)
+    score, x, y = field_circle(field, _SWORD_RING)
+    if score < .60 or not 270 <= x <= 535 or abs(y - row) > 40:
+        return
+    field[y-298-48:y-298+48, x-102:x+102] = 0
+    if field_circle(field, _SWORD_RING)[0] >= .52:
+        return
+    area = frame.hsv[y-27:y+28, x-83:x+84]
+    rim = (cv2.inRange(area, (0, 90, 165), (10, 255, 255))
+           | cv2.inRange(area, (172, 95, 145), (179, 255, 255)))
+    core = cv2.inRange(area[12:43, 44:-44], (9, 95, 204), (29, 255, 255))
+    if (min(cv2.countNonZero(rim[:, :43]), cv2.countNonZero(rim[:, -43:])) >= 275
+            and min(cv2.countNonZero(rim[:19]), cv2.countNonZero(rim[-19:])) >= 625
+            and cv2.countNonZero(core) >= 850):
+        return approach((1439, row), (x, y))
 
 
 def swords_lane_step(frame, previous):
