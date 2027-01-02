@@ -3328,6 +3328,67 @@ def obscured_beast_ring(case=None, x=1308, y=578):
     return frame
 
 
+def last_beast_arc(case='normal', dx=0, dy=0):
+    f = obscured_beast_ring(case)
+    f.feet = None
+    f.bgr[410:625, 1160:] = 0
+    cross = cv2.resize(markers()['red_cross'], (38, 38))
+    for top in (121, 198):
+        if case == 'ally' and top == 198:
+            continue
+        f.hsv[top:top+38, 38:76][cross > 0] = (7, 232, 204)
+    arc = np.array([(6, 0), (20, 2), (39, 13), (40, 36), (32, 46),
+                    (0, 49), (0, 41), (17, 29), (21, 16), (6, 7)])
+    if case == 'backwards':
+        arc[:, 0] = 40 - arc[:, 0]
+    color = (93, 120, 160 if case == 'teammate' else 245)
+    cv2.fillPoly(f.hsv, [arc + (1356 + dx, 467 + dy)], color)
+    if case == 'solid':
+        f.hsv[475:504, 1358:1394] = color
+    if case == 'extra':
+        f.hsv[425:445, 1393:1413] = color
+    if case == 'other_player':
+        f.feet = (642, 508)
+    return f
+
+
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-6, -15), (11, 20)])
+@pytest.mark.parametrize('row', [433, 480])
+def test_last_survivor_moves_left_from_arc_beside_ultimate_after_stall(dx, dy, row):
+    f = last_beast_arc(dx=dx, dy=dy)
+    fight = KinkakuBattle()
+    assert fight.step(f, 83, (row, 96)) is None
+    assert fight.step(f, 88, (row, 96), low_share=True) is None
+    assert fight.step(f, 89, (row, 96)) is None
+    x, y, ms = fight.step(f, 90.2, (row, 95))
+    assert x < 120 and 775 <= y <= 900 and 750 <= ms <= 1050
+    assert fight.step(f, 91.4, (row, 95)) is None
+    assert fight.step(f, 94.8, (row, 95)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'ally', 'other_boss', 'impact', 'no_button', 'other_player', 'teammate', 'no_target',
+    'no_rim', 'fire', 'red_cloud', 'solid', 'extra', 'backwards', 'low', 'far',
+])
+def test_last_survivor_requires_a_curved_outer_edge_and_a_recognizable_beast(case):
+    f = last_beast_arc(case, dx=32 if case == 'far' else 0, dy=56 if case == 'low' else 0)
+    fight = KinkakuBattle()
+    for t in (83, 89, 90.2):
+        assert fight.step(f, t, (480, 96)) is None
+
+
+@pytest.mark.parametrize('previous,current', [
+    (None, (480, 96)), ((480, 96), None), ((433, 96), (480, 96)),
+    ((386, 189), (386, 189)), ((480, 0), (480, 1)), ((480, 96), (480, 91)), ((480, 96), (480, 99)),
+])
+def test_last_survivor_requires_recent_stable_nonzero_rows(previous, current):
+    f = last_beast_arc()
+    fight = KinkakuBattle()
+    assert fight.step(f, 83, (480, 96)) is None
+    assert fight.step(f, 90, previous) is None
+    assert fight.step(f, 91.2, current) is None
+
+
 def test_low_damage_checks_both_right_arcs_and_the_beast_across_the_field():
     from naruto_team_raid.pursuit import verified_squad_feet
 

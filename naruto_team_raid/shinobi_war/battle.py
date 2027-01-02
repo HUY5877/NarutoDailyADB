@@ -1022,6 +1022,13 @@ def _gourd_source(frame):
         return sum(xs)//4, sum(ys)//4 + 315
 
 
+def _teammates_down(frame):
+    red = cv2.inRange(frame.hsv[105:255, :103], (0, 140, 140), (15, 255, 255))
+    cross = cv2.resize(markers()['red_cross'], (38, 38))
+    return all(cv2.minMaxLoc(cv2.matchTemplate(slot, cross, cv2.TM_CCOEFF_NORMED))[1] >= .61
+               for slot in (red[:70], red[70:]))
+
+
 def gourd_retry(frame):
     """两名队友都倒下后，复核本号是否仍在银角的吸力正面。"""
     if not frame.attack_button or frame.impact_flash or gourd_obscured(frame):
@@ -1029,10 +1036,7 @@ def gourd_retry(frame):
     pair = brothers(frame)
     if not pair or pair[:2] != (False, True):
         return
-    red = cv2.inRange(frame.hsv[105:255, :103], (0, 140, 140), (15, 255, 255))
-    cross = cv2.resize(markers()['red_cross'], (38, 38))
-    if any(cv2.minMaxLoc(cv2.matchTemplate(slot, cross, cv2.TM_CCOEFF_NORMED))[1] < .61
-           for slot in (red[:70], red[70:])):
+    if not _teammates_down(frame):
         return
     source = _gourd_source(frame)
     if not source:
@@ -1617,16 +1621,43 @@ def _beast_wall_ring(frame):
     blue[row-45:row+46, x-112:x+113] = 0
     if field_circle(blue, PLAYER_RING)[0] >= .40:
         return
+    if _beast_on_left(frame):
+        return x, y
+
+
+def _beast_on_left(frame):
     # 全屏白光与喷发的火柱也会染红场地。核对亮橙色轮廓紧邻的暗红色部分。
     area = frame.hsv[215:520, 245:960]
     hot = cv2.inRange(area, (2, 155, 130), (20, 255, 248))
     if not 8000 <= cv2.countNonZero(hot) <= .20 * hot.size:
-        return
+        return False
     dark = cv2.inRange(area, (166, 105, 26), (179, 255, 136))
     dark |= cv2.inRange(area, (0, 100, 31), (10, 255, 123))
-    if (cv2.countNonZero(dark) <= .23 * dark.size
-            and cv2.countNonZero(cv2.dilate(hot, np.ones((11, 11), np.uint8)) & dark) >= 2600):
-        return x, y
+    return (cv2.countNonZero(dark) <= .23 * dark.size
+            and cv2.countNonZero(cv2.dilate(hot, np.ones((11, 11), np.uint8)) & dark) >= 2600)
+
+
+def _survivor_arc(frame):
+    """仅剩本号存活，金角在场中偏左，奥义键外仍露出亮青色右弧。"""
+    if (frame.feet or frame.impact_flash or not frame.attack_button or not transformed(frame)
+            or not _teammates_down(frame) or not _beast_on_left(frame)
+            or verified_squad_feet(frame) or _opposite_ring(frame, 1350)):
+        return
+    blue = player_glow(frame.hsv[420:572, 1340:])
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(blue)
+    for i, (x, y, w, h, n) in enumerate(stats[1:].tolist(), 1):
+        if not (6 <= x <= 40 and 30 <= w <= 56 and 38 <= h <= 63 and 460 <= n <= 1560
+                and 463 <= y + 420 + h//2 <= 524 and cv2.countNonZero(blue) - n <= 145):
+            continue
+        # 弧线中段向右凸，两端折回。排除键内蓝光、竖直光柱和实心光斑。
+        arc = labels[y:y+h, x:x+w] == i
+        top, _, mid, _, bottom = np.array_split(arc, 5)
+        bands = [np.nonzero(part)[1] for part in (top, mid, bottom)]
+        if min(map(len, bands)) < 65 or np.count_nonzero(mid[:, :w//3]) > 12:
+            continue
+        a, b, c = (np.median(part) for part in bands)
+        if b >= .65 * w and b - max(a, c) >= 7 and abs(a - c) <= 12:
+            return 1340 + x + w - 84, 420 + y + h//2
 
 
 def _behind_joystick(frame):
@@ -1713,7 +1744,7 @@ class KinkakuBattle:
         self.hit = False
         self.zeroes = 0
         self.direction = -1
-        self.last_hit = None
+        self.last_hit = self.recent_bar = None
         self.last_width = 0
         self.next_move = 0
         self.pursuit = Pursuit()
@@ -1750,6 +1781,8 @@ class KinkakuBattle:
 
     def step(self, frame, elapsed, damage, *, low_share=False):
         """传入这轮开战后的秒数和本号伤害条。返回摇杆参数、'wait' 或 None（正常出招）。"""
+        previous = self.recent_bar
+        self.recent_bar = (elapsed, damage) if damage and damage[1] else None
         if damage is None:
             self.zeroes = 0
         elif damage[1] > 0:
@@ -1784,6 +1817,11 @@ class KinkakuBattle:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
                 feet = _beast_return_feet(frame, low_share=low_share)
+                # 两名队友倒地后，排行不再变化。只按连续同一行的非零读数复核被遮住的右弧。
+                if (not feet and previous and self.recent_bar and elapsed - self.last_hit > 6
+                        and 0 < elapsed - previous[0] <= 2 and damage[0] == previous[1][0] != 386
+                        and abs(damage[1] - previous[1][1]) <= 1):
+                    feet = _survivor_arc(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:
