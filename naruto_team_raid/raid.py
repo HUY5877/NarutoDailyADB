@@ -846,7 +846,11 @@ class TeamRaid:
             self._outcome = 'cleared'
             report_settlement(frame.bgr)
         self.tap(130, 766, delay=1.5)
-        frame = self.wait(*self.entry, 'missions', 'completed', timeout=30)
+        pages = (*self.entry, 'missions', 'completed')
+        if practice:
+            # 无奖励练习通关后可能直接退回组队列表。正式挑战仍须等到能核对奖励的页面。
+            pages += ('teams',)
+        frame = self.wait(*pages, timeout=30)
         if practice:
             self.return_home(frame)
         else:

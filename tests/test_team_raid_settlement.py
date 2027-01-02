@@ -47,6 +47,25 @@ def test_only_the_confirmed_final_frame_is_sent_before_returning(cls, title):
     assert jpeg == cv2.imencode('.jpg', result.bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
 
+@pytest.mark.parametrize('practice', [True, False])
+def test_team_list_after_victory_is_a_return_route_only_for_practice(practice):
+    result = WarRaid.frame_type(picture('war_result', 'clear_time', 'back').bgr)
+    teams = WarRaid.frame_type(picture('war_title', 'queue_button', 'back').bgr)
+    assert teams.page == 'teams'
+    device = Device(result, teams, hall() if practice else picture('completed'), home_screen())
+    raid = WarRaid(device, lambda: device.time, device.sleep, difficulty='修罗')
+    raid.frame = device.frame
+    collected = []
+    raid.collect = collected.append
+    assert raid.finish(practice=practice) == 'cleared'
+    if practice:
+        assert device.taps == [(173, 1021), (167, 1021), (1857, 51)]
+        assert not collected
+    else:
+        assert device.taps == [(173, 1021)]
+        assert [frame.page for frame in collected] == ['completed']
+
+
 def test_practice_unconfirmed_results_and_reward_only_never_send_images():
     sent = []
     with settlement_reporting(sent.append):
