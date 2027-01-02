@@ -82,7 +82,7 @@ class SquadBattle:
     def _war_skirmish(self):
         return self.level == 130 and self.target in ('小战', '白绝')
 
-    def _adjust(self, frame, *, edge_only=False):
+    def _adjust(self, frame, *, edge_only=False, recent_arrow=None):
         feet = squad_feet(frame)
         if not feet and self._war_skirmish:
             # 西瓜山冲撞后镜头拉远。先找本号小圈，避免误以为没走到位而反向折返。
@@ -92,6 +92,9 @@ class SquadBattle:
         if feet and abs(feet[0] - 724) > 145:
             self.side = 1 if feet[0] < 724 else -1
         elif self.retries:
+            # 即将靠轮换方向试探时，不在箭头刚消失的这一帧背向它长距离移动。
+            if recent_arrow == ('right' if self.side > 0 else 'left'):
+                return
             self.side = -self.side
         move = 328 + self.side * 276, 742 if feet and feet[1] > 608 else 834, 1370 if self.retries % 2 else 970
         self.retries += 1
@@ -341,6 +344,12 @@ class SquadBattle:
                     and not frame.has('war_charge', .78) and swords_score(frame) >= .80):
                 leader = RaidMember._bar_at(frame, 386, teammate=True)
                 ranked = leader is not None and leader[1] >= 180
+            # 白绝已出伤后，排行短暂被遮住会中断低伤计时。只在末名低占比时记住相邻一帧的箭头。
+            recent_arrow = None
+            if (self.target == '白绝' and self.hit and damage and damage[0] == 480
+                    and self.damage_watch.share is not None and self.damage_watch.share < .20
+                    and 0 < elapsed - self.chase.last_seen <= 1.8):
+                recent_arrow = self.chase.side
             move = self.chase.follow(frame, elapsed, member_stalled=member_stalled, ranked=ranked)
             chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
             # 左箭头只出现一帧时不抢跑。若同时看清右墙脚圈，下一帧箭头被遮住仍能核对贴墙位置。
@@ -396,7 +405,7 @@ class SquadBattle:
                         move = approach(feet, (724, 525))
                 elif self.hit and elapsed - self.last_progress > 7.5:
                     if self.last_width < 158:
-                        move = self._adjust(frame)
+                        move = self._adjust(frame, recent_arrow=recent_arrow)
                     elif stuck:
                         move = self._adjust(frame, edge_only=True)
         if move:

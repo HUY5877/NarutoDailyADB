@@ -2016,6 +2016,45 @@ def test_zetsu_turns_once_after_unproductive_arrow_chase_unless_new_evidence(mon
         assert again[0] != move[0] and again[2] == 300
 
 
+@pytest.mark.parametrize('direction', ['left', 'right'])
+@pytest.mark.parametrize('case', ['gone', 'returns', 'feet', 'old', 'high', 'other', 'gain', 'same_way', 'unknown'])
+def test_zetsu_does_not_blindly_reverse_just_after_losing_the_arrow_at_low_share(monkeypatch, direction, case):
+    fight = SquadBattle(130, phase=1)
+    frame = zetsu_scene(title=case != 'other')
+    frame.attack_button = True
+    frame.bgr[411:420, 32:221] = (18, 83, 224)
+    frame.bgr[458:467, 32:209] = (18, 83, 224)
+    side = 1 if direction == 'right' else -1
+    fight.retries = 1
+    fight.side = -side if case == 'same_way' else side
+    damage = (480, 95) if case == 'high' else (480, 56)
+    assert fight.step(frame, 60.39, damage) is None
+    # 排行被技能挡住一帧，接着只看清一帧箭头。模拟已出伤、长期无进展的一次试探。
+    assert fight.step(frame, 67.83, None) is None
+    arrow = direction
+    monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: arrow)
+    assert fight.step(frame, 68.88, damage) is None
+    arrow = None
+    now = 71.1 if case == 'old' else 69.99
+    if case == 'feet':
+        monkeypatch.setattr('naruto_team_raid.squad_battle.squad_feet', lambda _: (724 + side * 350, 550))
+    if case == 'unknown':
+        frame.bgr[458:467, 32:209] = 0
+    result = fight.step(frame, now, (480, 60) if case == 'gain' else damage)
+    if case in ('gone', 'returns', 'gain'):
+        assert result is None and fight.retries == 1 and fight.side == side
+        assert fight.last_move is None
+        if case == 'returns':
+            arrow = direction
+            assert fight.step(frame, 71.1, damage) is None
+            assert fight.step(frame, 72.2, damage)[0] == (603 if side > 0 else 52)
+        if case == 'gone':
+            assert fight.step(frame, 71.1, damage) == (328 - side * 276, 834, 1370)
+    else:
+        expected = side if case == 'same_way' else -side
+        assert result == (328 + expected * 276, 834, 1370)
+
+
 @pytest.mark.parametrize('side', ['left', 'right'])
 @pytest.mark.parametrize('next_side', ['returns', 'gone', 'damage'])
 def test_zetsu_rechecks_before_turning_away_from_a_blinking_arrow(monkeypatch, side, next_side):
