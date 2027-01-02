@@ -48,6 +48,20 @@ def _zetsu_wave_feet(frame):
         return x, y
 
 
+def _zetsu_skills(frame, *, enabled):
+    """两枚技能键要一起从灰色变为彩色。留有明暗细节，排除遮罩和整片技能光。"""
+    for x, y in ((1145, 560), (1125, 720)):
+        key = frame.hsv[y-25:y+25, x-25:x+25]
+        if np.count_nonzero(key[:, :, 2] < 96) < 420 or np.count_nonzero(key[:, :, 2] >= 162) < 125:
+            return False
+        if enabled:
+            if cv2.countNonZero(cv2.inRange(key, (0, 40, 64), (179, 255, 255))) < 850:
+                return False
+        elif np.count_nonzero(key[:, :, 1] > 22) > 90:
+            return False
+    return True
+
+
 def _zetsu_lower_spawn(frame):
     # 左下出生时，脚圈下沿会偏蓝一档。只在开场三人均为零伤且右侧有敌人时补认。
     if (not frame.attack_button or enemy_side(frame) != 'right' or brothers_banner(frame)
@@ -570,14 +584,17 @@ class ZetsuRecovery:
         self.wave = None
 
     def wave_opening(self, frame, elapsed, damage):
-        """第一波红字下不要先消耗摇杆。确认开战横幅和右箭头，横幅消失后按当前脚圈走一次。"""
+        """红字或灰色技能键下不提早走位。确认已开战后，按当前脚圈走一次。"""
         last, self.wave = self.wave, None
         if (not .75 <= elapsed < 4.8 or (not last and elapsed >= 1.8) or frame.impact_flash
                 or not frame.attack_button or damage not in ((386, 0), (433, 0), (480, 0))
                 or any(RaidMember._bar_at(frame, row) != (row, 0) for row in (386, 433, 480))):
             return
         if not last:
-            if _zetsu_wave_banner(frame) and not brothers_banner(frame) and enemy_side(frame) != 'left':
+            side = enemy_side(frame)
+            if side == 'left' or brothers_banner(frame):
+                return
+            if _zetsu_wave_banner(frame):
                 feet = _zetsu_upper_spawn(frame)
                 if not feet:
                     # 下排有完整亮圈时，先核对被第一波红字压暗的圈，避免用到邻排队友。
@@ -587,10 +604,16 @@ class ZetsuRecovery:
                         if dim and abs(dim[0] - current[0]) <= 18 and abs(dim[1] - current[1]) <= 12:
                             feet = current
                 if feet:
-                    self.wave = elapsed, feet, False
+                    self.wave = elapsed, feet, 'wave'
+                    return 'wait'
+            elif not side and _zetsu_skills(frame, enabled=False):
+                # 第一波红字已消失，开战横幅也可能落在两帧之间。此时摇杆尚未生效。
+                feet = verified_squad_feet(frame)
+                if feet and 350 <= feet[0] <= 470 and 616 <= feet[1] <= 675:
+                    self.wave = elapsed, feet, 'gray'
                     return 'wait'
             return
-        seen, (x, y), ready = last
+        seen, (x, y), state = last
         lower = y >= 616
         if not 0 < elapsed - seen <= (2 if lower else 1.65):
             return
@@ -598,13 +621,16 @@ class ZetsuRecovery:
         if side == 'left':
             return
         if brothers_banner(frame):
-            self.wave = elapsed, (x, y), ready or side == 'right'
+            self.wave = elapsed, (x, y), 'ready' if side == 'right' else state
             return 'wait'
-        if not ready:
-            if elapsed < 2.8:
-                self.wave = elapsed, (x, y), False
-                return 'wait'
-            return
+        if state != 'ready':
+            lit = (state == 'gray' and side == 'right' and 2.2 <= elapsed <= 3.8
+                   and _zetsu_skills(frame, enabled=True))
+            if not lit:
+                if elapsed < 2.8:
+                    self.wave = elapsed, (x, y), state
+                    return 'wait'
+                return
         # 开战后下排仍应看得见右箭头和原位亮弧，不能沿用开战前的位置。
         feet = _zetsu_lower_spawn(frame) if lower else _zetsu_upper_spawn(frame)
         if feet and abs(feet[0] - x) <= 18 and abs(feet[1] - y) <= 12:

@@ -1834,6 +1834,60 @@ def test_zetsu_lower_arc_requires_a_clear_spawn_and_three_empty_bars(case, monke
     assert action in (None, 'wait')
 
 
+def zetsu_keys(frame, *, lit, case=None):
+    for i, (x, y) in enumerate(((1145, 560), (1125, 720))):
+        key = frame.hsv[y-25:y+25, x-25:x+25]
+        if case == 'blank':
+            key[:] = 0
+            continue
+        color = 88 if lit and (i == 0 or case != 'single') else 0
+        key[:17] = (140, color, 51)
+        key[17:] = (140, color, 181)
+        if case == 'glare':
+            key[:] = (140, color, 255)
+    return frame
+
+
+@pytest.mark.parametrize('case', [
+    'ready', 'same', 'single', 'glare', 'missing', 'no_attack', 'flash', 'moved', 'left',
+    'no_arrow', 'hit', 'unknown', 'teammate', 'ally', 'early', 'stale', 'banner', 'interrupt',
+])
+def test_zetsu_lower_spawn_with_disabled_keys_needs_both_lit_and_a_fresh_right_arrow(case, monkeypatch):
+    fight = SquadBattle(130, phase=1)
+    side = None
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: side)
+    start = zetsu_keys(zetsu_lower_wave('no_wave'), lit=False)
+    assert fight.step(start, 1.16, (433, 0)) == 'wait'
+    assert fight.last_move is None
+    if case == 'interrupt':
+        assert fight.step(zetsu_lower_arc('flash'), 2.1, (433, 0)) is None
+    side = {'left': 'left', 'no_arrow': None}.get(case, 'right')
+    current = zetsu_keys(zetsu_lower_arc(case), lit=case != 'same', case=case)
+    if case == 'moved':
+        current.hsv[590:680] = np.roll(current.hsv[590:680], 28, axis=1)
+    damage = {'unknown': None, 'hit': (433, 16)}.get(case, (433, 0))
+    time = {'early': 2.0, 'stale': 3.3}.get(case, 2.89)
+    move = fight.step(current, time, damage)
+    if case == 'ready':
+        assert move and move[0] > 500 and move[1] < 785 and 700 < move[2] < 1000
+        assert fight.step(current, 3.9, damage) is None
+    else:
+        assert move in ('wait', None) and fight.last_move is None
+
+
+@pytest.mark.parametrize('case', ['active', 'blank', 'glare', 'single', 'arrow', 'upper', 'middle'])
+def test_zetsu_regular_opening_does_not_wait_on_other_rows_or_uncertain_keys(case, monkeypatch):
+    side = 'right' if case == 'arrow' else None
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: side)
+    f = zetsu_lower_wave('no_wave')
+    if case in ('upper', 'middle'):
+        f.hsv[475:689] = np.roll(f.hsv[475:689], -100 if case == 'upper' else -50, axis=0)
+    zetsu_keys(f, lit=case in ('active', 'single'), case=case)
+    fight = SquadBattle(130, phase=1)
+    move = fight.step(f, 1.16, (433, 0))
+    assert move and move[0] > 500 and fight.zetsu.wave is None
+
+
 def zetsu_wave(*, hue=92, x=596, banner=True):
     frame = zetsu_scene()
     if banner:
