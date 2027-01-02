@@ -2280,6 +2280,64 @@ def test_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(case, l
         assert move is None
 
 
+@pytest.mark.parametrize('case', [
+    'left', 'right', 'offset', 'top_only', 'left_only', 'right_only', 'solid', 'wrong_height',
+    'no_light', 'weak', 'central', 'other_light', 'scattered', 'no_bottom', 'no_front', 'bright_bottom',
+    'bright_front', 'other', 'empty', 'teammate', 'unknown', 'short', 'charge', 'inactive',
+    'near', 'early', 'late', 'banner', 'moved', 'flash',
+])
+def test_swords_shaded_spawn_needs_both_outer_arcs_and_two_dim_teammates(case):
+    from naruto_team_raid.shinobi_war.battle import swords_entry
+
+    f = summons_at(825 if case == 'near' else 1045, bottom=618, feet=None, case=case)
+    for y in (433, 480):
+        if case != 'unknown' or y != 433:
+            f.mask[y+2:y+21, 166:217] = markers()['zero_damage']
+    x, y = (393, 528) if case == 'offset' else (412, 539)
+    if case == 'wrong_height':
+        y = 492
+    # 大圈在衣袍两侧只剩暗弧，小圈只露出一小段亮青色。
+    dim, cyan = (101, 133, 139), (92, 160, 244)
+    if case == 'solid':
+        f.hsv[y-38:y+39, x-104:x+105] = dim
+    else:
+        cv2.ellipse(f.hsv, (x, y), (98, 32), 0, 0, 360, dim, 6)
+        f.hsv[y-36:y+37, x-43:x+44] = 0
+    if case == 'left_only':
+        f.hsv[y-38:y+39, x:x+105] = 0
+    if case == 'right_only':
+        f.hsv[y-38:y+39, x-104:x] = 0
+    if case != 'no_light':
+        light = x if case == 'central' else x+68 if case == 'right' else x-68
+        cv2.circle(f.hsv, (light, y), 2 if case == 'weak' else 3, cyan, -1)
+    if case == 'other_light':
+        cv2.circle(f.hsv, (x, y), 6, cyan, -1)
+    if case == 'scattered':
+        f.hsv[y-14:y+15, x-83:x-54] = 0
+        f.hsv[y-8:y+9:4, x-76:x-59:4] = cyan
+    for label, point in [('front', (x+156, y+47)), ('bottom', (x, y+88))]:
+        if case not in ('top_only', 'no_' + label):
+            cv2.ellipse(f.hsv, point, (72, 23), 0, 0, 360, dim, 6)
+            if case == 'bright_' + label:
+                cv2.circle(f.hsv, point, 8, cyan, -1)
+    if case == 'banner':
+        f.hsv[290:398, 290:1110] = (15, 188, 229)
+        f.hsv[398:464, 290:1110] = (0, 0, 235)
+    if case == 'other':
+        f = summons_at(1045, bottom=618, feet=None, case='rank')
+    if case == 'flash':
+        f.impact_flash = True
+        assert SquadBattle(130, phase=2).step(f, 1.55, (386, 0)) is None
+        return
+    t = .85 if case == 'early' else 1.84 if case == 'late' else 1.55
+    move = swords_entry(f, t, 1 if case == 'moved' else None)
+    if case in ('left', 'right', 'offset'):
+        assert move and move[0] > 570 and 875 < move[1] < 907 and 950 < move[2] <= 1050
+        assert SquadBattle(130, phase=2).step(f, t, (386, 0)) == move
+    else:
+        assert move in (None, 'wait')
+
+
 @pytest.mark.parametrize('case', ['arcs', 'weak_left', 'weak_right', 'center', 'bright_center', 'hit'])
 def test_swords_spawn_partial_middle_requires_two_strong_arcs(case):
     from naruto_team_raid.shinobi_war.battle import swords_entry

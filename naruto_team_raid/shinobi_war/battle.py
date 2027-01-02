@@ -94,12 +94,46 @@ def _swords_stacked_rings(frame, feet, ring):
             and min(cv2.countNonZero(part) for part in (arcs[:, :40], arcs[:, -40:], arcs[44:, 40:101])) >= 80)
 
 
+_SHADED_RING = cv2.ellipse(np.zeros((77, 209), np.uint8), (104, 38), (98, 32), 0, 0, 360, 255, 7)
+
+
+def _shaded_swords_spawn(frame):
+    """队友盖住上排小圈时，在大圈的两段暗弧内侧复核本号残留的亮青色。"""
+    if frame.impact_flash or verified_squad_feet(frame):
+        return
+    dim = cv2.inRange(frame.hsv[472:590, 270:552], (85, 40, 85), (111, 255, 210))
+    _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(dim, _SHADED_RING, cv2.TM_CCOEFF_NORMED))
+    if score < .28:
+        return
+    ring = cv2.bitwise_and(dim[v:v+77, u:u+209], _SHADED_RING)
+    if min(cv2.countNonZero(ring[:, :55]), cv2.countNonZero(ring[:, -55:])) < 380:
+        return
+    x, y = u + 374, v + 510
+    glow = player_glow(frame.hsv[y-33:y+34, x-88:x+89])
+    # 小圈只剩一侧。亮点须聚在弧线上，不能把衣服中央的光斑当作本号。
+    inner = glow[19:48, 5:34], glow[19:48, -34:-5]
+    peak = max(int(cv2.connectedComponentsWithStats(part)[2][1:, 4].max(initial=0)) for part in inner)
+    if peak < 16 or cv2.countNonZero(glow) > peak + 20:
+        return
+    # 同时确认前方和下排两个队友的深蓝圈。任一处有亮青色都放弃推断。
+    for area in (frame.hsv[y+21:y+82, x+99:x+229], frame.hsv[y+55:y+126, x-83:x+83]):
+        blue = cv2.inRange(area, (97, 88, 97), (112, 255, 226))
+        if cv2.countNonZero(blue) < 1800 or cv2.countNonZero(player_glow(area)) > 60:
+            return
+    return x, y
+
+
 def _covered_swords_spawn(frame, target):
     """忍刀战开场，队友可能先挡住上排或中排青圈的中段，随后完全盖住它。"""
     if target[0] < 925 or target[1] < 600 or brothers_banner(frame):
         return
+    if any(RaidMember._bar_at(frame, row) != (row, 0) for row in (433, 480)):
+        return
     feet = small_player_feet(frame, .30)
-    if not feet or not 350 <= feet[0] <= 470:
+    if not feet:
+        upper = _shaded_swords_spawn(frame)
+        return approach(upper, target) if upper else None
+    if not 350 <= feet[0] <= 470:
         return
     x, y = feet
     if not (510 <= y <= 550 or 565 <= y <= 590):
@@ -111,8 +145,7 @@ def _covered_swords_spawn(frame, target):
     covered = weaker >= 135 and center <= 60 and (center <= 24 or weaker >= 6 * center)
     if not covered and not _swords_stacked_rings(frame, feet, ring):
         return
-    if all(RaidMember._bar_at(frame, row) == (row, 0) for row in (433, 480)):
-        return approach(feet, target)
+    return approach(feet, target)
 
 
 def _swords_strike(frame, target):
