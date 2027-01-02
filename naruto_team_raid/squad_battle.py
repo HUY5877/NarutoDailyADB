@@ -7,7 +7,8 @@ from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
     asuma_wall_return, brothers, brothers_banner, brothers_recovery,
     fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_entry, swords_lane_step,
-    swords_recovery, swords_score, swords_turnaround, transformed, upper_wall_ring, war_feet, war_opening,
+    swords_recovery, swords_score, swords_turnaround, swords_wall_ring, transformed, upper_wall_ring,
+    war_feet, war_opening,
 )
 from .shinobi_war.puppets import PuppetGuard
 from .tailed_beasts.battle import HostBattle, StatueBattle, TailBattle, final_stage, first_stage, second_stage
@@ -117,6 +118,25 @@ class SquadBattle:
             return False
         return (previous[1] - previous[0] >= .75 and elapsed - previous[0] >= 3
                 and self.damage_watch.last_bar_faded(frame))
+
+    def _swords_recheck(self, frame, elapsed, previous, *, zero):
+        # 前一次走位、追击、冲撞或排行读数中断都会清掉上一帧。贴墙时不能凭一片蓝光回身。
+        feet = verified_squad_feet(frame)
+        if feet:
+            if zero:
+                self.sword_feet = elapsed, feet
+            return
+        recent = previous and 0 < elapsed - previous[0] <= 1.8
+        if recent and zero and previous[1][0] < 1360:
+            move = swords_lane_step(frame, previous[1])
+            if move:
+                self.sword_lane = elapsed, move[0]
+                return move
+        wall = swords_wall_ring(frame)
+        if wall:
+            if recent and previous[1][0] >= 1360 and abs(wall[1] - previous[1][1]) <= 12:
+                return approach(wall, (720, 600))
+            self.sword_feet = elapsed, wall
 
     def _return_from_wall(self, frame, elapsed, previous, damage):
         if damage is None:
@@ -318,14 +338,10 @@ class SquadBattle:
                         chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
                         move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
                                                chased=chased)
-                        if not move and zero and not chased and not frame.has('war_charge', .78):
-                            feet = verified_squad_feet(frame)
-                            if feet:
-                                self.sword_feet = elapsed, feet
-                            elif sword_feet and 0 < elapsed - sword_feet[0] <= 1.8:
-                                move = swords_lane_step(frame, sword_feet[1])
-                                if move:
-                                    self.sword_lane = elapsed, move[0]
+                        faint = (low and stalled and damage[0] == 480 and self.damage_watch.share is not None
+                                 and self.damage_watch.share <= .10)
+                        if not move and not chased and (zero or faint) and not frame.has('war_charge', .78):
+                            move = self._swords_recheck(frame, elapsed, sword_feet, zero=zero)
                 elif support:
                     if self.zeroes >= 3 or stalled:
                         move = correction

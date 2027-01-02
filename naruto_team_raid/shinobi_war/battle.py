@@ -244,6 +244,34 @@ def _swords_target(frame):
         return x, y
 
 
+def swords_wall_ring(frame):
+    """忍刀战贴住右墙时，衣摆会挡住上弧。下弧向右下延伸到边界，左侧还有较暗的蓝边。"""
+    if not frame.attack_button or frame.impact_flash or swords_score(frame) < .80:
+        return
+    edge = frame.hsv[460:710, 1360:]
+    glow = player_glow(edge)
+    total = cv2.countNonZero(glow)
+    if not 280 <= total <= 920:
+        return
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(glow)
+    for i, (x, y, w, h, n) in enumerate(stats[1:], 1):
+        if not (x + w >= 79 and 49 <= w <= 76 and 12 <= h <= 24 and 280 <= n <= 760
+                and 45 <= y <= 210 and total - n <= 135):
+            continue
+        # 三段都须连贯，弧线越靠右越平。排除水平亮线、斜向剑光和大片蓝光。
+        arc = labels[y:y+h, x:x+w] == i
+        bands = [np.nonzero(part)[0] for part in np.array_split(arc, 3, axis=1)]
+        if min(len(part) for part in bands) < 55:
+            continue
+        a, b, c = (np.median(part) for part in bands)
+        if not (3 <= b - a <= 10 and 1 <= c - b <= 6 and 6 <= c - a <= 15):
+            continue
+        rim = cv2.inRange(edge[y-32:y], (85, 50, 100), (107, 255, 255))
+        if cv2.countNonZero(rim[:, :26]) < 75 or cv2.countNonZero(rim[-14:, -32:]) > 30:
+            continue
+        return 1439, 460 + int(y) - 12
+
+
 def swords_lane_step(frame, previous):
     """击退后脚圈被白光盖住时，用上一帧的位置核对本帧的亮弧，只追同排清楚的红圈。"""
     if not frame.attack_button or swords_score(frame) < .80:

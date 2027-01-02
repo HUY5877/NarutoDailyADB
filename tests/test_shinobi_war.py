@@ -2047,6 +2047,88 @@ def sword_scene(feet=None, target=None, *, teammate=False, warning=False, mark=T
     return Frame(image)
 
 
+def swords_clipped(y=600, *, case=None, width=0):
+    f = sword_scene(warning=case == 'charge', mark=case != 'other')
+    f.attack_button = case != 'inactive'
+    f.impact_flash = case == 'flash'
+    if width:
+        for row, size in ((386, 189), (433, 125), (480, width)):
+            f.bgr[row+25:row+34, 32:32+size] = (18, 83, 224)
+    points = np.array([(1386, 3), (1400, 8), (1418, 12), (1443, 14)])
+    if case == 'flat':
+        points[:, 1] = 8
+    if case == 'mirror':
+        points[:, 1] = 17 - points[:, 1]
+    if case == 'inset':
+        points[:, 0] -= 16
+    if case == 'slash':
+        points[:, 1] = [0, 9, 19, 31]
+    cyan = (91, 132, 168 if case == 'dim' else 246)
+    cv2.polylines(f.hsv, [points + (0, y)], False, cyan, 8)
+    if case != 'no_rim':
+        f.hsv[y-23:y-5, 1369:1380] = (94, 132, 154)
+    if case == 'solid':
+        f.hsv[y-18:y+3, 1400:] = (94, 132, 162)
+    if case == 'flare':
+        f.hsv[y+24:y+47, 1398:] = cyan
+    return f
+
+
+@pytest.mark.parametrize('case', [
+    'flat', 'mirror', 'inset', 'slash', 'dim', 'no_rim', 'solid', 'flare', 'other', 'flash', 'inactive',
+])
+def test_swords_wall_ring_rejects_incomplete_or_unrelated_marks(case):
+    from naruto_team_raid.shinobi_war.battle import swords_wall_ring
+
+    assert swords_wall_ring(swords_clipped(case=case)) is None
+
+
+@pytest.mark.parametrize('width', [0, 16])
+@pytest.mark.parametrize('case', [
+    'clear', 'charge', 'flash', 'other', 'gone', 'late', 'backwards', 'moved', 'arrow',
+    'missing', 'progress', 'chased', 'cooldown', 'early', 'other_phase',
+])
+def test_swords_returns_from_clipped_edge_only_with_two_stable_sightings(case, width, monkeypatch):
+    fight = SquadBattle(130, phase=3 if case == 'other_phase' else 2)
+    damage = (480, width)
+    for t in (8, 9, 10, 11):
+        assert fight.step(swords_clipped(case='no_rim', width=width), t, damage) is None
+    if case == 'chased':
+        fight.chase.next_move = 11.5
+    if case == 'cooldown':
+        fight.last_move = 8.5
+    if case == 'early':
+        fight = SquadBattle(130, phase=2)
+    first = swords_clipped(width=width)
+    assert fight.step(first, 12.1, damage) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'left')
+    last = swords_clipped(632 if case == 'moved' else 602, width=width, case='no_rim' if case == 'gone' else case)
+    reading = {'missing': None, 'progress': (480, width + 6)}.get(case, damage)
+    t = {'late': 14.7, 'backwards': 11.9}.get(case, 13.1)
+    move = fight.step(last, t, reading)
+    if case == 'clear':
+        assert move and move[0] < 90 and 815 < move[1] < 850 and move[2] >= 900
+        assert fight.step(last, 14.2, reading) is None
+    elif case == 'charge':
+        assert move == 'wait'
+    else:
+        assert move is None
+
+
+def test_swords_wall_recheck_resets_on_unreadable_frame_and_ignores_moderate_share():
+    for width in (0, 16, 55):
+        fight = SquadBattle(130, phase=2)
+        damage = (480, width)
+        for t in (8, 9, 10, 11):
+            assert fight.step(swords_clipped(case='no_rim', width=width), t, damage) is None
+        wall = swords_clipped(width=width)
+        assert fight.step(wall, 12, damage) is None
+        if width != 55:
+            assert fight.step(wall, 12.6, None) is None
+        assert fight.step(wall, 13.1, damage) is None
+
+
 def summons_at(x=848, bottom=642, *, feet=(440, 578), case=None):
     f = sword_scene(feet, mark=case != 'rank', warning=case == 'charge')
     f.attack_button = case != 'inactive'
