@@ -6,7 +6,8 @@ from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_
 from .shinobi_war.battle import (
     FugukiCharge, KinkakuBattle, ZetsuRecovery, asuma_portrait_step, asuma_recovery, asuma_short_return,
     asuma_wall_return, brothers, brothers_banner, brothers_recovery,
-    fireball_dodge, gourd_dodge, shadow_wall_ring, solo_damage, swords_corner_step, swords_entry, swords_lane_step,
+    fireball_dodge, gourd_dodge, gourd_obscured, gourd_retry, shadow_wall_ring, solo_damage,
+    swords_corner_step, swords_entry, swords_lane_step,
     swords_recovery, swords_score, swords_turnaround, swords_wall_ring, transformed, upper_wall_ring,
     war_feet, war_opening,
 )
@@ -43,6 +44,7 @@ class SquadBattle:
         self.solo_fireball_at = None
         self.last_ground_fire = -10
         self.last_gourd = -10
+        self.gourd_check = None
         self.side = 1
         self.retries = 0
         self.low_ring = None
@@ -180,14 +182,23 @@ class SquadBattle:
         returned, self.support_return = self.support_return, False
         previous_solo, self.solo_fireball_at = self.solo_fireball_at, None
         if self.target == '金银角' and frame.has('war_gourd', .90):
-            # 葫芦提示可能持续十多秒。只躲一次，期间允许出招，但别沿箭头追进吸力范围。
+            # 同一提示一般只躲一次。后续预警若碰上奥义，等画面恢复后复核一次实际位置。
             fresh = elapsed - self.last_gourd > 3
-            self.last_gourd = elapsed
+            dodge = None
             if fresh:
+                dodge = gourd_dodge(frame)
+                self.gourd_check = (elapsed if self.last_gourd >= 0 and dodge[1] == 555
+                                    and gourd_obscured(frame) else None)
+            elif self.gourd_check is not None and 3 <= elapsed - self.gourd_check <= 5.5:
+                dodge = gourd_retry(frame)
+                if dodge:
+                    self.gourd_check = None
+            self.last_gourd = elapsed
+            if dodge:
                 self.last_move = self.last_progress = elapsed
                 self.zeroes = 0
-                self.mechanic_move = '躲避红葫芦'
-                return gourd_dodge(frame)
+                self.mechanic_move = '躲避红葫芦' if fresh else '红葫芦补避'
+                return dodge
             return 'wait' if elapsed - self.last_move < 1.4 else None
         if self.target == '金银角' and elapsed - self.last_fireball >= 2:
             # 第一帧预警就可能需要离开火圈，可以用刚读到的上一帧单人排行交叉确认。

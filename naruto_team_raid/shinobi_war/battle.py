@@ -1001,6 +1001,62 @@ def gourd_dodge(frame):
     return 328, 1057 if score > .42 and 560 <= y <= 704 else 555, 840
 
 
+def gourd_obscured(frame):
+    """地爆天星会把场中染红，动画期间摇杆可能不生效。"""
+    field = frame.hsv[242:703:3, 226:1149:3]
+    red = (cv2.inRange(field, (0, 97, 45), (10, 255, 255)) |
+           cv2.inRange(field, (170, 97, 45), (179, 255, 255)))
+    return cv2.countNonZero(red) > red.size * .24
+
+
+def _gourd_source(frame):
+    # 银角吸人时头顶有一排等间距的金色菱形。只认一组完整标记。
+    gold = cv2.inRange(frame.hsv[222:476, 180:1250], (12, 118, 206), (36, 255, 255))
+    stats = cv2.connectedComponentsWithStats(gold)[2]
+    points = sorted((x + w//2 + 180, y + h//2 + 222) for x, y, w, h, n in stats[1:].tolist()
+                    if 11 <= w <= 17 and 15 <= h <= 23 and 95 <= n <= 220)
+    if len(points) != 4:
+        return
+    xs, ys = zip(*points)
+    if max(ys) - min(ys) <= 3 and all(18 <= v - u <= 25 for u, v in zip(xs, xs[1:])):
+        return sum(xs)//4, sum(ys)//4 + 315
+
+
+def gourd_retry(frame):
+    """两名队友都倒下后，复核本号是否仍在银角的吸力正面。"""
+    if not frame.attack_button or frame.impact_flash or gourd_obscured(frame):
+        return
+    pair = brothers(frame)
+    if not pair or pair[:2] != (False, True):
+        return
+    red = cv2.inRange(frame.hsv[105:255, :103], (0, 140, 140), (15, 255, 255))
+    cross = cv2.resize(markers()['red_cross'], (38, 38))
+    if any(cv2.minMaxLoc(cv2.matchTemplate(slot, cross, cv2.TM_CCOEFF_NORMED))[1] < .61
+           for slot in (red[:70], red[70:])):
+        return
+    source = _gourd_source(frame)
+    if not source:
+        return
+    cx, cy = source
+    feet = war_feet(frame)
+    if not feet:
+        # 奥义收尾时黑烟常遮住半圈，只在两名队友均已阵亡时接受暗青弧。
+        blue = cv2.inRange(frame.hsv[406:684, 180:1200], (85, 29, 128), (106, 255, 255))
+        score, x, y = field_circle(blue, PLAYER_RING)
+        if score < .23:
+            return
+        feet = x + 180, y + 108
+    x, y = feet
+    if not 560 <= y <= 704 or abs(y - cy) > 32 or abs(x - cx) < 275:
+        return
+    # 同一排也可能站在银角背后。确认两人之间有向这一侧展开的白色吸力。
+    direction = 1 if x > cx else -1
+    left, right = sorted((cx + direction * 165, cx + direction * min(320, abs(x - cx))))
+    cone = cv2.inRange(frame.hsv[cy-205:cy-70, left:right], (0, 0, 185), (179, 45, 255))
+    if cv2.countNonZero(cone) > cone.size * .18:
+        return 328, 1057, 840
+
+
 def _empty_sunlit_rows(frame):
     # 奥义结束后黄土地会整片超过白字阈值。两行从昵称到条尾都必须是地面，
     # 有字的黑边、橙条、白色笔画或技能闪光时不采信。

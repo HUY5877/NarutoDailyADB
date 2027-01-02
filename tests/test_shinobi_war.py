@@ -470,6 +470,71 @@ def test_silver_gourd_overrides_horizontal_pursuit_and_dodges_once(y, goal):
     assert fight.step(frame, 75, (433, 40)) == (328, goal, 840)
 
 
+def gourd_cast(*, obscured=False, gold=False, allies=0, row=588, diamonds=4, front=True, left=False):
+    f = Frame(screen('ginkaku', 'war_gourd', *(['kinkaku'] if gold else [])))
+    f.attack_button = True
+    f.impact_flash = False
+    if obscured:
+        f.hsv[245:675, 245:1180] = (176, 187, 110)
+        return f
+    cross = cv2.resize(markers()['red_cross'], (38, 38))
+    for top in (121, 198)[allies:]:
+        f.hsv[top:top+38, 38:76][cross > 0] = (7, 232, 204)
+    sign = -1 if left else 1
+    cx = 720 - sign * 130
+    for i in range(diamonds):
+        dx = cx + i * 22 - 33
+        cv2.fillConvexPoly(f.hsv, np.array([(dx, 263), (dx+7, 272), (dx, 281), (dx-7, 272)]), (20, 192, 254))
+    if row is not None:
+        cv2.ellipse(f.hsv, (cx + sign * 460, row), (84, 28), 0, 0, 360, (92, 110, 158), 9)
+    a = cx + (187 if front != left else -309)
+    f.hsv[398:483, a:a+122] = (0, 12, 210)
+    return f
+
+
+@pytest.mark.parametrize('left', [False, True])
+def test_second_gourd_after_ultimate_can_dodge_once_more_when_still_in_cone(left):
+    fight = SquadBattle(130, phase=3)
+    red = gourd_cast(obscured=True)
+    exposed = gourd_cast(left=left)
+    for start in (16, 69):
+        assert fight.step(red, start, (433, 75)) == (328, 555, 840)
+        assert fight.step(exposed, start + 2, (433, 75)) is None
+        assert fight.step(red, start + 3, (433, 75)) is None
+        move = fight.step(exposed, start + 4, (433, 75))
+        if start == 16:
+            assert move is None
+        else:
+            assert move == (328, 1057, 840)
+            assert fight.mechanic_move == '红葫芦补避'
+            assert fight.step(exposed, start + 4.9, (433, 75)) == 'wait'
+            assert fight.step(exposed, start + 5.5, (433, 75)) is None
+
+
+@pytest.mark.parametrize('missing', [
+    'cast', 'ally', 'gold', 'feet', 'lane', 'diamonds', 'front', 'attack', 'flash', 'late', 'new',
+])
+def test_second_gourd_only_retries_on_confirmed_danger_during_same_warning(missing):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(gourd_cast(), 16, (433, 75)) == (328, 555, 840)
+    assert fight.step(gourd_cast(obscured=missing != 'cast'), 69, (433, 75)) == (328, 555, 840)
+    assert fight.step(gourd_cast(obscured=True), 71, (433, 75)) is None
+    f = gourd_cast(gold=missing == 'gold', allies=int(missing == 'ally'), front=missing != 'front',
+                   row={'feet': None, 'lane': 502}.get(missing, 588), diamonds=3 if missing == 'diamonds' else 4)
+    f.attack_button = missing != 'attack'
+    f.impact_flash = missing == 'flash'
+    if missing == 'late':
+        assert fight.step(gourd_cast(obscured=True), 73, (433, 75)) is None
+        assert fight.step(f, 75, (433, 75)) is None
+    elif missing == 'new':
+        assert fight.step(f, 75, (433, 75)) == (328, 555, 840)
+        assert fight.mechanic_move == '躲避红葫芦'
+        assert fight.step(f, 77, (433, 75)) is None
+        assert fight.step(f, 79, (433, 75)) is None
+    else:
+        assert fight.step(f, 73, (433, 75)) is None
+
+
 def test_gourd_uses_identified_silver_fight_when_portrait_is_covered():
     prompt = Frame(screen('war_gourd'))
     fight = SquadBattle(130)
