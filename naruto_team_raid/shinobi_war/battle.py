@@ -195,16 +195,45 @@ def _swords_strike(frame, target):
     return False
 
 
+def _swords_crossing_step(frame):
+    """前两行名牌重叠时只校正下排首步，不把遮住的那一行记成零伤。"""
+    if (frame.impact_flash or brothers_banner(frame) or RaidMember._bar_at(frame, 433) is not None
+            or RaidMember._bar_at(frame, 418) != (418, 0) or RaidMember._bar_at(frame, 480) != (480, 0)):
+        return
+    # 滑动中的两条名牌共用一段暗槽。任一位置已有橙条，或槽位被遮住，都保留原逻辑。
+    board = frame.bgr[410:470, 29:221]
+    if cv2.countNonZero(cv2.inRange(board, (0, 25, 135), (90, 180, 255))) >= 4:
+        return
+    dark = np.flatnonzero(board[:, 6:-5].max(axis=(1, 2)) < 48)
+    if not (10 <= len(dark) <= 22 and 20 <= dark[0] and dark[-1] <= 47 and dark[-1] - dark[0] < len(dark) + 2):
+        return
+    feet = small_player_feet(frame, .48)
+    if not feet or not (350 <= feet[0] <= 470 and 595 <= feet[1] <= 635) or squad_feet(frame):
+        return
+    x, y = feet
+    ring = player_glow(frame.hsv[y-29:y+30, x-75:x+76])
+    if (min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:])) < 250
+            or cv2.countNonZero(ring[-17:, 35:-35]) < 200 or cv2.countNonZero(ring[20:39, 45:-45]) > 40):
+        return
+    target = _swords_summon(frame)
+    if target and target[0] >= 925 and 0 <= target[1] - y <= 55:
+        return approach(feet, target)
+
+
 def swords_entry(frame, elapsed, last_move):
-    """只在全队尚未出伤、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
+    """只在未见伤害、召唤光柱仍在时调整开场。首领出现后不沿用光柱位置。"""
     if (not .90 <= elapsed < 3.4 or not frame.attack_button or swords_score(frame) < .80
             or frame.has('war_charge', .78)):
         return
     first = RaidMember._bar_at(frame, 386)
     if first != (386, 0):
-        # 开场排行逐行滑入。首行未到位时只在第一次走位前复读，三行都要看清 0.00%。
-        if (first is not None or last_move is not None or elapsed >= 1.8
-                or any(RaidMember._bar_at(frame, y) != (y, 0) for y in (396, 480))):
+        # 开场排行逐行滑入。首行未到位时只在第一次走位前复读，重叠时单独核对下排出生位。
+        if first is not None or last_move is not None or elapsed >= 1.8:
+            return
+        shifted = RaidMember._bar_at(frame, 396)
+        if shifted is None and elapsed >= 1.12:
+            return _swords_crossing_step(frame)
+        if shifted != (396, 0) or RaidMember._bar_at(frame, 480) != (480, 0):
             return
         # 前两名换位时第二行会上浮。正常位置有伤害时不能拿上方的零覆盖它。
         second = RaidMember._bar_at(frame, 433)

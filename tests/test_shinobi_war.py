@@ -2533,6 +2533,54 @@ def test_swords_crossing_names_and_a_dim_teammate_near_the_summon(case, monkeypa
         assert move is None
 
 
+@pytest.mark.parametrize('case', [
+    'overlap', 'offset', 'early', 'late', 'previous', 'flash', 'inactive', 'charge', 'hidden', 'missing',
+    'upper', 'middle', 'ally', 'bright', 'hollow', 'broken', 'orange', 'normal', 'shifted', 'last', 'second',
+    'wide', 'short', 'two', 'near', 'behind', 'banner',
+])
+def test_swords_overlapping_names_only_correct_a_clear_lower_start(case, monkeypatch):
+    from naruto_team_raid.shinobi_war import battle
+
+    x, y = (408, 620) if case == 'offset' else (414, 610)
+    if case == 'upper':
+        y = 520
+    if case == 'middle':
+        y = 578
+    f = summons_at(860 if case == 'near' else 1021, bottom=618 if case == 'behind' else 666,
+                   feet=None, case=case if case in ('short', 'two', 'wide', 'charge', 'inactive') else None)
+    f.mask[360:526, 150:230] = 0
+    for row in (418, 480):
+        if not ((case == 'missing' and row == 480) or (case == 'hidden' and row == 418)):
+            f.mask[row+2:row+21, 166:217] = markers()['zero_damage']
+    f.bgr[410:470, 29:221] = (85, 73, 60)
+    start = 442 if case == 'offset' else 434
+    f.bgr[start:start+12, 29:221] = (8, 7, 13)
+    if case == 'broken':
+        f.bgr[start+4:start+9, 29:221] = (85, 73, 60)
+    if case == 'hollow':
+        f.bgr[410:470, 29:221] = 0
+    for name, row in [('normal', 386), ('shifted', 396), ('orange', 407), ('second', 433), ('last', 480)]:
+        if case == name:
+            f.bgr[row+25:row+35, 32:221] = (17, 91, 223)
+    color = (105, 202, 142) if case == 'ally' else (92, 140, 244)
+    cv2.ellipse(f.hsv, (x, y), (62, 20), 0, 0, 360, color, 9)
+    if case == 'bright':
+        f.hsv[y-9:y+10, x-40:x+41] = color
+    if case == 'banner':
+        monkeypatch.setattr(battle, 'brothers_banner', lambda _: True)
+    f.impact_flash = case == 'flash'
+    t = {'early': 1.09, 'late': 1.8}.get(case, 1.219)
+    result = battle.swords_entry(f, t, .8 if case == 'previous' else None)
+    if case not in ('overlap', 'offset'):
+        assert result is None
+        return
+    assert result == battle.approach((x, y), (1021, 650))
+    fight = SquadBattle(130, phase=2)
+    assert fight.step(f, t, None) == result
+    assert not fight.hit and not fight.zeroes and fight.damage_watch.share is None
+    assert fight.step(f, 1.69, None) is None
+
+
 @pytest.mark.parametrize('case', [None, 'flat', 'split', 'side', 'too_wide', 'short', 'dull'])
 def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
     from naruto_team_raid.shinobi_war.battle import _swords_summon
