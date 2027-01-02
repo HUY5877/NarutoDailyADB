@@ -88,8 +88,10 @@ def _covered_swords_spawn(frame, target):
     if not (510 <= y <= 550 or 565 <= y <= 590):
         return
     ring = player_glow(frame.hsv[y-31:y+32, x-70:x+71])
-    if (cv2.countNonZero(ring[:, 45:96]) > 24
-            or min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:])) < 135):
+    center = cv2.countNonZero(ring[:, 45:96])
+    weaker = min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:]))
+    # 衣摆下可能露出一小段青圈。中段多于零星亮点时，两边都要比中段亮得多。
+    if weaker < 135 or center > 60 or (center > 24 and weaker < 6 * center):
         return
     if all(RaidMember._bar_at(frame, row) == (row, 0) for row in (433, 480)):
         return approach(feet, target)

@@ -2130,6 +2130,34 @@ def test_swords_spawn_uses_both_visible_arcs_before_teammates_cover_them(case, l
         assert move is None
 
 
+@pytest.mark.parametrize('case', ['arcs', 'weak_left', 'weak_right', 'center', 'bright_center', 'hit'])
+def test_swords_spawn_partial_middle_requires_two_strong_arcs(case):
+    from naruto_team_raid.shinobi_war.battle import swords_entry
+
+    f = summons_at(1031, bottom=666, feet=None, case='teammate' if case == 'hit' else None)
+    for row in (433, 480):
+        f.mask[row+2:row+21, 169:220] = markers()['zero_damage']
+    # 外沿对称可见，队友的衣摆下还露出少量亮青色。
+    cyan = (92, 170, 244)
+    cv2.ellipse(f.hsv, (410, 580), (62, 20), 0, 0, 360, cyan, 8 if case == 'bright_center' else 4)
+    f.hsv[552:609, 377:444] = 0
+    f.hsv[597:603, 407:414] = cyan
+    if case == 'weak_left':
+        f.hsv[552:609, 338:358] = 0
+    if case == 'weak_right':
+        f.hsv[552:609, 462:482] = 0
+    if case == 'center':
+        f.hsv[597:603, 405:415] = cyan
+    if case == 'bright_center':
+        f.hsv[597:604, 405:415] = cyan
+    move = swords_entry(f, .95, None)
+    if case == 'arcs':
+        assert move and 570 < move[0] < 590 and 880 < move[1] < 910 and 940 < move[2] < 1020
+        assert SquadBattle(130, phase=2).step(f, 1.47, (386, 0)) == move
+    else:
+        assert move is None
+
+
 @pytest.mark.parametrize('case', ['strike', 'pink', 'mirrored', 'small', 'solid', 'high', 'dull', 'charge'])
 def test_swords_attack_when_red_strike_appears_before_summon_fades(case):
     f = summons_at(724, bottom=653, feet=None, case=case)
