@@ -628,9 +628,23 @@ def _joystick_target(frame):
     return found
 
 
+def _asuma_feet(frame):
+    """左下队友的暗蓝圈被白光扫过时，下沿会短暂变青。不能据此向右回中。"""
+    feet = war_feet(frame)
+    if feet and feet[0] <= 225 and 545 <= feet[1] <= 660:
+        x, y = feet
+        patch = frame.hsv[y-38:y+39, max(0, x-90):x+91]
+        glow = player_glow(patch)
+        if (cv2.countNonZero(glow[:23]) < 30 and cv2.countNonZero(glow[-23:]) >= 125
+                and cv2.countNonZero(cv2.inRange(patch, (85, 37, 216), (99, 255, 255))) < 65
+                and cv2.countNonZero(cv2.inRange(patch, (96, 86, 86), (112, 255, 218))) >= 600):
+            return
+    return feet
+
+
 def asuma_short_return(frame):
     """末名极短条消失后只认本帧的贴墙脚圈。目标已经靠近时不离开。"""
-    feet = war_feet(frame)
+    feet = _asuma_feet(frame)
     if not feet or abs(feet[0] - 720) <= 550 or not 430 <= feet[1] <= 650:
         return
     target = _support_target(frame)
@@ -687,6 +701,29 @@ def _support_button_feet(frame, feet, *, partial=False):
     return x, y
 
 
+def _asuma_dim_target(frame):
+    """暗色特效压低了橙心亮度。只认下排四边完整、中心仍有亮色的单个红圈。"""
+    lane = frame.hsv[520:722, :1190]
+    red = cv2.inRange(lane, (0, 122, 145), (7, 255, 255))
+    found = None
+    for x, y, w, h, n in cv2.connectedComponentsWithStats(red)[2][1:].tolist():
+        if not (155 <= w <= 226 and 59 <= h <= 95 and 2 * h <= w <= 3 * h and 3800 <= n <= 8800):
+            continue
+        cx, cy = x + w // 2, y + h // 2
+        rim = red[y:y+h, x:x+w]
+        if min(cv2.countNonZero(edge) for edge in (rim[:h//3], rim[-(h//3):],
+                                                    rim[:, :w//4], rim[:, -(w//4):])) < 800:
+            continue
+        core = lane[cy-23:cy+24, cx-52:cx+53]
+        if (cv2.countNonZero(cv2.inRange(core, (8, 92, 205), (32, 255, 255))) < 2400
+                or cv2.countNonZero(cv2.inRange(core, (8, 92, 215), (32, 255, 255))) < 1100):
+            continue
+        if found:
+            return
+        found = cx, cy + 520
+    return found
+
+
 def asuma_wall_return(frame, *, low):
     """只在右侧技能键外沿看清本号脚圈、左下方也有独立敌方红圈时回身。"""
     if frame.impact_flash or war_feet(frame):
@@ -694,16 +731,23 @@ def asuma_wall_return(frame, *, low):
     target = _support_target(frame)
     if target is None and low:
         target = _joystick_target(frame)
+    dim = low and target is None
+    if dim:
+        target = _asuma_dim_target(frame)
     if not target or target[0] > 432 or target[1] < 565:
         return
     blue = player_glow(frame.hsv[298:759])
     score, x, y = field_circle(blue, PLAYER_RING)
     if score < .27 or not (1270 <= x <= 1330 and 573 <= y <= 654 and abs(y - target[1]) <= 88):
         return
-    # 技能键右侧需要同时看到上弧和外弧。角色倒地后露出的下半圈不足以确认站位。
+    # 技能键右侧需要同时看到上弧和外弧。暗场还要核对下弧和高亮段，排除倒地和队友。
     row = y - 298
     arc = blue[row-38:row+39, x:x+109]
-    if (cv2.countNonZero(arc[:22]) < 135 or cv2.countNonZero(arc[23:52, 49:]) < 280
+    if dim:
+        bright = cv2.inRange(frame.hsv[y-38:y+39, x:x+109], (85, 37, 216), (99, 255, 255))
+        if cv2.countNonZero(bright) < 360 or cv2.countNonZero(arc[-22:]) < 110:
+            return
+    if (cv2.countNonZero(arc[:22]) < (60 if dim else 135) or cv2.countNonZero(arc[23:52, 49:]) < 280
             or cv2.countNonZero(arc[27:49, :42]) > 60 or cv2.countNonZero(arc) > 1830):
         return
     blue[row-50:row+50, x-114:x+119] = 0
@@ -801,7 +845,7 @@ def _support_outer_arc(frame):
 
 def asuma_recovery(frame, previous, *, low=False, falling=False):
     """先看双方站位。只有半圈时需连续两帧都看清位置，失去定位就不横穿场地。"""
-    feet = war_feet(frame)
+    feet = _asuma_feet(frame)
     target = _support_target(frame)
     if low and not feet and not target:
         arc = _support_outer_arc(frame)

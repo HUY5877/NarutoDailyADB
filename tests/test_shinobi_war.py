@@ -744,6 +744,65 @@ def test_asuma_rechecks_the_other_half_of_the_arc_behind_attack_button(case, rai
         assert move is None
 
 
+@pytest.mark.parametrize('case', ['teammate', 'upper', 'bright', 'no_dark_ring', 'other_side', 'other_row'])
+def test_asuma_ignores_the_dim_lower_glint_on_a_left_teammate(case):
+    from naruto_team_raid.shinobi_war.battle import asuma_recovery, asuma_short_return, war_feet
+    f = Frame(screen())
+    x, y = f.feet = (1300 if case == 'other_side' else 94, 505 if case == 'other_row' else 589)
+    if case != 'no_dark_ring':
+        cv2.ellipse(f.hsv, (x, y), (84, 28), 0, 0, 360, (103, 160, 165), 6)
+    f.hsv[y+24:y+30, x-21:x+21] = (93, 142, 231 if case == 'bright' else 209)
+    if case == 'upper':
+        f.hsv[y-30:y-24, x-21:x+21] = (92, 156, 211)
+    assert war_feet(f) == f.feet
+    for move in [asuma_recovery(f, None, low=True)[1], asuma_short_return(f)]:
+        if case == 'teammate':
+            assert move is None
+        else:
+            assert move and (move[0] - 328) * (724 - x) > 0
+
+
+def dim_asuma_wall(case=None):
+    f = Frame(screen())
+    f.feet = None
+    f.bgr[749:757, 269:810] = (21, 111, 242)
+    for row, width in ((386, 189), (433, 66), (480, 18)):
+        f.bgr[row+27:row+34, 32:32+width] = (18, 83, 224)
+    for x in ([420, 785] if case == 'two_targets' else [720 if case == 'near' else 420]):
+        if case != 'rim':
+            cv2.ellipse(f.hsv, (x, 618), (94, 38), 0, 0, 360, (4, 169, 190), -1)
+        if case != 'core':
+            hue = (20, 129, 209 if case == 'dark' else 220)
+            cv2.ellipse(f.hsv, (x, 618), (63, 25), 0, 0, 360, hue, -1)
+    if case == 'side':
+        f.hsv[565:670, 455:545] = 0
+    hue = (109 if case == 'teammate' else 92, 125, 208 if case == 'faint' else 241)
+    start, end = (0 if case == 'lower' else -56), (0 if case == 'upper' else 56)
+    cv2.ellipse(f.hsv, (1306, 620), (84, 28), 0, start, end, hue, 8)
+    if case == 'second':
+        cv2.ellipse(f.hsv, (665, 520), (84, 28), 0, 0, 360, (92, 125, 235), 10)
+    if case == 'flash':
+        f.impact_flash = True
+    return f
+
+
+@pytest.mark.parametrize('case', [None, 'two_targets', 'near', 'rim', 'core', 'dark', 'side', 'teammate',
+                                  'faint', 'upper', 'lower', 'second', 'flash', 'leading'])
+def test_asuma_dim_target_needs_a_complete_rim_and_two_bright_arc_ends(case):
+    from naruto_team_raid.shinobi_war.battle import asuma_wall_return
+    f = dim_asuma_wall(case)
+    move = asuma_wall_return(f, low=case != 'leading')
+    if case:
+        assert move is None
+    else:
+        assert move and move[0] < 328 and abs(move[1] - 826) < 20
+        battle = SquadBattle(130, phase=3)
+        for t in (4, 5.3, 6.9):
+            assert battle.step(f, t, (480, 18)) is None
+        assert battle.step(f, 7.2, (480, 18)) == move
+        assert battle.step(f, 8.4, (480, 18)) is None
+
+
 def support_at_wall(x=1310, y=612, *, joystick=False, green=111, missing=None):
     f = Frame(screen())
     f.feet = None
