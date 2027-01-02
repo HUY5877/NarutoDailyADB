@@ -2547,6 +2547,96 @@ def test_swordsmen_ignore_ui_and_incomplete_or_wrong_color_rings(kind):
     assert _swords_target(f) is None
 
 
+def ranked_swords_arrow(case='covered'):
+    f = sword_scene(warning=case == 'charge', mark=case != 'other')
+    f.attack_button = case != 'inactive'
+    f.impact_flash = case == 'flash'
+    # 左箭头穿过首行名字和进度条，首个尖角在名字上方，另一翼在橙条下方。
+    points = np.array([(102, 375), (44, 412), (102, 449), (89, 412)])
+    if case == 'shift':
+        points[:, 0] += 15
+    if case == 'reverse':
+        points[:, 0] = 146 - points[:, 0]
+    orange = (22, 110, 238)
+    if case != 'absent':
+        cv2.fillPoly(f.bgr, [points], orange)
+    if case not in ('clear', 'earth'):
+        f.bgr[388:409, 22:120] = 0
+    if case == 'earth':
+        f.bgr[434:450, 18:129] = 0
+        area = f.bgr[374:448, 15:129]
+        area[area[:, :, 2] == 0] = (53, 100, 142)
+    if case == 'upper':
+        f.bgr[421:454, 15:129] = 0
+    if case == 'lower':
+        f.bgr[370:410, 15:129] = 0
+    if case == 'flat':
+        f.bgr[422:450, 56:98] = orange
+    if case in ('opposite', 'dim'):
+        points[:, 0] = 1331 - points[:, 0]
+        cv2.fillPoly(f.bgr, [points], (7, 49, 94) if case == 'dim' else orange)
+    if case != 'no_bar':
+        f.bgr[411:421, 32:221] = (18, 83, 224)
+    return f
+
+
+@pytest.mark.parametrize('first,last', [('clear', 'covered'), ('covered', 'covered'), ('clear', 'earth')])
+@pytest.mark.parametrize('row', [433, 480])
+def test_swords_zero_damage_follows_two_left_arrows_behind_the_scoreboard(first, last, row):
+    from naruto_team_raid.pursuit import enemy_side
+
+    fight = SquadBattle(130, phase=2)
+    fight.zeroes = 6
+    assert fight.step(ranked_swords_arrow(first), 16.7, (row, 0)) is None
+    end = ranked_swords_arrow(last)
+    assert enemy_side(end) is None
+    assert fight.step(end, 17.7, (row, 0)) == (52, 849, 920)
+    assert fight.step(end, 18.7, (row, 0)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'upper', 'lower', 'reverse', 'shift', 'flat', 'absent', 'dim', 'opposite', 'charge', 'flash',
+    'other', 'no_bar', 'inactive', 'leader', 'early', 'brief', 'progress', 'missing', 'stale', 'phase',
+])
+def test_swords_scoreboard_cannot_invent_a_turn(case):
+    fight = SquadBattle(130, phase=3 if case == 'phase' else 2)
+    fight.zeroes = 1 if case == 'brief' else 6
+    t = 5 if case == 'early' else 16.7
+    assert fight.step(ranked_swords_arrow('clear'), t, (480, 0)) is None
+    damage = {'leader': (386, 0), 'missing': None, 'progress': (480, 25)}.get(case, (480, 0))
+    move = fight.step(ranked_swords_arrow(case), t + (3.1 if case == 'stale' else 1), damage)
+    assert move == ('wait' if case == 'charge' else None)
+
+
+@pytest.mark.parametrize('case', [
+    'clear', 'charge', 'flash', 'late', 'moved', 'chased', 'cooldown', 'gone', 'progress', 'right',
+])
+def test_swords_scoreboard_left_arrow_can_share_a_right_wall_sighting(case, monkeypatch):
+    fight = SquadBattle(130, phase=2)
+    fight.zeroes = 6
+    if case == 'chased':
+        fight.chase.next_move = 10.5
+    if case == 'cooldown':
+        fight.last_move = 10.5
+    if case == 'right':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'right')
+    first = swords_clipped(case='no_rim' if case == 'gone' else case)
+    arrow = ranked_swords_arrow()
+    first.bgr[355:466, 15:224] = arrow.bgr[355:466, 15:224]
+    first.hsv[355:466, 15:224] = arrow.hsv[355:466, 15:224]
+    assert fight.step(first, 14, (480, 0)) == ('wait' if case == 'charge' else None)
+    if case == 'clear':
+        assert fight.chase.side == 'left'
+    if case == 'right':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: None)
+    last = swords_clipped(632 if case == 'moved' else 602)
+    move = fight.step(last, 17 if case == 'late' else 15, (480, 20 if case == 'progress' else 0))
+    if case == 'clear':
+        assert move and move[0] < 90 and 815 < move[1] < 850 and move[2] >= 900
+    else:
+        assert move is None
+
+
 def test_swordsmen_stop_reversing_during_charge_and_follow_current_arrows(monkeypatch):
     fight = SquadBattle(130, phase=2)
     f = sword_scene((1029, 497), warning=True)

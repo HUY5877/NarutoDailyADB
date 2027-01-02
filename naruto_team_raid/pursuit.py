@@ -210,6 +210,33 @@ def _arrow_peak(region):
     return score, point
 
 
+def _ranked_left_arrow(frame):
+    """左箭头穿过小队排行。避开首行橙条和两行名字，分别核对上下尖角和较完整的一翼。"""
+    left, right = _arrow_regions(frame)
+    if _visible(right) or _dim_arrow(right) or _arrow_peak(right)[0] >= .62:
+        return False
+    # 左侧区域已经镜像。箭头位于 (24, 19)，第 411 至 421 行被排行进度条遮盖。
+    region = left[19:93, :100]
+
+    def fits(color):
+        orange = cv2.inRange(region, color, (24, 255, 255))
+
+        def score(start, end):
+            seen = orange[start:end]
+            target = _ARROW[start:end]
+            overlap = cv2.countNonZero(cv2.bitwise_and(seen[:, 24:86], target))
+            return 2 * overlap / (cv2.countNonZero(seen) + cv2.countNonZero(target))
+
+        return min(score(0, 14), score(48, 61)), max(score(0, 37), score(48, 74))
+
+    tip, wing = fits((4, 122, 98))
+    if tip >= .78 and wing >= .84:
+        return True
+    # 黄土地会连上暗橙色的部分，只取高饱和度后仍须保留两端及一侧轮廓。
+    tip, wing = fits((6, 175, 125))
+    return tip >= .65 and wing >= .88
+
+
 class Pursuit:
     """默认只接受连续同侧箭头。确认停伤后可复核短时闪烁前后的两次完整轮廓。"""
 
@@ -261,9 +288,11 @@ class Pursuit:
         feet = verified_squad_feet(frame)
         return feet is None or (feet[0] >= 480 if side == 'left' else feet[0] <= 960)
 
-    def observe(self, frame, now, *, member_stalled=False):
+    def observe(self, frame, now, *, member_stalled=False, ranked=False):
         """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
         side = enemy_side(frame)
+        if not side and ranked and now >= self.next_move and _ranked_left_arrow(frame):
+            side = 'left'
         if side:
             # 换边时另一侧的旧箭头可能已经压暗。两侧轮廓并存时，不用亮的一侧起算或确认追击。
             left, right = _arrow_regions(frame)
@@ -288,8 +317,8 @@ class Pursuit:
         self.side, self.last_seen = side, now
         return confirmed
 
-    def follow(self, frame, now, *, member_stalled=False):
-        if not self.observe(frame, now, member_stalled=member_stalled) or now < self.next_move:
+    def follow(self, frame, now, *, member_stalled=False, ranked=False):
+        if not self.observe(frame, now, member_stalled=member_stalled, ranked=ranked) or now < self.next_move:
             return None
         self.next_move = now + 4
         self.blink = None

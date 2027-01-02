@@ -1,6 +1,6 @@
 """十二人团本共用的战斗入口。选关、退队、复活均由外层处理。"""
 from .combat import HealthWatch
-from .member import LowDamageWatch
+from .member import LowDamageWatch, RaidMember
 from .pain.battle import PainBattle, second_stage as pain_second_stage
 from .pursuit import Pursuit, approach, small_player_feet, squad_feet, verified_squad_feet
 from .shinobi_war.battle import (
@@ -230,7 +230,7 @@ class SquadBattle:
                     and (damage is None or damage[1] == 0)):
                 action = war_opening(frame, elapsed, zetsu=self.target == '白绝', support=self.war_third)
             if action:
-                self.chase.blink = None
+                self.chase.side = self.chase.blink = None
                 if action != 'wait':
                     self.last_move = self.last_progress = elapsed
                     self.zeroes = 0
@@ -318,7 +318,20 @@ class SquadBattle:
             member_stalled = (support and low and stalled and frame.attack_button
                               and damage is not None and damage[0] == 480
                               and self.damage_watch.share is not None and self.damage_watch.share <= .10)
-            move = self.chase.follow(frame, elapsed, member_stalled=member_stalled)
+            # 只有队友已出伤、本号连续零伤的忍刀战才补读排行后面的箭头。仍需相邻两帧同向。
+            ranked = False
+            if (self.war_swords and self.target == '小战' and elapsed >= 8 and self.zeroes >= 5
+                    and damage in ((433, 0), (480, 0)) and frame.attack_button
+                    and not frame.has('war_charge', .78) and swords_score(frame) >= .80):
+                leader = RaidMember._bar_at(frame, 386, teammate=True)
+                ranked = leader is not None and leader[1] >= 180
+            move = self.chase.follow(frame, elapsed, member_stalled=member_stalled, ranked=ranked)
+            chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
+            # 左箭头只出现一帧时不抢跑。若同时看清右墙脚圈，下一帧箭头被遮住仍能核对贴墙位置。
+            if ranked and not move and self.chase.side == 'left' and not chased and not verified_squad_feet(frame):
+                wall = swords_wall_ring(frame)
+                if wall:
+                    self.sword_feet = elapsed, wall
             if self.target == '白绝' and not self.hit:
                 if move:
                     self.zetsu.chased(move, elapsed)
@@ -335,7 +348,6 @@ class SquadBattle:
                 if self.war_swords and self.target == '小战':
                     zero = self.zeroes >= 3 and elapsed > 3.3
                     if zero or stalled or (self.hit and stuck and elapsed - self.last_progress > 7.5):
-                        chased = self.chase.next_move > 0 and elapsed < self.chase.next_move + 4
                         move = swords_recovery(frame, zero=zero, edge_only=not zero and not stalled,
                                                chased=chased)
                         faint = (low and stalled and damage[0] == 480 and self.damage_watch.share is not None
