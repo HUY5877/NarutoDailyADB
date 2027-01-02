@@ -1607,6 +1607,15 @@ def _spawn(frame):
             and cv2.countNonZero(blue[24:45, 1165:1238]) < 20
             and frame.hsv[700:744, 1110:1158, 1].mean() < 30):
         return 1152, 713
+    # 两枚灰色技能键之间只露出三段亮弧。队友深蓝圈的反光可能连成更大的一块。
+    bright = cv2.inRange(frame.hsv[677:762], (85, 60, 225), (96, 255, 255))
+    arcs = bright[8:30, 1006:1049], bright[:22, 1052:1096], bright[51:76, 1048:1096]
+    if (min(cv2.countNonZero(arc) for arc in arcs) >= 100
+            and cv2.countNonZero(bright[24:50, 1048:1096]) < 20
+            and cv2.countNonZero(bright[:, :983]) < 100 and cv2.countNonZero(bright[:, 1163:]) < 100
+            and frame.hsv[700:744, 1110:1158, 1].mean() < 30
+            and frame.hsv[701:740, 962:995, 1].mean() < 30):
+        return 1088, 713
     rings = []
     for x, y, w, h, size in cv2.connectedComponentsWithStats(blue)[2][1:]:
         center = int(x + w // 2), int(677 + y + h // 2)

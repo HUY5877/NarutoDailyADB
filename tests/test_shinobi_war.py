@@ -3268,6 +3268,41 @@ def test_kinkaku_far_right_spawn_requires_both_sides_of_grey_skill(missing):
         assert battle.step(spawn(), 2.4, (480, 0)) is None
 
 
+@pytest.mark.parametrize('case', [
+    'clear', 'left', 'upper', 'lower', 'ally', 'filled', 'ready', 'second', 'other', 'right',
+])
+def test_kinkaku_spawn_between_grey_buttons_beats_larger_teammate_reflection(case):
+    frame = spawn(ready=False)
+    # 左边队友的一段蓝圈面积更大，右边本号的三段亮弧被脚和技能键分隔。
+    frame.bgr[707:733, 428:481] = (205, 153, 28)
+    glow = (205, 153, 28) if case == 'ally' else (250, 241, 106)
+    if case != 'left':
+        frame.bgr[689:701, 1021:1041] = glow
+    if case != 'upper':
+        frame.bgr[681:692, 1065:1085] = glow
+    if case != 'lower':
+        frame.bgr[735:746, 1056:1079] = glow
+    if case == 'filled':
+        frame.bgr[701:721, 1064:1084] = glow
+    if case == 'ready':
+        frame.bgr[700:744, 1110:1158] = (20, 30, 220)
+    if case == 'second':
+        frame.bgr[701:740, 962:995] = (20, 30, 220)
+    if case == 'right':
+        frame.bgr[707:725, 1192:1210] = glow
+    if case == 'other':
+        frame.bgr[707:733, 428:481] = glow
+    battle = KinkakuBattle()
+    assert battle.step(frame, 0, (386, 0)) == 'wait'
+    assert battle.step(spawn(ready=False), 1.1, None) == 'wait'
+    move = battle.step(spawn(ready=False), 2.67, (480, 0))
+    if case == 'clear':
+        assert move[0] < 200 and move[1] < 735
+        assert battle.step(spawn(), 3.1, (480, 0)) is None
+    else:
+        assert move == (318, 557, 614)
+
+
 def test_unavailable_skill_does_not_leave_player_waiting():
     assert KinkakuBattle().step(spawn(ready=False), 2.4, None) == (318, 557, 614)
 
