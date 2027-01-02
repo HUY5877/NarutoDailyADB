@@ -1050,6 +1050,74 @@ def fading_last_row(width=1, *, first=189, second=129):
     return f
 
 
+def asuma_arrow(side=None, *, width=16, offset=0):
+    f = fading_last_row(width)
+    if side:
+        points = np.array([(1230, 376), (1288, 412), (1230, 449), (1243, 412)])
+        if side == 'left':
+            points[:, 0] = 1331 - points[:, 0]
+        cv2.fillPoly(f.bgr, [points + (0, offset)], (18, 111, 247))
+    return f
+
+
+@pytest.mark.parametrize('side,x', [('left', 52), ('right', 603)])
+def test_asuma_low_share_rechecks_blinking_arrows_while_teammates_deal_damage(side, x):
+    fight = SquadBattle(130, phase=3)
+    assert fight.step(asuma_arrow(width=22), 25, (480, 22)) is None
+    assert fight.step(asuma_arrow(width=19), 27.4, (480, 19)) is None
+    assert fight.step(asuma_arrow(), 29.4, (480, 16)) is None
+    first = asuma_arrow(side)
+    first.bgr[749:757, 269:810] = (21, 82, 241)
+    assert fight.step(first, 30.4, (480, 16)) is None
+    gap = asuma_arrow(width=15)
+    gap.bgr[749:757, 269:810] = (21, 93, 241)
+    assert fight.step(gap, 31.4, (480, 15)) is None
+    assert fight.step(asuma_arrow(side), 32.4, (480, 16)) == (x, 849, 920)
+    assert fight.step(asuma_arrow(side), 33.5, (480, 16)) is None
+    assert fight.step(asuma_arrow(side), 34.5, (480, 16)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'missing', 'gain', 'high', 'zero', 'flash', 'opposite', 'both', 'dark', 'shift', 'late',
+    'cooldown', 'other_phase', 'short', 'near', 'second', 'extra_gap', 'inactive', 'charge',
+])
+def test_asuma_blink_needs_continuous_low_personal_damage_and_one_clear_gap(case):
+    fight = SquadBattle(130, phase=2 if case == 'other_phase' else 3)
+    width = 44 if case == 'high' else 16
+    damage = (480, width)
+    start = 29 if case == 'short' else 25
+    if case == 'cooldown':
+        fight.last_move = 27.6
+    assert fight.step(asuma_arrow(width=width), start, damage) is None
+    assert fight.step(asuma_arrow(width=width), 29.4, damage) is None
+    assert fight.step(asuma_arrow('right', width=width), 30.4, damage) is None
+    gap = asuma_arrow(width=width)
+    if case == 'flash':
+        gap.impact_flash = True
+    if case == 'inactive':
+        gap.attack_button = False
+    if case in ('both', 'dark'):
+        other = asuma_arrow('left')
+        if case == 'dark':
+            other.bgr[355:466, 15:129] = other.bgr[355:466, 15:129] * .4
+        else:
+            gap = asuma_arrow('right')
+        gap.bgr[355:466, 15:129] = other.bgr[355:466, 15:129]
+    middle = {'missing': None, 'gain': (480, 18), 'second': (433, 16), 'zero': (480, 0)}.get(case, damage)
+    assert fight.step(gap, 31.4, middle) is None
+    if case == 'extra_gap':
+        assert fight.step(asuma_arrow(), 31.9, damage) is None
+    if case == 'charge':
+        warning = Frame(asuma_arrow().bgr | screen('war_charge'))
+        warning.attack_button = True
+        assert fight.step(warning, 31.9, damage) == 'wait'
+    last = asuma_arrow('left' if case == 'opposite' else 'right', width=width,
+                       offset=9 if case == 'shift' else 0)
+    if case == 'near':
+        cv2.ellipse(last.bgr, (1120, 534), (84, 28), 0, 0, 360, (255, 237, 81), 10)
+    assert fight.step(last, 33.5 if case == 'late' else 32.4, damage) is None
+
+
 @pytest.mark.parametrize('edge', [(1312, 532), (105, 615)])
 @pytest.mark.parametrize('missing', [0, 1, 2])
 def test_asuma_short_bar_gap_checks_current_wall_once(monkeypatch, edge, missing):

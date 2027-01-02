@@ -211,7 +211,7 @@ def _arrow_peak(region):
 
 
 class Pursuit:
-    """默认只接受连续同侧箭头。十尾末房还可校验短时闪烁前后的两次完整轮廓。"""
+    """默认只接受连续同侧箭头。确认停伤后可复核短时闪烁前后的两次完整轮廓。"""
 
     def __init__(self, *, confirm_dim=False, confirm_blink=False):
         self.confirm_dim = confirm_dim
@@ -223,11 +223,19 @@ class Pursuit:
 
     def _reappeared(self, frame, now, side):
         previous, self.blink = self.blink, None
-        # 借用血条的连续读数，间歇期间一旦变色或读不到就作废，普通连续箭头不受影响。
-        self.blink_health.stalled(frame, now)
-        if self.blink_health.value is None or frame.impact_flash or not (previous or side):
+        # 十尾末房用首领血条核实停伤。多人小战由调用方逐帧确认本号低伤，只容许中断一帧。
+        if self.blink_health is not None:
+            window, gaps = 3.5, 2
+            self.blink_health.stalled(frame, now)
+            if self.blink_health.value is None:
+                return False
+            if previous and self.blink_health.since > previous[0]:
+                previous = None
+        else:
+            window, gaps = 2.8, 1
+        if frame.impact_flash:
             return False
-        if previous and (self.blink_health.since > previous[0] or not self.last_seen < now < previous[0] + 3.5):
+        if previous and not self.last_seen < now < previous[0] + window:
             previous = None
         if not side and not previous:
             return False
@@ -238,7 +246,7 @@ class Pursuit:
         if _arrow_peak(other)[0] >= .62 or (not side and _visible(other)) or _dim_arrow(other):
             return False
         if not side:
-            if previous[3] < 2:
+            if previous[3] < gaps:
                 self.blink = (*previous[:3], previous[3] + 1)
             return False
         score, point = _arrow_peak(same)
@@ -253,7 +261,7 @@ class Pursuit:
         feet = verified_squad_feet(frame)
         return feet is None or (feet[0] >= 480 if side == 'left' else feet[0] <= 960)
 
-    def observe(self, frame, now):
+    def observe(self, frame, now, *, member_stalled=False):
         """摇杆冷却期间也记录方向，下一次可走位时用最新一帧复核。"""
         side = enemy_side(frame)
         if side:
@@ -272,13 +280,16 @@ class Pursuit:
             if _dim_arrow(same) and not _visible(other) and not _dim_arrow(other):
                 side = self.side
         confirmed = side is not None and side == self.side and fresh
-        if self.blink_health is not None and self._reappeared(frame, now, side):
-            confirmed = True
+        if self.blink_health is not None or member_stalled:
+            if self._reappeared(frame, now, side):
+                confirmed = True
+        else:
+            self.blink = None
         self.side, self.last_seen = side, now
         return confirmed
 
-    def follow(self, frame, now):
-        if not self.observe(frame, now) or now < self.next_move:
+    def follow(self, frame, now, *, member_stalled=False):
+        if not self.observe(frame, now, member_stalled=member_stalled) or now < self.next_move:
             return None
         self.next_move = now + 4
         self.blink = None

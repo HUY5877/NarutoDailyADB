@@ -210,6 +210,7 @@ class SquadBattle:
                     and (damage is None or damage[1] == 0)):
                 action = war_opening(frame, elapsed, zetsu=self.target == '白绝', support=self.war_third)
             if action:
+                self.chase.blink = None
                 if action != 'wait':
                     self.last_move = self.last_progress = elapsed
                     self.zeroes = 0
@@ -235,7 +236,7 @@ class SquadBattle:
             self.zetsu.arrows = ()
         if self._war_skirmish and frame.impact_flash:
             # 不跨过全屏特效拼接脚圈或箭头，也不走零伤、停滞时的试探步。保留伤害进展。
-            self.low_ring = self.chase.side = self.short_support = None
+            self.low_ring = self.chase.side = self.chase.blink = self.short_support = None
             return
         recovery = None
         recent_fire = elapsed - self.last_ground_fire <= 4.5
@@ -293,7 +294,11 @@ class SquadBattle:
             move = recovery
             self.last_ground_fire = -10
         else:
-            move = self.chase.follow(frame, elapsed)
+            # 支援阿斯玛时队友仍能打掉首领血量。只在本号末名、持续低伤且没有进展时复核闪烁箭头。
+            member_stalled = (support and low and stalled and frame.attack_button
+                              and damage is not None and damage[0] == 480
+                              and self.damage_watch.share is not None and self.damage_watch.share <= .10)
+            move = self.chase.follow(frame, elapsed, member_stalled=member_stalled)
             if self.target == '白绝' and not self.hit:
                 if move:
                     self.zetsu.chased(move, elapsed)
@@ -348,7 +353,7 @@ class SquadBattle:
                     elif stuck:
                         move = self._adjust(frame, edge_only=True)
         if move:
-            self.low_ring = self.support_pair = self.short_support = None
+            self.low_ring = self.support_pair = self.short_support = self.chase.blink = None
             self.last_move = self.last_progress = elapsed
             self.zeroes = 0
         return move
