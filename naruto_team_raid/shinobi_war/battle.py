@@ -67,17 +67,32 @@ def _zetsu_lower_spawn(frame):
     if (not frame.attack_button or enemy_side(frame) != 'right' or brothers_banner(frame)
             or any(RaidMember._bar_at(frame, row) != (row, 0) for row in (386, 433, 480))):
         return
+    return _zetsu_lower_ring(frame, recheck=False)
+
+
+def _zetsu_lower_ring(frame, *, recheck):
     cyan = cv2.inRange(frame.hsv[298:759], (85, 37, 203), (100, 255, 255))
     score, x, y = field_circle(cyan, PLAYER_RING)
-    if score < .45 or not (350 <= x <= 470 and 616 <= y <= 675):
+    if score < .38 or not (350 <= x <= 470 and 616 <= y <= 675):
         return
     # 同一圈上仍要有本号亮青色，能看到上下两段弧，且圈内不能是技能光斑。
     box = frame.hsv[y-38:y+39, x-99:x+100]
     row = y - 298
     ring = cyan[row-38:row+39, x-99:x+100]
-    if (cv2.countNonZero(player_glow(box[:, 149:])) >= 200 and cv2.countNonZero(ring[:24]) >= 85
-            and cv2.countNonZero(ring[52:]) >= 600 and cv2.countNonZero(ring[28:49, 60:139]) < 50
-            and box[28:49, 60:139, 2].mean() < 200):
+    if cv2.countNonZero(ring[28:49, 60:139]) >= 50 or box[28:49, 60:139, 2].mean() >= 200:
+        return
+    right = cv2.countNonZero(player_glow(box[:, 149:]))
+    top, bottom = cv2.countNonZero(ring[:24]), cv2.countNonZero(ring[52:])
+    if score >= .45 and right >= 200 and top >= 85 and bottom >= 600:
+        return x, y
+    # 队友贴近后下沿变暗。只在已有出生位且两技能键亮起时核对左右亮弧与下方暗弧。
+    if (not recheck or right < 650 or cv2.countNonZero(ring[:, :50]) < 120
+            or top < 205 or bottom < 375 or not _zetsu_skills(frame, enabled=True)):
+        return
+    dim = cv2.inRange(frame.hsv[298:759], (85, 37, 150), (99, 255, 255))
+    peak, u, v = field_circle(dim, PLAYER_RING)
+    extra = cv2.countNonZero(dim[row+14:row+39, x-99:x+100]) - bottom
+    if peak >= .42 and abs(u-x) <= 14 and abs(v-y) <= 8 and extra >= 340:
         return x, y
 
 
@@ -632,7 +647,9 @@ class ZetsuRecovery:
                     return 'wait'
                 return
         # 开战后下排仍应看得见右箭头和原位亮弧，不能沿用开战前的位置。
-        feet = _zetsu_lower_spawn(frame) if lower else _zetsu_upper_spawn(frame)
+        if lower and side != 'right':
+            return
+        feet = _zetsu_lower_ring(frame, recheck=True) if lower else _zetsu_upper_spawn(frame)
         if feet and abs(feet[0] - x) <= 18 and abs(feet[1] - y) <= 12:
             return approach(feet, (916, 538))
 

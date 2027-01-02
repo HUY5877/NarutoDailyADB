@@ -1888,6 +1888,51 @@ def test_zetsu_regular_opening_does_not_wait_on_other_rows_or_uncertain_keys(cas
     assert move and move[0] > 500 and fight.zetsu.wave is None
 
 
+def zetsu_partial_ring(case):
+    f = zetsu_keys(zetsu_lower_arc(case), lit=case != 'disabled')
+    f.hsv[580:690, 250:545] = 0
+    center = (439 if case == 'moved' else 402, 634)
+    if case != 'no_dim':
+        cv2.ellipse(f.hsv, center, (84, 28), 0, 0, 360, (92, 150, 174), 12)
+    if case == 'conflict':
+        cv2.ellipse(f.hsv, (754, 535), (84, 28), 0, 0, 360, (92, 150, 192), 14)
+        f.hsv[602:610, 385:422] = 0
+    for part, start, end, width in (('right', -33, 33, 14), ('bottom', 99, 140, 3),
+                                    ('left', 164, 188, 5), ('top', 270, 288, 4)):
+        if part != case:
+            cv2.ellipse(f.hsv, center, (84, 28), 0, start, end, (92, 155, 242), width)
+    if case == 'filled':
+        f.hsv[627:638, 378:419] = (92, 155, 235)
+    return f
+
+
+@pytest.mark.parametrize('case', [
+    'ready', 'left', 'right', 'bottom', 'top', 'disabled', 'no_dim', 'conflict', 'moved', 'filled',
+    'no_arrow', 'missing', 'teammate', 'flash', 'no_attack', 'stale', 'hit', 'unknown', 'no_start',
+])
+def test_zetsu_thin_lower_arc_needs_previous_spawn_and_matching_outer_ring(monkeypatch, case):
+    fight = SquadBattle(130, phase=1)
+    side = None
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: side)
+    if case != 'no_start':
+        assert fight.step(zetsu_lower_wave(), 1.15, (433, 0)) == 'wait'
+        side = 'right'
+        assert fight.step(zetsu_top_row(banner=True), 2.53, (433, 0)) == 'wait'
+    side = None if case == 'no_arrow' else 'right'
+    frame = zetsu_partial_ring(case)
+    damage = {'unknown': None, 'hit': (433, 15)}.get(case, (433, 0))
+    elapsed = {'stale': 4.61, 'no_start': 1.2}.get(case, 3.98)
+    if case == 'no_start':
+        # 直接开场不能把细弧当作已复核的出生位。
+        monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.verified_squad_feet', lambda _: None)
+    move = fight.step(frame, elapsed, damage)
+    if case == 'ready':
+        assert move and move[0] > 500 and move[1] < 785 and 700 < move[2] < 1000
+        assert not fight.step(frame, 4.55, damage)
+    else:
+        assert move is None
+
+
 def zetsu_wave(*, hue=92, x=596, banner=True):
     frame = zetsu_scene()
     if banner:
