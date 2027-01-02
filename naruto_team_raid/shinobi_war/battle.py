@@ -475,7 +475,7 @@ class ZetsuRecovery:
         self.arrow_at = None
         self.wave = None
 
-    def upper_opening(self, frame, elapsed, damage):
+    def wave_opening(self, frame, elapsed, damage):
         """第一波红字下不要先消耗摇杆。确认开战横幅和右箭头，横幅消失后按当前脚圈走一次。"""
         last, self.wave = self.wave, None
         if (not .75 <= elapsed < 4.8 or (not last and elapsed >= 1.8) or frame.impact_flash
@@ -485,12 +485,20 @@ class ZetsuRecovery:
         if not last:
             if _zetsu_wave_banner(frame) and not brothers_banner(frame) and enemy_side(frame) != 'left':
                 feet = _zetsu_upper_spawn(frame)
+                if not feet:
+                    # 下排有完整亮圈时，先核对被第一波红字压暗的圈，避免用到邻排队友。
+                    current = verified_squad_feet(frame)
+                    if current and 350 <= current[0] <= 470 and 616 <= current[1] <= 675:
+                        dim = _zetsu_wave_feet(frame)
+                        if dim and abs(dim[0] - current[0]) <= 18 and abs(dim[1] - current[1]) <= 12:
+                            feet = current
                 if feet:
                     self.wave = elapsed, feet, False
                     return 'wait'
             return
         seen, (x, y), ready = last
-        if not 0 < elapsed - seen <= 1.65:
+        lower = y >= 616
+        if not 0 < elapsed - seen <= (2 if lower else 1.65):
             return
         side = enemy_side(frame)
         if side == 'left':
@@ -503,7 +511,8 @@ class ZetsuRecovery:
                 self.wave = elapsed, (x, y), False
                 return 'wait'
             return
-        feet = _zetsu_upper_spawn(frame)
+        # 开战后下排仍应看得见右箭头和原位亮弧，不能沿用开战前的位置。
+        feet = _zetsu_lower_spawn(frame) if lower else _zetsu_upper_spawn(frame)
         if feet and abs(feet[0] - x) <= 18 and abs(feet[1] - y) <= 12:
             return approach(feet, (916, 538))
 

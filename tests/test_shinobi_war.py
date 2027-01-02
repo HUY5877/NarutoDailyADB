@@ -1911,6 +1911,58 @@ def test_zetsu_upper_spawn_is_rechecked_after_real_start_banner(case):
         assert move is None
 
 
+def zetsu_lower_wave(case=None):
+    f = zetsu_scene((402, 634))
+    f.attack_button = True
+    for y in (386, 433, 480):
+        f.mask[y+2:y+21, 169:220] = markers()['zero_damage']
+    if case != 'no_wave':
+        for left in (535, 645, 755, 865):
+            f.hsv[303:354, left:left+45] = (4, 210, 191)
+    if case == 'other_ring':
+        cv2.ellipse(f.hsv, (402, 634), (84, 28), 0, 0, 360, (92, 140, 245), 4)
+        f.hsv[634:689, 250:520] = 0
+        cv2.ellipse(f.hsv, (602, 590), (84, 28), 0, 0, 360, (92, 140, 173), 10)
+        f.feet = (402, 634)
+    return f
+
+
+@pytest.mark.parametrize('case', [
+    'ready', 'missing', 'flash', 'teammate', 'no_attack', 'no_banner', 'stale', 'no_arrow',
+    'hit', 'left', 'moved', 'unknown', 'ally', 'filled', 'bright', 'late',
+])
+def test_zetsu_lower_wave_rechecks_same_row_after_banner(monkeypatch, case):
+    fight = SquadBattle(130, phase=1)
+    side = None
+    monkeypatch.setattr('naruto_team_raid.shinobi_war.battle.enemy_side', lambda _: side)
+    assert fight.step(zetsu_lower_wave(), .75, (433, 0)) == 'wait'
+    assert fight.last_move is None
+    side = 'right'
+    if case != 'no_banner':
+        assert fight.step(zetsu_top_row(banner=True), 2.594, (433, 0)) == 'wait'
+    if case in ('left', 'no_arrow'):
+        side = 'left' if case == 'left' else None
+    last = zetsu_lower_arc(case)
+    if case == 'moved':
+        last.hsv[590:688] = np.roll(last.hsv[590:688], 30, axis=1)
+    damage = {'unknown': None, 'hit': (433, 22)}.get(case, (433, 0))
+    t = {'late': 4.96, 'stale': 4.65}.get(case, 3.906)
+    move = fight.step(last, t, damage)
+    if case == 'ready':
+        assert move and move[0] > 500 and move[1] < 785
+        assert fight.step(last, t+.55, damage) is None
+    else:
+        assert move is None
+
+
+@pytest.mark.parametrize('case', ['no_wave', 'other_ring'])
+def test_zetsu_lower_wave_wait_needs_matching_dim_and_bright_rings(case):
+    fight = SquadBattle(130, phase=1)
+    move = fight.step(zetsu_lower_wave(case), .75, (433, 0))
+    assert fight.zetsu.wave is None
+    assert move and move[0] > 500 and move[1] < 785
+
+
 def test_zetsu_first_wave_waits_for_dimmed_cyan_ring_then_approaches_before_attack():
     frame = zetsu_wave()
     fight = SquadBattle(130, phase=1)
