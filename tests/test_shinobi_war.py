@@ -2581,6 +2581,49 @@ def test_swords_overlapping_names_only_correct_a_clear_lower_start(case, monkeyp
     assert fight.step(f, 1.69, None) is None
 
 
+@pytest.mark.parametrize('case', [
+    'joined', 'filled', 'bright', 'no_left', 'no_bottom', 'no_right', 'teammate_hit',
+    'missing', 'centered', 'too_wide', 'charge',
+])
+def test_swords_summon_can_separate_a_dark_ally_ring_from_the_left_of_the_base(case):
+    from naruto_team_raid.shinobi_war.battle import _swords_summon
+    f = summons_at(feet=(408, 578), case='empty')
+    for row in (433, 480):
+        if case != 'missing' or row != 433:
+            f.mask[row:row+19, 166:217] = markers()['zero_damage']
+    if case == 'teammate_hit':
+        f.bgr[458:468, 32:221] = (17, 91, 223)
+    if case == 'charge':
+        f.mask |= screen('war_charge')[:, :, 0] > 0
+    # 光柱下沿与前排队友的暗蓝圈相连，三行尚未出伤。真正的目标在上端光柱下。
+    img = f.hsv
+    cx = 823 if case == 'centered' else 886
+    right = 1125 if case == 'too_wide' else 1081
+    img[597:646, 711:right] = (108, 130, 247)
+    img[285:606, cx-62:cx+62] = (108, 162, 247)
+    img[304:602, cx-40:cx+40] = (114, 50, 253)
+    color = (92, 150, 248) if case == 'bright' else (103, 157, 216)
+    cv2.ellipse(img, (642, 592), (76, 29), 0, 0, 360, color, -1 if case == 'filled' else 10)
+    # 只让一段弧变亮，保持蓝光区域的宽高不变。
+    if case == 'no_left':
+        img[560:623, 550:592, 2] = 251
+    if case == 'no_bottom':
+        img[604:635, 580:696, 2] = 251
+    if case == 'no_right':
+        img[551:615, 680:732, 2] = 251
+    assert _swords_summon(f) is None
+    if case in ('joined', 'charge'):
+        assert _swords_summon(f, allow_wide=True) == (886, 630)
+        battle = SquadBattle(130, phase=2)
+        move = battle.step(f, 1.14, (480, 0))
+        if case == 'charge':
+            assert move == 'wait'
+        else:
+            assert move[0] > 560 and move[1] > 850
+    else:
+        assert _swords_summon(f, allow_wide=True) is None
+
+
 @pytest.mark.parametrize('case', [None, 'flat', 'split', 'side', 'too_wide', 'short', 'dull'])
 def test_swords_broad_summon_base_requires_one_bright_vertical_column(case):
     from naruto_team_raid.shinobi_war.battle import _swords_summon

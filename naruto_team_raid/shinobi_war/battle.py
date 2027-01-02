@@ -72,12 +72,22 @@ def swords_score(frame):
     return frame.locate('war_swords', (481, 0, 570, 64))[0]
 
 
+def _swords_base_ally(frame, left, bottom):
+    """队友脚圈和召唤光柱左下角连成一片时，核对暗蓝环和三行零伤。"""
+    patch = frame.hsv[bottom-114:bottom+9, left:left+155]
+    ring = cv2.inRange(patch, (97, 115, 127), (112, 255, 240))
+    arcs = ring[16:47, 22:132], ring[30:78, :31], ring[72:105, 30:130], ring[30:80, 120:]
+    return (min(cv2.countNonZero(arc) for arc in arcs) >= 200
+            and cv2.countNonZero(ring[48:70, 40:116]) < 100 and patch[48:70, 40:116, 2].mean() < 165
+            and all(RaidMember._bar_at(frame, row) == (row, 0) for row in (386, 433, 480)))
+
+
 def _swords_summon(frame, *, allow_wide=False):
     """忍刀开场的竖直蓝光包住棺木。用下沿估计落地高度，排除技能键和横向特效。"""
     blue = cv2.inRange(frame.hsv[182:732, 430:1220], (92, 30, 190), (126, 218, 255))
     found = None
     for x, y, w, h, n in cv2.connectedComponentsWithStats(blue)[2][1:]:
-        if not (210 <= w <= 495 and 265 <= h <= 410 and 25000 <= n <= 86000):
+        if not (210 <= w <= 550 and 265 <= h <= 410 and 25000 <= n <= 86000):
             continue
         cx, bottom = int(430 + x + w // 2), int(182 + y + h)
         if w > 415:
@@ -91,6 +101,9 @@ def _swords_summon(frame, *, allow_wide=False):
                     or cv2.countNonZero(top) > 13000):
                 continue
             cx = int(430 + x + (stem[0] + stem[-1] + 1) // 2)
+            # 比常规光柱还宽时，只有左侧被队友脚圈拖长才允许按右侧光柱定位。
+            if w > 495 and (cx - (430 + x + w // 2) < 40 or not _swords_base_ally(frame, 430 + x, bottom)):
+                continue
         if not (585 <= cx <= 1120 and 600 <= bottom <= 705):
             continue
         light = frame.hsv[bottom-284:bottom-40, cx-75:cx+75]
