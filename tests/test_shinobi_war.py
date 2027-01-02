@@ -1719,6 +1719,74 @@ def zetsu_wave(*, hue=92, x=596, banner=True):
     return frame
 
 
+def zetsu_top_row(case=None, *, wave=False, banner=False):
+    f = zetsu_scene()
+    f.feet = None
+    f.attack_button = case != 'no_attack'
+    for y in (386, 433, 480):
+        if y != 433 or case != 'missing':
+            f.mask[y+2:y+21, 169:220] = markers()['zero_damage']
+    if case == 'teammate':
+        f.bgr[506:515, 32:160] = (18, 83, 224)
+    if wave:
+        for left in (535, 645, 755, 865):
+            f.hsv[303:354, left:left+45] = (4, 210, 191)
+        # 暗色队友的完整脚圈会比本号的残弧更容易匹配。
+        cv2.ellipse(f.hsv, (592, 590), (84, 28), 0, 0, 360, (92, 140, 175), 10)
+    if banner:
+        f.hsv[290:398, 290:1110] = (15, 188, 229)
+        f.hsv[398:464, 290:1110] = (0, 0, 235)
+    if banner and case != 'no_arrow' or case == 'left':
+        arrow = np.array([(1228, 375), (1286, 412), (1228, 449), (1241, 412)])
+        if case == 'left':
+            arrow[:, 0] = 1331 - arrow[:, 0]
+        cv2.fillPoly(f.hsv, [arrow], (11, 210, 245))
+    if case == 'flash':
+        f.impact_flash = True
+    if not banner and case != 'gone':
+        x = {'moved': 427, 'shift': 405}.get(case, 397)
+        y = 635 if case == 'lower' else 530
+        tint = (92, 160, 193 if case == 'dim' else 240)
+        for part, start, end in [('right_only', 196, 217), ('left_only', 321, 352), ('no_base', 81, 94)]:
+            if case != part:
+                cv2.ellipse(f.hsv, (x, y), (83, 28), 0, start, end, tint, 7)
+        if case == 'filled':
+            f.hsv[y-9:y+9, x-28:x+28] = tint
+        if case == 'rival':
+            cv2.ellipse(f.hsv, (405, 643), (84, 28), 0, 0, 360, tint, 10)
+    return f
+
+
+@pytest.mark.parametrize('case', [
+    'clear', 'shift', 'twice', 'between', 'no_banner', 'no_arrow', 'left', 'hit', 'teammate',
+    'missing', 'unknown', 'stale', 'long', 'rewind', 'interrupted', 'flash', 'gone', 'moved',
+    'lower', 'dim', 'no_attack', 'right_only', 'left_only', 'no_base', 'filled', 'rival',
+])
+def test_zetsu_upper_spawn_is_rechecked_after_real_start_banner(case):
+    fight = SquadBattle(130, phase=1)
+    first = zetsu_top_row(wave=True)
+    assert fight.step(first, 1.125, (386, 0)) == 'wait'
+    assert fight.last_move is None
+    if case == 'between':
+        assert fight.step(zetsu_top_row(), 1.8, (386, 0)) == 'wait'
+    if case != 'no_banner':
+        middle = zetsu_top_row('no_arrow' if case == 'no_arrow' else None, banner=True)
+        assert fight.step(middle, 2.55, (386, 0)) == 'wait'
+        if case == 'twice':
+            assert fight.step(middle, 3.06, (386, 0)) == 'wait'
+    if case == 'interrupted':
+        assert fight.step(zetsu_top_row('flash'), 3.02, (386, 0)) is None
+    last = zetsu_top_row(case)
+    damage = {'hit': (386, 20), 'unknown': None}.get(case, (386, 0))
+    t = {'stale': 4.45, 'long': 5.3, 'rewind': 2.45}.get(case, 3.75)
+    move = fight.step(last, t, damage)
+    if case in ('clear', 'shift', 'twice', 'between'):
+        assert move and move[0] > 570 and 815 <= move[1] <= 849 and 715 < move[2] < 910
+        assert fight.step(last, t+.6, (386, 0)) is None
+    else:
+        assert move is None
+
+
 def test_zetsu_first_wave_waits_for_dimmed_cyan_ring_then_approaches_before_attack():
     frame = zetsu_wave()
     fight = SquadBattle(130, phase=1)

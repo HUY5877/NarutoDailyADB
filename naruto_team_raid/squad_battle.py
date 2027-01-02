@@ -226,6 +226,11 @@ class SquadBattle:
             if (not action and self.war_swords and self.target == '小战' and not self.hit
                     and self.health.value is None and not frame.impact_flash and (damage is None or not damage[1])):
                 action = swords_entry(frame, elapsed, self.last_move)
+            if self.target == '白绝' and self.last_move is None and not self.hit:
+                if action:
+                    self.zetsu.wave = None
+                else:
+                    action = self.zetsu.upper_opening(frame, elapsed, damage)
             if (not action and elapsed < 1.8 and self.last_move is None and not self.hit and not frame.impact_flash
                     and (damage is None or damage[1] == 0)):
                 action = war_opening(frame, elapsed, zetsu=self.target == '白绝', support=self.war_third)

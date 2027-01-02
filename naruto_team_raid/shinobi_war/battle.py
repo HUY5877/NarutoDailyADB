@@ -10,11 +10,37 @@ from ..pursuit import (
 from ..vision import markers
 
 
-def _zetsu_wave_feet(frame):
+_ZETSU_UPPER = cv2.ellipse(np.zeros((79, 201), np.uint8), (100, 39), (83, 28), 0, 0, 360, 255, 13)
+
+
+def _zetsu_upper_spawn(frame):
+    """上排本号被下排队友的衣摆挡住。亮青弧必须同时露出两侧和下沿。"""
+    glow = cv2.inRange(frame.hsv[478:585, 278:528], (85, 44, 217), (99, 255, 255))
+    _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(glow, _ZETSU_UPPER, cv2.TM_CCOEFF_NORMED))
+    if score < .15:
+        return
+    box = glow[v:v+79, u:u+201]
+    ring = cv2.bitwise_and(box, _ZETSU_UPPER)
+    if (cv2.countNonZero(ring) < max(215, .85 * cv2.countNonZero(glow))
+            or min(cv2.countNonZero(side) for side in (ring[:, :50], ring[:, -50:])) < 50
+            or cv2.countNonZero(ring[58:, 60:-60]) < 40 or cv2.countNonZero(box[28:51, 55:-55]) > 25):
+        return
+    x, y = u + 378, v + 517
+    current = verified_squad_feet(frame)
+    if current and (abs(current[0] - x) > 28 or abs(current[1] - y) > 18):
+        return
+    return x, y
+
+
+def _zetsu_wave_banner(frame):
     # 「第 1 波来袭」会同时压暗角色和脚圈。只在横幅的红字横跨场中时复核暗下来的青圈。
     red = cv2.inRange(frame.hsv[272:400, 520:960], (0, 140, 130), (10, 255, 255))
-    if not 5000 <= cv2.countNonZero(red) <= 23000 or any(
-            cv2.countNonZero(part) < 650 for part in np.hsplit(red, 4)):
+    return 5000 <= cv2.countNonZero(red) <= 23000 and all(
+        cv2.countNonZero(part) >= 650 for part in np.hsplit(red, 4))
+
+
+def _zetsu_wave_feet(frame):
+    if not _zetsu_wave_banner(frame):
         return
     cyan = cv2.inRange(frame.hsv[298:759], (85, 37, 150), (99, 255, 255))
     score, x, y = field_circle(cyan, PLAYER_RING)
@@ -392,6 +418,39 @@ class ZetsuRecovery:
         self.turn = 1
         self.arrows = ()
         self.arrow_at = None
+        self.wave = None
+
+    def upper_opening(self, frame, elapsed, damage):
+        """第一波红字下不要先消耗摇杆。确认开战横幅和右箭头，横幅消失后按当前脚圈走一次。"""
+        last, self.wave = self.wave, None
+        if (not .75 <= elapsed < 4.8 or (not last and elapsed >= 1.8) or frame.impact_flash
+                or not frame.attack_button or damage not in ((386, 0), (433, 0), (480, 0))
+                or any(RaidMember._bar_at(frame, row) != (row, 0) for row in (386, 433, 480))):
+            return
+        if not last:
+            if _zetsu_wave_banner(frame) and not brothers_banner(frame) and enemy_side(frame) != 'left':
+                feet = _zetsu_upper_spawn(frame)
+                if feet:
+                    self.wave = elapsed, feet, False
+                    return 'wait'
+            return
+        seen, (x, y), ready = last
+        if not 0 < elapsed - seen <= 1.65:
+            return
+        side = enemy_side(frame)
+        if side == 'left':
+            return
+        if brothers_banner(frame):
+            self.wave = elapsed, (x, y), ready or side == 'right'
+            return 'wait'
+        if not ready:
+            if elapsed < 2.8:
+                self.wave = elapsed, (x, y), False
+                return 'wait'
+            return
+        feet = _zetsu_upper_spawn(frame)
+        if feet and abs(feet[0] - x) <= 18 and abs(feet[1] - y) <= 12:
+            return approach(feet, (916, 538))
 
     def observe_arrow(self, side, elapsed):
         # 只记经过追击逻辑复核的方向，不保留画面。长停顿后的箭头另算。
