@@ -1675,6 +1675,41 @@ def _beast_on_left(frame):
             and cv2.countNonZero(cv2.dilate(hot, np.ones((11, 11), np.uint8)) & dark) >= 2600)
 
 
+def _beast_split_ring(frame):
+    """队友和技能键挡住脚圈正中时，两侧都要有向外弯的亮青弧。"""
+    if (frame.feet or frame.impact_flash or not frame.attack_button or not transformed(frame)
+            or not _beast_on_left(frame) or verified_squad_feet(frame) or _opposite_ring(frame, 1308)):
+        return
+    blue = player_glow(frame.hsv[298:759])
+    score, x, y = field_circle(blue, PLAYER_RING)
+    if score < .31 or not (1280 <= x <= 1330 and 525 <= y <= 620):
+        return
+    row = y - 298
+    ring = blue[row-40:row+41, x-109:x+110]
+    if cv2.countNonZero(ring[28:53, 62:157]) > 60:
+        return
+    for side in (ring[:, 109:], ring[:, 109::-1]):
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(side)
+        arcs = [(i, a) for i, a in enumerate(stats[1:].tolist(), 1) if a[4] >= 225]
+        if len(arcs) != 1:
+            return
+        i, (u, v, w, h, size) = arcs[0]
+        if not (48 <= u <= 68 and 74 <= u + w <= 96 and 16 <= w <= 43 and 32 <= h <= 58
+                and abs(v + h // 2 - 40) <= 6 and size < .61 * w * h):
+            return
+        arc = labels[v:v+h, u:u+w] == i
+        top, _, mid, _, bottom = np.array_split(arc, 5)
+        bands = [np.nonzero(part)[1] for part in (top, mid, bottom)]
+        if min(map(len, bands)) < 35:
+            return
+        upper, center, lower = (np.median(part) for part in bands)
+        if center - max(upper, lower) < 7 or abs(upper - lower) > 12:
+            return
+    blue[row-45:row+46, x-109:x+110] = 0
+    if field_circle(blue, PLAYER_RING)[0] < .40:
+        return x, y
+
+
 def _survivor_arc(frame):
     """仅剩本号存活，金角在场中偏左，奥义键外仍露出亮青色右弧。"""
     if (frame.feet or frame.impact_flash or not frame.attack_button or not transformed(frame)
@@ -1855,11 +1890,11 @@ class KinkakuBattle:
                 move = self._retry(frame.feet)
             elif not move and self.hit and elapsed - self.last_hit > (3 if low_share else 6):
                 feet = _beast_return_feet(frame, low_share=low_share)
-                # 两名队友倒地后，排行不再变化。只按连续同一行的非零读数复核被遮住的右弧。
+                # 只有同一行连续两次非零且条宽稳定，才复核技能键附近的残弧。单侧弧还要求两位队友倒地。
                 if (not feet and previous and self.recent_bar and elapsed - self.last_hit > 6
                         and 0 < elapsed - previous[0] <= 2 and damage[0] == previous[1][0] != 386
                         and abs(damage[1] - previous[1][1]) <= 1):
-                    feet = _survivor_arc(frame)
+                    feet = _survivor_arc(frame) or _beast_split_ring(frame)
                 if feet and (feet[0] < 405 or feet[0] > 1025):
                     move = approach(feet, (695, 505))
         if move:

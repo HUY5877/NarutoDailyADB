@@ -3428,6 +3428,65 @@ def obscured_beast_ring(case=None, x=1308, y=578):
     return frame
 
 
+def split_beast_ring(case=None, x=1308, y=574):
+    f = obscured_beast_ring(case)
+    f.feet = None
+    f.bgr[410:625, 1160:] = 0
+    color = (92, 135, 165 if case == 'teammate' else 246)
+    for angle, name in ((0, 'right'), (180, 'left')):
+        if case != name:
+            cv2.ellipse(f.hsv, (x, y), (84, 28), 0, angle-36, angle+36, color, 8)
+    if case == 'light':
+        f.hsv[y-6:y+7, x-37:x+38] = color
+    if case == 'visible':
+        f.feet = (381, 568)
+    if case == 'opposite':
+        cv2.ellipse(f.hsv, (346, 520), (84, 28), 0, 0, 360, color, 8)
+    if case == 'reversed':
+        part = f.hsv[y-36:y+37, x+43:x+105]
+        part[:] = part[:, ::-1].copy()
+    if case == 'bars':
+        for dx in (-80, 80):
+            f.hsv[y-23:y+24, x+dx-9:x+dx+9] = color
+    return f
+
+
+@pytest.mark.parametrize('x,y', [(1308, 574), (1296, 546), (1320, 596)])
+@pytest.mark.parametrize('row', [433, 480])
+def test_beast_after_stall_uses_both_side_arcs_even_with_living_teammates(row, x, y):
+    f = split_beast_ring(x=x, y=y)
+    fight = KinkakuBattle()
+    assert fight.step(f, 21.2, (row, 48)) is None
+    assert fight.step(f, 27, (row, 47)) is None
+    assert fight.step(f, 40, (row, 33)) is None
+    dx, dy, ms = fight.step(f, 41.26, (row, 33))
+    assert dx < 105 and 720 < dy < 810 and 900 <= ms <= 1050
+    assert fight.step(f, 42.5, (row, 32)) is None
+
+
+@pytest.mark.parametrize('case', [
+    'left', 'right', 'teammate', 'light', 'other_boss', 'no_target', 'fire', 'no_rim', 'no_button',
+    'impact', 'opposite', 'visible', 'reversed', 'bars', 'off_edge', 'too_low',
+])
+def test_beast_split_ring_needs_a_single_matching_pair_at_the_right_wall(case):
+    from naruto_team_raid.shinobi_war.battle import _beast_split_ring
+
+    f = split_beast_ring(case, x=1160 if case == 'off_edge' else 1308, y=672 if case == 'too_low' else 574)
+    assert _beast_split_ring(f) is None
+
+
+@pytest.mark.parametrize('previous,current', [
+    (None, (433, 33)), ((433, 33), None), ((386, 189), (386, 189)), ((433, 33), (480, 33)),
+    ((433, 33), (433, 29)), ((433, 33), (433, 35)), ((433, 0), (433, 0)),
+])
+def test_beast_split_ring_waits_for_stable_readings(previous, current):
+    fight = KinkakuBattle()
+    f = split_beast_ring()
+    assert fight.step(f, 21, (433, 48)) is None
+    assert fight.step(f, 40, previous) is None
+    assert fight.step(f, 41.2, current) is None
+
+
 def last_beast_arc(case='normal', dx=0, dy=0):
     f = obscured_beast_ring(case)
     f.feet = None
