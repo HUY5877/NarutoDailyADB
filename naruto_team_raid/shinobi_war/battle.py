@@ -77,6 +77,23 @@ def _swords_summon(frame, *, allow_wide=False):
     return found
 
 
+def _swords_stacked_rings(frame, feet, ring):
+    """下排队友的暗蓝圈更完整时，用上方青圈的左右弧和下沿复核本号。"""
+    other = frame.feet
+    if not other or abs(other[0] - feet[0]) > 45 or not 48 <= other[1] - feet[1] <= 90:
+        return False
+    x, y = other
+    lower = frame.hsv[y-29:y+30, x-76:x+77]
+    if (cv2.countNonZero(player_glow(lower)) >= 100
+            or cv2.countNonZero(frame.foot_ring_mask(y-29, y+30)[:, x-76:x+77]) < 900):
+        return False
+    # 上排残光须贴合小圈轮廓，不能把队友身上的亮斑算成自己的脚圈。
+    rim = cv2.ellipse(np.zeros_like(ring), (70, 31), (62, 20), 0, 0, 360, 255, 12)
+    arcs = cv2.bitwise_and(ring, rim)
+    return (cv2.countNonZero(arcs) >= max(380, .85 * cv2.countNonZero(ring))
+            and min(cv2.countNonZero(part) for part in (arcs[:, :40], arcs[:, -40:], arcs[44:, 40:101])) >= 80)
+
+
 def _covered_swords_spawn(frame, target):
     """忍刀战开场，队友可能先挡住上排或中排青圈的中段，随后完全盖住它。"""
     if target[0] < 925 or target[1] < 600 or brothers_banner(frame):
@@ -91,7 +108,8 @@ def _covered_swords_spawn(frame, target):
     center = cv2.countNonZero(ring[:, 45:96])
     weaker = min(cv2.countNonZero(ring[:, :40]), cv2.countNonZero(ring[:, -40:]))
     # 衣摆下可能露出一小段青圈。中段多于零星亮点时，两边都要比中段亮得多。
-    if weaker < 135 or center > 60 or (center > 24 and weaker < 6 * center):
+    covered = weaker >= 135 and center <= 60 and (center <= 24 or weaker >= 6 * center)
+    if not covered and not _swords_stacked_rings(frame, feet, ring):
         return
     if all(RaidMember._bar_at(frame, row) == (row, 0) for row in (433, 480)):
         return approach(feet, target)

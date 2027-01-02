@@ -2308,6 +2308,45 @@ def test_swords_spawn_partial_middle_requires_two_strong_arcs(case):
         assert move is None
 
 
+@pytest.mark.parametrize('case', [
+    'clear', 'no_other', 'bright_other', 'alongside', 'faint', 'single', 'no_base', 'spill',
+    'unknown', 'hit', 'charge', 'late', 'moved', 'banner',
+])
+def test_swords_entry_uses_upper_cyan_arc_when_lower_teammate_wins_ring_match(case):
+    from naruto_team_raid.shinobi_war.battle import swords_entry
+
+    f = summons_at(1006, bottom=666, feet=None, case='teammate' if case == 'hit' else case)
+    for row in (433, 480):
+        if row != 480 or case != 'unknown':
+            f.mask[row+2:row+21, 169:220] = markers()['zero_damage']
+    if case == 'banner':
+        f.hsv[290:398, 290:1110] = (15, 188, 229)
+        f.hsv[398:464, 290:1110] = (0, 0, 235)
+    # 上排只露出左右青弧和下沿的一截。下排队友的深蓝圈完整，普通模板会优先匹配它。
+    cyan = (91, 165, 175 if case == 'faint' else 242)
+    cv2.ellipse(f.hsv, (406, 580), (62, 20), 0, 10, 164, cyan, 5)
+    f.hsv[580:615, 370:394] = 0
+    f.hsv[580:615, 417:457] = 0
+    if case == 'single':
+        f.hsv[555:615, 440:484] = 0
+    if case == 'no_base':
+        f.hsv[592:610, 380:435] = 0
+    if case == 'spill':
+        f.hsv[570:590, 388:425] = cyan
+    f.feet = (551 if case == 'alongside' else 410, 640)
+    if case != 'no_other':
+        color = cyan if case == 'bright_other' else (105, 221, 202)
+        cv2.ellipse(f.hsv, f.feet, (62, 20), 0, 0, 360, color, 8)
+    result = swords_entry(f, 1.82 if case == 'late' else 1.13, .8 if case == 'moved' else None)
+    if case == 'clear':
+        assert result and result[0] > 560 and result[1] > 865 and result[2] >= 900
+        assert SquadBattle(130, phase=2).step(f, 1.13, (386, 0)) == result
+    elif case in ('late', 'moved'):
+        assert result == 'wait'
+    else:
+        assert result is None
+
+
 @pytest.mark.parametrize('case', ['strike', 'pink', 'mirrored', 'small', 'solid', 'high', 'dull', 'charge'])
 def test_swords_attack_when_red_strike_appears_before_summon_fades(case):
     f = summons_at(724, bottom=653, feet=None, case=case)
