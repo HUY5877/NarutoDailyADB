@@ -1,4 +1,4 @@
-"""金角五行预警。只在识别到风、火提示后寻找可确认的卷轴和同属性偶忍。"""
+"""金角五行预警。识别风、火偶忍，雷预警只取看清的卷轴。"""
 import cv2
 import numpy as np
 
@@ -13,6 +13,50 @@ def _notice(frame):
     wind = frame.has('war_puppet_wind', .80)
     if fire != wind:
         return 'fire' if fire else 'wind'
+    if not fire and _thunder_notice(frame):
+        return 'thunder'
+
+
+def _thunder_notice(frame):
+    """预警在引号内和偶忍前各写一次雷。核对两处金字的雨字头、下方田字和间隔。"""
+    _, (x, y) = frame.locate('war_puppet_hint')
+    words = []
+    for left in (x-309, x-145):
+        word = cv2.inRange(frame.hsv[y-14:y+16, left:left+29], (12, 100, 135), (37, 255, 255))
+        if (not 365 <= cv2.countNonZero(word) <= 555 or cv2.countNonZero(word[6:9]) < 65
+                or cv2.countNonZero(word[15:17]) > 19 or cv2.countNonZero(word[17:20]) < 47
+                or cv2.countNonZero(word[26:29]) < 46 or cv2.countNonZero(word[20:26, 12:15]) < 13):
+            return False
+        words.append(word)
+    return cv2.countNonZero(cv2.bitwise_xor(*words)) < 100
+
+
+def _thunder_feet(frame, scroll):
+    """雷预警中队友的蓝白闪光也可能被定位成脚圈。复核亮青弧和外圈，使用实测圆心。"""
+    feet = verified_squad_feet(frame)
+    if not feet:
+        return
+    sx, sy = scroll
+    blue = cv2.inRange(frame.hsv[sy-45:sy+46, sx-90:sx+91], (85, 54, 119), (119, 255, 255))
+    if cv2.countNonZero(blue) >= 180:
+        return
+    field = frame.hsv[298:760]
+    bright = player_glow(field)
+    peak, x, y = field_circle(bright, PLAYER_RING)
+    if peak < .30 or not 425 <= y <= 704 or abs(feet[0]-x) > 32 or abs(feet[1]-y) > 60:
+        return
+    dim = cv2.inRange(field, (85, 36, 149), (104, 255, 255))
+    score, u, v = field_circle(dim, PLAYER_RING)
+    if score < .36 or abs(u-x) > 18 or abs(v-y) > 12:
+        return
+    row = y - 298
+    arc = bright[row-39:row+40, x-90:x+91]
+    if (min(cv2.countNonZero(arc[:25, 15:-15]), cv2.countNonZero(arc[-25:, 15:-15])) < 180
+            or cv2.countNonZero(arc[28:-28, 43:-43]) > 65):
+        return
+    bright[row-54:row+55, max(0, x-120):x+121] = 0
+    if field_circle(bright, PLAYER_RING)[0] < .39:
+        return u, v
 
 
 def _scroll_paper(area, *, threshold=.71, unique=False):
@@ -31,8 +75,8 @@ def _scroll_paper(area, *, threshold=.71, unique=False):
     return x + paper.shape[1] // 2, y + paper.shape[0] // 2
 
 
-def _scroll(frame):
-    point = _scroll_paper(frame.hsv[260:708, 100:1320])
+def _scroll(frame, *, unique=False):
+    point = _scroll_paper(frame.hsv[260:708, 100:1320], unique=unique)
     if not point:
         return
     x, y = 100 + point[0], 260 + point[1]
@@ -307,6 +351,14 @@ class PuppetGuard:
             # 提示刚消失时卷轴可能仍在地面。短暂补看，不沿用上一帧的卷轴坐标。
             return
         if self.attempted or frame.impact_flash or frame.has('war_fireball', .90):
+            return
+        if self.kind == 'thunder':
+            # 仅在本帧预警、完整卷轴和本号脚圈同时可见时取盾，不盲追偶忍。
+            scroll = _scroll(frame, unique=True) if kind else None
+            feet = _thunder_feet(frame, scroll) if scroll else None
+            if feet:
+                self.attempted = True
+                return approach(feet, scroll)
             return
         scroll = _scroll(frame)
         if not scroll and kind == 'fire':

@@ -67,6 +67,87 @@ def add_puppet(image, x, y, *, omit=None, green=False):
     return image
 
 
+def thunder_scroll(case=None, x=1177):
+    image = field(kind=None, notice=case != 'hint', feet=None if case == 'missing' else (x, 474),
+                  ally=case == 'ally')
+    # 两个位置均用金色横竖线模拟上下结构。
+    for left in (674, 838):
+        if case == 'single' and left == 838:
+            continue
+        word = image[177:207, left:left+29]
+        gold = (41, 177, 251)
+        for y in (0, 6, 17, 22, 26):
+            a, b = (1, 27) if y == 6 else (4, 24)
+            word[y:y+3, a:b] = gold
+        word[2:29, 12:16] = gold
+        for a in (2, 23):
+            word[6:12, a:a+3] = gold
+        for a in (4, 20):
+            word[17:29, a:a+4] = gold
+        if case == 'glare':
+            word[:] = gold
+        if case == 'other':
+            word[17:] = 0
+        if case == 'mismatch' and left == 838:
+            word[0:6] = gold
+        if case == 'white':
+            word[word[:, :, 0] != 0] = 255
+    add_scroll(image, (407, 509), omit=case)
+    if case == 'duplicate':
+        add_scroll(image, (801, 523))
+    if case == 'occupied':
+        cv2.ellipse(image, (407, 574), (84, 28), 0, 0, 360, (172, 86, 20), 10)
+    if case == 'ambiguous':
+        cv2.ellipse(image, (732, 490), (84, 28), 0, 0, 360, (254, 217, 22), 10)
+    if case == 'fireball':
+        stamp(image, 'war_fireball')
+    f = Frame(image)
+    if case == 'flash':
+        f.impact_flash = True
+    if case == 'offset':
+        f.feet = (x, 420)
+    if case == 'conflict':
+        f.feet = (133, 463)
+        f.hsv[448:453, 125:175] = (92, 167, 240)
+    return f
+
+
+@pytest.mark.parametrize('x,case', [(1177, None), (1177, 'offset'), (183, None)])
+def test_thunder_scroll_rechecks_the_circle_and_moves_once_per_alert(x, case):
+    f = thunder_scroll(case, x)
+    assert _notice(f) == 'thunder'
+    fight = SquadBattle(130, phase=3)
+    fight.target = '金银角'
+    fight.hit = fight.opened = True
+    fight.last_width = 117
+    dx, dy, ms = fight.step(f, 27.6, (433, 117))
+    assert fight.mechanic_move == '应对五行偶忍'
+    assert (dx - 328) * (407 - x) > 0 and dy > 826 and 360 <= ms <= 1050
+    assert fight.puppets.attempted
+    assert fight.step(f, 29.4, (433, 117)) is None
+    assert fight.puppets.step(f, 35)
+
+
+@pytest.mark.parametrize('case', [
+    'hint', 'single', 'other', 'glare', 'mismatch', 'white', 'tube', 'paper', 'halo', 'duplicate',
+    'occupied', 'ally', 'missing', 'ambiguous', 'conflict', 'fireball', 'flash',
+])
+def test_thunder_scroll_needs_both_words_one_free_scroll_and_clear_position(case):
+    guard = PuppetGuard()
+    assert guard.step(thunder_scroll(case), 25.1) is None
+    assert not guard.attempted and not guard.chased
+
+
+def test_thunder_does_not_reuse_a_faded_notice_or_chase_other_puppets():
+    guard = PuppetGuard()
+    image = thunder_scroll('paper').bgr
+    add_puppet(image, 760, 326)
+    assert guard.step(Frame(image), 17) is None
+    assert guard.kind == 'thunder'
+    assert guard.step(thunder_scroll('hint'), 18) is None
+    assert not guard.attempted and not guard.chased
+
+
 @pytest.mark.parametrize('kind', ['fire', 'wind'])
 @pytest.mark.parametrize('x', [420, 1140])
 def test_scroll_overrides_good_damage_and_is_approached_only_once(kind, x):
