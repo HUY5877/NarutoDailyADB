@@ -349,6 +349,61 @@ def swords_wall_ring(frame):
         return 1439, 460 + int(y) - 12
 
 
+def swords_corner_step(frame):
+    """忍刀战奥义键挡住上排脚圈时，核对右侧两层青弧和左下摇杆后方的敌方红圈。"""
+    if not frame.attack_button or frame.impact_flash or swords_score(frame) < .80:
+        return
+    edge = frame.hsv[430:570, 1360:]
+    light = cv2.inRange(edge, (85, 60, 155), (99, 255, 255))
+    if not 90 <= cv2.countNonZero(light) <= 410:
+        return
+    arcs = [r for r in cv2.connectedComponentsWithStats(light)[2][1:].tolist() if r[4] >= 85]
+    if len(arcs) != 1:
+        return
+    x, y, w, h, n = arcs[0]
+    if not (18 <= x <= 48 and 24 <= y <= 90 and 8 <= w <= 22 and 15 <= h <= 31
+            and w < h and .30 * w * h <= n <= .84 * w * h):
+        return
+    # 鞋尖外侧还有一条向右上方延伸的蓝边。单独的暗斑或技能键不能定位本号。
+    rim = cv2.inRange(edge, (97, 39, 103), (108, 255, 142))
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(rim)
+    for i, (u, v, a, b, size) in enumerate(stats[1:].tolist(), 1):
+        if not (4 <= u - x - w <= 18 and -9 <= v - y - h <= 6
+                and 12 <= a <= 32 and 8 <= b <= 24 and 36 <= size <= .5 * a * b):
+            continue
+        arc = labels[v:v+b, u:u+a] == i
+        left, right = (np.nonzero(part)[0] for part in np.array_split(arc, 2, axis=1))
+        if min(len(left), len(right)) >= 13 and 3 <= np.median(left) - np.median(right) <= 13:
+            break
+    else:
+        return
+    # 只用左下独立、两侧和上下红边均可见的红圈。刀光把橙心切成两半时仍须核对总面积。
+    origin = 552
+    field = frame.hsv[origin:774, :940]
+    mask = (cv2.inRange(field, (0, 65, 125), (25, 255, 255))
+            | cv2.inRange(field, (172, 80, 125), (179, 255, 255)))
+    mask[732-origin:, 200:] = 0
+    score, cx, row = field_circle(mask, _SWORD_RING)
+    row -= 298
+    cy = row + origin
+    if score < .47 or not (110 <= cx <= 420 and 652 <= cy <= 720):
+        return
+    mask[row-46:row+46, cx-105:cx+105] = 0
+    if field_circle(mask, _SWORD_RING)[0] >= .45:
+        return
+    patch = frame.hsv[cy-29:cy+30, cx-85:cx+86]
+    red = (cv2.inRange(patch, (0, 95, 145), (9, 255, 255))
+           | cv2.inRange(patch, (172, 95, 145), (179, 255, 255)))
+    core = cv2.inRange(patch[9:49, 40:-40], (9, 53, 193), (31, 255, 255))
+    if (min(cv2.countNonZero(red[:, :53]), cv2.countNonZero(red[:, -53:])) < 360
+            or min(cv2.countNonZero(red[:23]), cv2.countNonZero(red[-23:])) < 510
+            or cv2.countNonZero(core) < 510):
+        return
+    # 以脚圈横向半径估算被按键遮住的中心。
+    feet = 1360 + x + w // 2 - 80, 430 + y + h // 2
+    return approach(feet, (cx, cy))
+
+
 def swords_lane_step(frame, previous):
     """击退后脚圈被白光盖住时，用上一帧的位置核对本帧的亮弧，只追同排清楚的红圈。"""
     if not frame.attack_button or swords_score(frame) < .80:

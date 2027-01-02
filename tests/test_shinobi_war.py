@@ -2174,6 +2174,82 @@ def sword_scene(feet=None, target=None, *, teammate=False, warning=False, mark=T
     return Frame(image)
 
 
+def sword_corners(case=None, dx=0, dy=0):
+    f = sword_scene(warning=case == 'charge', mark=case != 'other')
+    f.impact_flash = case == 'flash'
+    f.attack_button = case != 'inactive'
+    if case != 'missing_leader':
+        f.bgr[412:421, 32:221] = (18, 83, 224)
+    x, y = 1400 + dx, 501 + dy
+    color = (108 if case == 'ally' else 92, 120, 178)
+    if case != 'inner':
+        cv2.ellipse(f.hsv, (x, y), (6, 11), 0, 0, 360, color, -1)
+    if case == 'flare':
+        f.hsv[y-35:y+35, x-18:x+19] = color
+    if case == 'extra':
+        cv2.ellipse(f.hsv, (x, y+38), (5, 9), 0, 0, 360, color, -1)
+    if case != 'outer':
+        heights = {'flat': (14, 14), 'opposite': (9, 21), 'offset': (43, 31)}.get(case, (21, 9))
+        cv2.line(f.hsv, (x+18, y+heights[0]), (x+35, y+heights[1]), (101, 89, 125), 2)
+    for cx in ([220, 685] if case == 'two' else [695 if case == 'near' else 220]):
+        center = cx, 594 if case == 'high' else 704
+        if case != 'rim':
+            cv2.ellipse(f.hsv, center, (80, 25), 0, 0, 360, (176, 129, 201), -1)
+        if case != 'core':
+            cv2.ellipse(f.hsv, center, (46, 13), 0, 0, 360, (19, 74, 229), -1)
+        if case == 'clipped':
+            f.hsv[675:732, cx+30:cx+87] = 0
+    return f
+
+
+@pytest.mark.parametrize('case', [
+    None, 'inner', 'outer', 'flat', 'opposite', 'offset', 'ally', 'flare', 'extra', 'other', 'flash', 'inactive',
+    'two', 'near', 'rim', 'core', 'high', 'clipped',
+])
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-8, -25), (2, 26)])
+def test_swords_corner_return_requires_both_arcs_and_one_lower_red_ring(case, dx, dy):
+    from naruto_team_raid.shinobi_war.battle import swords_corner_step
+
+    action = swords_corner_step(sword_corners(case, dx, dy))
+    if case:
+        assert action is None
+    else:
+        assert action and action[0] < 120 and action[1] > 900 and 900 <= action[2] <= 1050
+
+
+@pytest.mark.parametrize('case', [
+    None, 'charge', 'arrow', 'cooldown', 'recovered', 'chased', 'gap', 'early', 'missing_leader', 'unknown',
+    'first', 'other_phase', 'hit', 'flash',
+])
+def test_swords_corner_only_after_confirmed_zeroes_while_teammates_are_hitting(case, monkeypatch):
+    fight = SquadBattle(130, phase=3 if case == 'other_phase' else 2)
+    fight.last_move = 5.95
+    for t in (17.82, 18.92, 20.05, 21.28):
+        reading = None if case == 'gap' and t == 20.05 else (480, 0)
+        assert fight.step(sword_scene(), t, reading) is None
+    if case == 'arrow':
+        monkeypatch.setattr('naruto_team_raid.pursuit.enemy_side', lambda _: 'left')
+    if case == 'cooldown':
+        fight.last_move = 20
+    if case == 'chased':
+        fight.chase.next_move = 21
+    if case == 'early':
+        fight = SquadBattle(130, phase=2)
+    if case == 'recovered':
+        fight.hit = True
+        fight.zeroes = 0
+    f = sword_corners(case)
+    reading = {'unknown': None, 'first': (386, 0), 'hit': (480, 5)}.get(case, (480, 0))
+    move = fight.step(f, 22.52, reading)
+    if case == 'charge':
+        assert move == 'wait'
+    elif case:
+        assert move is None
+    else:
+        assert move and move[0] < 120 and move[1] > 900
+        assert fight.step(f, 23.74, reading) is None
+
+
 def swords_clipped(y=600, *, case=None, width=0):
     f = sword_scene(warning=case == 'charge', mark=case != 'other')
     f.attack_button = case != 'inactive'
